@@ -54,7 +54,6 @@ fn mention_list(event: &EventEnvelope) -> Vec<(String, String)> {
             let data = segment.get("data").unwrap_or(&Value::Null);
             let id = data
                 .get("id")
-                .or_else(|| data.get("qq"))
                 .and_then(|value| match value {
                     Value::String(text) => Some(text.clone()),
                     Value::Number(number) => Some(number.to_string()),

@@ -536,7 +536,7 @@ def main():
         # --- 开播提醒 ---
         cfg_plugin("live_remind", {
             "enabled": True, "poll_seconds": 3600, "phone_notifications": True,
-            "targets": [{"group": "g-live", "streamers": [{"name": "主播A", "rid": "12345"}]}],
+            "targets": [{"group": "red:group:g-live", "streamers": [{"name": "主播A", "rid": "12345"}]}],
             "start_text": "开播 {name}", "end_text": "下播 {name}", "api_base": site,
         })
         tasks = base.wait_until(lambda: [t for t in cget("/api/tasks").get("tasks", []) if t["feature"] == "live_remind"], 8)
@@ -875,7 +875,7 @@ def main():
         wc_log = (root / "logs/plugin-wordcloud.log").read_text(errors="replace") if (root / "logs/plugin-wordcloud.log").exists() else ""
         base.ok("wordcloud.top_words_logged", "top 人工智能" in wc_log and "模型" in wc_log and "学习" in wc_log, wc_log[-300:])
         # --- 回执对账失败、告警计数、失败页与重试恢复 ---
-        base.mock_fault(mock_port, "error_before_record", 1)
+        base.mock_fault(mock_port, "code120", 1)
         base.send_event(mock_port, "g-rcpt", "!echo failed-rcpt", user="u1", message_id="rcpt-fail-1")
         def failed_receipt():
             rows = db_rows("SELECT receipt_id, status FROM receipts WHERE text='failed-rcpt'")
@@ -1059,7 +1059,7 @@ def main():
         # --- GLES 打印包合并、速查与上次重发 ---
         base.send_event(mock_port, "g-gles-pre", "!排序打印 状态", user="u1", message_id="gles-pre-1")
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site, "access_token": "gles-token", "target": "group:g-gles",
+            "enabled": True, "site_url": site, "access_token": "gles-token", "target": "red:group:g-gles",
             "subscriptions": [], "reminders_enabled": False, "shift_report_enabled": False,
             "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "pdf_attachments": True, "print_pack": True, "print_pack_push": True,

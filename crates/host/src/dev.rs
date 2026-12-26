@@ -572,7 +572,7 @@ struct PluginImpl;
 #[async_trait::async_trait]
 impl Plugin for PluginImpl {{
     fn manifest(&self) -> Manifest {{
-        serde_json::from_str(include_str!("../manifest.json")).expect("manifest")
+        serde_json::from_str(include_str!("../manifest.json")).unwrap_or_default()
     }}
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {{
@@ -650,7 +650,7 @@ fn main() {{
     std::fs::write(target.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
     std::fs::write(
         target.join("manifest.json"),
-        serde_json::to_string_pretty(&manifest).unwrap(),
+        serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     std::fs::write(target.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;

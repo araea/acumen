@@ -114,7 +114,9 @@ fn set_at(root: &mut toml::Value, path: &[&str], new_value: toml::Value) -> Resu
             if !t.contains_key(head) {
                 t.insert(head.to_string(), toml::Value::Table(toml::Table::new()));
             }
-            let child = t.get_mut(head).unwrap();
+            let Some(child) = t.get_mut(head) else {
+                return Err("目标父级不是表".into());
+            };
             set_at(child, &path[1..], new_value)
         }
         toml::Value::Array(a) => {

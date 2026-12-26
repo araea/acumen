@@ -132,7 +132,10 @@ pub fn elf_report(path: &Path) -> Result<Value, String> {
         let mut pos = off;
         let end = off + size;
         while pos + 16 <= end && pos + 16 <= bytes.len() {
-            let tag = i64::from_le_bytes(bytes[pos..pos + 8].try_into().unwrap());
+            let Ok(raw_tag) = bytes[pos..pos + 8].try_into() else {
+                break;
+            };
+            let tag = i64::from_le_bytes(raw_tag);
             let val = u64le(&bytes, pos + 8).unwrap_or(0);
             if tag == 0 {
                 break;

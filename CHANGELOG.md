@@ -1,3 +1,17 @@
+## 4.0.0
+
+**三仓职责硬边界与 Acumen 宿主模块化：平台内核细节不再进入宿主/插件，统一身份/会话/目标/回执/存储/调度/包信任边界，实测检索与查询热点 100x+。**
+
+- **Acumen crate 边界**：新增 `acumen-contract`（身份/平台资料/统一目标/错误/发送状态）、`acumen-storage`（WAL 连接池 + 预编译缓存 + 显式事务/备份）、`acumen-adapter`（连接生命周期/READY/会话 epoch/事件归一/上传/发送）、`acumen-bus`（去重与 epoch/sequence 门控 actor）、`acumen-auth`（Grant/session/权限与统一目标解析）、`acumen-outbox`（回执状态机/审计/幂等复用/回声 actor）、`acumen-history`（FTS5+jieba+修订号查询缓存）、`acumen-scheduler`（任务存储与调度 actor）、`acumen-package`（Ed25519/包格式/平台约束）、`acumen-media-core`（图库/资源句柄）；宿主拆分为 services/console/pipeline/receipts/directory 等薄模块，HTTP handler 只解析与响应。
+- **统一身份与目标**：`platform:self_id` 规范登录 ID，adapter 声明 `platform_profile`（aliases/private+group 前缀/avatar/self_chat/拒绝前缀后缀）；会话 epoch/ID/sequence 贯穿 READY、事件、grant、bus 与回执，旧会话事件/授权丢弃或显式标记；所有目标统一解析，禁止按 `wxid_`/`@chatroom`/数字形状猜平台或隐式跨账号回退。
+- **可靠发送与可审计回执**：发送幂等键必填（HTTP 头安全 ASCII 编码）、`confirmed`（兼容线网 `sent`）/`unknown`/`partial`/`failed`/`unverified` 语义、unknown 不盲重发、回声 actor 按消息 ID/内容/媒体指纹确认、全量状态转换写入 `receipt_audit` 并镜像旧审计表；跨平台发送绑定目标账号 login/platform/self_id/session。
+- **锁与异步**：`TxnGate`/`KeyedGate` actor 票据替代跨 await 的 Tokio 锁；回执对账与 worker 启停按 key 票据串行；生产路径无 panic/unwrap 依赖。
+- **插件去平台化**：oai/autoreply/anti-recall 消费宿主 `manual_self`；welcome/lurker 使用宿主头像/显式账号；stats/ai-news/anti-recall/gles/live-remind 统一 SDK Target 解析并显式平台；channel-info/group-title 移除平台属性回退；gles 状态/路由与命令按配置平台收敛；生产 `gles`/`live_remind` 配置与 gles 状态键迁移为显式平台。
+- **适配器仓**：satori-wx v0.33.0 (76)、satori-qq 0.65.0 (220) 实现 platform_profile/session epoch/幂等缓存/协议契约同步，测试通过。
+- **性能**：80k 行历史检索修订缓存 66.265ms→0.090ms = **740×**；10 万行 message_id 精确查询 24.264ms→0.0122ms = **1983×**；系统日志增量缓存 868.92ms→4.93ms = **176×**；80 条回执批量对账 HTTP 调用 80→1。证据 `docs/architecture-bench-4.0.0.json`、`docs/architecture-4.0.0.md`。
+- **验证**：`cargo test --offline --workspace` 全过；`tests/satori_contract.py --validate --all-repos` + live 双适配器 18 项；e2e 58/58、delivery_and_recall 41/41、receipts 29/29、plugins 306/306、features 61/61、gles 127/127、routing 77/77、host_apis 24/24、console_pro 69/69；satori-wx `tests/run.sh`、satori-qq `test.sh` 通过。
+- **发布与生产**：宿主/控制台 4.0.0，SDK 4.0.0；变更插件 gles 1.1.0（含 1.0.11 视觉语言）、live_remind 1.1.0、stats 1.3.0、anti_recall 1.2.0、ai_news 1.3.0、welcome 2.1.0、lurker 2.1.0、oai 1.13.0、autoreply 1.2.0、channel_info 1.0.3、group_title 1.1.2；TUF/GitHub Release/本地生产与阿里云分发见 `docs/RELEASE.md`、`docs/release-4.0.0.json`、`docs/production-4.0.0.json`。
+
 ## 3.25.1
 
 **GLES 1.0.11：新单速递排序架黑色杠P 与黑色基础版一眼可辨，不再靠读文本黑P（仅插件 gles 1.0.11；宿主/控制台保持 3.25.0，其余 27 包不变）。**

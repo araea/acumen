@@ -280,7 +280,7 @@ pub async fn restore_backup(app: &Arc<App>, id: &str) -> Result<Value, String> {
         return Err("备份为空".into());
     }
     let cfg: HostConfig = toml::from_str(&text).map_err(|e| format!("备份配置解析失败：{e}"))?;
-    let _txn = app.txn.lock().await;
+    let _txn: crate::gate::TxnTicket = app.txn.enter().await;
     // 跨进程 flock 只覆盖同步落盘临界区，进入 .await 前释放，避免阻塞 CLI 的 flock。
     let (previous, state) = {
         let _flock = app.instance.lock()?;
@@ -441,7 +441,7 @@ fn apply_update_fields(update: &mut UpdateConfig, body: &Value) -> Result<bool, 
 
 /// 统一设置视图：全部脱敏，凭据只回 token_set/占位。
 pub fn settings_view(app: &App) -> Value {
-    let cfg = app.config.read().unwrap().clone();
+    let cfg = app.config.read().unwrap_or_else(|e| e.into_inner()).clone();
     let bots: Vec<Value> = cfg
         .bots
         .iter()
@@ -494,7 +494,7 @@ pub async fn apply_settings(
     body: &Value,
     audit_action: &str,
 ) -> Result<Value, String> {
-    let _txn = app.txn.lock().await;
+    let _txn: crate::gate::TxnTicket = app.txn.enter().await;
     // 跨进程 flock 只覆盖同步落盘临界区，进入 .await（worker 重建）前释放。
     let (cfg, state, changed, backup) = {
         let _flock = app.instance.lock()?;

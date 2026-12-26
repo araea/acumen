@@ -750,7 +750,7 @@ async fn run_job(app: Arc<App>, id: &str) {
     if !worker
         .capabilities
         .read()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .iter()
         .any(|c| c == "jobs")
     {
@@ -848,6 +848,15 @@ async fn run_job(app: Arc<App>, id: &str) {
         created_at: crate::util::now_secs() as u64,
         job_id: Some(id.to_string()),
         deadline_at_ms: deadline_at,
+        session_id: job
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        session_epoch: job
+            .get("session_epoch")
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as u32,
     });
     let mut envelope = job.clone();
     if let Some(obj) = envelope.as_object_mut() {

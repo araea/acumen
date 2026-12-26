@@ -725,19 +725,23 @@ fn compose_pieces(
     }
 }
 
-fn avatar_urls_for(platform: &str, at_users: &[String], known_avatar: Option<&str>) -> Vec<String> {
+async fn avatar_urls_for(
+    ctx: &PluginContext,
+    platform: &str,
+    at_users: &[String],
+    known_avatar: Option<&str>,
+) -> Vec<String> {
     let mut out = Vec::new();
     if let Some(url) = known_avatar.filter(|u| u.starts_with("http")) {
         out.push(url.to_string());
     }
-    let qq = matches!(platform.to_ascii_lowercase().as_str(), "red" | "qq");
-    if qq {
-        for u in at_users {
-            if !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()) {
-                let url = format!("https://q.qlogo.cn/headimg_dl?dst_uin={u}&spec=640");
-                if !out.contains(&url) {
-                    out.push(url);
-                }
+    for u in at_users {
+        if u.is_empty() {
+            continue;
+        }
+        if let Ok(Some(url)) = ctx.avatar_url(platform, u, None).await {
+            if !out.contains(&url) {
+                out.push(url);
             }
         }
     }
@@ -1058,7 +1062,13 @@ async fn send_prompt_and_welcome(
     known_avatar: Option<&str>,
 ) -> Result<Option<(String, i64)>, ProtoError> {
     let eff = cfg.for_group(&p.group);
-    let avatars = avatar_urls_for(&p.platform, std::slice::from_ref(&p.user_id), known_avatar);
+    let avatars = avatar_urls_for(
+        ctx,
+        &p.platform,
+        std::slice::from_ref(&p.user_id),
+        known_avatar,
+    )
+    .await;
     let mut comp = Composed {
         xml: String::new(),
         images: Vec::new(),
@@ -2201,10 +2211,7 @@ async fn handle_join(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
     let user_id = if !event.user_id.is_empty() {
         event.user_id.clone()
     } else {
-        state_text(
-            &event.payload,
-            &["/member/user/id", "/user/id", "/satori_qq/actual_user_id"],
-        )
+        state_text(&event.payload, &["/member/user/id", "/user/id"])
     };
     if user_id.is_empty() {
         return;
@@ -2453,7 +2460,7 @@ async fn handle_leave(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) 
         &name,
     );
     vars.set_mut("operator", op_name);
-    let avatars = avatar_urls_for(&event.platform, std::slice::from_ref(&user_id), None);
+    let avatars = avatar_urls_for(ctx, &event.platform, std::slice::from_ref(&user_id), None).await;
     let comp = compose_pieces(&tpl, &vars, std::slice::from_ref(&user_id), &[], &avatars);
     let op_id = format!("welcome-farewell:{}:{}:{}", group, user_id, event.event_id);
     let _ = send_composed(ctx, &dest, &comp, None, &op_id, cfg.leave.recall_seconds).await;
@@ -3226,13 +3233,15 @@ async fn preview(
         .min(cfg.verify.timeout_seconds);
     vars.set_mut("remaining", duration_text(rem));
     let avatars = avatar_urls_for(
+        ctx,
         &event.platform,
         std::slice::from_ref(&event.user_id),
         event
             .payload
             .pointer("/user/avatar")
             .and_then(Value::as_str),
-    );
+    )
+    .await;
     let mut comp = compose_pieces(
         &text,
         &vars,

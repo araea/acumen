@@ -84,19 +84,28 @@ pub fn unique_rids(cfg: &Config) -> Vec<String> {
 }
 
 pub async fn ensure_schedule(ctx: &PluginContext, cfg: &Config) {
-    let anchor = cfg
-        .targets
-        .iter()
-        .find_map(|t| {
-            let g = t.group.trim();
-            if g.is_empty() {
-                None
-            } else {
-                Some(g.to_string())
-            }
-        })
-        .unwrap_or_else(|| "system".into());
-    let target = crate::config::live_target(&anchor);
+    let Some(anchor) = cfg.targets.iter().find_map(|t| {
+        let g = t.group.trim();
+        if g.is_empty() {
+            None
+        } else {
+            Some(g.to_string())
+        }
+    }) else {
+        let _ = ctx.schedule_cancel("tick").await;
+        return;
+    };
+    let hint = cfg.platform_hint();
+    let target = match crate::config::live_target(&anchor, &hint) {
+        Ok(t) => t,
+        Err(error) => {
+            ctx.log(
+                "warn",
+                &format!("live_remind target {anchor} invalid: {error}"),
+            );
+            return;
+        }
+    };
     match ctx
         .schedule_set_target("tick", TICK_SECONDS, &target, json!({"kind": "live_tick"}))
         .await

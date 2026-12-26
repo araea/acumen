@@ -188,36 +188,45 @@ impl Matcher {
             timestamp: crate::util::now_secs() as i64,
             received_at: now_ms(),
             is_self: false,
+            manual_self: false,
             actor: Some(grant.actor.clone()),
             call_chain: Vec::new(),
             skip_features: Vec::new(),
+            session_id: grant.session_id.clone(),
+            session_epoch: grant.session_epoch,
+            sequence: 0,
+            echo_of: None,
+            late_session: false,
         };
-        self.waiters.lock().unwrap().push(Waiter {
-            wait_id: wait_id.clone(),
-            feature: worker.feature.clone(),
-            worker_id: worker.worker_id,
-            login_id,
-            platform: opt_string(params, "platform").or_else(|| {
-                if grant.platform.is_empty() {
-                    None
-                } else {
-                    Some(grant.platform.clone())
-                }
-            }),
-            channel_id: channel,
-            group_id: group,
-            user_id: opt_string(params, "user_id"),
-            topics,
-            text_prefix: opt_string(params, "text_prefix"),
-            text_contains: opt_string(params, "text_contains"),
-            expires_at,
-            passthrough: params
-                .get("passthrough")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            tx,
-            source,
-        });
+        self.waiters
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Waiter {
+                wait_id: wait_id.clone(),
+                feature: worker.feature.clone(),
+                worker_id: worker.worker_id,
+                login_id,
+                platform: opt_string(params, "platform").or_else(|| {
+                    if grant.platform.is_empty() {
+                        None
+                    } else {
+                        Some(grant.platform.clone())
+                    }
+                }),
+                channel_id: channel,
+                group_id: group,
+                user_id: opt_string(params, "user_id"),
+                topics,
+                text_prefix: opt_string(params, "text_prefix"),
+                text_contains: opt_string(params, "text_contains"),
+                expires_at,
+                passthrough: params
+                    .get("passthrough")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                tx,
+                source,
+            });
         Ok((wait_id, expires_at))
     }
 
@@ -236,7 +245,7 @@ impl Matcher {
         let now = now_ms();
         let mut expired: Vec<Waiter> = Vec::new();
         {
-            let mut waiters = self.waiters.lock().unwrap();
+            let mut waiters = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
             let mut keep = Vec::new();
             for w in waiters.drain(..) {
                 if w.expires_at <= now {
@@ -257,7 +266,7 @@ impl Matcher {
     }
 
     pub fn cancel(&self, feature: &str, wait_id: &str) -> bool {
-        let mut waiters = self.waiters.lock().unwrap();
+        let mut waiters = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
         let before = waiters.len();
         waiters.retain(|w| !(w.wait_id == wait_id && w.feature == feature));
         waiters.len() != before
@@ -291,7 +300,7 @@ impl Matcher {
         let now = now_ms();
         let mut matched: Option<Waiter> = None;
         {
-            let mut waiters = self.waiters.lock().unwrap();
+            let mut waiters = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
             waiters.retain(|w| w.expires_at > now);
             let mut dead: Vec<String> = Vec::new();
             let mut found_index: Option<usize> = None;
@@ -338,11 +347,11 @@ impl Matcher {
     }
 
     pub fn drop_worker(&self, feature: &str, worker_id: u64) {
-        let mut waiters = self.waiters.lock().unwrap();
+        let mut waiters = self.waiters.lock().unwrap_or_else(|e| e.into_inner());
         waiters.retain(|w| !(w.feature == feature && w.worker_id == worker_id));
     }
 
     pub fn waiting_count(&self) -> usize {
-        self.waiters.lock().unwrap().len()
+        self.waiters.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }

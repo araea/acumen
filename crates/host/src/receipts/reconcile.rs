@@ -1,603 +1,65 @@
-use crate::app::{App, Grant};
-use crate::db::SqlVal;
-use crate::runtime::Worker;
-use crate::util::{now_ms, now_secs, random_hex};
-use acumen_proto::ProtoError;
-use futures_util::StreamExt;
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex as StdMutex, OnceLock, Weak};
-use std::time::Duration;
+use super::*;
 
-pub const RECEIPT_COLS: &str = "receipt_id, op_id, status, channel_id, login_id, platform, message_ids, detail, text, reply_to, self_id, group_id, idem_key, created_at, updated_at, reconcile_attempts, resolved_at, dismissed_at, feature, media_kind, media_size, track_since_ms, retry_payload, retry_attempts, next_reconcile";
-
-fn row_str<'a>(row: &'a [SqlVal], i: usize) -> &'a str {
-    row.get(i).map(SqlVal::as_str).unwrap_or("")
-}
-
-fn row_int(row: &[SqlVal], i: usize) -> i64 {
-    row.get(i).map(SqlVal::as_i64).unwrap_or(0)
-}
-
-pub fn row_to_json(row: &[SqlVal]) -> Option<Value> {
-    if row.len() < 17 {
-        return None;
-    }
-    let ids: Vec<String> = serde_json::from_str(row_str(row, 6)).unwrap_or_default();
-    Some(json!({
-        "receipt_id": row_str(row, 0),
-        "op_id": row_str(row, 1),
-        "status": row_str(row, 2),
-        "channel_id": row_str(row, 3),
-        "login_id": row_str(row, 4),
-        "platform": row_str(row, 5),
-        "message_ids": ids,
-        "detail": row_str(row, 7),
-        "text": row_str(row, 8),
-        "reply_to": row_str(row, 9),
-        "self_id": row_str(row, 10),
-        "group_id": row_str(row, 11),
-        "idem_key": row_str(row, 12),
-        "created_at": row_int(row, 13),
-        "updated_at": row_int(row, 14),
-        "reconcile_attempts": row_int(row, 15),
-        "resolved_at": row_int(row, 16),
-        "dismissed_at": row_int(row, 17),
-        "feature": row_str(row, 18),
-        "media_kind": row_str(row, 19),
-        "media_size": row_int(row, 20),
-        "track_since_ms": row_int(row, 21),
-        "retry_pending": !row_str(row, 22).is_empty(),
-        "retry_attempts": row_int(row, 23),
-        "next_reconcile": row_int(row, 24),
-    }))
-}
-
-pub fn by_id(app: &App, receipt_id: &str) -> Option<Value> {
-    let sql = format!("SELECT {RECEIPT_COLS} FROM receipts WHERE receipt_id = ? LIMIT 1");
-    let rows = app
-        .db
-        .query(&sql, &[SqlVal::Text(receipt_id.to_string())])
-        .ok()?;
-    rows.first().and_then(|r| row_to_json(r))
-}
-
-pub fn by_idem(app: &App, idem_key: &str) -> Option<Value> {
-    if idem_key.is_empty() {
-        return None;
-    }
-    let sql = format!(
-        "SELECT {RECEIPT_COLS} FROM receipts WHERE idem_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
-    );
-    let rows = app
-        .db
-        .query(&sql, &[SqlVal::Text(idem_key.to_string())])
-        .ok()?;
-    rows.first().and_then(|r| row_to_json(r))
-}
-
-pub fn by_op_scoped(app: &App, feature: &str, op_id: &str) -> Option<Value> {
-    let sql = format!(
-        "SELECT {RECEIPT_COLS} FROM receipts WHERE feature = ? AND op_id = ? ORDER BY created_at DESC LIMIT 1"
-    );
-    let rows = app
-        .db
-        .query(
-            &sql,
-            &[
-                SqlVal::Text(feature.to_string()),
-                SqlVal::Text(op_id.to_string()),
-            ],
-        )
-        .ok()?;
-    rows.first().and_then(|r| row_to_json(r))
-}
-
-fn query_receipts(app: &App, sql: &str, params: &[SqlVal]) -> Vec<Value> {
-    app.db
-        .query(sql, params)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|r| row_to_json(r))
-        .collect()
-}
-
-pub fn list_filtered(
-    app: &App,
-    status: Option<&str>,
-    limit: usize,
-    include_dismissed: bool,
-) -> Vec<Value> {
-    let limit = limit.clamp(1, 500) as i64;
-    match status {
-        Some("failed") if !include_dismissed => query_receipts(
-            app,
-            &format!(
-                "SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"
-            ),
-            &[SqlVal::Int(limit)],
-        ),
-        Some("failed") => {
-            // 活跃失败永远排前面、单独给足额度，绝不因已忽略历史增多而把活跃记录挤出 LIMIT。
-            let mut rows = query_receipts(
-                app,
-                &format!(
-                    "SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"
-                ),
-                &[SqlVal::Int(limit)],
-            );
-            rows.extend(query_receipts(app,
-                &format!("SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_dismissed_failed WHERE status = 'failed' AND dismissed_at > 0 ORDER BY dismissed_at DESC LIMIT 30"),
-                &[]));
-            rows
-        }
-        Some("pending" | "unresolved") => query_receipts(
-            app,
-            &format!(
-                "SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0 ORDER BY created_at ASC LIMIT ?"
-            ),
-            &[SqlVal::Int(limit)],
-        ),
-        Some("unverified") if !include_dismissed => query_receipts(
-            app,
-            &format!(
-                "SELECT {RECEIPT_COLS} FROM receipts WHERE status = 'unverified' AND dismissed_at = 0 ORDER BY created_at DESC LIMIT ?"
-            ),
-            &[SqlVal::Int(limit)],
-        ),
-        Some(status) if !status.is_empty() && status != "all" => query_receipts(
-            app,
-            &format!(
-                "SELECT {RECEIPT_COLS} FROM receipts WHERE status = ? ORDER BY created_at DESC LIMIT ?"
-            ),
-            &[SqlVal::Text(status.to_string()), SqlVal::Int(limit)],
-        ),
-        _ => query_receipts(
-            app,
-            &format!("SELECT {RECEIPT_COLS} FROM receipts ORDER BY created_at DESC LIMIT ?"),
-            &[SqlVal::Int(limit)],
-        ),
-    }
-}
-
-pub fn failed_counts(app: &App) -> (usize, usize) {
-    let active = app.db.query(
-        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_active_failed WHERE status = 'failed' AND dismissed_at = 0",
-        &[],
-    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0);
-    let dismissed = app.db.query(
-        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_dismissed_failed WHERE status = 'failed' AND dismissed_at > 0",
-        &[],
-    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0);
-    (active.max(0) as usize, dismissed.max(0) as usize)
-}
-
-pub fn unresolved_count(app: &App) -> usize {
-    app.db.query(
-        "SELECT COUNT(*) FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0",
-        &[],
-    ).ok().and_then(|r| r.first().and_then(|r0| r0.first()).map(SqlVal::as_i64)).unwrap_or(0).max(0) as usize
-}
-
-pub fn dismiss_receipt(app: &App, receipt_id: &str) -> Result<Value, String> {
-    let Some(receipt) = by_id(app, receipt_id) else {
-        return Err(format!("receipt {receipt_id} not found"));
-    };
-    let status = receipt.get("status").and_then(Value::as_str).unwrap_or("");
-    if !matches!(status, "failed" | "unknown" | "pending" | "unverified") {
-        return Err(format!("receipt {receipt_id} is already {status}"));
-    }
-    let now_ms_value = now_ms() as i64;
-    let now = now_secs();
-    app.db.execute(
-        "UPDATE receipts SET dismissed_at=?, next_reconcile=0, retry_payload='', updated_at=? WHERE receipt_id=? AND status IN ('failed', 'unknown', 'pending', 'unverified')",
-        &[SqlVal::Int(now_ms_value), SqlVal::Int(now), SqlVal::Text(receipt_id.to_string())],
-    ).map_err(|e| e.to_string())?;
-    let _ = app.db.execute(
-        "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
-        &[
-            SqlVal::Int(now),
-            SqlVal::Text("console".into()),
-            SqlVal::Text("receipt.dismissed".into()),
-            SqlVal::Text(format!("receipt_id={receipt_id} status={status}")),
-        ],
-    );
-    Ok(by_id(app, receipt_id).unwrap_or(receipt))
-}
-
-pub fn dismiss_all_failed(app: &App) -> Result<usize, String> {
-    dismiss_all_scope(app, "failed")
-}
-
-pub fn dismiss_all_scope(app: &App, scope: &str) -> Result<usize, String> {
-    let predicate = match scope {
-        "failed" => "status = 'failed' AND dismissed_at = 0",
-        "pending" | "unresolved" => "status IN ('pending', 'unknown') AND dismissed_at = 0",
-        _ => "status IN ('failed', 'pending', 'unknown', 'unverified') AND dismissed_at = 0",
-    };
-    let now_ms_value = now_ms() as i64;
-    let now = now_secs();
-    let changes = app.db.execute(
-        &format!("UPDATE receipts SET dismissed_at=?, next_reconcile=0, retry_payload='', updated_at=? WHERE {predicate}"),
-        &[SqlVal::Int(now_ms_value), SqlVal::Int(now)],
-    ).map_err(|e| e.to_string())?;
-    if changes > 0 {
-        let _ = app.db.execute(
-            "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
-            &[
-                SqlVal::Int(now),
-                SqlVal::Text("console".into()),
-                SqlVal::Text("receipt.dismissed_all".into()),
-                SqlVal::Text(format!("scope={scope} count={changes}")),
-            ],
-        );
-    }
-    Ok(changes as usize)
-}
-
-pub fn unresolved(app: &App, limit: usize) -> Vec<Value> {
-    let limit = limit.clamp(1, 500) as i64;
-    query_receipts(
-        app,
-        &format!(
-            "SELECT {RECEIPT_COLS} FROM receipts INDEXED BY idx_receipts_active_pending WHERE status IN ('pending', 'unknown') AND dismissed_at = 0 ORDER BY created_at ASC LIMIT ?"
-        ),
-        &[SqlVal::Int(limit)],
-    )
-}
-
+#[derive(Debug, Clone)]
 pub struct Target {
-    /// 线网会话 ID：QQ/默认 Satori 私聊为 private:<uin>，微信私聊为裸 talker（wxid_/gh_），群为群号或 @chatroom ID。
     pub channel: String,
     pub group_id: Option<String>,
     pub user_id: Option<String>,
     pub cross: bool,
+    pub platform: String,
+    pub login_id: String,
+    pub kind: ConversationKind,
+    pub peer: String,
 }
 
-pub fn is_wechat_platform(platform: &str, adapter: &str) -> bool {
-    let p = platform.trim().to_ascii_lowercase();
-    let a = adapter.trim().to_ascii_lowercase();
-    p == "wechat"
-        || p == "wx"
-        || a == "satori-wx"
-        || a.contains("wechat")
-        || (a.contains("wx") && !a.contains("qq"))
-}
-
-pub fn strip_private_prefix(id: &str) -> &str {
-    let mut s = id.trim();
-    while let Some(rest) = s.strip_prefix("private:") {
-        s = rest.trim();
-    }
-    s
-}
-
-fn strip_group_prefix(id: &str) -> &str {
-    let mut s = id.trim();
-    while let Some(rest) = s.strip_prefix("group:") {
-        s = rest.trim();
-    }
-    s
-}
-
-fn looks_like_wechat_id(id: &str) -> bool {
-    let bare = strip_private_prefix(id);
-    bare.starts_with("wxid_") || bare.starts_with("gh_") || bare.ends_with("@chatroom")
-}
-
-/// 统一的会话身份键：kind 明确（group/private）+ 去前缀 peer，用于 cross 与 allowed_targets 比对。
-pub fn conversation_identity(kind_group: bool, platform: &str, peer: &str) -> String {
-    let plat_s = platform.trim().to_ascii_lowercase();
-    let plat = if plat_s.is_empty() {
-        "default"
-    } else {
-        plat_s.as_str()
-    };
-    if kind_group {
-        format!("{plat}:group:{}", strip_group_prefix(peer))
-    } else {
-        format!("{plat}:private:{}", strip_private_prefix(peer))
+impl Target {
+    pub fn is_group(&self) -> bool {
+        self.kind == ConversationKind::Group
     }
 }
 
-/// 解析 allowed_targets 中的条目为规范身份键（兼容 group:/user:/private:/平台:类型: 与裸 ID）。
-pub fn allowed_identity(raw: &str, default_platform: &str, default_group: bool) -> Option<String> {
-    let s = raw.trim();
-    if s.is_empty() {
-        return None;
-    }
-    let parts: Vec<&str> = s.splitn(3, ':').collect();
-    if let [p, k, ch] = parts.as_slice() {
-        if matches!(
-            k.to_ascii_lowercase().as_str(),
-            "group" | "user" | "private"
-        ) {
-            let kg = k.eq_ignore_ascii_case("group");
-            let peer = if kg {
-                strip_group_prefix(ch)
-            } else {
-                strip_private_prefix(ch)
-            };
-            return Some(conversation_identity(kg, p, peer));
-        }
-    }
-    if let [p, ch] = parts.as_slice() {
-        if !matches!(*p, "group" | "user" | "private") {
-            let is_chatroom = ch.ends_with("@chatroom");
-            let is_priv = !is_chatroom
-                && (ch.starts_with("private:")
-                    || default_group == false && !p.chars().all(|c| c.is_ascii_digit()));
-            return Some(conversation_identity(
-                !is_priv,
-                p,
-                if is_priv {
-                    strip_private_prefix(ch)
-                } else {
-                    ch
-                },
-            ));
-        }
-    }
-    if let Some(r) = s.strip_prefix("group:") {
-        return Some(conversation_identity(true, default_platform, r));
-    }
-    if let Some(r) = s.strip_prefix("user:") {
-        return Some(conversation_identity(false, default_platform, r));
-    }
-    if s.starts_with("private:") {
-        return Some(conversation_identity(
-            false,
-            default_platform,
-            strip_private_prefix(s),
-        ));
-    }
-    if s.ends_with("@chatroom") {
-        return Some(conversation_identity(true, default_platform, s));
-    }
-    if looks_like_wechat_id(s) {
-        return Some(conversation_identity(false, default_platform, s));
-    }
-    Some(conversation_identity(default_group, default_platform, s))
-}
-
-fn target_allowed(
-    grant: &Grant,
-    target_kind_group: bool,
-    bare_peer: &str,
-    wire_channel: &str,
-    platform: &str,
-) -> bool {
-    let want = conversation_identity(target_kind_group, platform, bare_peer);
-    let peer_alt = if target_kind_group {
-        format!("group:{bare_peer}")
-    } else {
-        format!("user:{bare_peer}")
-    };
-    grant.allowed_targets.iter().any(|t| {
-        t == wire_channel
-            || t == bare_peer
-            || t == &peer_alt
-            || allowed_identity(t, &grant.platform, target_kind_group).as_deref()
-                == Some(want.as_str())
-            || allowed_identity(t, platform, target_kind_group).as_deref() == Some(want.as_str())
-    })
-}
+/// 解析目标并绑定显式发送账号：不跨账号隐式兜底；跨平台目标必须显式指定且唯一在线。
 
 pub fn resolve_target(
+    app: &Arc<App>,
     worker: &Arc<Worker>,
     grant: &Grant,
     params: &Value,
 ) -> Result<Target, ProtoError> {
-    // 支持显式 target 字段（字符串或 {platform, kind/type, channel_id/group_id/user_id} 对象）展开
-    let mut flat = params.clone();
-    if let Some(tv) = params.get("target").filter(|v| !v.is_null()) {
-        if let Some(map) = flat.as_object_mut() {
-            if let Some(ts) = tv.as_str() {
-                map.entry("channel_id".to_string())
-                    .or_insert_with(|| json!(ts));
-            } else if let Some(tobj) = tv.as_object() {
-                for (k, v) in tobj {
-                    if v.is_null() {
-                        continue;
-                    }
-                    let key = match k.as_str() {
-                        "kind" => "target_type",
-                        other => other,
-                    };
-                    map.entry(key.to_string()).or_insert_with(|| v.clone());
-                }
-                if let Some(k) = tobj.get("kind").and_then(Value::as_str) {
-                    if !map.contains_key("target_type") {
-                        map.insert("target_type".into(), json!(k));
-                    }
-                }
-            }
-        }
-    }
-    let params = &flat;
-    let req_channel = params
-        .get("channel_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let req_group = params
-        .get("group_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let req_user = params
-        .get("user_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let req_type = params
-        .get("target_type")
-        .or_else(|| params.get("type"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.trim().to_ascii_lowercase());
-    if req_group.is_some() && req_user.is_some() {
-        return Err(ProtoError::new(
-            "bad_params",
-            "group_id and user_id cannot be combined",
-        ));
-    }
-    if let Some(kind) = req_type.as_deref() {
-        match kind {
-            "group" | "private" | "user" => {}
-            other => {
-                return Err(ProtoError::new(
-                    "bad_params",
-                    format!("unknown target_type {other}"),
-                ));
-            }
-        }
-        if kind == "group" && req_user.is_some() {
-            return Err(ProtoError::new(
-                "bad_params",
-                "target_type=group conflicts with user_id",
-            ));
-        }
-        if kind != "group" && req_group.is_some() {
-            return Err(ProtoError::new(
-                "bad_params",
-                "target_type=private conflicts with group_id",
-            ));
-        }
-        if kind == "group"
-            && req_channel
-                .as_deref()
-                .is_some_and(|c| c.starts_with("private:"))
-        {
-            return Err(ProtoError::new(
-                "bad_params",
-                "target_type=group conflicts with private: channel_id",
-            ));
-        }
-    }
-
-    // 决定目标类型与裸 peer
-    let is_group: bool = if req_group.is_some() {
-        true
-    } else if req_user.is_some() {
-        false
-    } else if let Some(k) = req_type.as_deref() {
-        k == "group"
-    } else if let Some(ch) = req_channel.as_deref() {
-        if ch.starts_with("private:") {
-            false
-        } else if ch.ends_with("@chatroom") {
-            true
-        } else if ch == grant.channel_id || grant.group_id.as_deref() == Some(ch) {
-            // 与当前会话一致时沿用当前会话类型（private: 前缀已在上面处理）
-            grant.group_id.as_deref().is_some_and(|g| !g.is_empty())
+    let catalog = app.platform_catalog();
+    let ctx = acumen_auth::ResolveContext {
+        manifest_permissions: &worker.manifest.permissions,
+        grant,
+        catalog: &catalog,
+    };
+    let resolved = acumen_auth::resolve_target(&ctx, params)?;
+    let mut login_id = resolved.login_id.clone();
+    // 目标平台/账号与授权账号不同（显式跨平台或 allowed_targets）：只按目标平台/账号解析唯一在线连接。
+    let same_as_grant = resolved.platform == grant.platform && login_id == grant.login_id;
+    if !same_as_grant {
+        if !login_id.is_empty() {
+            let conn = app
+                .satori
+                .resolve_connection(&resolved.platform, "", &login_id)
+                .map_err(|(code, msg)| ProtoError::new(code, msg))?;
+            login_id = conn.login_id;
         } else {
-            // 其余未显式标注 group_id/user_id 的 channel_id 默认按群会话处理（兼容旧 send_to）
-            true
-        }
-    } else {
-        grant.group_id.as_deref().is_some_and(|g| !g.is_empty())
-    };
-
-    let bare_peer = if is_group {
-        let raw = req_group
-            .clone()
-            .or_else(|| req_channel.clone())
-            .unwrap_or_else(|| grant.group_id.clone().unwrap_or_default());
-        strip_group_prefix(&raw).to_string()
-    } else {
-        let raw = req_user
-            .clone()
-            .or_else(|| req_channel.clone().filter(|c| !c.ends_with("@chatroom")))
-            .or_else(|| {
-                if grant.channel_id.starts_with("private:") {
-                    Some(grant.channel_id.clone())
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_default();
-        strip_private_prefix(&raw).to_string()
-    };
-    if bare_peer.trim().is_empty() {
-        return Err(ProtoError::new("bad_params", "target channel is empty"));
-    }
-
-    let wechat = is_wechat_platform(&grant.platform, &grant.adapter);
-    if looks_like_wechat_id(&bare_peer) && !wechat {
-        return Err(ProtoError::new(
-            "platform_mismatch",
-            format!(
-                "会话 ID {bare_peer} 属于微信平台，不能用平台 {} 的连接发送；请指定 wechat:private:... 或微信 login_id",
-                grant.platform
-            ),
-        ));
-    }
-    if !wechat && !is_group && bare_peer.is_empty() {
-        return Err(ProtoError::new("bad_params", "私聊缺少接收方 ID"));
-    }
-
-    // 线网 channel_id：QQ/默认私聊带 private: 前缀，微信裸 talker，群裸群号
-    let channel = if is_group {
-        strip_group_prefix(&bare_peer).to_string()
-    } else if wechat {
-        strip_private_prefix(&bare_peer).to_string()
-    } else {
-        format!("private:{}", strip_private_prefix(&bare_peer))
-    };
-    let group_id = if is_group {
-        Some(bare_peer.clone())
-    } else {
-        None
-    };
-    let user_id = if !is_group {
-        Some(bare_peer.clone())
-    } else {
-        None
-    };
-
-    // cross 判定：同一登录下按规范身份比较，避免 private:123 与 123 被误判为跨频道
-    let grant_peer_group = grant
-        .group_id
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(strip_group_prefix);
-    let grant_is_group = grant_peer_group.is_some()
-        || (grant.channel_id.ends_with("@chatroom") && grant.topic != "init");
-    let grant_peer = grant_peer_group.or_else(|| {
-        if !grant.channel_id.is_empty() && grant.topic != "init" {
-            Some(strip_private_prefix(&grant.channel_id))
-        } else {
-            None
-        }
-    });
-    let cross = match grant_peer {
-        Some(gp) => {
-            !(grant_is_group == is_group && gp == bare_peer.as_str()
-                || (channel == grant.channel_id && is_group == grant_is_group))
-        }
-        None => channel != grant.channel_id,
-    };
-    if cross {
-        let allowed = target_allowed(grant, is_group, &bare_peer, &channel, &grant.platform)
-            || worker.manifest.requires_permission("broadcast");
-        if !allowed {
-            return Err(ProtoError::new(
-                "cross_channel_denied",
-                "target channel is outside this invocation grant",
-            ));
+            let conn = app
+                .satori
+                .resolve_connection(&resolved.platform, "", "")
+                .map_err(|(code, msg)| ProtoError::new(code, msg))?;
+            login_id = conn.login_id;
         }
     }
     Ok(Target {
-        channel,
-        group_id,
-        user_id,
-        cross,
+        channel: resolved.channel,
+        group_id: resolved.group_id,
+        user_id: resolved.user_id,
+        cross: resolved.cross,
+        platform: resolved.platform,
+        login_id,
+        kind: resolved.kind,
+        peer: resolved.peer,
     })
 }
 
@@ -607,9 +69,9 @@ pub fn check_broadcast_scope(app: &App, grant: &Grant, target: &Target) -> Resul
             if !app
                 .config
                 .read()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .global_filter
-                .allows_target(&grant.platform, group)
+                .allows_target(&target.platform, group)
             {
                 return Err(ProtoError::new(
                     "scope_denied",
@@ -622,18 +84,68 @@ pub fn check_broadcast_scope(app: &App, grant: &Grant, target: &Target) -> Resul
     Ok(())
 }
 
+fn bind_grant_to_target(app: &App, grant: &Grant, target: &Target) -> Grant {
+    let mut bound = grant.clone();
+    if !target.login_id.is_empty() {
+        bound.login_id = target.login_id.clone();
+    }
+    if !target.platform.is_empty() {
+        bound.platform = target.platform.clone();
+    }
+    if let Some(conn) = app.satori.lookup_connection(&bound.login_id) {
+        bound.adapter = conn.adapter;
+        bound.self_id = conn.self_id;
+        bound.session_id = conn.session_id;
+        bound.session_epoch = conn.session_epoch;
+    }
+    bound
+}
+
+pub(crate) fn register_echo(
+    app: &Arc<App>,
+    receipt_id: &str,
+    grant: &Grant,
+    target: &Target,
+    ids: &[String],
+    text: &str,
+    media_kind: &str,
+) {
+    let rec = acumen_outbox::EchoRecord {
+        receipt_id: receipt_id.to_string(),
+        login_id: grant.login_id.clone(),
+        channel_id: target.channel.clone(),
+        group_id: target.group_id.clone().unwrap_or_default(),
+        message_ids: ids.to_vec(),
+        text: text.to_string(),
+        media_kind: media_kind.to_string(),
+        ts_ms: now_ms() as i64,
+        status: "sent".into(),
+    };
+    let echo = app.echo.clone();
+    tokio::spawn(async move {
+        echo.record(rec).await;
+    });
+}
+
 pub fn idem_key(worker: &Arc<Worker>, grant: &Grant, target: &Target, op_id: &str) -> String {
     if op_id.is_empty() {
         String::new()
     } else {
         format!(
             "{}|{}|{}|{}",
-            worker.package_id, grant.login_id, target.channel, op_id
+            worker.package_id,
+            if target.login_id.is_empty() {
+                &grant.login_id
+            } else {
+                &target.login_id
+            },
+            target.channel,
+            op_id
         )
     }
 }
 
-const IN_FLIGHT_RECONCILE_GRACE_MS: i64 = 300_000;
+pub(crate) const IN_FLIGHT_RECONCILE_GRACE_MS: i64 = 300_000;
 
 pub fn begin_receipt(
     app: &App,
@@ -647,61 +159,50 @@ pub fn begin_receipt(
     media_kind: &str,
     media_size: i64,
 ) -> Result<(String, Option<Value>), ProtoError> {
-    let mut retry_id: Option<String> = None;
-    if !idem.is_empty() {
-        if let Some(existing) = by_idem(app, idem) {
+    let req = BeginReceipt {
+        receipt_id: acumen_outbox::new_receipt_id(),
+        op_id: op_id.to_string(),
+        idem_key: idem.to_string(),
+        plugin_id: worker.package_id.clone(),
+        feature: worker.feature.clone(),
+        generation: worker.generation,
+        channel_id: target.channel.clone(),
+        group_id: target.group_id.clone().unwrap_or_default(),
+        login_id: if target.login_id.is_empty() {
+            grant.login_id.clone()
+        } else {
+            target.login_id.clone()
+        },
+        platform: target.platform.clone(),
+        self_id: grant.self_id.clone(),
+        actor_json: serde_json::to_string(&grant.actor).unwrap_or_default(),
+        call_chain_json: serde_json::to_string(&grant.actor.call_chain).unwrap_or_default(),
+        text: text.to_string(),
+        reply_to: reply_to.unwrap_or("").to_string(),
+        media_kind: media_kind.to_string(),
+        media_size,
+        session_id: grant.session_id.clone(),
+        session_epoch: grant.session_epoch,
+        track_since_ms: now_ms() as i64,
+    };
+    match app
+        .outbox
+        .begin_receipt(&req)
+        .map_err(|e| ProtoError::new("db", e))?
+    {
+        BeginOutcome::New(id) => Ok((id, None)),
+        BeginOutcome::Existing(existing) => {
             let id = existing
                 .get("receipt_id")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            // 只有明确失败的同幂等键允许重发；已送达或仍待核实的记录一律复用原回执，绝不重复发消息。
-            if existing.get("status").and_then(Value::as_str) == Some("failed") && !id.is_empty() {
-                retry_id = Some(id);
-            } else {
-                return Ok((id, Some(existing)));
-            }
+            Ok((id, Some(existing)))
         }
     }
-    let retrying = retry_id.is_some();
-    let receipt_id = retry_id.unwrap_or_else(|| format!("rc-{}", random_hex(10)));
-    let now = now_secs();
-    let now_ms_value = now_ms() as i64;
-    // 发送任务进行中时绝不提前对账；只有显式转 unknown 或宿主崩溃超过宽限期后才进入核对。
-    let next_ms = now_ms_value + IN_FLIGHT_RECONCILE_GRACE_MS;
-    let actor_json = serde_json::to_string(&grant.actor).unwrap_or_default();
-    let chain_json = serde_json::to_string(&grant.actor.call_chain).unwrap_or_default();
-    if retrying {
-        app.db.execute(
-            "UPDATE receipts SET status=?, generation=?, channel_id=?, group_id=?, login_id=?, platform=?, self_id=?, actor=?, call_chain=?, message_ids=?, detail=?, text=?, reply_to=?, sent_after_ms=?, reconcile_attempts=?, next_reconcile=?, resolved_at=?, dismissed_at=?, media_kind=?, media_size=?, track_since_ms=?, retry_payload='', retry_attempts=0, created_at=?, updated_at=? WHERE receipt_id=?",
-            &[
-                SqlVal::Text("pending".into()), SqlVal::Int(worker.generation as i64), SqlVal::Text(target.channel.clone()), SqlVal::Text(target.group_id.clone().unwrap_or_default()), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(grant.platform.clone()), SqlVal::Text(grant.self_id.clone()), SqlVal::Text(actor_json), SqlVal::Text(chain_json), SqlVal::Text("[]".into()), SqlVal::Text(String::new()), SqlVal::Text(text.to_string()),
-                SqlVal::Text(reply_to.unwrap_or("").to_string()), SqlVal::Int(now_ms_value as i64), SqlVal::Int(0), SqlVal::Int(next_ms), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Text(media_kind.to_string()), SqlVal::Int(media_size), SqlVal::Int(now_ms_value as i64), SqlVal::Int(now), SqlVal::Int(now), SqlVal::Text(receipt_id.clone())
-            ],
-        ).map_err(|e| ProtoError::new("db", e))?;
-        return Ok((receipt_id, None));
-    }
-    let changes = app.db.execute(
-        "INSERT OR IGNORE INTO receipts(receipt_id, op_id, idem_key, plugin_id, feature, generation, channel_id, group_id, login_id, platform, self_id, actor, call_chain, status, message_ids, detail, text, reply_to, sent_after_ms, reconcile_attempts, next_reconcile, resolved_at, dismissed_at, media_kind, media_size, track_since_ms, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        &[
-            SqlVal::Text(receipt_id.clone()), SqlVal::Text(op_id.to_string()), SqlVal::Text(idem.to_string()), SqlVal::Text(worker.package_id.clone()), SqlVal::Text(worker.feature.clone()), SqlVal::Int(worker.generation as i64), SqlVal::Text(target.channel.clone()), SqlVal::Text(target.group_id.clone().unwrap_or_default()), SqlVal::Text(grant.login_id.clone()), SqlVal::Text(grant.platform.clone()), SqlVal::Text(grant.self_id.clone()), SqlVal::Text(actor_json), SqlVal::Text(chain_json), SqlVal::Text("pending".into()),
-            SqlVal::Text("[]".into()), SqlVal::Text(String::new()), SqlVal::Text(text.to_string()), SqlVal::Text(reply_to.unwrap_or("").to_string()), SqlVal::Int(now_ms_value as i64), SqlVal::Int(0), SqlVal::Int(next_ms), SqlVal::Int(0), SqlVal::Int(0), SqlVal::Text(media_kind.to_string()), SqlVal::Int(media_size), SqlVal::Int(now_ms_value as i64), SqlVal::Int(now), SqlVal::Int(now)
-        ],
-    ).map_err(|e| ProtoError::new("db", e))?;
-    if changes == 0 && !idem.is_empty() {
-        if let Some(existing) = by_idem(app, idem) {
-            let id = existing
-                .get("receipt_id")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            return Ok((id, Some(existing)));
-        }
-    }
-    Ok((receipt_id, None))
 }
 
-fn mark(
+pub(crate) fn mark(
     app: &App,
     receipt_id: &str,
     status: &str,
@@ -710,26 +211,77 @@ fn mark(
     resolved: bool,
     next_reconcile: i64,
 ) -> Result<Option<Value>, ProtoError> {
-    let now = now_secs();
-    let now_ms_value = now_ms() as i64;
-    let ids_json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
-    if resolved {
-        app.db.execute(
-            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, resolved_at=?, next_reconcile=0, retry_payload='', reconcile_attempts=CASE WHEN ?='unknown' THEN 0 ELSE reconcile_attempts END WHERE receipt_id=?",
-            &[SqlVal::Text(status.into()), SqlVal::Text(ids_json), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Int(now_ms_value), SqlVal::Text(status.into()), SqlVal::Text(receipt_id.to_string())],
-        ).map_err(|e| ProtoError::new("db", e))?;
-    } else {
-        app.db.execute(
-            "UPDATE receipts SET status=?, message_ids=?, detail=?, updated_at=?, next_reconcile=?, retry_payload='', reconcile_attempts=CASE WHEN ?='unknown' THEN 0 ELSE reconcile_attempts END WHERE receipt_id=?",
-            &[SqlVal::Text(status.into()), SqlVal::Text(ids_json), SqlVal::Text(detail.to_string()), SqlVal::Int(now), SqlVal::Int(next_reconcile), SqlVal::Text(status.into()), SqlVal::Text(receipt_id.to_string())],
-        ).map_err(|e| ProtoError::new("db", e))?;
+    let parsed = SendStatus::parse(status).unwrap_or(SendStatus::Unknown);
+    let action = match parsed {
+        SendStatus::Confirmed => ReceiptAuditAction::Confirmed,
+        SendStatus::Failed => ReceiptAuditAction::Failed,
+        SendStatus::Partial => ReceiptAuditAction::Partial,
+        SendStatus::Unknown => ReceiptAuditAction::Unknown,
+        SendStatus::Unverified => ReceiptAuditAction::ReconcileAttempt,
+        SendStatus::Pending => ReceiptAuditAction::Dispatched,
+    };
+    let out = app
+        .outbox
+        .mark_status(
+            receipt_id,
+            parsed,
+            ids,
+            detail,
+            action,
+            resolved,
+            next_reconcile,
+            "host",
+        )
+        .map_err(|e| ProtoError::new("db", e))?;
+    // 兼容旧控制台审计查询：新 receipt_audit 是全量审计源，同时镜像关键状态到 audit 表。
+    if parsed == SendStatus::Failed {
+        let _ = app.db.execute(
+            "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+            &[
+                SqlVal::Int(crate::util::now_secs()),
+                SqlVal::Text("host".into()),
+                SqlVal::Text("receipt.failed".into()),
+                SqlVal::Text(format!("receipt_id={receipt_id} detail={detail}")),
+            ],
+        );
     }
-    Ok(by_id(app, receipt_id))
+    Ok(out)
 }
 
-fn reconcile_locks() -> &'static StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>> {
-    static L: OnceLock<StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>> = OnceLock::new();
-    L.get_or_init(|| StdMutex::new(HashMap::new()))
+pub fn mark_confirmed_by_reconcile(
+    app: &App,
+    receipt_id: &str,
+    ids: &[String],
+    detail: &str,
+) -> Result<Option<Value>, ProtoError> {
+    let out = app
+        .outbox
+        .mark_status(
+            receipt_id,
+            SendStatus::Confirmed,
+            ids,
+            detail,
+            ReceiptAuditAction::ConfirmedByReconcile,
+            true,
+            0,
+            "reconcile",
+        )
+        .map_err(|e| ProtoError::new("db", e))?;
+    let _ = app.db.execute(
+        "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+        &[
+            SqlVal::Int(crate::util::now_secs()),
+            SqlVal::Text("reconcile".into()),
+            SqlVal::Text("receipt.reconciled".into()),
+            SqlVal::Text(format!("receipt_id={receipt_id} detail={detail}")),
+        ],
+    );
+    Ok(out)
+}
+
+pub(crate) fn reconcile_gate() -> &'static crate::gate::KeyedGate {
+    static GATE: OnceLock<crate::gate::KeyedGate> = OnceLock::new();
+    GATE.get_or_init(crate::gate::KeyedGate::start)
 }
 
 pub async fn reconcile(app: &Arc<App>, receipt_id: &str) -> Result<Value, String> {
@@ -751,7 +303,7 @@ pub async fn retry_failed(app: &Arc<App>, receipt_id: &str) -> Result<Value, Str
     reconcile(app, receipt_id).await
 }
 
-struct Patch {
+pub(crate) struct Patch {
     receipt_id: String,
     status: String,
     ids_json: String,
@@ -762,7 +314,7 @@ struct Patch {
     dismissed_at: i64,
 }
 
-fn apply_patch_to_json(v: &mut Value, p: &Patch) {
+pub(crate) fn apply_patch_to_json(v: &mut Value, p: &Patch) {
     v["status"] = json!(p.status);
     v["message_ids"] = serde_json::from_str::<Value>(&p.ids_json).unwrap_or_else(|_| json!([]));
     v["detail"] = json!(p.detail);
@@ -784,31 +336,12 @@ pub async fn reconcile_many(
         return Ok(Vec::new());
     }
 
-    // 每条回执单飞锁（按 ID 排序获取避免死锁），防止后台 tick、发送内联核对与手动点击并发打爆平台接口。
-    let mut lock_arcs = Vec::with_capacity(sorted_ids.len());
-    {
-        let mut map = reconcile_locks().lock().unwrap_or_else(|e| e.into_inner());
-        map.retain(|_, w| w.strong_count() > 0);
-        for id in &sorted_ids {
-            let arc = map.get(id).and_then(Weak::upgrade).unwrap_or_else(|| {
-                let a = Arc::new(tokio::sync::Mutex::new(()));
-                map.insert(id.clone(), Arc::downgrade(&a));
-                a
-            });
-            lock_arcs.push(arc);
-        }
-    }
-    let mut guards = Vec::with_capacity(lock_arcs.len());
-    for l in &lock_arcs {
-        guards.push(l.lock().await);
-    }
-
-    let result = reconcile_many_locked(app, &sorted_ids, manual).await;
-    drop(guards);
-    result
+    // 每条回执单飞票据由 actor 排队发放（按 ID 排序避免死锁），不持有锁守卫跨 await。
+    let _ticket = reconcile_gate().acquire_many(&sorted_ids).await;
+    reconcile_many_locked(app, &sorted_ids, manual).await
 }
 
-async fn reconcile_many_locked(
+pub(crate) async fn reconcile_many_locked(
     app: &Arc<App>,
     sorted_ids: &[String],
     manual: bool,
@@ -1204,44 +737,32 @@ async fn reconcile_many_locked(
     }
 
     if !patches.is_empty() || !audits.is_empty() {
-        app.db.exec("BEGIN IMMEDIATE").map_err(|e| e.to_string())?;
-        let write_res = (|| -> Result<(), String> {
-            if !patches.is_empty() {
-                let rows: Vec<Vec<SqlVal>> = patches
-                    .iter()
-                    .map(|p| {
-                        vec![
-                            SqlVal::Text(p.status.clone()),
-                            SqlVal::Text(p.ids_json.clone()),
-                            SqlVal::Text(p.detail.clone()),
-                            SqlVal::Int(p.attempts),
-                            SqlVal::Int(p.next_reconcile),
-                            SqlVal::Int(p.resolved_at),
-                            SqlVal::Int(p.dismissed_at),
-                            SqlVal::Int(now),
-                            SqlVal::Text(p.receipt_id.clone()),
-                        ]
-                    })
-                    .collect();
-                app.db.execute_batch(
-                    "UPDATE receipts SET status=?, message_ids=?, detail=?, reconcile_attempts=?, next_reconcile=?, resolved_at=?, dismissed_at=?, updated_at=? WHERE receipt_id=?",
-                    &rows,
-                )?;
-            }
-            if !audits.is_empty() {
-                app.db.execute_batch(
-                    "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
-                    &audits,
-                )?;
-            }
-            Ok(())
-        })();
-        if let Err(e) = write_res {
-            let _ = app.db.exec("ROLLBACK");
-            return Err(e);
-        }
-        app.db.exec("COMMIT").map_err(|e| e.to_string())?;
+        let rows: Vec<(String, String, String, i64, i64, i64, i64)> = patches
+            .iter()
+            .map(|p| {
+                (
+                    p.receipt_id.clone(),
+                    p.status.clone(),
+                    p.ids_json.clone(),
+                    p.attempts,
+                    p.next_reconcile,
+                    p.resolved_at,
+                    p.dismissed_at,
+                )
+            })
+            .collect();
+        app.outbox
+            .apply_reconcile_patches(&rows, &audits)
+            .map_err(|e| e.to_string())?;
+        // 补丁里的 detail 由 outbox 外单独更新，保持与旧行为一致。
         for p in &patches {
+            let _ = app.db.execute(
+                "UPDATE receipts SET detail=? WHERE receipt_id=?",
+                &[
+                    SqlVal::Text(p.detail.clone()),
+                    SqlVal::Text(p.receipt_id.clone()),
+                ],
+            );
             if let Some(v) = all_by_id.get_mut(&p.receipt_id) {
                 apply_patch_to_json(v, p);
             }
@@ -1260,7 +781,7 @@ async fn reconcile_many_locked(
     Ok(out)
 }
 
-async fn fetch_channel_window(
+pub(crate) async fn fetch_channel_window(
     app: &Arc<App>,
     login_id: &str,
     channel_id: &str,
@@ -1273,12 +794,7 @@ async fn fetch_channel_window(
             Some("reconcile failed: empty channel_id".into()),
         );
     }
-    let online = app
-        .satori
-        .connections
-        .read()
-        .unwrap()
-        .contains_key(login_id);
+    let online = app.satori.lookup_connection(login_id).is_some();
     if !online {
         return (Vec::new(), false, None);
     }
@@ -1352,7 +868,7 @@ async fn fetch_channel_window(
     (items, true, None)
 }
 
-fn id_string(value: &Value) -> String {
+pub(crate) fn id_string(value: &Value) -> String {
     match value {
         Value::String(s) => s.clone(),
         Value::Number(n) => n.to_string(),
@@ -1361,7 +877,8 @@ fn id_string(value: &Value) -> String {
 }
 
 /// 单遍 XML 实体解码（&amp; 不会二次解码成标签，&quot; 正确还原为双引号）。
-fn xml_unescape(input: &str) -> String {
+
+pub(crate) fn xml_unescape(input: &str) -> String {
     if !input.contains('&') {
         return input.to_string();
     }
@@ -1401,7 +918,7 @@ fn xml_unescape(input: &str) -> String {
     out
 }
 
-fn strip_xml(content: &str) -> String {
+pub(crate) fn strip_xml(content: &str) -> String {
     let bytes = content.as_bytes();
     let mut out = String::with_capacity(content.len());
     let mut last = 0usize;
@@ -1421,7 +938,7 @@ fn strip_xml(content: &str) -> String {
     xml_unescape(&out)
 }
 
-fn value_ts_ms(msg: &Value) -> i64 {
+pub(crate) fn value_ts_ms(msg: &Value) -> i64 {
     for key in ["timestamp", "created_at", "time"] {
         if let Some(v) = msg.get(key) {
             let n = v
@@ -1437,14 +954,14 @@ fn value_ts_ms(msg: &Value) -> i64 {
 }
 
 #[derive(Debug, Clone)]
-struct MediaEl {
+pub(crate) struct MediaEl {
     kind: String,
     file_size: i64,
     name: String,
 }
 
 #[derive(Debug, Clone)]
-struct Candidate {
+pub(crate) struct Candidate {
     id: String,
     ts_ms: i64,
     channel_id: String,
@@ -1455,7 +972,7 @@ struct Candidate {
     media: Vec<MediaEl>,
 }
 
-fn parse_media_elements(content: &str) -> Vec<MediaEl> {
+pub(crate) fn parse_media_elements(content: &str) -> Vec<MediaEl> {
     let bytes = content.as_bytes();
     let mut out = Vec::new();
     let mut i = 0usize;
@@ -1584,7 +1101,7 @@ impl Candidate {
     }
 }
 
-fn msg_channel_id(msg: &Value) -> String {
+pub(crate) fn msg_channel_id(msg: &Value) -> String {
     msg.pointer("/channel/id")
         .map(id_string)
         .filter(|s| !s.is_empty())
@@ -1596,7 +1113,7 @@ fn msg_channel_id(msg: &Value) -> String {
         .unwrap_or_default()
 }
 
-fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
+pub(crate) fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
@@ -1611,11 +1128,11 @@ fn same_wire_channel(a: &str, b: &str, is_group: bool) -> bool {
     }
 }
 
-fn media_kind_compatible(want: &str, actual: &str) -> bool {
+pub(crate) fn media_kind_compatible(want: &str, actual: &str) -> bool {
     want == actual || (want == "video" && actual == "file") || (want == "file" && actual == "video")
 }
 
-fn expected_media_kind(receipt: &Value, text: &str) -> String {
+pub(crate) fn expected_media_kind(receipt: &Value, text: &str) -> String {
     let mk = receipt
         .get("media_kind")
         .and_then(Value::as_str)
@@ -1653,7 +1170,7 @@ fn expected_media_kind(receipt: &Value, text: &str) -> String {
     }
 }
 
-fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bool) -> bool {
+pub(crate) fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bool) -> bool {
     let channel_id = receipt
         .get("channel_id")
         .and_then(Value::as_str)
@@ -1669,7 +1186,8 @@ fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bool) -> bool
         .and_then(Value::as_i64)
         .unwrap_or(0);
     let is_group = !group_id.is_empty()
-        || (channel_id.ends_with("@chatroom") && !channel_id.starts_with("private:"));
+        || channel_id.starts_with("group:")
+        || receipt.get("kind").and_then(Value::as_str) == Some("group");
 
     // 1) 落点严格校验：channel.type 与 channel.id 必须与目标会话一致。
     if let Some(ct) = c.channel_type {
@@ -1748,7 +1266,7 @@ fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bool) -> bool
     false
 }
 
-fn xml_tag_attr(content: &str, want: &str) -> Option<String> {
+pub(crate) fn xml_tag_attr(content: &str, want: &str) -> Option<String> {
     for alias in [want, &want.replace('_', "-")] {
         let needle = format!("{alias}=");
         let mut rest = content;
@@ -1808,7 +1326,7 @@ pub fn extract_message_id_hints(message: &str) -> Vec<String> {
     out
 }
 
-async fn finish_retry_failure(
+pub(crate) async fn finish_retry_failure(
     app: &Arc<App>,
     receipt_id: &str,
     attempts_after: i64,
@@ -1830,6 +1348,13 @@ async fn finish_retry_failure(
             let _ = app.db.execute(
                 "UPDATE receipts SET retry_attempts=?, detail=?, next_reconcile=?, updated_at=? WHERE receipt_id=? AND status='pending' AND dismissed_at=0",
                 &[SqlVal::Int(attempts_after), SqlVal::Text(error.message.clone()), SqlVal::Int(now_ms_value + wait), SqlVal::Int(now_secs()), SqlVal::Text(receipt_id.to_string())],
+            );
+            let _ = app.outbox.audit_action(
+                receipt_id,
+                ReceiptAuditAction::RetryAttempted,
+                &format!("attempt={attempts_after} wait_ms={wait} {}", error.message),
+                "retry",
+                &[],
             );
             return;
         }
@@ -1856,7 +1381,7 @@ async fn finish_retry_failure(
     }
 }
 
-async fn process_retry_batch(
+pub(crate) async fn process_retry_batch(
     app: &Arc<App>,
     rid: String,
     payload_json: String,
@@ -1897,13 +1422,59 @@ async fn process_retry_batch(
         }
     };
     let grant = payload.grant.clone();
+    let target_platform = if payload.target.platform.is_empty() {
+        grant.platform.clone()
+    } else {
+        payload.target.platform.clone()
+    };
+    let target_login = if payload.target.login_id.is_empty() {
+        grant.login_id.clone()
+    } else {
+        payload.target.login_id.clone()
+    };
+    let target_kind = match payload.target.kind.as_str() {
+        "group" => ConversationKind::Group,
+        "private" => ConversationKind::Private,
+        _ => {
+            if payload.target.group_id.is_some() {
+                ConversationKind::Group
+            } else {
+                ConversationKind::Private
+            }
+        }
+    };
+    let target_peer = if !payload.target.peer.is_empty() {
+        payload.target.peer.clone()
+    } else if target_kind == ConversationKind::Group {
+        strip_group_prefix(payload.target.channel.as_str()).to_string()
+    } else {
+        strip_private_prefix(payload.target.channel.as_str()).to_string()
+    };
     let target = Target {
         channel: payload.target.channel.clone(),
         group_id: payload.target.group_id.clone(),
         user_id: payload.target.user_id.clone(),
         cross: payload.target.cross,
+        platform: target_platform,
+        login_id: target_login,
+        kind: target_kind,
+        peer: target_peer,
     };
     let attempts_after = attempts + 1;
+    let stored_idem = current
+        .get("idem_key")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let retry_idem = if !payload.idem_key.is_empty() {
+        payload.idem_key.clone()
+    } else if !stored_idem.is_empty() {
+        stored_idem.to_string()
+    } else {
+        format!(
+            "acumen:{}:{}:{}:{}",
+            payload.feature, grant.login_id, target.channel, rid
+        )
+    };
     let send_result: Result<(Vec<String>, String), crate::satori::SatoriError> =
         match payload.kind.as_str() {
             "file" => {
@@ -1970,6 +1541,7 @@ async fn process_retry_batch(
                                 target.user_id.as_deref(),
                                 &content,
                                 payload.reply_to.as_deref(),
+                                &retry_idem,
                             )
                             .await
                         {
@@ -1989,6 +1561,7 @@ async fn process_retry_batch(
                     target.user_id.as_deref(),
                     &payload.text,
                     payload.reply_to.as_deref(),
+                    &retry_idem,
                 )
                 .await
             {
@@ -2004,6 +1577,7 @@ async fn process_retry_batch(
                     target.user_id.as_deref(),
                     &payload.text,
                     payload.reply_to.as_deref(),
+                    &retry_idem,
                 )
                 .await
             {
@@ -2046,6 +1620,7 @@ async fn process_retry_batch(
                 &ids,
                 payload.reply_to.as_deref(),
             );
+            register_echo(app, &rid, &grant, &target, &ids, &log_text, out_kind);
             dispatch_sent(
                 app,
                 &payload.feature,
@@ -2195,19 +1770,27 @@ pub fn effective_grant(
     Ok(next)
 }
 
-const RETRY_MAX_ATTEMPTS: i64 = 5;
-const RETRY_WINDOW_MS: i64 = 300_000;
+pub(crate) const RETRY_MAX_ATTEMPTS: i64 = 5;
+pub(crate) const RETRY_WINDOW_MS: i64 = 300_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct RetryTarget {
+pub(crate) struct RetryTarget {
     channel: String,
     group_id: Option<String>,
     user_id: Option<String>,
     cross: bool,
+    #[serde(default)]
+    platform: String,
+    #[serde(default)]
+    login_id: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    peer: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct RetryFile {
+pub(crate) struct RetryFile {
     rel: String,
     name: String,
     mime: String,
@@ -2221,7 +1804,7 @@ struct RetryFile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct RetryPayload {
+pub(crate) struct RetryPayload {
     kind: String,
     grant: Grant,
     target: RetryTarget,
@@ -2229,9 +1812,11 @@ struct RetryPayload {
     reply_to: Option<String>,
     feature: String,
     file: Option<RetryFile>,
+    #[serde(default)]
+    idem_key: String,
 }
 
-fn build_file_content(
+pub(crate) fn build_file_content(
     uploaded: &str,
     name: &str,
     as_image: bool,
@@ -2273,7 +1858,7 @@ fn build_file_content(
     }
 }
 
-fn schedule_retry(
+pub(crate) fn schedule_retry(
     app: &Arc<App>,
     receipt_id: &str,
     payload: &RetryPayload,
@@ -2284,14 +1869,12 @@ fn schedule_retry(
     let delay = delay_ms.clamp(500, 60_000) as i64;
     let payload_json =
         serde_json::to_string(payload).map_err(|e| ProtoError::new("internal", e.to_string()))?;
-    app.db.execute(
-        "UPDATE receipts SET status='pending', message_ids='[]', detail=?, next_reconcile=?, retry_payload=?, updated_at=? WHERE receipt_id=?",
-        &[SqlVal::Text(detail.to_string()), SqlVal::Int(now_ms_value + delay), SqlVal::Text(payload_json), SqlVal::Int(now_secs()), SqlVal::Text(receipt_id.to_string())],
-    ).map_err(|e| ProtoError::new("db", e))?;
-    Ok(by_id(app, receipt_id))
+    app.outbox
+        .mark_scheduled_retry(receipt_id, &payload_json, now_ms_value + delay, detail)
+        .map_err(|e| ProtoError::new("db", e))
 }
 
-fn settle_send_error(
+pub(crate) fn settle_send_error(
     app: &Arc<App>,
     params: &Value,
     receipt_id: &str,
@@ -2356,8 +1939,9 @@ pub async fn send_message(
             "text must be 1..=20000 chars",
         ));
     }
-    let target = resolve_target(worker, &grant, &params)?;
+    let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
+    let grant = bind_grant_to_target(app, &grant, &target);
     let reply_to = params
         .get("reply_to")
         .and_then(Value::as_str)
@@ -2392,16 +1976,24 @@ pub async fn send_message(
     }
     let receipt_id = receipt_id_tmp;
     let send_started = now_ms() as i64;
-    app.db
-        .execute(
-            "UPDATE receipts SET sent_after_ms=?, track_since_ms=? WHERE receipt_id=?",
-            &[
-                SqlVal::Int(send_started),
-                SqlVal::Int(send_started),
-                SqlVal::Text(receipt_id.clone()),
-            ],
-        )
+    app.outbox
+        .mark_dispatch_started(&receipt_id, send_started)
         .map_err(|e| ProtoError::new("db", e))?;
+    let send_idem = if idem.is_empty() {
+        format!(
+            "acumen:{}:{}:{}:{}",
+            worker.package_id,
+            if target.login_id.is_empty() {
+                &grant.login_id
+            } else {
+                &target.login_id
+            },
+            target.channel,
+            receipt_id
+        )
+    } else {
+        idem.clone()
+    };
     let retry_payload = RetryPayload {
         kind: if content.is_some() {
             "content".into()
@@ -2414,11 +2006,16 @@ pub async fn send_message(
             group_id: target.group_id.clone(),
             user_id: target.user_id.clone(),
             cross: target.cross,
+            platform: target.platform.clone(),
+            login_id: target.login_id.clone(),
+            kind: target.kind.as_str().to_string(),
+            peer: target.peer.clone(),
         },
         text: text.clone(),
         reply_to: reply_to.clone(),
         feature: worker.feature.clone(),
         file: None,
+        idem_key: send_idem.clone(),
     };
     let send_result = if content.is_some() {
         app.satori
@@ -2429,6 +2026,7 @@ pub async fn send_message(
                 target.user_id.as_deref(),
                 &text,
                 reply_to.as_deref(),
+                &send_idem,
             )
             .await
     } else {
@@ -2440,6 +2038,7 @@ pub async fn send_message(
                 target.user_id.as_deref(),
                 &text,
                 reply_to.as_deref(),
+                &send_idem,
             )
             .await
     };
@@ -2469,6 +2068,7 @@ pub async fn send_message(
                 &ids,
                 reply_to.as_deref(),
             );
+            register_echo(app, &receipt_id, &grant, &target, &ids, &text, "text");
             dispatch_sent(
                 app,
                 &worker.feature,
@@ -2485,7 +2085,7 @@ pub async fn send_message(
     }
 }
 
-fn dispatch_sent(
+pub(crate) fn dispatch_sent(
     app: &Arc<App>,
     feature: &str,
     grant: &Grant,
@@ -2523,9 +2123,15 @@ fn dispatch_sent(
         timestamp: now_secs(),
         received_at: now_ms(),
         is_self: false,
+        manual_self: false,
         actor: Some(grant.actor.clone()),
         call_chain: Vec::new(),
         skip_features: Vec::new(),
+        session_id: grant.session_id.clone(),
+        session_epoch: grant.session_epoch,
+        sequence: 0,
+        echo_of: None,
+        late_session: false,
     };
     let targets = index.hook_features("sent", "message.sent", &source);
     if targets.is_empty() {
@@ -2545,7 +2151,7 @@ fn dispatch_sent(
 
 /// 明确拒收的 HTTP 状态（429/503）：插件显式声明 strict_http_failure 时按失败处理，
 /// 可马上用同幂等键重试；未声明的调用仍按回执不明确处理，绝不冒重复发送风险。
-fn strict_http_failed(params: &Value, message: &str) -> bool {
+pub(crate) fn strict_http_failed(params: &Value, message: &str) -> bool {
     params
         .get("strict_http_failure")
         .and_then(Value::as_bool)
@@ -2553,7 +2159,7 @@ fn strict_http_failed(params: &Value, message: &str) -> bool {
         && (message.contains("HTTP 503") || message.contains("HTTP 429"))
 }
 
-fn xml_attr_escape(input: &str) -> String {
+pub(crate) fn xml_attr_escape(input: &str) -> String {
     input
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -2632,8 +2238,9 @@ pub async fn send_file(
                 "application/octet-stream".into()
             }
         });
-    let target = resolve_target(worker, &grant, &params)?;
+    let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
+    let grant = bind_grant_to_target(app, &grant, &target);
     let reply_to = params
         .get("reply_to")
         .and_then(Value::as_str)
@@ -2695,6 +2302,21 @@ pub async fn send_file(
         return Ok(existing);
     }
     let receipt_id = receipt_id_tmp;
+    let send_idem = if idem.is_empty() {
+        format!(
+            "acumen:{}:{}:{}:{}",
+            worker.package_id,
+            if target.login_id.is_empty() {
+                &grant.login_id
+            } else {
+                &target.login_id
+            },
+            target.channel,
+            receipt_id
+        )
+    } else {
+        idem.clone()
+    };
     let outbound_kind = if as_sticker {
         "sticker"
     } else if as_image {
@@ -2714,10 +2336,15 @@ pub async fn send_file(
             group_id: target.group_id.clone(),
             user_id: target.user_id.clone(),
             cross: target.cross,
+            platform: target.platform.clone(),
+            login_id: target.login_id.clone(),
+            kind: target.kind.as_str().to_string(),
+            peer: target.peer.clone(),
         },
         text: marker.clone(),
         reply_to: reply_to.clone(),
         feature: worker.feature.clone(),
+        idem_key: send_idem.clone(),
         file: Some(RetryFile {
             rel: rel.to_string(),
             name: name.clone(),
@@ -2738,25 +2365,20 @@ pub async fn send_file(
     {
         Ok(resource) => resource,
         Err(error) => {
-            let wrapped = crate::satori::SatoriError {
-                message: format!("upload failed: {}", error.message),
-                ambiguous: false,
-                retry_unsent_ms: error.retry_unsent_ms,
-            };
+            let mut wrapped = crate::satori::SatoriError::new(
+                acumen_contract::ErrorCategory::TemporarilyUnavailable,
+                "upload_failed",
+                format!("upload failed: {}", error.message),
+            );
+            wrapped.retry_unsent_ms = error.retry_unsent_ms;
+            wrapped.ambiguous = false;
             return settle_send_error(app, &params, &receipt_id, &wrapped, Some(retry_payload));
         }
     };
     let content = build_file_content(&uploaded, &name, as_image, as_sticker, as_video, as_audio);
     let send_started = now_ms() as i64;
-    app.db
-        .execute(
-            "UPDATE receipts SET sent_after_ms=?, track_since_ms=? WHERE receipt_id=?",
-            &[
-                SqlVal::Int(send_started),
-                SqlVal::Int(send_started),
-                SqlVal::Text(receipt_id.clone()),
-            ],
-        )
+    app.outbox
+        .mark_dispatch_started(&receipt_id, send_started)
         .map_err(|e| ProtoError::new("db", e))?;
     match app
         .satori
@@ -2767,6 +2389,7 @@ pub async fn send_file(
             target.user_id.as_deref(),
             &content,
             reply_to.as_deref(),
+            &send_idem,
         )
         .await
     {
@@ -2806,6 +2429,7 @@ pub async fn send_file(
                 &ids,
                 reply_to.as_deref(),
             );
+            register_echo(app, &receipt_id, &grant, &target, &ids, &marker, media);
             dispatch_sent(
                 app,
                 &worker.feature,

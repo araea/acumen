@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "gles",
-  "version": "1.0.11",
+  "version": "1.1.0",
   "display_name": "GLES 仓库",
   "summary": "轮询远天排序台收件箱，按订阅路由推送新单图文（含彩色架位速查）与交班/周期报告（含排序速查区间），维护纸单目录与打印包（份数/门号水印/归拢/清理），提供统计、状态、绑定与打印指令及完整控制台面板",
   "tagline": "远天排序单转微信推送",
@@ -125,14 +125,14 @@
       "label": "旧版单目标",
       "kind": "string",
       "default": "",
-      "description": "默认单目标，subscriptions 为空时使用"
+      "description": "旧版单目标（subscriptions 为空时使用）；必须显式写 平台:group:ID 或 平台:private:ID，不再按 wxid/群号形状猜平台。"
     },
     {
       "key": "subscriptions",
       "label": "定向订阅",
       "kind": "list",
       "default": [],
-      "description": "每组 recipients 接收人（target/name/enabled/print_pack）与筛选规则（suppliers/parts/kinds/shift/reminders/shift_report/period_report/format/theme/print_pack）"
+      "description": "每组 recipients 接收人 target 必须显式写 平台:group:ID 或 平台:private:ID；其余字段为筛选规则。"
     },
     {
       "key": "reminders_enabled",

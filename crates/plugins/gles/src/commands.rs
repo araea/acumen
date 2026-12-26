@@ -17,15 +17,15 @@ fn session_target(payload: &Value) -> String {
     {
         return group.to_string();
     }
-    if let Some(user) = payload
-        .get("user_id")
+    if let Some(channel) = payload
+        .get("channel_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        return user.to_string();
+        return channel.to_string();
     }
     payload
-        .get("channel_id")
+        .get("user_id")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string()
@@ -39,6 +39,13 @@ fn reply_target(payload: &Value) -> String {
     {
         return format!("group:{group}");
     }
+    if let Some(channel) = payload
+        .get("channel_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        return channel.to_string();
+    }
     if let Some(user) = payload
         .get("user_id")
         .and_then(Value::as_str)
@@ -46,13 +53,7 @@ fn reply_target(payload: &Value) -> String {
     {
         return format!("user:{user}");
     }
-    format!(
-        "user:{}",
-        payload
-            .get("channel_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-    )
+    String::new()
 }
 
 fn cmd_seed(payload: &Value) -> String {
@@ -83,21 +84,39 @@ async fn reply_text(ctx: &PluginContext, payload: &Value, text: &str, op_id: &st
 
 fn route_for_session(cfg: &Config, payload: &Value) -> Subscription {
     let session = session_target(payload);
-    let identity = |target: &str| {
-        let target = target.trim();
-        target
-            .strip_prefix("group:")
-            .or_else(|| target.strip_prefix("user:"))
-            .unwrap_or(target)
-            .to_string()
-    };
+    let session_peer = session
+        .strip_prefix("private:")
+        .or_else(|| session.strip_prefix("user:"))
+        .unwrap_or(&session);
+    let platform = cfg.platform_hint();
     cfg.routes()
         .into_iter()
-        .find(|route| route.target == session || identity(&route.target) == session)
-        .unwrap_or_else(|| Subscription {
-            target: session,
-            ..Default::default()
+        .find(|route| {
+            let parsed = acumen_sdk::Target::parse(route.target.trim(), "", "group");
+            match parsed {
+                Ok(parsed) => parsed.channel_id == session_peer || route.target == session,
+                Err(_) => route.target == session,
+            }
         })
+        .or_else(|| {
+            // 未匹配配置时按会话构造临时路由；显式带平台避免隐式跨平台。
+            let target = match platform {
+                Some(platform) if !session.is_empty() => {
+                    let kind = if session.ends_with("@chatroom") {
+                        "group"
+                    } else {
+                        "private"
+                    };
+                    format!("{platform}:{kind}:{session_peer}")
+                }
+                _ => session.clone(),
+            };
+            Some(Subscription {
+                target,
+                ..Default::default()
+            })
+        })
+        .unwrap_or_else(|| Subscription::default())
 }
 
 pub async fn run_command_job(ctx: &PluginContext, payload: &Value) -> Result<Value, ProtoError> {

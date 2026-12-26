@@ -11,6 +11,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use tokio::sync::mpsc;
 
+mod record;
+
 pub fn event_timeout_ms() -> u64 {
     static TIMEOUT: OnceLock<u64> = OnceLock::new();
     *TIMEOUT.get_or_init(|| {
@@ -84,188 +86,95 @@ impl FlowBuilder {
     }
 }
 
+struct PipelineHandler {
+    app: std::sync::Weak<App>,
+}
+
+#[async_trait::async_trait]
+impl acumen_bus::EventHandler<InboundEvent> for PipelineHandler {
+    async fn handle_event(&self, event: InboundEvent) {
+        if let Some(app) = self.app.upgrade() {
+            app.process_event(event).await;
+        }
+    }
+}
+
 impl App {
-    pub fn start_pipeline(self: &Arc<App>) -> mpsc::Sender<InboundEvent> {
-        let (tx, mut rx) = mpsc::channel::<InboundEvent>(1024);
-        let weak = Arc::downgrade(self);
-        tokio::spawn(async move {
-            let mut sessions: HashMap<String, mpsc::Sender<InboundEvent>> = HashMap::new();
-            while let Some(event) = rx.recv().await {
-                let Some(app) = weak.upgrade() else {
-                    break;
-                };
-                let key = format!("{}:{}", event.login_id, event.channel_id);
-                let sender = sessions.entry(key.clone()).or_insert_with(|| {
-                    let (stx, mut srx) = mpsc::channel::<InboundEvent>(256);
-                    let app2 = app.clone();
-                    tokio::spawn(async move {
-                        while let Some(ev) = srx.recv().await {
-                            app2.clone().process_event(ev).await;
-                        }
-                    });
-                    stx
-                });
-                if let Err(error) = sender.try_send(event) {
-                    if matches!(error, mpsc::error::TrySendError::Closed(_)) {
-                        sessions.remove(&key);
-                    } else {
-                        app.metrics.note_event_dropped("session_queue_full");
-                        app.log_line("session event queue full; dropped event");
-                    }
-                }
-            }
-        });
-        self.set_event_sender(tx.clone());
-        tx
-    }
-
-    fn record_message(&self, event: &InboundEvent) -> Result<bool, String> {
-        let _write_guard = self.db_write.lock().unwrap_or_else(|e| e.into_inner());
-        if event.event_id.is_empty() || event.event_id.starts_with("proxy:") {
-            return Ok(true);
-        }
-        let payload: String = event.raw.to_string().chars().take(16000).collect();
-        let feat = classify_message(event);
-        let reply_user = if let Some(reply_id) = feat.reply_id.as_deref() {
-            let rows = if let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) {
-                self.db.query("SELECT user_id FROM messages WHERE message_id = ? AND group_id = ? ORDER BY timestamp DESC, id DESC LIMIT 1",
-                    &[SqlVal::Text(reply_id.to_string()), SqlVal::Text(group.to_string())])
-            } else {
-                self.db.query("SELECT user_id FROM messages WHERE message_id = ? AND channel_id = ? ORDER BY timestamp DESC, id DESC LIMIT 1",
-                    &[SqlVal::Text(reply_id.to_string()), SqlVal::Text(event.channel_id.clone())])
-            };
-            rows.ok()
-                .and_then(|r| {
-                    r.first()
-                        .and_then(|row| row.first())
-                        .map(|v| v.as_str().to_string())
-                })
-                .filter(|u| !u.is_empty())
-                .unwrap_or_default()
-        } else {
-            String::new()
+    pub fn start_pipeline(self: &Arc<App>) -> acumen_bus::EventBus<InboundEvent> {
+        let handler = PipelineHandler {
+            app: Arc::downgrade(self),
         };
-        self.db.exec("BEGIN IMMEDIATE")?;
-        let result = (|| -> Result<bool, String> {
-            let changes = self.db.execute(
-                "INSERT OR IGNORE INTO messages(event_id, platform, adapter, login_id, self_id, channel_id, group_id, user_id, message_id, text, payload, timestamp, received_at, msg_chars, image_count, is_anim, is_voice, is_video, face_count, mention_count, reply_user) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                &[
-                    SqlVal::Text(event.event_id.clone()), SqlVal::Text(event.platform.clone()),
-                    SqlVal::Text(event.adapter.clone()), SqlVal::Text(event.login_id.clone()),
-                    SqlVal::Text(event.self_id.clone()), SqlVal::Text(event.channel_id.clone()),
-                    SqlVal::Text(event.group_id.clone().unwrap_or_default()), SqlVal::Text(event.user_id.clone()),
-                    SqlVal::Text(event.message_id.clone()), SqlVal::Text(event.text.clone()),
-                    SqlVal::Text(payload), SqlVal::Int(event.timestamp), SqlVal::Int(event.received_at as i64),
-                    SqlVal::Int(feat.chars), SqlVal::Int(feat.images), SqlVal::Int(feat.anim),
-                    SqlVal::Int(feat.voice), SqlVal::Int(feat.video), SqlVal::Int(feat.face),
-                    SqlVal::Int(feat.mentions.len() as i64), SqlVal::Text(reply_user.clone()),
-                ],
-            )?;
-            if changes > 0 && !event.is_self {
-                for (to_user, to_name) in &feat.mentions {
-                    let _ = self.db.execute(
-                        "INSERT INTO message_mentions(ts, platform, login_id, group_id, channel_id, message_id, from_user, to_user, to_name) VALUES(?,?,?,?,?,?,?,?,?)",
-                        &[SqlVal::Int(event.timestamp), SqlVal::Text(event.platform.clone()), SqlVal::Text(event.login_id.clone()),
-                          SqlVal::Text(event.group_id.clone().unwrap_or_default()), SqlVal::Text(event.channel_id.clone()),
-                          SqlVal::Text(event.message_id.clone()), SqlVal::Text(event.user_id.clone()),
-                          SqlVal::Text(to_user.clone()), SqlVal::Text(to_name.clone())],
-                    );
-                }
-                let day = chrono::DateTime::from_timestamp(event.timestamp, 0)
-                    .unwrap_or_else(chrono::Utc::now)
-                    .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
-                    .format("%Y-%m-%d")
-                    .to_string();
-                self.db.execute(
-                    "INSERT INTO daily_stats(day, platform, channel_id, group_id, user_id, count) VALUES(?,?,?,?,?,1) ON CONFLICT(day, platform, channel_id, user_id) DO UPDATE SET count = count + 1",
-                    &[
-                        SqlVal::Text(day), SqlVal::Text(event.platform.clone()), SqlVal::Text(event.channel_id.clone()),
-                        SqlVal::Text(event.group_id.clone().unwrap_or_default()), SqlVal::Text(event.user_id.clone()),
-                    ],
-                )?;
-            }
-            Ok(changes > 0)
-        })();
-        match result {
-            Ok(inserted) => {
-                self.db.exec("COMMIT")?;
-                if inserted {
-                    self.search.notify();
-                }
-                Ok(inserted)
-            }
-            Err(error) => {
-                let _ = self.db.exec("ROLLBACK");
-                Err(error)
-            }
-        }
-    }
-
-    fn record_ban_notice(&self, event: &InboundEvent) {
-        if event.topic != "notice.group_ban" {
-            return;
-        }
-        let raw = &event.raw;
-        let guild = event
-            .group_id
-            .clone()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| raw.pointer("/guild/id").map(scalar_id).unwrap_or_default());
-        let user = if event.user_id.is_empty() {
-            raw.pointer("/user/id").map(scalar_id).unwrap_or_default()
-        } else {
-            event.user_id.clone()
-        };
-        if guild.is_empty() || user.is_empty() || user == "0" {
-            return;
-        }
-        let lift = raw.get("sub_type").and_then(Value::as_str) == Some("lift_ban")
-            || raw.pointer("/_data/duration").and_then(Value::as_i64) == Some(0);
-        let unknown = raw
-            .pointer("/_data/duration_unknown")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let dur_ms = raw
-            .pointer("/_data/duration")
-            .and_then(Value::as_i64)
-            .or_else(|| raw.get("duration").and_then(Value::as_i64));
-        let duration = if lift {
-            0
-        } else if unknown || dur_ms.is_none() {
-            -1
-        } else {
-            let secs = dur_ms.unwrap_or(0) / 1000;
-            if secs <= 1 { -1 } else { secs }
-        };
-        let operator = raw
-            .pointer("/operator/id")
-            .map(scalar_id)
-            .or_else(|| raw.get("operator_id").map(scalar_id))
-            .unwrap_or_default();
-        let time = if event.timestamp > 0 {
-            event.timestamp
-        } else {
-            crate::util::now_secs()
-        };
-        let _write_guard = self.db_write.lock().unwrap_or_else(|e| e.into_inner());
-        let dup = self.db.query(
-            "SELECT 1 FROM member_bans WHERE guild_id = ? AND user_id = ? AND duration = ? AND time BETWEEN ? AND ? LIMIT 1",
-            &[SqlVal::Text(guild.clone()), SqlVal::Text(user.clone()), SqlVal::Int(duration), SqlVal::Int(time - 3), SqlVal::Int(time + 3)],
-        ).map(|r| !r.is_empty()).unwrap_or(false);
-        if dup {
-            return;
-        }
-        let _ = self.db.execute(
-            "INSERT INTO member_bans(guild_id, user_id, operator_id, duration, time) VALUES(?,?,?,?,?)",
-            &[SqlVal::Text(guild), SqlVal::Text(user), SqlVal::Text(operator), SqlVal::Int(duration), SqlVal::Int(time)],
-        );
+        let bus = acumen_bus::EventBus::start(handler, acumen_bus::BusConfig::default());
+        self.set_event_bus(bus.clone());
+        bus
     }
 
     pub async fn process_event(self: Arc<App>, mut event: InboundEvent) -> EventResult {
+        let mut flow = FlowBuilder::new(&event);
+        if event.late_session {
+            flow.outcome = "late_session".into();
+            flow.finish(&self);
+            return EventResult::default();
+        }
+        if event.topic == "message.created" && event.is_self {
+            let query = acumen_outbox::EchoQuery {
+                login_id: event.login_id.clone(),
+                channel_id: event.channel_id.clone(),
+                message_id: event.message_id.clone(),
+                text: event.text.clone(),
+                media_fingerprint: acumen_adapter::echo_media_fingerprint(
+                    &event.segments,
+                    &event.text,
+                ),
+                is_self: true,
+                ts_ms: event.received_at as i64,
+            };
+            if let acumen_outbox::EchoDecision::Echo {
+                receipt_id,
+                status,
+                matched_by,
+            } = self.echo.classify(query).await
+            {
+                if let Some(rid) = receipt_id {
+                    if matches!(status.as_deref(), Some("pending" | "unknown")) {
+                        let ids: Vec<String> = if event.message_id.is_empty() {
+                            Vec::new()
+                        } else {
+                            vec![event.message_id.clone()]
+                        };
+                        let _ = self.outbox.mark_status(
+                            &rid,
+                            acumen_contract::SendStatus::Confirmed,
+                            &ids,
+                            &format!("confirmed by echo ({matched_by})"),
+                            acumen_contract::ReceiptAuditAction::ConfirmedByEcho,
+                            true,
+                            0,
+                            "echo",
+                        );
+                        self.events.record(json!({
+                            "ts": event.received_at as i64,
+                            "kind": "event",
+                            "topic": "send.echo_confirmed",
+                            "platform": event.platform,
+                            "login_id": event.login_id,
+                            "channel_id": event.channel_id,
+                            "group_id": event.group_id.clone().unwrap_or_default(),
+                            "user_id": event.user_id,
+                            "text": format!("回声确认回执 {rid}"),
+                            "meta": {"receipt_id": rid, "matched_by": matched_by},
+                        }));
+                    }
+                }
+                self.metrics.note_event_dropped("echo_dedup");
+                flow.outcome = "echo".into();
+                flow.finish(&self);
+                return EventResult::default();
+            }
+        }
         if let Some(record) = crate::eventlog::inbound_record(&event) {
             self.events.record(record);
         }
-        let mut flow = FlowBuilder::new(&event);
         let result = self
             .clone()
             .process_event_inner(&mut event, &mut flow)
@@ -292,7 +201,7 @@ impl App {
                 if !self
                     .config
                     .read()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .global_filter
                     .allows_target(&event.platform, group)
                 {
@@ -486,6 +395,12 @@ impl App {
             timestamp: event.timestamp,
             received_at: event.received_at,
             invoked_at: crate::util::now_ms(),
+            manual_self: event.manual_self,
+            session_id: event.session_id.clone(),
+            session_epoch: event.session_epoch,
+            sequence: event.sequence,
+            echo_of: event.echo_of.clone(),
+            late_session: event.late_session,
         }
     }
 
@@ -555,6 +470,8 @@ impl App {
             created_at: crate::util::now_secs() as u64,
             job_id: None,
             deadline_at_ms: 0,
+            session_id: event.session_id.clone(),
+            session_epoch: event.session_epoch,
         });
         let envelope = Self::build_envelope(event, feature, hook, &token, &worker, command);
         self.metrics.note_call(feature);
@@ -590,108 +507,4 @@ impl App {
         self.invoke_feature(feature, hook, event, command, timeout)
             .await
     }
-}
-
-fn scalar_id(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => String::new(),
-    }
-}
-
-struct MsgFeatures {
-    chars: i64,
-    images: i64,
-    anim: i64,
-    voice: i64,
-    video: i64,
-    face: i64,
-    mentions: Vec<(String, String)>,
-    reply_id: Option<String>,
-}
-
-fn classify_message(event: &InboundEvent) -> MsgFeatures {
-    let mut out = MsgFeatures {
-        chars: 0,
-        images: 0,
-        anim: 0,
-        voice: 0,
-        video: 0,
-        face: 0,
-        mentions: Vec::new(),
-        reply_id: event.reply_to.clone(),
-    };
-    let mut saw_text = false;
-    if let Some(segments) = event.segments.as_array() {
-        for seg in segments {
-            let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-            let data = seg.get("data").cloned().unwrap_or(Value::Null);
-            match kind {
-                "text" => {
-                    if let Some(t) = data.get("text").and_then(Value::as_str) {
-                        saw_text = true;
-                        out.chars += t.chars().count() as i64;
-                    }
-                }
-                "at" => {
-                    let id = data
-                        .get("id")
-                        .or_else(|| data.get("qq"))
-                        .map(scalar_id)
-                        .unwrap_or_default();
-                    let name = data
-                        .get("name")
-                        .or_else(|| data.get("nick"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    if !id.is_empty()
-                        && !id.eq_ignore_ascii_case("all")
-                        && !out.mentions.iter().any(|(seen, _)| *seen == id)
-                    {
-                        out.mentions.push((id, name));
-                    }
-                }
-                "face" | "emoji" => {
-                    out.face += 1;
-                }
-                "mface" => {
-                    out.images += 1;
-                    out.anim = 1;
-                }
-                "image" | "img" => {
-                    out.images += 1;
-                    let summary = data.get("summary").and_then(Value::as_str).unwrap_or("");
-                    let sub_type = data
-                        .get("sub_type")
-                        .and_then(|v| {
-                            v.as_i64()
-                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                        })
-                        .unwrap_or(0);
-                    if summary == "[动画表情]" || sub_type == 1 {
-                        out.anim = 1;
-                    }
-                }
-                "record" | "audio" => {
-                    out.voice = 1;
-                }
-                "video" => {
-                    out.video = 1;
-                }
-                "quote" | "reply" => {
-                    let id = data.get("id").map(scalar_id).unwrap_or_default();
-                    if !id.is_empty() && out.reply_id.is_none() {
-                        out.reply_id = Some(id);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    if !saw_text && out.chars == 0 {
-        out.chars = event.text.chars().count() as i64;
-    }
-    out
 }

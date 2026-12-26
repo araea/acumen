@@ -2,6 +2,16 @@
 resolver = "3"
 members = [
     "crates/proto",
+    "crates/contract",
+    "crates/storage",
+    "crates/adapter",
+    "crates/bus",
+    "crates/auth",
+    "crates/outbox",
+    "crates/history",
+    "crates/scheduler",
+    "crates/package",
+    "crates/media",
     "crates/sdk",
     "crates/host",
     "crates/plugins/echo",
@@ -45,6 +55,16 @@ rust-version = "1.99"
 
 [workspace.dependencies]
 acumen-proto = { path = "crates/proto" }
+acumen-contract = { path = "crates/contract" }
+acumen-storage = { path = "crates/storage" }
+acumen-adapter = { path = "crates/adapter" }
+acumen-bus = { path = "crates/bus" }
+acumen-auth = { path = "crates/auth" }
+acumen-outbox = { path = "crates/outbox" }
+acumen-history = { path = "crates/history" }
+acumen-scheduler = { path = "crates/scheduler" }
+acumen-package = { path = "crates/package" }
+acumen-media-core = { path = "crates/media" }
 acumen-sdk = { path = "crates/sdk" }
 acumen-video-links = { path = "crates/video-links" }
 anyhow = "1"

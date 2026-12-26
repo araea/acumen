@@ -188,13 +188,13 @@ mode = "auto"
         q_before = http(f"http://127.0.0.1:{qport}/mock/outbox")[1]["total"]
         w_before = http(f"http://127.0.0.1:{wport}/mock/outbox")[1]["total"]
         _, vr = cpost("/api/targets/validate", {"targets": [
-            "red:group:100200", "red:group:9999999", "user:3373167460",
+            "red:group:100200", "red:group:9999999", "red:private:3373167460",
             "wechat:private:wxid_boss", "red:private:wxid_bad",
         ]})
         rs = {r["input"]: r for r in vr["results"]}
         ok("validate.group_reachable", rs["red:group:100200"]["ok"] is True and rs["red:group:100200"]["kind"] == "group", rs["red:group:100200"])
         ok("validate.nonexistent_group_rejected", rs["red:group:9999999"]["ok"] is False and rs["red:group:9999999"]["code"] == "group_not_found", rs["red:group:9999999"])
-        ok("validate.self_private_marked_is_self", rs["user:3373167460"]["ok"] is True and rs["user:3373167460"].get("is_self") is True and rs["user:3373167460"]["kind"] == "private", rs["user:3373167460"])
+        ok("validate.self_private_marked_is_self", rs["red:private:3373167460"]["ok"] is True and rs["red:private:3373167460"].get("is_self") is True and rs["red:private:3373167460"]["kind"] == "private", rs["red:private:3373167460"])
         ok("validate.wx_private_reachable", rs["wechat:private:wxid_boss"]["ok"] is True and rs["wechat:private:wxid_boss"]["platform"] == "wechat", rs["wechat:private:wxid_boss"])
         ok("validate.platform_mismatch_flagged", rs["red:private:wxid_bad"]["ok"] is False and rs["red:private:wxid_bad"]["code"] == "platform_mismatch", rs["red:private:wxid_bad"])
         q_after = http(f"http://127.0.0.1:{qport}/mock/outbox")[1]["total"]

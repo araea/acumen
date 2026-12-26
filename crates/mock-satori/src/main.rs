@@ -54,6 +54,7 @@ struct MockState {
     session_id: String,
     session_epoch: u64,
     avatar: String,
+    idempotent: Mutex<HashMap<String, (u16, Value)>>,
 }
 
 fn contract_capabilities(st: &MockState) -> Value {
@@ -89,6 +90,26 @@ fn contract_capabilities(st: &MockState) -> Value {
     })
 }
 
+fn platform_profile(st: &MockState) -> Value {
+    let wechat = st.platform == "wechat" || st.adapter.contains("wx");
+    if wechat {
+        json!({
+            "platform": "wechat", "adapter": st.adapter,
+            "aliases": ["wx", "wechat"], "private_prefix": "", "group_prefix": "",
+            "avatar_template": Value::Null, "self_chat": "filehelper"
+        })
+    } else {
+        json!({
+            "platform": "red", "adapter": st.adapter,
+            "aliases": ["qq", "red"], "private_prefix": "private:", "group_prefix": "",
+            "avatar_template": "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640",
+            "self_chat": "self_id",
+            "peer_reject_prefixes": ["wxid_", "gh_"],
+            "peer_reject_suffixes": ["@chatroom"]
+        })
+    }
+}
+
 fn contract_ready(st: &MockState) -> Value {
     let now = now_ms();
     json!({
@@ -97,7 +118,8 @@ fn contract_ready(st: &MockState) -> Value {
         "payload": {"ready": true, "logins": [{
             "login_id": format!("{}:{}", st.platform, st.self_id), "self_id": st.self_id,
             "platform": st.platform, "adapter": st.adapter, "status": "online", "session_epoch": st.session_epoch,
-            "user": {"id": st.self_id, "name": "mock-bot"}
+            "user": {"id": st.self_id, "name": "mock-bot"},
+            "platform_profile": platform_profile(st)
         }], "capabilities": contract_capabilities(st)}
     })
 }
@@ -196,8 +218,9 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
         let _ = sink.close().await;
         return;
     }
-    st.identified.fetch_add(1, Ordering::Relaxed);
-    let capabilities = contract_capabilities(&st);
+    let mut rx = st.tx.subscribe();
+    let mut capabilities = contract_capabilities(&st);
+    capabilities["platform_profile"] = platform_profile(&st);
     let mut ready_payload = json!({
         "ready": true,
         "logins": [{
@@ -207,7 +230,8 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
             "adapter": st.adapter,
             "status": "online",
             "session_epoch": st.session_epoch,
-            "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar}
+            "user": {"id": st.self_id, "name": "mock-bot", "avatar": st.avatar},
+            "platform_profile": platform_profile(&st)
         }],
         "capabilities": capabilities,
     });
@@ -233,7 +257,7 @@ async fn handle_ws(socket: WebSocket, st: Arc<MockState>) {
         ready["body"]["resume"] = resume.clone();
     }
     let mut replay_through = 0u64;
-    let mut rx = st.tx.subscribe();
+    st.identified.fetch_add(1, Ordering::Relaxed);
     if sink
         .send(Message::Text(ready.to_string().into()))
         .await
@@ -549,11 +573,76 @@ fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
     out
 }
 
+fn mock_echo_event(
+    st: &MockState,
+    id: &str,
+    content: &str,
+    channel_id: &str,
+    is_group: bool,
+    ts: i64,
+) -> Value {
+    let sn = st.sn.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut event = json!({
+        "contract": "satori-link/v1",
+        "session": {"id": st.session_id, "epoch": st.session_epoch},
+        "sequence": sn,
+        "timestamp_ms": ts,
+        "sn": sn,
+        "type": "message-created",
+        "timestamp": ts,
+        "login": {
+            "user": {"id": st.self_id, "name": "mock-bot"},
+            "platform": st.platform,
+            "adapter": st.adapter
+        },
+        "user": {"id": st.self_id, "name": "mock-bot"},
+        "channel": {"id": channel_id, "type": if is_group { 0 } else { 1 }},
+        "message": {"id": id, "content": content}
+    });
+    if is_group {
+        event["guild"] = json!({"id": channel_id});
+    }
+    let _ = st.tx.send(event.clone());
+    st.history.lock().unwrap().push(event.clone());
+    st.events.fetch_add(1, Ordering::Relaxed);
+    event
+}
+
 async fn v1_message_create(
     State(st): State<Arc<MockState>>,
     headers: axum::http::HeaderMap,
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
+    let idem_key = body
+        .get("idempotency_key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            headers
+                .get("idempotency-key")
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    if !idem_key.is_empty() {
+        if let Some((status, value)) = st
+            .idempotent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&idem_key)
+            .cloned()
+        {
+            return (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+                Json(value),
+            )
+                .into_response();
+        }
+    }
     let id = format!("out-{}", st.out_seq.fetch_add(1, Ordering::Relaxed) + 1);
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
     let req_cid = body
@@ -670,16 +759,20 @@ async fn v1_message_create(
                 "diagnostic_ref": "diag://mock/send"
             }
         });
-        return (StatusCode::OK, Json(json!({
-            "contract": "satori-link/v1",
-            "kind": "response",
-            "layer": "standard",
-            "session": session,
-            "sequence": seq,
-            "timestamp_ms": ts,
-            "idempotency_key": idem,
-            "payload": payload
-        }))).into_response();
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "contract": "satori-link/v1",
+                "kind": "response",
+                "layer": "standard",
+                "session": session,
+                "sequence": seq,
+                "timestamp_ms": ts,
+                "idempotency_key": idem,
+                "payload": payload
+            })),
+        )
+            .into_response();
     }
     if fault == "ambiguous_hint" {
         let qq_mid = format!("77973897{:011}", seq);
@@ -761,6 +854,7 @@ async fn v1_message_create(
     }
     st.messages.lock().unwrap().push(record.clone());
     st.outbox.lock().unwrap().push(record);
+    let _ = mock_echo_event(&st, &id, &content, &delivered_cid, delivered_is_group, ts);
     if fault == "error_after_record" {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -768,11 +862,17 @@ async fn v1_message_create(
         )
             .into_response();
     }
-    Json(json!([{
+    let response = json!([{
         "id": id, "channel_id": delivered_cid, "channel": {"id": delivered_cid, "type": ch_type},
         "user": {"id": self_id}, "content": content, "created_at": ts
-    }]))
-    .into_response()
+    }]);
+    if !idem_key.is_empty() {
+        st.idempotent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(idem_key.clone(), (200, response.clone()));
+    }
+    Json(response).into_response()
 }
 
 async fn v1_message_list(
@@ -1587,6 +1687,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         session_id: format!("mock-{}-{}", std::process::id(), now_ms()),
         session_epoch: flag("--session-epoch", "1").parse().unwrap_or(1).max(1),
         avatar: std::env::var("ACUMEN_MOCK_AVATAR").unwrap_or_default(),
+        idempotent: Mutex::new(HashMap::new()),
     });
     let app = Router::new()
         .route("/v1/events", get(ws_handler))

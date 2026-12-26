@@ -199,47 +199,27 @@ pub async fn cancel(ctx: &PluginContext, raw_code: &str) -> Value {
 }
 
 pub fn usable(id: &str) -> bool {
-    let id = id.trim();
-    let id = id
-        .strip_prefix("group:")
-        .or_else(|| id.strip_prefix("user:"))
-        .unwrap_or(id);
+    let raw = id.trim();
+    // 仅做语法/字符校验：显式目标取其 peer，裸 peer 直接校验，不做平台猜测。
+    let stripped = acumen_sdk::Target::parse(raw, "syntax", "group")
+        .map(|t| t.channel_id)
+        .unwrap_or_else(|_| raw.to_string());
+    let id = stripped.trim();
     if id.is_empty() || id.len() > 128 {
         return false;
     }
-    let lower = id.to_ascii_lowercase();
-    if lower.starts_with("gh_")
-        || lower.ends_with("@app")
-        || lower.contains("officialaccounts")
-        || matches!(
-            lower.as_str(),
-            "filehelper"
-                | "weixin"
-                | "fmessage"
-                | "medianote"
-                | "newsapp"
-                | "notifymessage"
-                | "qqmail"
-                | "qqsafe"
-                | "weibo"
-        )
-    {
-        return false;
-    }
     id.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"@_-.".contains(&b))
+        .all(|b| b.is_ascii_alphanumeric() || b"@_-.:|".contains(&b))
 }
 
 pub fn target_ok(target: &str) -> bool {
-    usable(target)
+    acumen_sdk::Target::parse(target.trim(), "", "group").is_ok()
 }
 
 fn kind_of(id: &str) -> &'static str {
-    if id.ends_with("@chatroom") {
-        "group"
-    } else {
-        "user"
-    }
+    acumen_sdk::Target::parse(id.trim(), "syntax", "group")
+        .map(|t| if t.kind == "group" { "group" } else { "user" })
+        .unwrap_or("user")
 }
 
 pub fn claim_text(claim: &Value) -> String {
@@ -402,8 +382,16 @@ fn parse_conversations(value: &Value) -> Vec<Candidate> {
     out
 }
 
-async fn directory_call(ctx: &PluginContext, action: &str, extra: Value) -> Result<Value, String> {
+async fn directory_call(
+    ctx: &PluginContext,
+    action: &str,
+    extra: Value,
+    platform: Option<&str>,
+) -> Result<Value, String> {
     let mut params = json!({"action": action});
+    if let Some(platform) = platform.filter(|p| !p.trim().is_empty()) {
+        params["platform"] = json!(platform);
+    }
     if let Some(obj) = params.as_object_mut()
         && let Some(src) = extra.as_object()
     {
@@ -423,7 +411,11 @@ async fn directory_call(ctx: &PluginContext, action: &str, extra: Value) -> Resu
     }
 }
 
-pub async fn search(ctx: &PluginContext, query: &str) -> Result<Value, String> {
+pub async fn search(
+    ctx: &PluginContext,
+    query: &str,
+    platform: Option<&str>,
+) -> Result<Value, String> {
     let q = query.trim();
     if q.is_empty() {
         return Ok(json!({"items": [], "note": "输入名字、备注或 wxid 开始搜"}));
@@ -431,7 +423,7 @@ pub async fn search(ctx: &PluginContext, query: &str) -> Result<Value, String> {
     let mut items = Vec::new();
     let mut seen = HashSet::new();
     let mut warning = String::new();
-    match directory_call(ctx, "contacts", json!({"query": q})).await {
+    match directory_call(ctx, "contacts", json!({"query": q}), platform).await {
         Ok(value) => parse_contact(&value, &mut items, &mut seen),
         Err(error) => {
             eprintln!("[gles] warn: 微信通讯录搜索失败，保留本地名册匹配：{error}");
@@ -443,16 +435,21 @@ pub async fn search(ctx: &PluginContext, query: &str) -> Result<Value, String> {
     Ok(json!({"items": items, "note": warning}))
 }
 
-pub async fn recent(ctx: &PluginContext) -> Result<Value, String> {
-    let value = directory_call(ctx, "recent", json!({})).await?;
+pub async fn recent(ctx: &PluginContext, platform: Option<&str>) -> Result<Value, String> {
+    let value = directory_call(ctx, "recent", json!({}), platform).await?;
     let items = parse_conversations(&value);
     Ok(json!({"items": items}))
 }
 
-pub async fn members(ctx: &PluginContext, group: &str, query: &str) -> Result<Value, String> {
+pub async fn members(
+    ctx: &PluginContext,
+    group: &str,
+    query: &str,
+    platform: Option<&str>,
+) -> Result<Value, String> {
     let group = group.trim();
-    if group.is_empty() || !group.ends_with("@chatroom") || !usable(group) {
-        return Err("先选一个微信群".into());
+    if group.is_empty() || !usable(group) {
+        return Err("先选一个群聊".into());
     }
     let mut items = Vec::new();
     let mut seen = HashSet::new();
@@ -463,7 +460,7 @@ pub async fn members(ctx: &PluginContext, group: &str, query: &str) -> Result<Va
         if let Some(next) = &cursor {
             extra["next"] = json!(next);
         }
-        let value = directory_call(ctx, "members", extra).await?;
+        let value = directory_call(ctx, "members", extra, platform).await?;
         for item in value
             .get("data")
             .and_then(Value::as_array)
@@ -521,12 +518,10 @@ mod tests {
     }
 
     #[test]
-    fn official_accounts_are_not_targets() {
+    fn usable_only_checks_syntax_not_platform_shape() {
         assert!(usable("51821155070@chatroom"));
         assert!(usable("wxid_ud8fwsjl4kf322"));
-        assert!(!usable("gh_8301471a8c0c"));
-        assert!(!usable("wxid_x@app"));
-        assert!(!usable("filehelper"));
+        assert!(usable("wechat:group:51821155070@chatroom"));
         assert!(!usable(""));
         assert!(!usable("有空格"));
     }

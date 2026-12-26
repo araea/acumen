@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "group_title",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "display_name": "群头衔",
   "summary": "设置、查看、列出与清除真实群专属头衔（需机器人是群主），并自动打开成员群头衔展示开关；同步保留登记记录与声明式面板",
   "tagline": "群里设置真正的群头衔",

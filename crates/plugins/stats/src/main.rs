@@ -71,14 +71,6 @@ fn list_strings(value: Option<&Value>) -> Vec<String> {
     out
 }
 
-fn norm_platform(raw: &str) -> String {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "qq" => "red".into(),
-        "wx" => "wechat".into(),
-        other => other.to_string(),
-    }
-}
-
 fn is_kind(s: &str) -> bool {
     matches!(
         s.trim().to_ascii_lowercase().as_str(),
@@ -86,96 +78,42 @@ fn is_kind(s: &str) -> bool {
     )
 }
 
-/// 解析 targets 条目：支持 平台:group:ID / 平台:private:ID / group:ID / user:ID / private:ID，
-/// 裸数字默认群，wxid_/gh_ 自动识别为微信私聊，@chatroom 识别为微信群，可带 |login_id 绑定账号。
+/// 解析 targets 条目：显式 `平台:类型:ID`，或使用配置里的默认平台；不再按 ID 形状猜平台。
 fn target_of(cfg: &Value, raw: &str) -> Result<Target, String> {
     let default_platform = cfg
         .get("platform")
         .and_then(Value::as_str)
-        .map(norm_platform)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "red".into());
+        .map(str::trim)
+        .unwrap_or("");
     let raw = raw.trim();
     if raw.is_empty() {
         return Err("目标为空".into());
     }
     let (body, login_id) = match raw.rsplit_once('|') {
-        Some((h, t)) if !t.trim().is_empty() => (h.trim(), t.trim()),
-        _ => (raw, ""),
+        Some((h, t)) if !h.trim().is_empty() && !t.trim().is_empty() => (h.trim(), Some(t.trim())),
+        _ => (raw, None),
     };
     let parts: Vec<&str> = body.splitn(3, ':').collect();
-    let (mut plat, mut kind, mut ch) = match parts.as_slice() {
-        [p, k, id] if is_kind(k) => {
-            let k = if k.trim().eq_ignore_ascii_case("group") {
-                "group"
-            } else {
-                "private"
-            };
-            (norm_platform(p), k.to_string(), id.trim().to_string())
-        }
-        [k, id] if is_kind(k) => {
-            let k = if k.trim().eq_ignore_ascii_case("group") {
-                "group"
-            } else {
-                "private"
-            };
-            (
-                default_platform.clone(),
-                k.to_string(),
-                id.trim().to_string(),
-            )
-        }
-        [p, id] if matches!(norm_platform(p).as_str(), "red" | "wechat") && !id.contains(':') => {
-            (norm_platform(p), "group".to_string(), id.trim().to_string())
-        }
-        _ => (
-            default_platform.clone(),
-            "group".to_string(),
-            body.trim().to_string(),
-        ),
-    };
-    if kind == "private" {
-        for pre in ["private:", "user:"] {
-            if let Some(rest) = ch.strip_prefix(pre) {
-                ch = rest.trim().to_string();
-            }
-        }
-    } else if let Some(rest) = ch.strip_prefix("group:") {
-        ch = rest.trim().to_string();
-    }
-    if ch.ends_with("@chatroom") {
-        kind = "group".into();
-        plat = "wechat".into();
-    } else if ch.starts_with("wxid_") || ch.starts_with("gh_") {
-        kind = "private".into();
-        plat = "wechat".into();
-    }
-    if plat.is_empty() {
-        plat = default_platform;
-    }
-    let mut t = Target::new(&plat, &kind, &ch)?;
-    if !login_id.is_empty() {
-        t = t.with_login(login_id);
-    }
-    Ok(t)
-}
-
-/// stats_query 的 channel_id 列在 V3 与 messages.channel_id 一致：QQ 私聊为 private:<uin>，微信私聊为裸 talker，群为群号。
-fn stats_query_channel(t: &Target) -> String {
-    if t.kind == "group" {
-        return t.channel_id.clone();
-    }
-    let bare = t
-        .channel_id
-        .strip_prefix("private:")
-        .unwrap_or(&t.channel_id);
-    if t.platform == "wechat" {
-        bare.to_string()
+    let mut target = if parts.len() == 2 && is_kind(parts[0]) {
+        Target::parse(body, default_platform, "group")?
+    } else if parts.len() == 2
+        && parts[1]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-' | '.'))
+        && !body.contains("://")
+    {
+        // 平台:ID 简写
+        Target::group(parts[0], parts[1])?
     } else {
-        format!("private:{bare}")
+        Target::parse(body, default_platform, "group")?
+    };
+    if let Some(login) = login_id {
+        target = target.with_login(login);
     }
+    Ok(target)
 }
 
+/// 不再在插件里计算线网 channel_id；宿主按平台描述与目标类型解析。
 fn all_targets(cfg: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in list_strings(cfg.get("targets")) {
@@ -436,14 +374,19 @@ async fn query_stats(
     since: i64,
     before: i64,
     top_n: usize,
-    channel_override: Option<&str>,
+    target: Option<&Target>,
 ) -> Result<Value, ProtoError> {
     let mut params = Map::new();
     params.insert("since".into(), json!(since));
     params.insert("before".into(), json!(before));
     params.insert("limit".into(), json!(top_n.min(100)));
-    if let Some(channel) = channel_override.filter(|c| !c.is_empty()) {
-        params.insert("channel_id".into(), json!(channel));
+    if let Some(t) = target {
+        params.insert("peer_id".into(), json!(t.channel_id));
+        params.insert("target_kind".into(), json!(t.kind));
+        params.insert("platform".into(), json!(t.platform));
+        if !t.login_id.is_empty() {
+            params.insert("login_id".into(), json!(t.login_id));
+        }
     }
     ctx.stats_query(Value::Object(params)).await
 }
@@ -1666,12 +1609,11 @@ impl Plugin for Stats {
             .unwrap_or(false);
         let limit = ranking_limit(&cfg);
 
-        let ch_override = if job.group_id.as_deref().is_some_and(|g| !g.is_empty()) {
-            None
+        let stats = if job.group_id.as_deref().is_some_and(|g| !g.is_empty()) {
+            query_stats(ctx, since, before, limit, None).await?
         } else {
-            Some(stats_query_channel(&target))
+            query_stats(ctx, since, before, limit, Some(&target)).await?
         };
-        let stats = query_stats(ctx, since, before, limit, ch_override.as_deref()).await?;
         let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
         let min_messages = cfg_u64(&cfg, "push_min_messages", 0);
         if min_messages > 0 && total < min_messages as i64 {
@@ -1792,9 +1734,8 @@ impl Plugin for Stats {
                     };
                     let now = now_secs();
                     let since = today_start_ts(now) - (DEFAULT_DAYS - 1) * 86400;
-                    let ch = stats_query_channel(&target);
                     let title = format!("统计报告（近{}天）", DEFAULT_DAYS);
-                    match query_stats(ctx, since, now, top_n(&cfg), Some(&ch)).await {
+                    match query_stats(ctx, since, now, top_n(&cfg), Some(&target)).await {
                         Ok(stats) => {
                             let text =
                                 build_report(ctx, &title, &stats, top_n(&cfg), true, true).await;

@@ -49,6 +49,18 @@ pub struct EventEnvelope {
     pub timestamp: i64,
     pub received_at: u64,
     pub invoked_at: u64,
+    #[serde(default)]
+    pub manual_self: bool,
+    #[serde(default)]
+    pub session_id: String,
+    #[serde(default)]
+    pub session_epoch: u32,
+    #[serde(default)]
+    pub sequence: u64,
+    #[serde(default)]
+    pub echo_of: Option<String>,
+    #[serde(default)]
+    pub late_session: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -137,7 +149,28 @@ impl Target {
             return Err(format!("目标平台无效：{platform}"));
         }
         let kind = normalize_kind(kind)?;
-        let channel_id = channel_id.trim().to_string();
+        let mut channel_id = channel_id.trim().to_string();
+        loop {
+            let prefixes: &[&str] = if kind == "group" {
+                &["group:"]
+            } else {
+                &["private:", "user:"]
+            };
+            let mut stripped = false;
+            for prefix in prefixes {
+                if let Some(rest) = channel_id.strip_prefix(prefix) {
+                    let rest = rest.trim();
+                    if !rest.is_empty() {
+                        channel_id = rest.to_string();
+                        stripped = true;
+                        break;
+                    }
+                }
+            }
+            if !stripped {
+                break;
+            }
+        }
         validate_channel(&channel_id)?;
         Ok(Self {
             platform,

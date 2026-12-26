@@ -405,14 +405,14 @@ impl EventLog {
                 continue;
             }
             if !platform.is_empty() {
-                let p = rec
-                    .get("platform")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if !p.contains(&platform)
-                    && !(platform == "qq" && (p == "red" || p == "qq"))
-                    && !(platform == "wechat" && (p == "wx" || p == "wechat"))
+                let catalog = acumen_contract::PlatformCatalog::with_defaults();
+                let want = catalog.canonical_or_lower(&platform);
+                let p = rec.get("platform").and_then(Value::as_str).unwrap_or("");
+                let have = catalog.canonical_or_lower(p);
+                if have != want
+                    && !p
+                        .to_ascii_lowercase()
+                        .contains(&platform.to_ascii_lowercase())
                 {
                     continue;
                 }

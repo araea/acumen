@@ -437,7 +437,7 @@ fn percentile_stats(ring: &Mutex<VecDeque<u64>>, scale: f64) -> Value {
         "p50": round3(pick(50.0)),
         "p95": round3(pick(95.0)),
         "p99": round3(pick(99.0)),
-        "max": round3((*sorted.last().unwrap() as f64) / scale),
+        "max": round3((sorted.last().copied().unwrap_or(0) as f64) / scale),
         "mean": round3(sum / sorted.len() as f64 / scale),
     })
 }

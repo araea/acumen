@@ -299,7 +299,12 @@ class Harness:
         return data.get("result", {})
 
     def send_wx(self, group, text, user="u1", message_id=None, content=None):
-        return self.mock_event(self.wx, group, text, user, message_id, content)
+        body = {"channel_id": group, "user_id": user, "text": text}
+        if group.endswith("@chatroom"):
+            body["group_id"] = group
+        if message_id: body["message_id"] = message_id
+        if content is not None: body["content"] = content
+        return http_json(f"http://127.0.0.1:{self.wx}/mock/event", body)[1]
 
     def send_qq(self, group, text, user="u1"):
         return self.mock_event(self.qq, group, text, user)
@@ -397,8 +402,8 @@ def main():
     seed_state = {
         "site": site_base + "/",
         "routes": {
-            "wxid_boss|||": {
-                "target": "wxid_boss", "site": site_base + "/", "since": T0 - 3600, "seeded": True,
+            "wechat:private:wxid_boss|||": {
+                "target": "wechat:private:wxid_boss", "site": site_base + "/", "since": T0 - 3600, "seeded": True,
                 "seen": {"id:pre": [T0 - 100, True]},
                 "pdf_done": {}, "files": {}, "want": {}, "waiting": {}, "pdfs": {}, "packed_items": {},
                 "observed_suppliers": ["美辰"], "observed_parts": ["雾灯"],
@@ -470,7 +475,7 @@ theme = ""
 print_pack = true
 
 [[plugins.gles.subscriptions.recipients]]
-target = "wxid_boss"
+target = "wechat:private:wxid_boss"
 name = "王师傅"
 enabled = true
 
@@ -489,7 +494,7 @@ theme = ""
 print_pack = true
 
 [[plugins.gles.subscriptions.recipients]]
-target = "51821155070@chatroom"
+target = "wechat:group:51821155070@chatroom"
 name = "排序单通知"
 enabled = true
 '''
@@ -520,8 +525,8 @@ enabled = true
             "enabled": True, "site_url": site_base + "/", "period_times": ["07:06"], "report_gap_minutes": 3,
             "summary_scale": 2.0, "print_copies": 2, "print_pack_delay": 0, "poll_seconds": 600, "command_scope": "any",
             "subscriptions": [
-                {"name": "白班通知", "shift": "all", "enabled": True, "reminders": True, "shift_report": True, "period_report": True, "print_pack": True, "suppliers": [], "parts": [], "kinds": [], "format": "text", "theme": "", "recipients": [{"target": "wxid_boss", "name": "王师傅", "enabled": True}]},
-                {"name": "排序单通知", "shift": "all", "enabled": True, "reminders": True, "shift_report": True, "period_report": True, "print_pack": True, "suppliers": [], "parts": [], "kinds": [], "format": "text", "theme": "", "recipients": [{"target": "51821155070@chatroom", "name": "排序单通知", "enabled": True}]},
+                {"name": "白班通知", "shift": "all", "enabled": True, "reminders": True, "shift_report": True, "period_report": True, "print_pack": True, "suppliers": [], "parts": [], "kinds": [], "format": "text", "theme": "", "recipients": [{"target": "wechat:private:wxid_boss", "name": "王师傅", "enabled": True}]},
+                {"name": "排序单通知", "shift": "all", "enabled": True, "reminders": True, "shift_report": True, "period_report": True, "print_pack": True, "suppliers": [], "parts": [], "kinds": [], "format": "text", "theme": "", "recipients": [{"target": "wechat:group:51821155070@chatroom", "name": "排序单通知", "enabled": True}]},
             ],
         }
         code, ret = h.panel("save", {"config": draft})
@@ -553,7 +558,7 @@ enabled = true
         ok("panel.preview_text_fallback", pr.get("ok") and not pr.get("has_card") and "本班统计" in pr.get("text", ""), pr)
         with SITE["lock"]:
             SITE["summaries"]["本班"] = {"text": "本班统计：今日新单 2 份", "card": {"docs": 2, "sequences": 1}}
-        code, ret = h.panel("test_send", {"target": "wxid_boss", "view": "本班", "format": "text"})
+        code, ret = h.panel("test_send", {"target": "wechat:private:wxid_boss", "view": "本班", "format": "text"})
         ok("panel.test_send_delivers", ret.get("result", {}).get("ok") and wait_until(lambda: any("本班统计" in m.get("content", "") for m in h.outbox(wx_port, "wxid_boss")), 8), ret)
         ok("panel.test_send_via_wechat_only", not h.outbox(qq_port, "wxid_boss"), h.outbox(qq_port, "wxid_boss"))
         # 清空测试输出前先确认后续消息计数；记录基线
@@ -600,7 +605,7 @@ enabled = true
         h.poll(); time.sleep(0.4)
         ok("inbox.new_rev_digest_resent", len([m for m in h.outbox(wx_port, "wxid_boss") if "第 1 序" in m.get("content", "")]) == 3)
         state = json.loads((gdir / "wechat.json").read_text(encoding="utf-8"))
-        seen = state["routes"]["wxid_boss|||"]["seen"]
+        seen = state["routes"]["wechat:private:wxid_boss|||"]["seen"]
         ok("state.seen_persisted", seen.get("id:evt1", {}).get("digest") == "d3" and seen.get("id:evt1", {}).get("rev") == 3, seen)
 
         # 配送单按单只提醒一次：后续摘要/状态变化不再重发
@@ -850,7 +855,7 @@ enabled = true
         pe = pidx.get("packs", {}).get(new_pack, {})
         ok("pack.manifest_facts", pe.get("copies") == 2 and pe.get("pages") == 7 and len(pe.get("items", [])) == 3 and "guide_count" not in pe, pe)
         st = json.loads((gdir / "wechat.json").read_text(encoding="utf-8"))
-        pr_rt = st["routes"]["wxid_boss|||"]
+        pr_rt = st["routes"]["wechat:private:wxid_boss|||"]
         ok("pack.state_pending_sent", pr_rt["pending_pack"]["name"] == new_pack and pr_rt["pending_pack"]["sent"] == new_pack, pr_rt["pending_pack"])
         ok("pack.state_packed_items", all(k in pr_rt["packed_items"] for k in ["p1", "p2", "p3"]), list(pr_rt["packed_items"]))
         # 无新单不再重复建包
@@ -951,7 +956,7 @@ enabled = true
         h.poll()
         def fail_pending():
             st = json.loads((gdir / "wechat.json").read_text())
-            return st["routes"]["wxid_boss|||"]["pdfs"].get("pfail")
+            return st["routes"]["wechat:private:wxid_boss|||"]["pdfs"].get("pfail")
         ok("pdf.failure_queued", bool(wait_until(lambda: fail_pending() is not None, 8)))
         ok("pdf.failure_backoff_recorded", bool(wait_until(lambda: (fail_pending() or {}).get("tries", 0) >= 1 and (fail_pending() or {}).get("next", 0) > T_pdf + 120, 10)), fail_pending())
         # 重启宿主：队列从 wechat.json 恢复，不丢单

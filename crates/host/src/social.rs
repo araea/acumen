@@ -13,7 +13,6 @@
 
 use crate::instance::Instance;
 use crate::util::{atomic_write, now_secs, sha256_hex};
-use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -55,13 +54,6 @@ impl SocialError {
     pub fn message(&self) -> &str {
         match self {
             Self::Bad(m) | Self::NotFound(m) | Self::Internal(m) => m,
-        }
-    }
-    pub fn status(&self) -> (StatusCode, String) {
-        match self {
-            Self::Bad(m) => (StatusCode::BAD_REQUEST, m.clone()),
-            Self::NotFound(m) => (StatusCode::NOT_FOUND, m.clone()),
-            Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m.clone()),
         }
     }
 }

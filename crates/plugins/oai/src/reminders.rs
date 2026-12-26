@@ -208,7 +208,10 @@ fn next_after(prev: i64, repeat: &Value, now_ts: i64) -> i64 {
 }
 
 fn resolve_target(rem: &Value) -> Option<Target> {
-    let platform = rem.get("platform").and_then(Value::as_str).unwrap_or("red");
+    let platform = rem.get("platform").and_then(Value::as_str).unwrap_or("");
+    if platform.trim().is_empty() {
+        return None;
+    }
     let kind = rem
         .get("target_kind")
         .and_then(Value::as_str)

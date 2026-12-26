@@ -98,10 +98,6 @@ fn raw_list(v: Option<&Value>) -> Vec<String> {
     out
 }
 
-pub fn is_wechat_platform(platform: &str) -> bool {
-    platform.eq_ignore_ascii_case("wechat") || platform.eq_ignore_ascii_case("wx")
-}
-
 impl Cfg {
     pub fn from_value(v: &Value) -> Self {
         let mut ignore = raw_list(v.get("ignore_users"));
@@ -135,33 +131,22 @@ impl Cfg {
         !want.is_empty() && self.ignore_users.iter().any(|x| normalize_id(x) == want)
     }
 
-    /// 解析接收去处：合并 target（V1 写法，字符串或数组）与 targets，去重；
-    /// 一条都没写时按 V1 默认去号主自己的私聊（QQ 是与自己的会话，微信用文件传输助手保证可达）。
+    /// 解析接收去处：显式目标或沿用来源平台/账号；不再按 ID 形状猜平台。
+    /// 一条都没写时按来源平台发到号主自己的私聊，由宿主按平台描述映射实际落点。
     pub fn destinations(
         &self,
         source_platform: &str,
         self_id: &str,
         source_login_id: &str,
     ) -> Vec<Target> {
-        let default_plat = if source_platform.trim().is_empty() {
-            "red"
-        } else {
-            source_platform.trim()
-        };
+        let default_plat = source_platform.trim();
         let mut out: Vec<Target> = Vec::new();
         for entry in self.target_raw.iter().chain(self.targets_raw.iter()) {
             let e = entry.trim();
             if e.is_empty() {
                 continue;
             }
-            let parsed = if (e.starts_with("wxid_") || e.starts_with("gh_")) && !e.contains(':') {
-                Target::new("wechat", "private", e)
-            } else if e.ends_with("@chatroom") && !e.contains(':') {
-                Target::new("wechat", "group", e)
-            } else {
-                Target::parse(e, default_plat, "group")
-            };
-            if let Ok(mut t) = parsed {
+            if let Ok(mut t) = Target::parse(e, default_plat, "group") {
                 if t.login_id.is_empty()
                     && t.platform.eq_ignore_ascii_case(default_plat)
                     && !source_login_id.is_empty()
@@ -173,19 +158,9 @@ impl Cfg {
                 }
             }
         }
-        if out.is_empty() && !self_id.is_empty() {
-            let plat = if is_wechat_platform(default_plat) {
-                "wechat"
-            } else {
-                default_plat
-            };
-            let peer = if is_wechat_platform(plat) {
-                "filehelper".to_string()
-            } else {
-                normalize_id(self_id)
-            };
-            if let Ok(mut t) = Target::private(plat, &peer) {
-                if !is_wechat_platform(plat) && !source_login_id.is_empty() {
+        if out.is_empty() && !self_id.is_empty() && !default_plat.is_empty() {
+            if let Ok(mut t) = Target::private(default_plat, self_id) {
+                if !source_login_id.is_empty() {
                     t.login_id = source_login_id.to_string();
                 }
                 out.push(t);
@@ -202,29 +177,22 @@ impl Cfg {
         channel_id: &str,
     ) -> bool {
         let bare_ch = strip_private(channel_id);
+        let is_group = group.is_some();
         for entry in self.target_raw.iter().chain(self.targets_raw.iter()) {
             let e = entry.trim();
             if e.is_empty() {
                 continue;
             }
-            let t = Target::parse(e, platform, "group").ok();
-            if let Some(g) = group {
-                let eg = normalize_id(e.strip_prefix("group:").unwrap_or(e));
-                if e.starts_with("group:")
-                    || (!e.contains("private:") && !e.starts_with("user:") && eg == normalize_id(g))
-                {
-                    if normalize_id(g) == normalize_id(&eg) {
+            if let Ok(t) = Target::parse(e, platform, "group") {
+                if (t.kind == "group") == is_group {
+                    let want = if is_group {
+                        normalize_id(group.unwrap_or(""))
+                    } else {
+                        normalize_id(bare_ch)
+                    };
+                    if !want.is_empty() && normalize_id(&t.channel_id) == want {
                         return true;
                     }
-                }
-                if let Some(t) = &t {
-                    if t.kind == "group" && normalize_id(&t.channel_id) == normalize_id(g) {
-                        return true;
-                    }
-                }
-            } else if let Some(t) = &t {
-                if t.kind == "private" && normalize_id(&t.channel_id) == normalize_id(bare_ch) {
-                    return true;
                 }
             }
         }

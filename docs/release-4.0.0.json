@@ -1,0 +1,184 @@
+{
+  "version": "4.0.0",
+  "recorded_at": 1798281080,
+  "host": "4.0.0",
+  "console": "4.0.0",
+  "proto": "3.7.0",
+  "sdk": "4.0.0",
+  "plugins_changed": {
+    "gles": "1.1.0",
+    "live_remind": "1.1.0",
+    "stats": "1.3.0",
+    "anti_recall": "1.2.0",
+    "ai_news": "1.3.0",
+    "welcome": "2.1.0",
+    "lurker": "2.1.0",
+    "oai": "1.13.0",
+    "autoreply": "1.2.0",
+    "channel_info": "1.0.3",
+    "group_title": "1.1.2"
+  },
+  "plugins_unchanged_other": 17,
+  "architecture": {
+    "crates": [
+      "contract",
+      "storage",
+      "adapter",
+      "bus",
+      "auth",
+      "outbox",
+      "history",
+      "scheduler",
+      "package",
+      "media-core"
+    ],
+    "host_modules": [
+      "services/*",
+      "console/*",
+      "pipeline/*",
+      "receipts/*",
+      "directory.rs",
+      "gate.rs"
+    ],
+    "locks_cross_await_in_host": 0
+  },
+  "satori_contract": {
+    "version": "satori-link/v1",
+    "shared_repos": [
+      "acumen",
+      "satori-wx",
+      "satori-qq"
+    ],
+    "fixtures": 8,
+    "validate_all_repos": true,
+    "smoke_offline_passed": 38,
+    "live_mock": "2 adapters x 18 checks"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 38,
+    "timestamp_version": 39,
+    "targets_version": 39,
+    "snapshot_version": 39,
+    "timestamp_sha256": "b3c9533de0f13d6d81cbe2b410dc5f744e75cb62ea080169f425ceabd10af82a",
+    "targets_total": 382,
+    "published_files": 50,
+    "skipped_base_files": 593
+  },
+  "host_binary": {
+    "sha256": "ae66b28328b40c3bde0ef751556f276b21943cafe36c0bf1706177fe8ddf772c",
+    "size": 39533744
+  },
+  "console_bundle": {
+    "sha256": "4a9d88246e7f09956f939d02be8a45796fd3579859457c38f66ed016160af041",
+    "files": 32,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "version": "4.0.0"
+  },
+  "core": {
+    "binary_size": 39533744,
+    "filename": "acumen-4.0.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "7db35d8cb7e8729c6e859263489cfc42e5f9f6016e51e3de6b75b3a85022bc56",
+    "size": 15253441,
+    "version": "4.0.0"
+  },
+  "artifacts": {
+    "acumen-4.0.0-android-aarch64.gz": {
+      "size": 15231732,
+      "sha256": "85663d4c8c72ce042a6d0a7d9fcdb198269a0a5c883eb0000ec7ba53e4250f13"
+    },
+    "acumen-v3-4.0.0-offline.tar.gz": {
+      "size": 66048741,
+      "sha256": "0949388122de967687e4d0ecd77f0a9e74d3db5b35e78e121eba8a11fe9eb6a9"
+    },
+    "acumen-v3-4.0.0-repo.tar.gz": {
+      "size": 50411922,
+      "sha256": "9ea4842007b9bb4855ab1691cda52db4c1926fc929322ae18eaf9f8ea70e5ec4"
+    },
+    "acumen-sdk-4.0.0.tar.gz": {
+      "size": 27968,
+      "sha256": "50bc8ce30aa0685cd7079a927346d9888534f547c628ab80bab9e15485392a88"
+    }
+  },
+  "performance": [
+    {
+      "name": "history_search_revision_cache",
+      "benchmark": "cargo run --offline --release -p acumen-history --example bench",
+      "dataset": "80,000 rows / FTS5+jieba",
+      "cold_ms": 66.265,
+      "hot_avg_ms": 0.09,
+      "rounds": 500,
+      "speedup_x": 740.3,
+      "cache": {
+        "entries": 2,
+        "hits": 500,
+        "misses": 2,
+        "revision": 81
+      }
+    },
+    {
+      "name": "indexed_message_lookup_100k",
+      "source": "tests/delivery_and_recall.py",
+      "old_median_ms": 24.264,
+      "new_median_ms": 0.0122,
+      "speedup_x": 1983,
+      "note": "旧实现受 200 条时间窗扫描限制 0/30 命中；新索引 200/200 命中"
+    },
+    {
+      "name": "system_log_incremental_cache",
+      "source": "tests/logs_events.py",
+      "dataset": "20 files x 4000 lines / 9.14 MB",
+      "cold_ms": 868.92,
+      "warm_median_ms": 4.93,
+      "speedup_x": 176.3
+    },
+    {
+      "name": "receipt_batch_http_reduction",
+      "source": "tests/receipts.py",
+      "receipts": 80,
+      "http_list_calls_old": 80,
+      "http_list_calls_new": 1,
+      "wall_seconds": 0.0555,
+      "reduction_x": 80
+    }
+  ],
+  "tests": {
+    "cargo_test_workspace": "203 passed / 0 failed / 11 ignored",
+    "satori_contract": "validate --all-repos passed; smoke 38; live 2x18",
+    "satori_wx": "tests/run.sh passed; build.sh passed",
+    "satori_qq": "test.sh 44 JVM + qqguard passed; build.sh passed",
+    "e2e": "58/58",
+    "delivery_and_recall": "41/41 (1983x lookup)",
+    "receipts": "29/29",
+    "plugins": "306/306",
+    "features": "61/61",
+    "gles": "127/127",
+    "routing": "77/77",
+    "host_apis": "24/24",
+    "console_pro": "69/69",
+    "prod_ui_readonly": "30/30"
+  },
+  "releases": {
+    "acumen": {
+      "tag": "v4.0.0"
+    },
+    "satori_wx": {
+      "version": "v0.33.0",
+      "versionCode": 76,
+      "artifact_sha256": "99c2891547f480862717d391a5991e0208a183ac3a3a057e54f1c7b213ca302f"
+    },
+    "satori_qq": {
+      "version": "0.65.0",
+      "versionCode": 220,
+      "tag": "220-0.65.0",
+      "artifact_sha256": "ca893de2d09147f2fc1d637d5d266870db01b5212204ea1077ebc7179a75007c"
+    }
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true
+  }
+}

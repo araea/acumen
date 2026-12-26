@@ -356,7 +356,8 @@ impl Index {
                             Some((_, idx)) => idx,
                             None => {
                                 hook.wildcards.push((prefix, TopicIndex::default()));
-                                &mut hook.wildcards.last_mut().unwrap().1
+                                let last = hook.wildcards.len().saturating_sub(1);
+                                &mut hook.wildcards[last].1
                             }
                         };
                         attach_route(slot, compiled.clone());

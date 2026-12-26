@@ -105,7 +105,7 @@ fn escape_like(input: &str) -> String {
 }
 
 fn table_exists(db: &Db, schema: &str, table: &str) -> bool {
-    db.query(
+    db.query_write(
         &format!("SELECT COUNT(*) FROM {schema}.sqlite_master WHERE type='table' AND name = ?"),
         &[SqlVal::Text(table.to_string())],
     )
@@ -116,7 +116,7 @@ fn table_exists(db: &Db, schema: &str, table: &str) -> bool {
 }
 
 fn table_columns(db: &Db, schema: &str, table: &str) -> HashSet<String> {
-    db.query(&format!("PRAGMA {schema}.table_info({table})"), &[])
+    db.query_write(&format!("PRAGMA {schema}.table_info({table})"), &[])
         .unwrap_or_default()
         .into_iter()
         .filter_map(|r| r.get(1).map(|v| v.as_str().to_string()))
@@ -178,7 +178,7 @@ fn beijing_day_bounds(day: &str) -> Option<(i64, i64)> {
 }
 
 fn meta_get(db: &Db, key: &str) -> Option<String> {
-    db.query(
+    db.query_write(
         "SELECT value FROM meta WHERE key = ?",
         &[SqlVal::Text(key.to_string())],
     )
@@ -197,7 +197,7 @@ fn meta_set(db: &Db, key: &str, value: &str) -> Result<(), String> {
 }
 
 fn imported_count(db: &Db) -> i64 {
-    db.query(
+    db.query_write(
         "SELECT COUNT(*) FROM messages WHERE event_id LIKE 'hist:%'",
         &[],
     )
@@ -225,14 +225,14 @@ fn dest_stats_summary(instance: &Instance, out: &mut Value) {
         let imported = imported_count(&dest);
         out["imported_rows"] = json!(imported);
         let mut import_meta = serde_json::Map::new();
-        if let Ok(rows) = dest.query("SELECT key, value FROM meta WHERE key LIKE 'legacy_import:%' OR key LIKE 'history_import:%' ORDER BY key", &[]) {
+        if let Ok(rows) = dest.query_write("SELECT key, value FROM meta WHERE key LIKE 'legacy_import:%' OR key LIKE 'history_import:%' ORDER BY key", &[]) {
             for row in rows {
                 import_meta.insert(row[0].as_str().to_string(), json!(row[1].as_str()));
             }
         }
         out["cursor"] = json!(read_cursor(&dest));
         out["import_meta"] = Value::Object(import_meta);
-        if let Ok(rows) = dest.query(
+        if let Ok(rows) = dest.query_write(
             "SELECT COUNT(*), COALESCE(SUM(count), 0) FROM daily_stats",
             &[],
         ) {
@@ -269,7 +269,7 @@ fn status_with_args(instance: &Instance, args: &[String]) -> Result<Value, Strin
     out["size_bytes"] = json!(meta.len());
     let db = Db::open_readonly(&path)?;
     let tables: Vec<String> = db
-        .query(
+        .query_write(
             "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
             &[],
         )
@@ -290,7 +290,7 @@ fn status_with_args(instance: &Instance, args: &[String]) -> Result<Value, Strin
         if tables.iter().any(|t| t == name) {
             let sql = format!("SELECT COUNT(*) FROM \"{name}\"");
             let count = db
-                .query(&sql, &[])
+                .query_write(&sql, &[])
                 .ok()
                 .and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64()))
                 .unwrap_or(-1);
@@ -299,7 +299,7 @@ fn status_with_args(instance: &Instance, args: &[String]) -> Result<Value, Strin
     }
     out["counts"] = Value::Object(counts);
     if tables.iter().any(|t| t == "message_records") {
-        let rows = db.query("SELECT platform || ':' || self_id AS login_id, COUNT(*), MIN(time), MAX(time) FROM message_records GROUP BY platform, self_id ORDER BY login_id", &[])
+        let rows = db.query_write("SELECT platform || ':' || self_id AS login_id, COUNT(*), MIN(time), MAX(time) FROM message_records GROUP BY platform, self_id ORDER BY login_id", &[])
             .map_err(|e| format!("读取历史库账号统计失败: {e}"))?;
         let accounts: Vec<Value> = rows
             .iter()
@@ -312,7 +312,7 @@ fn status_with_args(instance: &Instance, args: &[String]) -> Result<Value, Strin
         out["accounts"] = json!(accounts);
         out["source_rows"] = json!(source_rows);
         out["max_id"] = json!(
-            db.query("SELECT COALESCE(MAX(id), 0) FROM message_records", &[])
+            db.query_write("SELECT COALESCE(MAX(id), 0) FROM message_records", &[])
                 .ok()
                 .and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64()))
                 .unwrap_or(0)
@@ -400,7 +400,7 @@ pub fn query(instance: &Instance, args: &[String]) -> Result<Value, String> {
     params.push(SqlVal::Int(limit));
     params.push(SqlVal::Int(offset));
     let rows = db
-        .query(&sql, &params)
+        .query_write(&sql, &params)
         .map_err(|e| format!("查询历史库失败: {e}"))?;
     let messages: Vec<Value> = rows
         .iter()
@@ -503,7 +503,7 @@ fn import_daily_stats_attached(db: &Db, cols: &HashSet<String>) -> Result<Value,
     }
 
     let pairs: Vec<(String, String)> = db
-        .query(
+        .query_write(
             "SELECT DISTINCT day, channel_id FROM temp.hist_daily_stage ORDER BY day, channel_id",
             &[],
         )?
@@ -519,7 +519,7 @@ fn import_daily_stats_attached(db: &Db, cols: &HashSet<String>) -> Result<Value,
             let Some((start, end)) = beijing_day_bounds(day) else {
                 continue;
             };
-            let native = db.query(
+            let native = db.query_write(
                 "SELECT 1 FROM messages WHERE channel_id = ? AND timestamp >= ? AND timestamp < ? AND event_id NOT LIKE 'hist:%' AND event_id NOT LIKE 'legacy:%' LIMIT 1",
                 &[SqlVal::Text(channel_id.clone()), SqlVal::Int(start), SqlVal::Int(end)],
             )?;
@@ -559,7 +559,7 @@ fn import_daily_stats_attached(db: &Db, cols: &HashSet<String>) -> Result<Value,
     let _ = meta_set(db, "history_import:daily_updated_at", &now.to_string());
     let _ = db.exec("DROP TABLE IF EXISTS temp.hist_daily_stage; DROP TABLE IF EXISTS temp.hist_guild_platform;");
     let sum_row = db
-        .query(
+        .query_write(
             "SELECT COUNT(*), COALESCE(SUM(count), 0) FROM daily_stats",
             &[],
         )
@@ -617,7 +617,7 @@ pub fn import(instance: &Instance, args: &[String]) -> Result<Value, String> {
             let daily = import_daily_stats_attached(&db, &cols)?;
             return Ok(json!({"ok": true, "daily_only": true, "daily": daily}));
         }
-        let source = db.query("SELECT COUNT(*), COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM legacy.message_records", &[])?;
+        let source = db.query_write("SELECT COUNT(*), COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM legacy.message_records", &[])?;
         let source_rows = source.first().map(|r| r[0].as_i64()).unwrap_or(0);
         let min_id = source.first().map(|r| r[1].as_i64()).unwrap_or(0);
         let max_id = source.first().map(|r| r[2].as_i64()).unwrap_or(0);
@@ -650,7 +650,7 @@ pub fn import(instance: &Instance, args: &[String]) -> Result<Value, String> {
                 break;
             }
             let batch_limit = (batch_size as i64).min(remaining);
-            let binfo = db.query(
+            let binfo = db.query_write(
                 "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM (SELECT id FROM legacy.message_records WHERE id > ? ORDER BY id LIMIT ?)",
                 &[SqlVal::Int(cursor), SqlVal::Int(batch_limit)],
             )?;
@@ -848,9 +848,9 @@ fn verify_with_path(instance: &Instance, path: PathBuf) -> Result<Value, String>
         }
         let cols = table_columns(&db, "legacy", "message_records");
         let exprs = source_exprs(&cols);
-        let src = db.query("SELECT platform || ':' || self_id AS login_id, COUNT(*), COALESCE(SUM(time), 0), COALESCE(MIN(time), 0), COALESCE(MAX(time), 0) FROM legacy.message_records GROUP BY platform, self_id ORDER BY login_id", &[])
+        let src = db.query_write("SELECT platform || ':' || self_id AS login_id, COUNT(*), COALESCE(SUM(time), 0), COALESCE(MIN(time), 0), COALESCE(MAX(time), 0) FROM legacy.message_records GROUP BY platform, self_id ORDER BY login_id", &[])
             .map_err(|e| format!("读取历史库账号统计失败: {e}"))?;
-        let overlap = db.query(
+        let overlap = db.query_write(
             &format!(
                 "SELECT r.platform || ':' || r.self_id AS login_id, COUNT(*), COALESCE(SUM(r.time), 0) FROM legacy.message_records r \
                  WHERE COALESCE(r.message_id, '') != '' AND EXISTS (SELECT 1 FROM messages m WHERE m.login_id = r.platform || ':' || r.self_id AND m.message_id = r.message_id AND m.event_id NOT LIKE '{EVENT_PREFIX}%' AND m.event_id NOT LIKE '{LEGACY_EVENT_PREFIX}%') \
@@ -863,7 +863,7 @@ fn verify_with_path(instance: &Instance, path: PathBuf) -> Result<Value, String>
         for r in &overlap {
             overlap_map.insert(r[0].as_str().to_string(), (r[1].as_i64(), r[2].as_i64()));
         }
-        let dst = db.query(
+        let dst = db.query_write(
             &format!("SELECT login_id, COUNT(*), COALESCE(SUM(timestamp), 0), COALESCE(MIN(timestamp), 0), COALESCE(MAX(timestamp), 0) FROM messages WHERE event_id LIKE '{EVENT_PREFIX}%' GROUP BY login_id ORDER BY login_id"),
             &[],
         )
@@ -909,7 +909,7 @@ fn verify_with_path(instance: &Instance, path: PathBuf) -> Result<Value, String>
         }
         // 内层用 messages.event_id 唯一索引精确探测（不要写成 m.event_id = 拼接表达式 的内层 EXISTS，避免退化成全表笛卡尔积）。
         let private_bad = db
-            .query(
+            .query_write(
                 &format!(
                     "SELECT COUNT(*) FROM legacy.message_records r \
                      JOIN messages m ON m.event_id = '{EVENT_PREFIX}' || r.platform || ':' || r.self_id || ':' || r.id \
@@ -991,7 +991,7 @@ fn move_file_verified(src: &Path, dest: &Path) -> Result<(), String> {
         ));
     }
     if src.extension().and_then(|s| s.to_str()) == Some("db") {
-        match Db::open_readonly(dest).and_then(|d| d.query("PRAGMA quick_check", &[])) {
+        match Db::open_readonly(dest).and_then(|d| d.query_write("PRAGMA quick_check", &[])) {
             Ok(rows) if rows.first().and_then(|r| r.first()).map(|v| v.as_str()) == Some("ok") => {}
             other => {
                 let _ = std::fs::remove_file(dest);

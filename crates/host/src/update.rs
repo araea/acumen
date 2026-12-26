@@ -117,7 +117,13 @@ fn verify_role_meta(
 }
 
 pub(crate) fn repo_list(app: &App) -> Vec<String> {
-    let repos = app.config.read().unwrap().update.repositories.clone();
+    let repos = app
+        .config
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .update
+        .repositories
+        .clone();
     if !repos.is_empty() {
         return repos;
     }
@@ -428,7 +434,11 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
     let entries = targets_entries(&targets_signed);
     let visible = converge_entries(
         entries.clone(),
-        &app.config.read().unwrap().update.channel,
+        &app.config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .update
+            .channel,
         &host_version(),
     );
     let dir = tuf_dir(app);
@@ -645,7 +655,13 @@ fn catalog_stamp(app: &App) -> (u128, u64) {
 }
 
 pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
-    let channel = app.config.read().unwrap().update.channel.clone();
+    let channel = app
+        .config
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .update
+        .channel
+        .clone();
     let stamp = catalog_stamp(app);
     {
         let cache = catalog_cache().lock().unwrap_or_else(|e| e.into_inner());
@@ -744,8 +760,8 @@ pub async fn apply(
     if repos.is_empty() {
         return Err("没有配置更新源".into());
     }
-    let cfg = app.config.read().unwrap().clone();
-    let state = app.state.read().unwrap().clone();
+    let cfg = app.config.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let state = app.state.read().unwrap_or_else(|e| e.into_inner()).clone();
     let mut sorted = entries;
     sorted.sort_by(|a, b| {
         let ea = a["version_epoch"].as_u64().unwrap_or(0);
@@ -914,7 +930,12 @@ pub async fn auto_loop(app: Arc<App>) {
         if app.shutdown.load(Ordering::Relaxed) {
             break;
         }
-        let cfg = app.config.read().unwrap().update.clone();
+        let cfg = app
+            .config
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .update
+            .clone();
         if !cfg.auto || repo_list(&app).is_empty() {
             continue;
         }

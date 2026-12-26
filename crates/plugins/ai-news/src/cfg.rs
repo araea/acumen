@@ -141,8 +141,7 @@ pub fn request_timeout_ms(cfg: &Value) -> u64 {
 }
 
 pub fn default_platform(cfg: &Value) -> String {
-    let raw = cfg_str(cfg, "platform", "red").to_ascii_lowercase();
-    if raw.is_empty() { "red".into() } else { raw }
+    cfg_str(cfg, "platform", "").trim().to_ascii_lowercase()
 }
 
 pub fn strip_peer(raw: &str) -> String {
@@ -161,99 +160,13 @@ pub fn strip_peer(raw: &str) -> String {
     s.to_string()
 }
 
-pub fn is_wechat_id(id: &str) -> bool {
-    let s = strip_peer(id);
-    s.starts_with("wxid_") || s.starts_with("gh_") || s.ends_with("@chatroom")
-}
-
-fn norm_kind_word(raw: &str) -> Option<&'static str> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "group" | "群" => Some("group"),
-        "user" | "private" | "私聊" => Some("private"),
-        _ => None,
-    }
-}
-
-/// 智能解析目标：wxid_/gh_/@chatroom 自动归微信；user:/private: 为私聊，裸数字默认群；支持 |login_id 后缀。
+/// 解析目标：显式 `平台:类型:ID` 或配置默认平台；不再根据 ID 形状推断平台。
 pub fn parse_smart_target(
     raw: &str,
     default_platform: &str,
     default_kind: &str,
 ) -> Result<Target, String> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Err("目标为空".into());
-    }
-    let (body, login_id) = match raw.rsplit_once('|') {
-        Some((head, tail)) if !head.trim().is_empty() => (head.trim(), tail.trim()),
-        _ => (raw, ""),
-    };
-    let parts: Vec<&str> = body.splitn(3, ':').collect();
-    let def_plat = if default_platform.trim().is_empty() {
-        "red"
-    } else {
-        default_platform.trim()
-    };
-    let (platform, kind, channel): (String, &str, String) = match parts.as_slice() {
-        [p, k, ch] => {
-            if let Some(nk) = norm_kind_word(k) {
-                let channel = strip_peer(ch);
-                let plat = if is_wechat_id(&channel) {
-                    "wechat".to_string()
-                } else {
-                    p.trim().to_string()
-                };
-                (plat, nk, channel)
-            } else {
-                let t = Target::parse(body, def_plat, default_kind)?;
-                let plat = if is_wechat_id(&t.channel_id) {
-                    "wechat".to_string()
-                } else {
-                    t.platform
-                };
-                let out = Target::new(&plat, &t.kind, &t.channel_id)?;
-                return Ok(if login_id.is_empty() {
-                    out
-                } else {
-                    out.with_login(login_id)
-                });
-            }
-        }
-        [k, ch] if norm_kind_word(k).is_some() => {
-            let nk = norm_kind_word(k).unwrap_or("group");
-            let channel = strip_peer(ch);
-            let plat = if is_wechat_id(&channel) {
-                "wechat".to_string()
-            } else {
-                def_plat.to_string()
-            };
-            (plat, nk, channel)
-        }
-        [_ch] => {
-            let channel = strip_peer(body);
-            let kind: &str = if channel.starts_with("wxid_") || channel.starts_with("gh_") {
-                "private"
-            } else if channel.ends_with("@chatroom") {
-                "group"
-            } else if default_kind == "private" {
-                "private"
-            } else {
-                "group"
-            };
-            let plat = if is_wechat_id(&channel) {
-                "wechat".to_string()
-            } else {
-                def_plat.to_string()
-            };
-            (plat, kind, channel)
-        }
-        _ => return Err(format!("目标格式无效：{body}")),
-    };
-    let mut target = Target::new(&platform, kind, &channel)?;
-    if !login_id.is_empty() {
-        target = target.with_login(login_id);
-    }
-    Ok(target)
+    Target::parse(raw, default_platform, default_kind)
 }
 
 pub fn parse_smart_value(
@@ -261,79 +174,7 @@ pub fn parse_smart_value(
     default_platform: &str,
     default_kind: &str,
 ) -> Result<Target, String> {
-    if let Some(s) = value.as_str() {
-        return parse_smart_target(s, default_platform, default_kind);
-    }
-    let Some(obj) = value.as_object() else {
-        return Err("目标必须是字符串或对象".into());
-    };
-    let channel = obj
-        .get("group_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            obj.get("user_id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            obj.get("channel_id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            obj.get("id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-        })
-        .ok_or_else(|| "目标缺少 channel_id".to_string())?;
-    let inferred_kind = if obj
-        .get("group_id")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty())
-    {
-        "group"
-    } else if obj
-        .get("user_id")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty())
-    {
-        "private"
-    } else {
-        default_kind
-    };
-    let kind = obj
-        .get("kind")
-        .or_else(|| obj.get("type"))
-        .or_else(|| obj.get("target_type"))
-        .and_then(Value::as_str)
-        .and_then(norm_kind_word)
-        .unwrap_or(inferred_kind);
-    let mut plat = obj
-        .get("platform")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(default_platform)
-        .to_string();
-    if is_wechat_id(channel) {
-        plat = "wechat".into();
-    }
-    let bare = strip_peer(channel);
-    let kind =
-        if bare.ends_with("@chatroom") && obj.get("user_id").and_then(Value::as_str).is_none() {
-            "group"
-        } else {
-            kind
-        };
-    let mut t = Target::new(&plat, kind, &bare)?;
-    if let Some(login) = obj
-        .get("login_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
-        t = t.with_login(login);
-    }
-    Ok(t)
+    Target::from_value(value, default_platform, default_kind)
 }
 
 /// 解析北京时间 HH:MM 或 HH:MM:SS -> (时, 分, 秒)

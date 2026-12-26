@@ -322,7 +322,7 @@ def main():
             "verify_enabled": True, "verify_question": "请回答验证问题", "verify_answer": "42",
             "verify_timeout_seconds": 60,
         })
-        cfg_plugin("stats", {"enabled": True, "targets": ["group:g-news"], "daily_report": True, "report_hour": 9, "top_n": 10})
+        cfg_plugin("stats", {"enabled": True, "platform": "red", "targets": ["group:g-news"], "daily_report": True, "report_hour": 9, "top_n": 10})
         cfg_plugin("ai_news", {
             "enabled": True, "interval_seconds": 3600, "targets": ["group:g-news"], "feeds": [],
             "max_items": 5, "title": "AI 资讯", "include_summary": True, "aihot_enabled": True,
@@ -331,7 +331,7 @@ def main():
             "quiet_start": "", "quiet_end": "", "resets_enabled": True, "schedule_enabled": True,
         })
         cfg_plugin("gles", {
-            "enabled": True, "site_url": site_base, "access_token": TOKEN, "target": "g1@chatroom",
+            "enabled": True, "site_url": site_base, "access_token": TOKEN, "target": "wechat:group:g1@chatroom",
             "subscriptions": [], "reminders_enabled": True, "shift_report_enabled": True,
             "period_report_enabled": False, "poll_seconds": 600, "command_scope": "any", "summary_image": False,
             "push_format": "text", "report_format": "text",
@@ -359,17 +359,17 @@ def main():
 
         mock_fault(mock1_port, "error_before_record", 1)
         send_event(mock1_port, "g-rcpt", "!echo no-dup", user="u1")
-        def unknown_receipt():
+        def retry_confirmed():
             rows = db_rows("SELECT receipt_id, status FROM receipts WHERE channel_id=? AND text=?", ("g-rcpt", "no-dup"))
-            return rows[0] if rows and rows[0][1] == "unknown" else None
-        unknown = wait_until(unknown_receipt, 8)
-        ok("receipts.before_record_unknown", bool(unknown), db_rows("SELECT receipt_id,status,detail FROM receipts WHERE text='no-dup'"))
+            return rows[0] if rows and rows[0][1] == "sent" else None
+        confirmed = wait_until(retry_confirmed, 10)
+        ok("receipts.before_record_safe_retry_confirmed", bool(confirmed), db_rows("SELECT receipt_id,status,detail FROM receipts WHERE text='no-dup'"))
         before_out = outbox_texts(mock1_port, "g-rcpt")
-        code, rec = cpost(f"/api/receipts/{unknown[0]}/reconcile", {})
-        ok("receipts.manual_reconcile_ok", code == 200 and rec.get("receipt", {}).get("status") == "unknown", (code, rec))
+        code, rec = cpost(f"/api/receipts/{confirmed[0]}/reconcile", {})
+        ok("receipts.manual_reconcile_ok", code == 200 and rec.get("receipt", {}).get("status") == "sent", (code, rec))
         time.sleep(0.5)
         after_out = outbox_texts(mock1_port, "g-rcpt")
-        ok("receipts.manual_reconcile_no_duplicate", before_out == after_out and "no-dup" not in after_out, after_out)
+        ok("receipts.manual_reconcile_no_duplicate", before_out == after_out and after_out.count("no-dup") == 1, after_out)
 
         # 3) 面板与任务
         panel = cget("/api/plugins/welcome/panel/welcome_console")

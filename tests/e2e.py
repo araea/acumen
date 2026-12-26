@@ -234,7 +234,7 @@ def test_runtime():
     ok("runtime.worker_crash_isolated", wait_until(lambda: "after-crash" in outbox(mock_port, "g1"), 8))
     ok("runtime.host_survives_crash", cget("/api/state")["host"]["pid"] == host_pid)
     stop(mock, signal.SIGTERM); time.sleep(0.4)
-    mock = start([str(BIN / "acumen-mock-satori"), "--listen", "127.0.0.1:%d" % mock_port, "--token", "devtoken", "--self-id", "bot-1"], log=d / "mock2.log")
+    mock = start([str(BIN / "acumen-mock-satori"), "--listen", "127.0.0.1:%d" % mock_port, "--token", "devtoken", "--self-id", "bot-1", "--session-epoch", "2"], log=d / "mock2.log")
     ok("runtime.satori_reconnected", wait_until(lambda: http_json("http://127.0.0.1:%d/mock/state" % mock_port)[1].get("identified") == 1 and any(c.get("events_live") for c in cget("/api/state")["satori"]["connections"]), 15))
     mock_event(mock_port, "g1", "!echo after-reconnect")
     ok("runtime.reply_after_reconnect", wait_until(lambda: "after-reconnect" in outbox(mock_port, "g1"), 8))

@@ -172,7 +172,10 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: Value) -> Result<V
         .map(str::to_string)
         .unwrap_or_else(|| cfg.rendered(&cfg.start_text, "测试主播", "0"));
     let op_id = format!("live-test:{}", state::now_millis());
-    ctx.send_to_explicit(&crate::config::live_target(&group), &text, None, &op_id)
+    let hint = cfg.platform_hint();
+    let target =
+        crate::config::live_target(&group, &hint).map_err(|e| ProtoError::new("bad_params", e))?;
+    ctx.send_to_explicit(&target, &text, None, &op_id)
         .await
         .map_err(|e| ProtoError::new("send_failed", e.to_string()))?;
     Ok(json!({"ok": true, "group": group, "text": text, "message": format!("已试发到 {group}")}))

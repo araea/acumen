@@ -2,42 +2,22 @@ use crate::config::HostConfig;
 use crate::crypto::TrustEnvelope;
 use crate::db::Db;
 use crate::event::InboundEvent;
+use crate::gate::{TxnGate, TxnTicket};
 use crate::index::Index;
 use crate::instance::Instance;
 use crate::matcher::Matcher;
 use crate::pkg::InstalledState;
 use crate::runtime::Supervisor;
 use crate::satori::SatoriManager;
-use crate::util::{now_secs, random_hex, sha256_hex};
-use acumen_sdk::Actor;
+use crate::util::{now_secs, sha256_hex};
+use acumen_auth::GrantStore;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Grant {
-    pub feature: String,
-    pub package_id: String,
-    pub worker_id: u64,
-    pub generation: u64,
-    pub login_id: String,
-    pub platform: String,
-    pub adapter: String,
-    pub self_id: String,
-    pub channel_id: String,
-    pub group_id: Option<String>,
-    pub actor: Actor,
-    pub event_id: String,
-    pub topic: String,
-    pub trigger_message_id: String,
-    pub allowed_targets: Vec<String>,
-    pub created_at: u64,
-    /// 后台任务授权：绑定持久任务与截止时间；普通事件调用为 None/0。
-    pub job_id: Option<String>,
-    pub deadline_at_ms: u64,
-}
+pub use acumen_auth::Grant;
 
 #[derive(Debug, Clone)]
 pub struct OutboundRecord {
@@ -58,23 +38,25 @@ pub struct App {
     pub state: RwLock<InstalledState>,
     pub index: RwLock<Arc<Index>>,
     pub trust: TrustEnvelope,
-    pub grants: Mutex<HashMap<String, Grant>>,
-    pub outbound: Mutex<std::collections::VecDeque<OutboundRecord>>,
+    pub grants: Arc<GrantStore>,
+    pub outbound: Mutex<VecDeque<OutboundRecord>>,
     pub supervisor: Arc<Supervisor>,
     pub matcher: Arc<Matcher>,
     pub satori: Arc<SatoriManager>,
-    pub txn: tokio::sync::Mutex<()>,
-    pub db_write: std::sync::Mutex<()>,
+    /// 配置/插件变更串行化闸门（actor 票据，不持有锁跨 await）。
+    pub txn: TxnGate,
     pub started_at: u64,
     pub host_sha256: String,
-    pub shutdown: AtomicBool,
-    pub event_tx: Mutex<Option<tokio::sync::mpsc::Sender<InboundEvent>>>,
+    pub shutdown: Arc<AtomicBool>,
+    pub event_bus: Mutex<Option<acumen_bus::EventBus<InboundEvent>>>,
     pub config_sig: Mutex<(u64, u64)>,
-    pub resource_handles: Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    pub resources: Arc<acumen_media_core::ResourceStore>,
+    pub outbox: Arc<acumen_outbox::OutboxStore>,
+    pub echo: acumen_outbox::EchoHandle,
     pub metrics: Arc<crate::dispatch::Metrics>,
     pub observer: Arc<crate::dispatch::ObserverPool>,
     pub jobs: Arc<crate::jobs::JobRuntime>,
-    pub search: Arc<crate::search::SearchIndex>,
+    pub search: Arc<acumen_history::SearchIndex>,
     pub events: Arc<crate::eventlog::EventLog>,
     pub logs: Arc<crate::logstore::LogStore>,
     pub max_workers: usize,
@@ -143,7 +125,7 @@ impl App {
         let metrics = crate::dispatch::Metrics::new();
         let observer = crate::dispatch::ObserverPool::from_env();
         let jobs = crate::jobs::JobRuntime::from_env();
-        let search = crate::search::SearchIndex::open(&instance)?;
+        let search = acumen_history::SearchIndex::open_at(&instance.data_dir().join("search.db"))?;
         let supervisor =
             Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let events = Arc::new(crate::eventlog::EventLog::new(&instance.logs_dir()));
@@ -155,6 +137,12 @@ impl App {
             .unwrap_or_default();
         let sig = file_sig(&config_path);
         let state_sig = file_sig(&instance.state_dir().join("packages.json"));
+        let logs_dir = instance.logs_dir();
+        let satori = Arc::new(SatoriManager::with_log(Arc::new(move |line: String| {
+            crate::runtime::append_log(&logs_dir, "host", &line);
+        })));
+        let outbox = Arc::new(acumen_outbox::OutboxStore::new(db.clone()));
+        let echo = acumen_outbox::EchoHandle::start(1024);
         let app = Arc::new(Self {
             instance: instance.clone(),
             db,
@@ -162,19 +150,20 @@ impl App {
             state: RwLock::new(state),
             index: RwLock::new(index),
             trust,
-            grants: Mutex::new(HashMap::new()),
-            outbound: Mutex::new(std::collections::VecDeque::new()),
+            grants: Arc::new(GrantStore::new()),
+            outbound: Mutex::new(VecDeque::new()),
             supervisor,
             matcher: Arc::new(Matcher::new()),
-            satori: Arc::new(SatoriManager::new()),
-            txn: tokio::sync::Mutex::new(()),
-            db_write: std::sync::Mutex::new(()),
+            satori,
+            txn: TxnGate::start(),
             started_at: now_secs() as u64,
             host_sha256,
-            shutdown: AtomicBool::new(false),
-            event_tx: Mutex::new(None),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            event_bus: Mutex::new(None),
             config_sig: Mutex::new((sig.0 ^ state_sig.0, sig.1 ^ state_sig.1)),
-            resource_handles: Mutex::new(HashMap::new()),
+            resources: Arc::new(acumen_media_core::ResourceStore::new(256, 64 * 1024 * 1024)),
+            outbox,
+            echo,
             metrics,
             observer,
             jobs,
@@ -188,34 +177,45 @@ impl App {
             "dispatch budget: max_workers={} idle_ttl_ms={} packages={} observer_queue={} at {}",
             max_workers,
             idle_ttl,
-            app.state.read().unwrap().packages.len(),
+            app.state
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .packages
+                .len(),
             crate::util::env_var("ACUMEN_OBSERVE_QUEUE").unwrap_or_else(|_| "256".into()),
             crate::util::now_secs()
         ));
         app.supervisor.start_reaper();
+        // 启动时把近期回执回填到回声去重 actor，重启后仍能识别回声与确认 unknown。
+        let since = crate::util::now_secs() - 24 * 3600;
+        for rec in app.outbox.recent_echo_candidates(since, 2048) {
+            let echo = app.echo.clone();
+            tokio::spawn(async move {
+                echo.record(rec).await;
+            });
+        }
         Ok(app)
     }
 
     pub fn index(&self) -> Arc<Index> {
-        self.index.read().unwrap().clone()
+        self.index.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn create_grant(&self, grant: Grant) -> String {
-        let token = random_hex(16);
-        self.grants.lock().unwrap().insert(token.clone(), grant);
-        token
+        let token = crate::util::random_hex(16);
+        self.grants.issue(grant, token.clone())
     }
 
     pub fn grant(&self, token: &str) -> Option<Grant> {
-        self.grants.lock().unwrap().get(token).cloned()
+        self.grants.get(token)
     }
 
     pub fn revoke_grant(&self, token: &str) {
-        self.grants.lock().unwrap().remove(token);
+        self.grants.revoke(token);
     }
 
     pub fn revoke_all_grants(&self) {
-        self.grants.lock().unwrap().clear();
+        self.grants.revoke_all();
     }
 
     pub fn record_outbound(&self, record: OutboundRecord) {
@@ -234,8 +234,30 @@ impl App {
             .collect()
     }
 
-    pub fn set_event_sender(&self, tx: tokio::sync::mpsc::Sender<InboundEvent>) {
-        *self.event_tx.lock().unwrap() = Some(tx);
+    pub fn set_event_bus(&self, bus: acumen_bus::EventBus<InboundEvent>) {
+        *self.event_bus.lock().unwrap_or_else(|e| e.into_inner()) = Some(bus);
+    }
+
+    pub fn submit_event(&self, event: InboundEvent) -> bool {
+        let bus = self
+            .event_bus
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        match bus {
+            Some(bus) => bus.try_submit(event),
+            None => false,
+        }
+    }
+
+    pub fn platform_catalog(&self) -> acumen_contract::PlatformCatalog {
+        let mut catalog = acumen_contract::PlatformCatalog::with_defaults();
+        for conn in self.satori.connections() {
+            if let Some(profile) = conn.platform_profile {
+                catalog.register(profile);
+            }
+        }
+        catalog
     }
 
     pub async fn rebuild_and_reconcile(
@@ -245,10 +267,11 @@ impl App {
     ) -> Result<(), String> {
         let new_index = Arc::new(Index::build(&self.instance, &state, &config));
         {
-            *self.config.write().unwrap() = config;
-            *self.state.write().unwrap() = state;
-            *self.index.write().unwrap() = new_index.clone();
-            *self.config_sig.lock().unwrap() = file_sig(&self.instance.config_path());
+            *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+            *self.state.write().unwrap_or_else(|e| e.into_inner()) = state;
+            *self.index.write().unwrap_or_else(|e| e.into_inner()) = new_index.clone();
+            *self.config_sig.lock().unwrap_or_else(|e| e.into_inner()) =
+                file_sig(&self.instance.config_path());
         }
         self.supervisor.reconcile(self, &new_index).await
     }
@@ -259,20 +282,21 @@ impl App {
         let sig = file_sig(&config_path);
         let state_sig = file_sig(&state_path);
         {
-            let current = *self.config_sig.lock().unwrap();
+            let current = *self.config_sig.lock().unwrap_or_else(|e| e.into_inner());
             if !force && current == (sig.0 ^ state_sig.0, sig.1 ^ state_sig.1) {
                 return Ok(false);
             }
         }
-        let _guard = self.txn.lock().await;
+        let _guard: TxnTicket = self.txn.enter().await;
         let config = HostConfig::load(&config_path)?;
         let state = InstalledState::load(&self.instance)?;
         let new_index = Arc::new(Index::build(&self.instance, &state, &config));
         {
-            *self.config.write().unwrap() = config;
-            *self.state.write().unwrap() = state;
-            *self.index.write().unwrap() = new_index.clone();
-            *self.config_sig.lock().unwrap() = (sig.0 ^ state_sig.0, sig.1 ^ state_sig.1);
+            *self.config.write().unwrap_or_else(|e| e.into_inner()) = config;
+            *self.state.write().unwrap_or_else(|e| e.into_inner()) = state;
+            *self.index.write().unwrap_or_else(|e| e.into_inner()) = new_index.clone();
+            *self.config_sig.lock().unwrap_or_else(|e| e.into_inner()) =
+                (sig.0 ^ state_sig.0, sig.1 ^ state_sig.1);
         }
         self.supervisor.reconcile(self, &new_index).await?;
         Ok(true)
@@ -280,10 +304,11 @@ impl App {
 
     pub async fn persist_config(&self, cfg: &HostConfig) -> Result<(), String> {
         cfg.save(&self.instance.config_path())?;
-        *self.config.write().unwrap() = cfg.clone();
+        *self.config.write().unwrap_or_else(|e| e.into_inner()) = cfg.clone();
         let csig = file_sig(&self.instance.config_path());
         let ssig = file_sig(&self.instance.state_dir().join("packages.json"));
-        *self.config_sig.lock().unwrap() = (csig.0 ^ ssig.0, csig.1 ^ ssig.1);
+        *self.config_sig.lock().unwrap_or_else(|e| e.into_inner()) =
+            (csig.0 ^ ssig.0, csig.1 ^ ssig.1);
         Ok(())
     }
 
@@ -297,7 +322,7 @@ impl App {
         source: &str,
         allow_downgrade: bool,
     ) -> Result<crate::pkg::InstallOutcome, String> {
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         // 跨进程 flock 只保护纯同步磁盘临界区；进入 .await（worker 重启/热加载）前必须释放，
         // 否则 CLI 的阻塞 flock 会被整个 reconcile 期间卡住，造成跨进程锁车龙。
         let (outcome, cfg, state) = {
@@ -488,7 +513,7 @@ fn json_to_toml_value(value: &serde_json::Value) -> Option<toml::Value> {
 
 impl App {
     pub async fn uninstall_package(self: &Arc<Self>, id: &str) -> Result<String, String> {
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         let (msg, cfg, state) = {
             let _file_lock = self.instance.lock()?;
             let mut cfg = HostConfig::load(&self.instance.config_path())?;
@@ -505,7 +530,7 @@ impl App {
         self: &Arc<Self>,
         id: &str,
     ) -> Result<crate::pkg::InstallOutcome, String> {
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         let (outcome, cfg, state) = {
             let _file_lock = self.instance.lock()?;
             let mut state = InstalledState::load(&self.instance)?;
@@ -542,7 +567,7 @@ impl App {
         feature: &str,
         enabled: bool,
     ) -> Result<(), String> {
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         let (cfg, state) = {
             let _file_lock = self.instance.lock()?;
             let mut cfg = HostConfig::load(&self.instance.config_path())?;
@@ -577,7 +602,7 @@ impl App {
             .get(feature)
             .cloned()
             .ok_or_else(|| format!("feature {feature} is not installed"))?;
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         let (report, cfg, state) = {
             let _file_lock = self.instance.lock()?;
             let mut cfg = HostConfig::load(&self.instance.config_path())?;
@@ -626,7 +651,7 @@ impl App {
     }
 
     pub async fn pin_package(&self, id: &str, pinned: bool) -> Result<(), String> {
-        let _txn = self.txn.lock().await;
+        let _txn: TxnTicket = self.txn.enter().await;
         let _file_lock = self.instance.lock()?;
         let mut state = InstalledState::load(&self.instance)?;
         let Some(pkg) = state.packages.get_mut(id) else {
@@ -634,7 +659,7 @@ impl App {
         };
         pkg.pinned = pinned;
         state.save(&self.instance)?;
-        *self.state.write().unwrap() = state;
+        *self.state.write().unwrap_or_else(|e| e.into_inner()) = state;
         self.log_line(&format!("package {id} pinned={pinned}"));
         Ok(())
     }

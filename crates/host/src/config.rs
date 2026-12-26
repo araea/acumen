@@ -127,72 +127,12 @@ impl ChannelPolicy {
     }
 }
 
-/// 会话范围条目匹配：支持裸 ID（历史写法）与 `平台:group:ID`、`平台:private:ID`、`private:ID`。
-/// 平台为空时只按类型和会话 ID 比较，保证旧配置与测试语义不变。
+/// 会话范围条目匹配：统一使用契约层平台目录归一名与类型，不再维护平台别名硬编码。
 pub fn scope_entry_matches(entry: &str, platform: &str, is_group: bool, ids: &[&str]) -> bool {
-    let raw = entry.trim();
-    if raw.is_empty() {
-        return false;
-    }
-    let clean = |s: &str| -> String {
-        s.strip_prefix("group:")
-            .or_else(|| s.strip_prefix("private:"))
-            .or_else(|| s.strip_prefix("user:"))
-            .unwrap_or(s)
-            .to_string()
-    };
-    let norm_ids: Vec<String> = ids
-        .iter()
-        .map(|s| clean(s))
-        .filter(|s| !s.is_empty())
-        .collect();
-    let body = raw.split_once('|').map(|(b, _)| b).unwrap_or(raw);
-    let parts: Vec<&str> = body.splitn(3, ':').collect();
-    let (ep, kind, channel) = match parts.as_slice() {
-        [p, k, c]
-            if matches!(
-                k.to_ascii_lowercase().as_str(),
-                "group" | "private" | "user"
-            ) =>
-        {
-            (
-                Some((*p).to_ascii_lowercase()),
-                Some(k.to_ascii_lowercase()),
-                *c,
-            )
-        }
-        [k, c]
-            if matches!(
-                k.to_ascii_lowercase().as_str(),
-                "group" | "private" | "user"
-            ) =>
-        {
-            (None, Some(k.to_ascii_lowercase()), *c)
-        }
-        _ => (None, None, body),
-    };
-    if let Some(kind) = kind.as_deref() {
-        let want_group = kind == "group";
-        if want_group != is_group {
-            return false;
-        }
-    }
-    if let (Some(ep), false) = (ep.as_deref(), platform.is_empty()) {
-        let p = platform.to_ascii_lowercase();
-        let ok = ep == p
-            || (ep == "qq" && p == "red")
-            || (ep == "red" && p == "qq")
-            || (ep == "wx" && p == "wechat")
-            || (ep == "wechat" && p == "wx");
-        if !ok {
-            return false;
-        }
-    }
-    if kind.is_none() && !platform.is_empty() {
-        // 裸 ID 仍兼容任何平台（历史配置）。
-    }
-    let ch = clean(channel);
-    norm_ids.iter().any(|id| id == &ch)
+    static CATALOG: std::sync::OnceLock<acumen_contract::PlatformCatalog> =
+        std::sync::OnceLock::new();
+    let catalog = CATALOG.get_or_init(acumen_contract::PlatformCatalog::with_defaults);
+    acumen_contract::scope_entry_matches(entry, platform, is_group, ids, catalog)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

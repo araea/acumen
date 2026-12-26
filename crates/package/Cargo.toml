@@ -1,0 +1,16 @@
+[package]
+name = "acumen-package"
+version = "4.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Acumen 包与更新：插件包签名、信任根、TUF 元数据与安装校验"
+license = "MIT"
+
+[dependencies]
+acumen-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ring.workspace = true
+hex.workspace = true
+sha2.workspace = true
+chrono.workspace = true

@@ -202,45 +202,44 @@ fn effective_targets(cfg: &Value) -> Vec<Target> {
     out
 }
 
-fn event_current_target(cfg: &Value, event: &EventEnvelope) -> Target {
-    let mut plat = if event.platform.trim().is_empty() {
-        default_platform(cfg)
+fn event_current_target(event: &EventEnvelope) -> Target {
+    let platform = if event.platform.trim().is_empty() {
+        event
+            .login_id
+            .split_once(':')
+            .map(|(p, _)| p.to_string())
+            .unwrap_or_default()
     } else {
         event.platform.trim().to_ascii_lowercase()
     };
-    let group = event
+    let is_group = event
         .group_id
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let channel_raw = if !event.channel_id.trim().is_empty() {
-        event.channel_id.trim()
+        .is_some_and(|s| !s.is_empty());
+    let peer = if let Some(group) = event
+        .group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        group.to_string()
+    } else if !event.channel_id.trim().is_empty() {
+        event.channel_id.trim().to_string()
     } else {
-        event.user_id.trim()
+        event.user_id.trim().to_string()
     };
-    let is_group = group.is_some() || channel_raw.ends_with("@chatroom");
-    let bare = if let Some(g) = group {
-        strip_peer(g)
-    } else {
-        strip_peer(channel_raw)
-    };
-    if is_wechat_id(&bare) {
-        plat = "wechat".into();
-    }
     let kind = if is_group { "group" } else { "private" };
-    let mut t = Target::private(&plat, &bare).unwrap_or_else(|_| Target {
-        platform: plat.clone(),
-        kind: kind.into(),
-        channel_id: bare.clone(),
+    let mut target = Target::new(&platform, kind, &peer).unwrap_or(Target {
+        platform: platform.clone(),
         login_id: String::new(),
+        kind: kind.into(),
+        channel_id: strip_peer(&peer),
     });
-    if is_group {
-        t.kind = "group".into();
-    }
     if !event.login_id.trim().is_empty() {
-        t = t.with_login(event.login_id.trim());
+        target = target.with_login(event.login_id.trim());
     }
-    t
+    target
 }
 
 fn seen_key(item: &Item, aihot_mode: bool) -> String {
@@ -2823,7 +2822,7 @@ impl Plugin for AiNews {
         }
 
         if needs_aihot {
-            let target = event_current_target(&cfg, &event);
+            let target = event_current_target(&event);
             let payload = json!({
                 "cmd": name, "args": args, "target": target_to_json(&target),
                 "reply_to": if event.message_id.is_empty() { Value::Null } else { json!(event.message_id) },
@@ -2844,7 +2843,7 @@ impl Plugin for AiNews {
             };
         }
 
-        let current = event_current_target(&cfg, &event);
+        let current = event_current_target(&event);
         let reply = match name {
             "ai推送" => cmd_push(ctx, &cfg, args, &current).await,
             "ai实时" => cmd_realtime(ctx, &cfg, args, &current).await,

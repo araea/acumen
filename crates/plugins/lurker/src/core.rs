@@ -772,21 +772,6 @@ pub async fn active_account(
     ) {
         return Some((login.to_string(), platform.to_string()));
     }
-    if let Ok(v) = ctx.call("satori_logins", json!({})).await {
-        if let Some(list) = v.get("connections").and_then(Value::as_array) {
-            for c in list {
-                if c.get("online").and_then(Value::as_bool) == Some(true)
-                    || c.get("events_live").and_then(Value::as_bool) == Some(true)
-                {
-                    let login = c.get("login_id").and_then(Value::as_str).unwrap_or("");
-                    let platform = c.get("platform").and_then(Value::as_str).unwrap_or("");
-                    if !login.is_empty() {
-                        return Some((login.to_string(), platform.to_string()));
-                    }
-                }
-            }
-        }
-    }
     None
 }
 
@@ -1510,12 +1495,8 @@ async fn avatar_base64(ctx: &PluginContext, id: &str, url: &str, platform: &str)
     }
     let fetch_url = if url.starts_with("http") {
         url.to_string()
-    } else if matches!(platform.to_ascii_lowercase().as_str(), "red" | "qq")
-        && id.bytes().all(|b| b.is_ascii_digit())
-    {
-        format!("https://q1.qlogo.cn/g?b=qq&nk={id}&s=100")
     } else {
-        return None;
+        ctx.avatar_url(platform, id, None).await.ok().flatten()?
     };
     let res = ctx.call_timeout("http_request", json!({
         "method": "GET", "url": fetch_url, "headers": {}, "max_bytes": 200_000, "response_base64": true, "timeout_ms": 4500,

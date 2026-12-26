@@ -2720,7 +2720,8 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
         note.push_str(" · 长料号取末七位，全码见明细");
     }
     let legend = if has_p || has_trial {
-        let mut items = vec![r#"<span class="rk-lg"><i class="rk-lg-box"></i>基础</span>"#.to_string()];
+        let mut items =
+            vec![r#"<span class="rk-lg"><i class="rk-lg-box"></i>基础</span>"#.to_string()];
         if has_p {
             items.push(r#"<span class="rk-lg"><i class="rk-lg-p">P</i>杠P</span>"#.to_string());
         }
@@ -3859,10 +3860,12 @@ mod tests {
         assert!(page.contains(r#"<span class="rk-tag">黑</span>"#));
         assert!(page.contains(r#"<span class="rk-tag has-sw">黑</span>"#));
         assert!(!page.contains("黑P</span>"));
-        assert!(page.contains(
-            r#"class="rk-cell is-own" data-paint="高亮黑" data-variant="p""#
-        ));
-        assert!(page.matches(r#"<span class="rk-flag" data-variant="p">P</span>"#).count() >= 4);
+        assert!(page.contains(r#"class="rk-cell is-own" data-paint="高亮黑" data-variant="p""#));
+        assert!(
+            page.matches(r#"<span class="rk-flag" data-variant="p">P</span>"#)
+                .count()
+                >= 4
+        );
         assert!(page.contains(r#"class="rk-legend""#));
         assert!(page.contains(r#"<i class="rk-lg-box"></i>基础"#));
         assert!(page.contains(r#"<i class="rk-lg-p">P</i>杠P"#));

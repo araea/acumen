@@ -24,13 +24,15 @@ pub async fn deliver_notices(ctx: &PluginContext, _cfg: &Config, state: &mut Sta
                 continue;
             }
             let op_id = format!("live:{}:{}", notice.id, group);
+            let target = match crate::config::live_target(&group, "") {
+                Ok(t) => t,
+                Err(error) => {
+                    ctx.log("warn", &format!("push target {group} invalid: {error}"));
+                    continue;
+                }
+            };
             match ctx
-                .send_to_explicit(
-                    &crate::config::live_target(&group),
-                    &notice.text,
-                    None,
-                    &op_id,
-                )
+                .send_to_explicit(&target, &notice.text, None, &op_id)
                 .await
             {
                 Ok(_) => {

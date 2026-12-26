@@ -1,0 +1,83 @@
+{
+  "trust_version": 1,
+  "bootstrap_public": "f888995b798ff572ca7de08348f8a9a3d89e06c832a881fc01ad90aab11e0d8a",
+  "tuf": {
+    "signatures": [
+      {
+        "keyid": "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86",
+        "sig": "ce73f7cf5297bd0b52670ac181e375c3e0015d7bfe37d6428e8f6efe661f97b629fc5cbcaa05822c89d1beb71da90fc087a798fb0a00e10ecdcf7b642d3fce06"
+      }
+    ],
+    "signed": {
+      "_type": "root",
+      "consistent_snapshot": true,
+      "expires": "2027-12-22T20:43:30Z",
+      "keys": {
+        "14ed4a4ab5edb3a0fc0a8e8f0c635294403cfd7235ce0d8819a05e2214a74ba3": {
+          "keytype": "ed25519",
+          "keyval": {
+            "public": "4dc77898863df9a6a3a1062c28b0a8074a04b569c045c18ffbdc73b799a14c69"
+          },
+          "scheme": "ed25519"
+        },
+        "1f336105db1c91e3d970cbdcb2923b0d964dbbe3d9d234c980c2b0b266070fa7": {
+          "keytype": "ed25519",
+          "keyval": {
+            "public": "c92270a45b82c64c0a4799203f4c4bf03bf624ca0fd008a52ad9301265a10f3a"
+          },
+          "scheme": "ed25519"
+        },
+        "3106c7c4958ce7ad12a5594cad0154eeb39b5b4e845a33ad944d0f6110c43e1e": {
+          "keytype": "ed25519",
+          "keyval": {
+            "public": "ddd6e367f12bbff814350f22a9a6297c7e4da53b83b36df0e0203fe5df0823aa"
+          },
+          "scheme": "ed25519"
+        },
+        "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86": {
+          "keytype": "ed25519",
+          "keyval": {
+            "public": "f888995b798ff572ca7de08348f8a9a3d89e06c832a881fc01ad90aab11e0d8a"
+          },
+          "scheme": "ed25519"
+        }
+      },
+      "roles": {
+        "root": {
+          "keyids": [
+            "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86"
+          ],
+          "threshold": 1
+        },
+        "snapshot": {
+          "keyids": [
+            "1f336105db1c91e3d970cbdcb2923b0d964dbbe3d9d234c980c2b0b266070fa7"
+          ],
+          "threshold": 1
+        },
+        "targets": {
+          "keyids": [
+            "14ed4a4ab5edb3a0fc0a8e8f0c635294403cfd7235ce0d8819a05e2214a74ba3"
+          ],
+          "threshold": 1
+        },
+        "timestamp": {
+          "keyids": [
+            "3106c7c4958ce7ad12a5594cad0154eeb39b5b4e845a33ad944d0f6110c43e1e"
+          ],
+          "threshold": 1
+        }
+      },
+      "spec_version": "1.0.31",
+      "version": 1
+    }
+  },
+  "publishers": {
+    "araea": {
+      "role": "package",
+      "public": "7037db4b3bee8abdafc9f0da4e776463640d78ed18635c223727ddfe06f88131",
+      "note": "知微官方插件签名密钥"
+    }
+  },
+  "signature": "2d00443f6bb2cafdb37b8f324c4d1f804bd489edd159b1df46a6b7e9ba1590ba31e0c0d2de59ab02b7d439cae8e7228ad855145d6de0cb8f47512e6e84592b00"
+}

@@ -9,11 +9,13 @@ mod crypto;
 mod ctl;
 mod db;
 mod dev;
+mod directory;
 mod dispatch;
 mod doctor;
 mod event;
 mod eventlog;
 mod gallery;
+mod gate;
 mod history;
 mod http;
 mod index;
@@ -1020,10 +1022,13 @@ fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
             }
             return Err("迁移后核验未通过".into());
         }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(ver_res.as_ref().unwrap()).unwrap_or_default()
-        );
+        match ver_res.as_ref() {
+            Ok(ver) => println!("{}", serde_json::to_string_pretty(ver).unwrap_or_default()),
+            Err(error) => println!(
+                "{{\"error\": {}}}",
+                serde_json::Value::String(error.clone())
+            ),
+        }
         println!("\n[3/3] 迁移完成且校验通过！");
         println!("下一步：");
         println!(

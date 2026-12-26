@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "display_name": "AI 资讯",
   "summary": "AIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接",
   "tagline": "卡片化 AI 资讯与定时推送",
@@ -249,7 +249,7 @@
       "label": "旧目标默认平台",
       "kind": "enum",
       "default": "red",
-      "description": "仅用于 targets 里未写平台前缀的兼容目标、groups 与 private_users。微信 wxid_/gh_/@chatroom 开头或结尾的 ID 始终自动走微信，不受此项影响。",
+      "description": "未写平台前缀的目标（兼容 groups/private_users/裸目标）使用的默认平台；显式写 平台:type:ID 的目标始终以显式平台为准，不按 ID 形状猜平台。",
       "choices": [
         "red",
         "wechat"
@@ -265,7 +265,7 @@
       "label": "推送目标列表",
       "kind": "list",
       "default": [],
-      "description": "接收自动推送的目标。推荐写「平台:类型:ID」（如 red:group:123456、wechat:private:wxid_xxx）；也兼容裸群号、user:私聊ID（裸数字默认群），末尾加 |登录ID 可指定机器人账号。可用 !ai推送 添加/删除 快捷维护。",
+      "description": "接收自动推送的目标。推荐写 平台:类型:ID（如 red:group:123456、wechat:private:wxid_xxx）；省略平台时使用默认平台，末尾加 |登录ID 可指定机器人账号。",
       "widget": "targets",
       "section": "推送目标",
       "placeholder": "red:group:123456"
@@ -275,7 +275,7 @@
       "label": "兼容群组列表（旧配置）",
       "kind": "list",
       "default": [],
-      "description": "额外群号推送名单，仍会与「推送目标列表」合并生效（平台默认取上方「旧目标默认平台」）。新配置建议直接用「推送目标列表」。",
+      "description": "兼容群组列表（旧配置），平台取默认平台；新配置建议直接写入 targets。",
       "advanced": true,
       "widget": "groups",
       "section": "推送目标"
@@ -285,7 +285,7 @@
       "label": "兼容私聊列表（旧配置）",
       "kind": "list",
       "default": [],
-      "description": "额外私聊推送名单，仍会与「推送目标列表」合并生效；wxid_ 等微信 ID 自动路由到微信。新配置建议直接用「推送目标列表」。",
+      "description": "兼容私聊列表（旧配置），平台取默认平台；新配置建议直接写入 targets。",
       "advanced": true,
       "widget": "users",
       "section": "推送目标"

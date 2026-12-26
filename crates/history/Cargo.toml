@@ -1,0 +1,17 @@
+[package]
+name = "acumen-history"
+version = "4.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Acumen 历史与可观测：FTS5 记忆检索、事件时间线、系统日志增量缓存"
+license = "MIT"
+
+[dependencies]
+acumen-contract.workspace = true
+acumen-storage.workspace = true
+acumen-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+tokio.workspace = true
+jieba-rs.workspace = true

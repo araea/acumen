@@ -52,9 +52,7 @@ fn parse_at_tags(content: &str) -> Vec<(String, String)> {
             break;
         };
         let tag = &after[..end];
-        let id = attr_value(tag, "id")
-            .or_else(|| attr_value(tag, "qq"))
-            .unwrap_or_default();
+        let id = attr_value(tag, "id").unwrap_or_default();
         if !id.is_empty() && !id.eq_ignore_ascii_case("all") {
             let name = attr_value(tag, "name").unwrap_or_default();
             out.push((name, id));
@@ -72,11 +70,7 @@ fn mention_list(event: &EventEnvelope) -> Vec<(String, String)> {
                 continue;
             }
             let data = segment.get("data").unwrap_or(&Value::Null);
-            let id = data
-                .get("id")
-                .or_else(|| data.get("qq"))
-                .map(value_id)
-                .unwrap_or_default();
+            let id = data.get("id").map(value_id).unwrap_or_default();
             if id.is_empty() || id.eq_ignore_ascii_case("all") {
                 continue;
             }

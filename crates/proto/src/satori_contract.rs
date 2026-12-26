@@ -272,7 +272,9 @@ mod tests {
     use super::*;
     fn fixture_text(name: &str) -> &'static str {
         match name {
-            "capability" => include_str!("../../../contracts/satori-link/v1/fixtures/capability.json"),
+            "capability" => {
+                include_str!("../../../contracts/satori-link/v1/fixtures/capability.json")
+            }
             "event-media" => {
                 include_str!("../../../contracts/satori-link/v1/fixtures/event-media.json")
             }
@@ -343,7 +345,12 @@ mod tests {
             .iter()
             .find(|e| e.category == ErrorCategory::PlatformError)
             .unwrap();
-        assert!(platform.diagnostic_ref.as_deref().is_some_and(|r| !r.is_empty()));
+        assert!(
+            platform
+                .diagnostic_ref
+                .as_deref()
+                .is_some_and(|r| !r.is_empty())
+        );
     }
     #[test]
     fn receipt_fixtures_validate_partial_and_unknown_semantics() {

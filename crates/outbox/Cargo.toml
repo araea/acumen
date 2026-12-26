@@ -1,0 +1,15 @@
+[package]
+name = "acumen-outbox"
+version = "4.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Acumen 出站：持久化 outbox、回执状态机、幂等键、回声去重与审计轨迹"
+license = "MIT"
+
+[dependencies]
+acumen-contract.workspace = true
+acumen-storage.workspace = true
+acumen-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

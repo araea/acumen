@@ -96,6 +96,14 @@ impl Config {
             .collect()
     }
 
+    pub fn platform_hint(&self) -> Option<String> {
+        self.all_targets().iter().find_map(|target| {
+            acumen_sdk::Target::parse(target.trim(), "", "group")
+                .ok()
+                .map(|parsed| parsed.platform)
+        })
+    }
+
     pub fn all_targets(&self) -> Vec<String> {
         let mut out = Vec::new();
         for route in self.routes() {
@@ -500,11 +508,9 @@ pub fn kind_matches(want: &str, kind: &str) -> bool {
 }
 
 pub fn valid_target(target: &str) -> bool {
-    !target.is_empty()
-        && target.len() <= 128
-        && target
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"@-_.".contains(&b))
+    acumen_sdk::Target::parse(target.trim(), "", "group")
+        .map(|t| t.channel_id.len() <= 192)
+        .unwrap_or(false)
 }
 
 pub fn base_url(raw: &str) -> anyhow::Result<String> {
@@ -554,13 +560,13 @@ mod tests {
         let c: Config = serde_json::from_value(serde_json::json!({
             "subscriptions": [
                 {"name":"混合组","recipients":[
-                    {"target":"wxid_on","name":"默认"},
-                    {"target":"wxid_off","name":"只看单","print_pack":false},
-                    {"target":"wxid_force","name":"要包","print_pack":true}
+                    {"target":"wechat:private:wxid_on","name":"默认"},
+                    {"target":"wechat:private:wxid_off","name":"只看单","print_pack":false},
+                    {"target":"wechat:private:wxid_force","name":"要包","print_pack":true}
                 ],"print_pack":true},
                 {"name":"只看单组","print_pack":false,"recipients":[
-                    {"target":"wxid_follow","name":"跟随"},
-                    {"target":"wxid_yes","name":"例外","print_pack":true}
+                    {"target":"wechat:private:wxid_follow","name":"跟随"},
+                    {"target":"wechat:private:wxid_yes","name":"例外","print_pack":true}
                 ]}
             ]
         }))
@@ -568,16 +574,19 @@ mod tests {
         c.check().unwrap();
         let routes = c.all_routes();
         let find = |t: &str| routes.iter().find(|r| r.target == t).unwrap();
-        assert!(find("wxid_on").print_pack);
-        assert!(!find("wxid_off").print_pack);
-        assert!(find("wxid_force").print_pack);
-        assert!(!find("wxid_follow").print_pack);
-        assert!(find("wxid_yes").print_pack);
-        assert_eq!(find("wxid_on").key(), "wxid_on|||");
+        assert!(find("wechat:private:wxid_on").print_pack);
+        assert!(!find("wechat:private:wxid_off").print_pack);
+        assert!(find("wechat:private:wxid_force").print_pack);
+        assert!(!find("wechat:private:wxid_follow").print_pack);
+        assert!(find("wechat:private:wxid_yes").print_pack);
+        assert_eq!(
+            find("wechat:private:wxid_on").key(),
+            "wechat:private:wxid_on|||"
+        );
         // 重复接收人拒绝
         let mut bad = c.clone();
         bad.subscriptions[1].recipients.push(Recipient {
-            target: "wxid_on".into(),
+            target: "wechat:private:wxid_on".into(),
             enabled: true,
             ..Default::default()
         });

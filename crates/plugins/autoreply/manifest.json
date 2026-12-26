@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "autoreply",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "display_name": "自动回复",
   "summary": "按触发词自动答常见问题；支持文字/图片/表情、合并转发卡片与 M3E 电商商品气泡；规则可在群里维护，也可在控制台面板编辑与试一句",
   "tagline": "常见问题自动答，防误触有冷却与范围",

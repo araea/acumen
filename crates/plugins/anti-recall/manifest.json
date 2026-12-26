@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "anti_recall",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "display_name": "防撤回",
   "summary": "有人撤回消息时，把原文、图片与合并转发内容转存到你指定的私聊或群",
   "tagline": "撤回原文与媒体转存",
@@ -82,7 +82,7 @@
       "label": "转存去处",
       "kind": "list",
       "default": [],
-      "description": "接收撤回记录的目标，可写多个、跨平台。支持挑群挑人添加，或填 群号 / private:QQ号 / 平台:group:群号 / 平台:private:ID。留空自动发到号主自己的私聊（QQ 和自己的会话，微信发文件传输助手）。",
+      "description": "接收撤回记录的目标，可写多个、跨平台。推荐 平台:group:ID / 平台:private:ID；省略平台时继承事件平台，不按 ID 形状猜平台。留空自动发到号主自己的私聊。",
       "section": "转存去处",
       "widget": "targets",
       "placeholder": "点下方「挑群 / 挑人」添加，或直接粘贴目标"
@@ -154,7 +154,7 @@
       "label": "单个转存目标（兼容写法）",
       "kind": "string",
       "default": "",
-      "description": "与上方「转存去处」合并生效的单个去处写法，留空忽略；日常请直接用上方的「转存去处」选择器。",
+      "description": "单个转存目标（兼容写法），与上方目标列表合并；推荐写 平台:group:ID / 平台:private:ID。",
       "section": "高级",
       "advanced": true
     },

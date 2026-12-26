@@ -89,14 +89,17 @@ impl Worker {
         }
         let (tx, rx) = oneshot::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
-        self.pending.lock().unwrap().insert(
-            id,
-            PendingHostCall {
-                tx,
-                deadline: Instant::now() + Duration::from_millis(timeout_ms),
-                cancelled: cancelled.clone(),
-            },
-        );
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                id,
+                PendingHostCall {
+                    tx,
+                    deadline: Instant::now() + Duration::from_millis(timeout_ms),
+                    cancelled: cancelled.clone(),
+                },
+            );
         self.inflight.fetch_add(1, Ordering::Relaxed);
         self.last_used
             .store(crate::util::now_ms(), Ordering::Relaxed);
@@ -107,7 +110,10 @@ impl Worker {
             deadline_ms: timeout_ms,
         };
         if let Err(error) = self.write_frame(&frame).await {
-            self.pending.lock().unwrap().remove(&id);
+            self.pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id);
             self.inflight.fetch_sub(1, Ordering::Relaxed);
             return Err(error);
         }
@@ -118,7 +124,10 @@ impl Worker {
             Ok(Err(_)) => Err(ProtoError::new("closed", "plugin response dropped")),
             Err(_) => {
                 cancelled.store(true, Ordering::Relaxed);
-                self.pending.lock().unwrap().remove(&id);
+                self.pending
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&id);
                 let _ = self
                     .write_frame(&Frame::Cancel {
                         id,
@@ -132,7 +141,12 @@ impl Worker {
 
     /// 主动取消一个在途 RPC：立即移除等待并通知插件取消（任务取消/超时使用）。
     pub fn cancel_rpc(&self, id: u64, reason: &str) {
-        if let Some(p) = self.pending.lock().unwrap().remove(&id) {
+        if let Some(p) = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&id)
+        {
             p.cancelled.store(true, Ordering::Relaxed);
             let _ =
                 p.tx.send(Err(ProtoError::new("cancelled", reason.to_string())));
@@ -216,7 +230,7 @@ pub struct Supervisor {
     idle_ttl_ms: u64,
     pub log_dir: PathBuf,
     metrics: Arc<Metrics>,
-    spawn_gates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    spawn_gate: crate::gate::KeyedGate,
     capacity: std::sync::Mutex<()>,
     starting: AtomicUsize,
     retiring: Mutex<HashMap<u64, Arc<Worker>>>,
@@ -238,7 +252,7 @@ impl Supervisor {
             idle_ttl_ms,
             log_dir,
             metrics,
-            spawn_gates: Mutex::new(HashMap::new()),
+            spawn_gate: crate::gate::KeyedGate::start(),
             capacity: std::sync::Mutex::new(()),
             starting: AtomicUsize::new(0),
             retiring: Mutex::new(HashMap::new()),
@@ -256,14 +270,19 @@ impl Supervisor {
     pub fn live_count(&self) -> usize {
         self.workers
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .values()
             .filter(|w| w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed))
             .count()
     }
 
     fn live_worker(&self, feature: &str) -> Option<Arc<Worker>> {
-        let worker = self.workers.lock().unwrap().get(feature).cloned()?;
+        let worker = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(feature)
+            .cloned()?;
         if worker.alive.load(Ordering::Relaxed) && !worker.revoked.load(Ordering::Relaxed) {
             Some(worker)
         } else {
@@ -271,18 +290,9 @@ impl Supervisor {
         }
     }
 
-    fn gate_for(&self, feature: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.spawn_gates
-            .lock()
-            .unwrap()
-            .entry(feature.to_string())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
-    }
-
     pub fn is_active(&self, feature: &str, worker_id: u64) -> bool {
         {
-            let map = self.workers.lock().unwrap();
+            let map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(w) = map.get(feature) {
                 if w.worker_id == worker_id {
                     return w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed);
@@ -290,7 +300,7 @@ impl Supervisor {
             }
         }
         // 已退出路由但仍存活排空的旧代：允许其在途 RPC 完成回执/发送等宿主调用。
-        let retiring = self.retiring.lock().unwrap();
+        let retiring = self.retiring.lock().unwrap_or_else(|e| e.into_inner());
         retiring.get(&worker_id).is_some_and(|w| {
             w.feature == feature
                 && w.alive.load(Ordering::Relaxed)
@@ -301,12 +311,12 @@ impl Supervisor {
     pub fn begin_drain(&self, worker: &Arc<Worker>) {
         self.retiring
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .insert(worker.worker_id, worker.clone());
     }
 
     pub fn snapshot(&self) -> Vec<Value> {
-        let map = self.workers.lock().unwrap();
+        let map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         map.values().map(|w| json!({
             "feature": w.feature, "worker_id": w.worker_id, "pid": w.pid,
             "version": w.version, "generation": w.generation,
@@ -317,7 +327,7 @@ impl Supervisor {
     }
 
     pub fn status_for(&self, feature: &str) -> Value {
-        let map = self.workers.lock().unwrap();
+        let map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         match map.get(feature) {
             Some(w) => {
                 json!({"running": w.alive.load(Ordering::Relaxed), "pid": w.pid, "version": w.version, "generation": w.generation})
@@ -349,7 +359,7 @@ impl Supervisor {
     /// 启动/握手/自检/init 失败也纳入 worker_errors 与退避，便于 doctor 与控制台诊断。
     pub fn note_failure(&self, feature: &str, reason: &str) {
         let now = crate::util::now_secs() as u64;
-        let mut crash = self.crash.lock().unwrap();
+        let mut crash = self.crash.lock().unwrap_or_else(|e| e.into_inner());
         let state = crash.entry(feature.to_string()).or_default();
         state.failures = state.failures.saturating_add(1);
         state.last_error = reason.to_string();
@@ -364,13 +374,13 @@ impl Supervisor {
     }
 
     pub fn note_exit(&self, feature: &str, worker_id: u64, started_at: u64, reason: &str) {
-        let mut map = self.workers.lock().unwrap();
+        let mut map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         if map.get(feature).is_some_and(|w| w.worker_id == worker_id) {
             map.remove(feature);
         }
         drop(map);
         let now = crate::util::now_secs() as u64;
-        let mut crash = self.crash.lock().unwrap();
+        let mut crash = self.crash.lock().unwrap_or_else(|e| e.into_inner());
         let state = crash.entry(feature.to_string()).or_default();
         state.last_error = reason.to_string();
         state.last_exit = now;
@@ -396,7 +406,13 @@ impl Supervisor {
             .await;
         }
         worker.alive.store(false, Ordering::Relaxed);
-        let child = { worker.child.lock().unwrap().take() };
+        let child = {
+            worker
+                .child
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+        };
         if let Some(mut child) = child {
             let _ = child.start_kill();
             let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
@@ -404,7 +420,7 @@ impl Supervisor {
         let pending: Vec<PendingHostCall> = worker
             .pending
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .drain()
             .map(|(_, p)| p)
             .collect();
@@ -456,7 +472,10 @@ impl Supervisor {
                 ),
             );
         }
-        self.retiring.lock().unwrap().remove(&worker.worker_id);
+        self.retiring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&worker.worker_id);
         self.stop_worker(&worker, true).await;
     }
 
@@ -472,7 +491,7 @@ impl Supervisor {
                 let idle: Vec<Arc<Worker>> = sup
                     .workers
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .values()
                     .filter(|w| {
                         w.alive.load(Ordering::Relaxed)
@@ -483,7 +502,10 @@ impl Supervisor {
                     .cloned()
                     .collect();
                 for worker in idle {
-                    sup.workers.lock().unwrap().remove(&worker.feature);
+                    sup.workers
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&worker.feature);
                     let idle_ms = now.saturating_sub(worker.last_used.load(Ordering::Relaxed));
                     let line = format!(
                         "reaping idle worker {} pid={} reason=idle_ttl idle_ms={} ttl_ms={}",
@@ -647,7 +669,7 @@ impl Supervisor {
             generation,
             permissions: manifest.permissions.clone(),
             config: entry.config.clone(),
-            instance: json!({"root": app.instance.root, "feature": feature, "data_dir": data_dir, "package_dir": entry.dir, "dev": app.instance.dev, "instance_id": app.instance.instance_id(), "prefixes": app.config.read().unwrap().command_prefix.clone()}),
+            instance: json!({"root": app.instance.root, "feature": feature, "data_dir": data_dir, "package_dir": entry.dir, "dev": app.instance.dev, "instance_id": app.instance.instance_id(), "prefixes": app.config.read().unwrap_or_else(|e| e.into_inner()).command_prefix.clone()}),
             max_frame: MAX_FRAME_BYTES as u32,
             host_protocol_max: acumen_proto::PROTOCOL_MAX,
         };
@@ -697,7 +719,10 @@ impl Supervisor {
                         ),
                     ));
                 }
-                *worker.capabilities.write().unwrap() = capabilities;
+                *worker
+                    .capabilities
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner()) = capabilities;
             }
             other => {
                 self.stop_worker(&worker, false).await;
@@ -723,7 +748,12 @@ impl Supervisor {
                         result,
                         error,
                     }) => {
-                        if let Some(p) = worker_r.pending.lock().unwrap().remove(&id) {
+                        if let Some(p) = worker_r
+                            .pending
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .remove(&id)
+                        {
                             let value = if ok {
                                 Ok(result.unwrap_or(Value::Null))
                             } else {
@@ -754,7 +784,12 @@ impl Supervisor {
                         append_log(&log_r, &feature_r, &format!("{level}: {message}"));
                     }
                     Ok(Frame::Cancel { id, .. }) => {
-                        if let Some(p) = worker_r.pending.lock().unwrap().remove(&id) {
+                        if let Some(p) = worker_r
+                            .pending
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .remove(&id)
+                        {
                             p.cancelled.store(true, Ordering::Relaxed);
                             let _ =
                                 p.tx.send(Err(ProtoError::new("cancelled", "cancelled by plugin")));
@@ -771,7 +806,7 @@ impl Supervisor {
             let pending: Vec<PendingHostCall> = worker_r
                 .pending
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .drain()
                 .map(|(_, p)| p)
                 .collect();
@@ -780,7 +815,13 @@ impl Supervisor {
                     .tx
                     .send(Err(ProtoError::new("exited", "plugin process exited")));
             }
-            let child = { worker_r.child.lock().unwrap().take() };
+            let child = {
+                worker_r
+                    .child
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+            };
             if let Some(mut child) = child {
                 let _ = child.start_kill();
                 let _ = child.wait().await;
@@ -818,9 +859,12 @@ impl Supervisor {
                 ));
             }
         }
-        self.crash.lock().unwrap().remove(feature);
+        self.crash
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(feature);
         let previous = {
-            let mut map = self.workers.lock().unwrap();
+            let mut map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
             let prev = map.get(feature).cloned();
             map.insert(feature.to_string(), worker.clone());
             prev
@@ -830,10 +874,13 @@ impl Supervisor {
             if let Some(prev) = previous {
                 self.workers
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .insert(feature.to_string(), prev);
             } else {
-                self.workers.lock().unwrap().remove(feature);
+                self.workers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(feature);
             }
             self.stop_worker(&worker, false).await;
             return Err(ProtoError::new(
@@ -877,14 +924,13 @@ impl Supervisor {
         if let Some(worker) = self.live_worker(feature) {
             return Ok(worker);
         }
-        let gate = self.gate_for(feature);
-        let _guard = gate.lock().await;
+        let _ticket = self.spawn_gate.acquire_many(&[feature.to_string()]).await;
         if let Some(worker) = self.live_worker(feature) {
             return Ok(worker);
         }
         let now = crate::util::now_ms();
         let backoff = {
-            let crash = self.crash.lock().unwrap();
+            let crash = self.crash.lock().unwrap_or_else(|e| e.into_inner());
             crash.get(feature).and_then(|s| {
                 if s.backoff_until > now {
                     Some((s.backoff_until - now, s.last_error.clone()))
@@ -903,7 +949,11 @@ impl Supervisor {
                 ));
             }
         }
-        let stale = self.workers.lock().unwrap().remove(feature);
+        let stale = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(feature);
         if let Some(stale) = stale {
             if stale.alive.load(Ordering::Relaxed) {
                 self.stop_worker(&stale, false).await;
@@ -933,7 +983,7 @@ impl Supervisor {
             let active = self
                 .workers
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .values()
                 .filter(|w| w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed))
                 .count()
@@ -946,7 +996,7 @@ impl Supervisor {
                 let victim = self
                     .workers
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .values()
                     .filter(|w| {
                         w.feature != feature
@@ -966,7 +1016,10 @@ impl Supervisor {
                         "all plugin workers are busy",
                     ));
                 };
-                self.workers.lock().unwrap().remove(&victim.feature);
+                self.workers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&victim.feature);
                 self.starting.fetch_add(1, Ordering::SeqCst);
                 Some(victim)
             } else {
@@ -1006,14 +1059,18 @@ impl Supervisor {
     }
 
     pub async fn stop_feature(&self, feature: &str, graceful: bool) {
-        let worker = self.workers.lock().unwrap().remove(feature);
+        let worker = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(feature);
         if let Some(worker) = worker {
             self.stop_worker(&worker, graceful).await;
         }
     }
 
     pub fn errors(&self) -> Vec<Value> {
-        let crash = self.crash.lock().unwrap();
+        let crash = self.crash.lock().unwrap_or_else(|e| e.into_inner());
         crash.iter().filter(|(_, s)| s.failures > 0).map(|(f, s)| json!({
             "feature": f, "failures": s.failures, "last_error": s.last_error, "backoff_until": s.backoff_until,
         })).collect()
@@ -1022,7 +1079,12 @@ impl Supervisor {
 
 impl Supervisor {
     pub fn notify(&self, feature: &str, event: &str, data: Value) {
-        let worker = self.workers.lock().unwrap().get(feature).cloned();
+        let worker = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(feature)
+            .cloned();
         if let Some(worker) = worker {
             let frame = Frame::Event {
                 event: event.to_string(),
@@ -1042,7 +1104,12 @@ impl Supervisor {
         mut data: Value,
         source: &crate::event::InboundEvent,
     ) {
-        let worker = self.workers.lock().unwrap().get(feature).cloned();
+        let worker = self
+            .workers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(feature)
+            .cloned();
         if let Some(worker) = worker {
             let actor = acumen_sdk::Actor {
                 user_id: source.user_id.clone(),
@@ -1072,6 +1139,8 @@ impl Supervisor {
                 created_at: crate::util::now_secs() as u64,
                 job_id: None,
                 deadline_at_ms: 0,
+                session_id: source.session_id.clone(),
+                session_epoch: source.session_epoch,
             });
             if let Some(obj) = data.as_object_mut() {
                 obj.insert("__acumen_token".into(), json!(token.clone()));
@@ -1132,6 +1201,8 @@ impl Supervisor {
             created_at: crate::util::now_secs() as u64,
             job_id: None,
             deadline_at_ms: 0,
+            session_id: source.session_id.clone(),
+            session_epoch: source.session_epoch,
         });
         if let Some(obj) = data.as_object_mut() {
             obj.insert("__acumen_token".into(), json!(token.clone()));
@@ -1157,12 +1228,15 @@ impl Supervisor {
         index: &Arc<crate::index::Index>,
     ) -> Result<(), String> {
         let existing: Vec<(String, Arc<Worker>)> = {
-            let map = self.workers.lock().unwrap();
+            let map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
             map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         };
         for (feature, worker) in existing {
             let Some(entry) = index.features.get(&feature).cloned() else {
-                self.workers.lock().unwrap().remove(&feature);
+                self.workers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&feature);
                 self.begin_drain(&worker);
                 crate::jobs::expire_feature_jobs(app, &feature, "plugin_removed");
                 let sup = self.clone();
@@ -1173,7 +1247,10 @@ impl Supervisor {
                 continue;
             };
             if !entry.enabled {
-                self.workers.lock().unwrap().remove(&feature);
+                self.workers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&feature);
                 self.begin_drain(&worker);
                 crate::jobs::expire_feature_jobs(app, &feature, "plugin_disabled");
                 let sup = self.clone();
@@ -1188,7 +1265,8 @@ impl Supervisor {
                 continue;
             }
             if worker.version == entry.version && worker.dir == entry.dir {
-                let changed = *worker.config.read().unwrap() != entry.config;
+                let changed =
+                    *worker.config.read().unwrap_or_else(|e| e.into_inner()) != entry.config;
                 if changed {
                     let token = app.create_grant(crate::app::Grant {
                         feature: worker.feature.clone(),
@@ -1209,6 +1287,8 @@ impl Supervisor {
                         created_at: crate::util::now_secs() as u64,
                         job_id: None,
                         deadline_at_ms: 0,
+                        session_id: String::new(),
+                        session_epoch: 0,
                     });
                     let update_result = worker
                         .call(
@@ -1220,7 +1300,8 @@ impl Supervisor {
                     app.revoke_grant(&token);
                     match update_result {
                         Ok(_) => {
-                            *worker.config.write().unwrap() = entry.config.clone();
+                            *worker.config.write().unwrap_or_else(|e| e.into_inner()) =
+                                entry.config.clone();
                             append_log(&self.log_dir, &feature, "config updated in place");
                             if let Err(error) = init_worker(app, &worker).await {
                                 append_log(
@@ -1241,8 +1322,7 @@ impl Supervisor {
                 }
                 continue;
             }
-            let gate = self.gate_for(&feature);
-            let _reload_guard = gate.lock().await;
+            let _ticket = self.spawn_gate.acquire_many(&[feature.clone()]).await;
             match self.spawn_budgeted(app, &feature, "reload", true).await {
                 Ok(new_worker) => {
                     self.begin_drain(&worker);
@@ -1311,7 +1391,7 @@ impl Supervisor {
 impl Supervisor {
     pub async fn shutdown_all(&self) {
         let workers: Vec<Arc<Worker>> = {
-            let mut map = self.workers.lock().unwrap();
+            let mut map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
             map.drain().map(|(_, w)| w).collect()
         };
         for worker in &workers {
@@ -1343,6 +1423,8 @@ async fn init_worker(app: &Arc<App>, worker: &Arc<Worker>) -> Result<(), ProtoEr
         created_at: crate::util::now_secs() as u64,
         job_id: None,
         deadline_at_ms: 0,
+        session_id: String::new(),
+        session_epoch: 0,
     });
     let result = worker.call("init", json!({"token": token}), 8000).await;
     app.revoke_grant(&token);

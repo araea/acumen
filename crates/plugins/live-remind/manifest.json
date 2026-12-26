@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "live_remind",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "display_name": "开播提醒",
   "summary": "按群盯抖音直播间，开播与下播各连续两轮确认后推送，并可同时发本机通知",
   "tagline": "盯主播开播，状态稳了才提醒",
@@ -83,7 +83,7 @@
       "label": "推送群与主播",
       "kind": "list",
       "default": [],
-      "description": "对象数组：每项 {\"group\": \"推送群号\", \"streamers\": [{\"rid\": \"直播间号\", \"name\": \"主播昵称\"}]}；注意 streamers 必须至少填一个主播——streamers 为空或只写字符串群号时该目标不监控任何直播间、不会推送；多个群可各写一份订阅同一主播",
+      "description": "对象数组：每项 {\"group\": \"平台:group:群号\", \"streamers\": [{\"rid\": \"直播间号\", \"name\": \"主播昵称\"}]}；群目标必须显式写平台前缀（例如 red:group:123456），不再按群号猜平台。",
       "section": "推送与文案",
       "placeholder": "[{\"group\":\"123456789\",\"streamers\":[{\"rid\":\"12345\",\"name\":\"主播A\"}]}]"
     },

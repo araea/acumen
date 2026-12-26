@@ -417,6 +417,7 @@ def test_stats_live(info):
     ok("live.import_archive_after_ok", imp.get("complete") is True and imp.get("archived") is True and not ldb.exists(), imp.get("archive_error"))
 
     cfg = {
+        "platform": "red",
         "targets": ["g-hist"],
         "daily_report": False,
         "report_hour": 9,

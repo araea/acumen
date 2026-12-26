@@ -246,6 +246,25 @@ impl PluginContext {
         serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
     }
 
+    pub async fn avatar_url(
+        &self,
+        platform: &str,
+        user_id: &str,
+        known_url: Option<&str>,
+    ) -> Result<Option<String>, ProtoError> {
+        let v = self
+            .call(
+                "avatar_url",
+                json!({"platform": platform, "user_id": user_id, "known_url": known_url}),
+            )
+            .await?;
+        Ok(v.get("url").and_then(Value::as_str).map(str::to_string))
+    }
+
+    pub async fn platform_info(&self) -> Result<Value, ProtoError> {
+        self.call("platform_info", json!({})).await
+    }
+
     pub async fn kv_get(&self, key: &str) -> Result<Option<Value>, ProtoError> {
         let v = self.call("kv_get", json!({ "key": key })).await?;
         Ok(v.get("value").cloned().filter(|x| !x.is_null()))

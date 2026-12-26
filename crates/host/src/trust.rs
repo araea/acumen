@@ -1,68 +1,15 @@
+//! 宿主信任根与密钥文件管理；签名/信任验证核心位于 acumen-package。
+
 use crate::crypto::{self, TrustEnvelope};
 use crate::instance::Instance;
 use crate::util::{atomic_write, ensure_dir, now_secs};
-use acumen_proto::{PublisherKey, canonical_json};
+use acumen_proto::canonical_json;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use std::path::Path;
 
-pub const EMBEDDED_TRUST: &str = include_str!("../assets/trust-root.json");
-
-pub fn parse_bundle(text: &str) -> Result<TrustEnvelope, String> {
-    let bundle: TrustEnvelope =
-        serde_json::from_str(text).map_err(|e| format!("parse trust root: {e}"))?;
-    bundle.verify()?;
-    verify_signed_metadata(&bundle.tuf, None)?;
-    Ok(bundle)
-}
-
-pub fn verify_signed_metadata(
-    meta: &Value,
-    allowed_key_ids: Option<&[String]>,
-) -> Result<(), String> {
-    let signed = meta.get("signed").ok_or("metadata has no signed body")?;
-    let signatures = meta
-        .get("signatures")
-        .and_then(Value::as_array)
-        .ok_or("metadata has no signatures")?;
-    let keys = signed.get("keys").and_then(Value::as_object);
-    let payload = canonical_json(signed).into_bytes();
-    let mut valid = 0usize;
-    for sig in signatures {
-        let Some(keyid) = sig.get("keyid").and_then(Value::as_str) else {
-            continue;
-        };
-        if let Some(allowed) = allowed_key_ids {
-            if !allowed.iter().any(|k| k == keyid) {
-                continue;
-            }
-        }
-        let public = if let Some(keys) = keys {
-            keys.get(keyid)
-                .and_then(|k| k.pointer("/keyval/public"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        } else {
-            None
-        };
-        let Some(public) = public else {
-            continue;
-        };
-        if crypto::key_id(&public) != keyid {
-            continue;
-        }
-        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str) {
-            if crypto::verify_bytes(&public, &payload, sig_hex).is_ok() {
-                valid += 1;
-            }
-        }
-    }
-    if valid >= 1 {
-        Ok(())
-    } else {
-        Err("no valid signatures for metadata".into())
-    }
-}
+pub use acumen_package::trust::{
+    EMBEDDED_TRUST, embedded_trust, parse_bundle, verify_signed_metadata,
+};
 
 pub fn key_dir() -> std::path::PathBuf {
     if let Ok(dir) = crate::util::env_var("ACUMEN_KEYS") {
@@ -98,10 +45,6 @@ pub fn write_seed(role: &str, seed: &str) -> Result<std::path::PathBuf, String> 
     Ok(path)
 }
 
-pub fn embedded_trust() -> Result<TrustEnvelope, String> {
-    parse_bundle(EMBEDDED_TRUST)
-}
-
 pub fn load_trust(instance: &Instance) -> Result<TrustEnvelope, String> {
     let base = embedded_trust()?;
     let override_path = instance.trust_dir().join("trust-root.json");
@@ -134,12 +77,12 @@ fn get_or_create_key(role: &str) -> Result<(String, String), String> {
         let public = crypto::public_from_seed(&seed)?;
         return Ok((seed, public));
     }
-    let (seed, public) = crypto::generate_key();
+    let (seed, public) = crypto::generate_key()?;
     write_seed(role, &seed)?;
     Ok((seed, public))
 }
 
-pub fn keygen(emit_trust: Option<&Path>) -> Result<Value, String> {
+pub fn keygen(emit_trust: Option<&std::path::Path>) -> Result<Value, String> {
     let (root_seed, root_pub) = get_or_create_key("root")?;
     let (targets_seed, targets_pub) = get_or_create_key("targets")?;
     let (snapshot_seed, snapshot_pub) = get_or_create_key("snapshot")?;
@@ -164,24 +107,18 @@ pub fn keygen(emit_trust: Option<&Path>) -> Result<Value, String> {
         .format("%Y-%m-%dT%H:%M:%SZ")
         .to_string();
     let signed = json!({
-        "_type": "root",
-        "spec_version": "1.0.31",
-        "version": 1,
-        "expires": expires,
-        "consistent_snapshot": true,
-        "keys": keys,
+        "_type": "root", "spec_version": "1.0.31", "version": 1, "expires": expires,
+        "consistent_snapshot": true, "keys": keys,
         "roles": {
-            "root": role_ids(&root_pub),
-            "targets": role_ids(&targets_pub),
-            "snapshot": role_ids(&snapshot_pub),
-            "timestamp": role_ids(&timestamp_pub),
+            "root": role_ids(&root_pub), "targets": role_ids(&targets_pub),
+            "snapshot": role_ids(&snapshot_pub), "timestamp": role_ids(&timestamp_pub),
         }
     });
     let root_meta = sign_metadata(signed, "root", &root_seed)?;
     let mut publishers = BTreeMap::new();
     publishers.insert(
         "araea".to_string(),
-        PublisherKey {
+        acumen_proto::PublisherKey {
             role: "package".into(),
             public: publisher_pub.clone(),
             note: "知微官方插件签名密钥".into(),
@@ -203,11 +140,7 @@ pub fn keygen(emit_trust: Option<&Path>) -> Result<Value, String> {
         atomic_write(target, &text, 0o644).map_err(|e| e.to_string())?;
     }
     Ok(json!({
-        "keys_dir": dir,
-        "bootstrap_public": root_pub,
-        "publisher_public": publisher_pub,
-        "key_id": crypto::key_id(&publisher_pub),
-        "trust_version": 1,
-        "generated_at": now_secs(),
+        "keys_dir": dir, "bootstrap_public": root_pub, "publisher_public": publisher_pub,
+        "key_id": crypto::key_id(&publisher_pub), "trust_version": 1, "generated_at": now_secs(),
     }))
 }

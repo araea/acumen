@@ -1,0 +1,239 @@
+{
+  "version": "4.0.0",
+  "recorded_at": 1798281080,
+  "upgraded_from": "3.25.1/3.25.0",
+  "host": "4.0.0",
+  "console_version": "4.0.0",
+  "host_pid": 32178,
+  "host_sha256": "ae66b28328b40c3bde0ef751556f276b21943cafe36c0bf1706177fe8ddf772c",
+  "packages": 28,
+  "enabled_features": 20,
+  "enabled_plugins": [
+    {
+      "id": "ai_news",
+      "version": "1.3.0",
+      "features": [
+        "ai_news"
+      ]
+    },
+    {
+      "id": "ambient",
+      "version": "1.6.1",
+      "features": [
+        "ambient"
+      ]
+    },
+    {
+      "id": "anti_recall",
+      "version": "1.2.0",
+      "features": [
+        "anti_recall"
+      ]
+    },
+    {
+      "id": "channel_info",
+      "version": "1.0.3",
+      "features": [
+        "channel_info"
+      ]
+    },
+    {
+      "id": "echo",
+      "version": "1.0.2",
+      "features": [
+        "echo"
+      ]
+    },
+    {
+      "id": "gif",
+      "version": "1.0.2",
+      "features": [
+        "gif"
+      ]
+    },
+    {
+      "id": "gles",
+      "version": "1.1.0",
+      "features": [
+        "gles"
+      ]
+    },
+    {
+      "id": "help",
+      "version": "1.1.3",
+      "features": [
+        "help"
+      ]
+    },
+    {
+      "id": "image_split",
+      "version": "1.0.2",
+      "features": [
+        "image_split"
+      ]
+    },
+    {
+      "id": "markdown",
+      "version": "1.0.2",
+      "features": [
+        "markdown"
+      ]
+    },
+    {
+      "id": "media",
+      "version": "1.0.2",
+      "features": [
+        "media"
+      ]
+    },
+    {
+      "id": "oai",
+      "version": "1.13.0",
+      "features": [
+        "oai"
+      ]
+    },
+    {
+      "id": "qr_scan",
+      "version": "1.0.2",
+      "features": [
+        "qr_scan"
+      ]
+    },
+    {
+      "id": "repeater",
+      "version": "1.1.0",
+      "features": [
+        "repeater"
+      ]
+    },
+    {
+      "id": "song",
+      "version": "1.1.2",
+      "features": [
+        "song"
+      ]
+    },
+    {
+      "id": "stats",
+      "version": "1.3.0",
+      "features": [
+        "stats"
+      ]
+    },
+    {
+      "id": "sticker",
+      "version": "1.0.2",
+      "features": [
+        "sticker"
+      ]
+    },
+    {
+      "id": "video_parse",
+      "version": "1.2.0",
+      "features": [
+        "video_parse"
+      ]
+    },
+    {
+      "id": "webshot",
+      "version": "1.2.2",
+      "features": [
+        "webshot"
+      ]
+    },
+    {
+      "id": "wordcloud",
+      "version": "1.0.2",
+      "features": [
+        "wordcloud"
+      ]
+    }
+  ],
+  "satori": [
+    {
+      "platform": "red",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "session_id": "93e3de25-6256-4126-8977-e1e061df60ea",
+      "session_epoch": 1798279329
+    },
+    {
+      "platform": "wechat",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "connected": true,
+      "session_id": "1798276790160",
+      "session_epoch": 1798276790
+    }
+  ],
+  "worker_errors": [],
+  "doctor_ok": true,
+  "config_validate": true,
+  "receipts": {
+    "failed": 1,
+    "failed_dismissed": 38,
+    "unresolved": 0
+  },
+  "startup_warn_error_lines": 0,
+  "console_bundle": {
+    "version": "4.0.0",
+    "files": 32,
+    "sha256": "4a9d88246e7f09956f939d02be8a45796fd3579859457c38f66ed016160af041",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2"
+  },
+  "update_remote": {
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/4.0.0",
+      "version": "4.0.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-4.0.0-android-aarch64.gz",
+      "notes": "Acumen 4.0.0 架构分层与边界升级",
+      "path": "core/4.0.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "7db35d8cb7e8729c6e859263489cfc42e5f9f6016e51e3de6b75b3a85022bc56",
+      "size": 15253441,
+      "version": "4.0.0"
+    },
+    "targets_version": null,
+    "history_count": null
+  },
+  "update_check_cli": {
+    "ok": true,
+    "targets_version": 39,
+    "snapshot_version": 39,
+    "timestamp_version": 39
+  },
+  "prod_readonly_ui_probe": "30/30 (docs/prod-ui-results-4.0.0.json)",
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-4.0.0-20261226-182519",
+  "config_migration": [
+    "gles subscriptions -> wechat:group/private explicit",
+    "gles state route keys -> wechat:group/private explicit (since/seen/handoff preserved)",
+    "live_remind targets -> red:group:129187254"
+  ],
+  "rollback": "restore backup bin/config/migration/resources/run/state/trust/data/plugins/gles+live_remind; bin/acumen.prev is previous host, console/3.25.0 preserved",
+  "cloud_edge_optimization": {
+    "caddy": "immutable Cache-Control for content-addressed targets and versioned console/core assets; metadata/latest remain no-cache; h1/h2/h3 + zstd/gzip preserved",
+    "verified_header": "targets/*.apkg, console/4.0.0/app.js, core/4.0.0/core.json -> public, max-age=31536000, immutable"
+  }
+}

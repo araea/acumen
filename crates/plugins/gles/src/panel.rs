@@ -298,6 +298,8 @@ pub async fn action(
     if panel != "gles_console" && panel != "gles_panel" {
         return Err(acumen_proto::ProtoError::new("not_found", "unknown panel"));
     }
+    let platform = cfg.platform_hint();
+    let platform = platform.as_deref();
     match action {
         "overview" | "get" => Ok(overview(ctx, cfg).await),
         "health" => Ok(health(ctx, cfg).await),
@@ -328,19 +330,19 @@ pub async fn action(
                 .or_else(|| params.get("query"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            match crate::directory::search(ctx, query).await {
+            match crate::directory::search(ctx, query, platform).await {
                 Ok(value) => Ok(value),
                 Err(error) => Ok(json!({"items": [], "note": error})),
             }
         }
-        "recent" => match crate::directory::recent(ctx).await {
+        "recent" => match crate::directory::recent(ctx, platform).await {
             Ok(value) => Ok(value),
             Err(error) => Ok(json!({"items": [], "note": error})),
         },
         "members" => {
             let group = params.get("group").and_then(Value::as_str).unwrap_or("");
             let query = params.get("q").and_then(Value::as_str).unwrap_or("");
-            match crate::directory::members(ctx, group, query).await {
+            match crate::directory::members(ctx, group, query, platform).await {
                 Ok(value) => Ok(value),
                 Err(error) => Ok(json!({"items": [], "note": error})),
             }

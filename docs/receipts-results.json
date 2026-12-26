@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 27,
+  "count": 29,
   "results": [
     {
       "name": "boot.satori_live",
@@ -20,7 +20,7 @@
     {
       "name": "video.slow_send_enters_unknown_after_timeout",
       "ok": true,
-      "detail": "{'status': 'unknown', 'detail': 'not observed yet; reconcile retry'}"
+      "detail": "{'status': 'unknown', 'detail': 'message.create timeout'}"
     },
     {
       "name": "video.unresolved_api_and_summary_agree",
@@ -30,7 +30,7 @@
     {
       "name": "video.slow_media_self_heals_via_filesize",
       "ok": true,
-      "detail": "{'status': 'sent', 'detail': 'reconciled', 'reconcile_attempts': 2, 'message_ids': '[\"out-2\"]'}"
+      "detail": "{'status': 'sent', 'detail': 'reconciled', 'reconcile_attempts': 1, 'message_ids': '[\"out-2\"]'}"
     },
     {
       "name": "video.qq_stored_video_has_filesize_and_no_name",
@@ -53,9 +53,19 @@
       "detail": "{'get_calls_delta': 1, 'row': '[\"7797389700001000003\"]'}"
     },
     {
+      "name": "retry.503_stabilizing_auto_redelivered_once",
+      "ok": true,
+      "detail": "{'status': 'sent', 'retry_attempts': 1, 'detail': '', 'outbox': 1}"
+    },
+    {
+      "name": "retry.429_rate_limit_auto_redelivered_once",
+      "ok": true,
+      "detail": "{'status': 'sent', 'retry_attempts': 1, 'detail': '', 'outbox': 1}"
+    },
+    {
       "name": "batch.80_receipts_in_one_channel_http_call",
       "ok": true,
-      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0268}"
+      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0555}"
     },
     {
       "name": "batch.all_80_matched_one_to_one_distinct_ids",
@@ -80,7 +90,7 @@
     {
       "name": "dismiss.works_directly_on_unknown_status",
       "ok": true,
-      "detail": "1798238021509"
+      "detail": "1798280035563"
     },
     {
       "name": "park.next_reconcile_zero_eventually_parks_unverified",
@@ -105,7 +115,7 @@
     {
       "name": "dismiss.works_on_unverified_and_pending",
       "ok": true,
-      "detail": "(1798238022051, 1798238022052)"
+      "detail": "(1798280036029, 1798280036031)"
     },
     {
       "name": "dismiss.scope_pending_clears_all_pending_and_unknown",
@@ -125,7 +135,7 @@
     {
       "name": "etag.unchanged_304_zero_bytes_across_seconds",
       "ok": true,
-      "detail": "{'cur_etag': '\"fc486c926808cc82c0605ef14f16532c\"'}"
+      "detail": "{'cur_etag': '\"f2be950e6e437106dfd214a89ec55f04\"'}"
     },
     {
       "name": "etag.changed_summary_busts_cache_immediately",
@@ -135,16 +145,16 @@
     {
       "name": "etag.304_high_hit_and_smaller_faster",
       "ok": true,
-      "detail": "{'304_hits': 20, 'median_200_ms': 4.66, 'median_304_ms': 4.04, 'body_200_bytes': 14242}"
+      "detail": "{'304_hits': 20, 'median_200_ms': 4.31, 'median_304_ms': 4.24, 'body_200_bytes': 17521}"
     }
   ],
   "bench_live": {
     "batch_80_http_list_calls": 1,
-    "batch_80_wall_seconds": 0.0268,
+    "batch_80_wall_seconds": 0.0555,
     "http_list_reduction_x": 80.0,
-    "state_200_ms_median": 4.66,
-    "state_304_ms_median": 4.04,
-    "state_200_bytes": 14242,
+    "state_200_ms_median": 4.31,
+    "state_304_ms_median": 4.24,
+    "state_200_bytes": 17521,
     "state_304_hits": 20
   }
 }

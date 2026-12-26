@@ -2,14 +2,9 @@ use acumen_sdk::Target as SendTarget;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// 直播提醒目标：显式平台+群（旧配置默认 QQ 群 red）。
-pub fn live_target(group: &str) -> SendTarget {
-    SendTarget::parse(group, "red", "group").unwrap_or_else(|_| SendTarget {
-        platform: "red".into(),
-        login_id: String::new(),
-        kind: "group".into(),
-        channel_id: group.to_string(),
-    })
+/// 直播提醒目标：显式写成 `平台:group:群号`（或带 |login_id）；裸群号仅在配置里已有明确平台时补全。
+pub fn live_target(group: &str, default_platform: &str) -> Result<SendTarget, String> {
+    SendTarget::parse(group, default_platform, "group")
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -105,6 +100,17 @@ impl Config {
         }
         cfg.api_base = cfg.api_base.trim_end_matches('/').to_string();
         cfg
+    }
+
+    pub fn platform_hint(&self) -> String {
+        self.targets
+            .iter()
+            .find_map(|target| {
+                SendTarget::parse(target.group.trim(), "", "group")
+                    .ok()
+                    .map(|parsed| parsed.platform)
+            })
+            .unwrap_or_default()
     }
 
     pub fn rendered(&self, template: &str, name: &str, rid: &str) -> String {

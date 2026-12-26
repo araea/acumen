@@ -10,92 +10,10 @@ pub enum Sent {
     Uncertain,
 }
 
-pub fn parse_target(raw: &str) -> (String, Option<String>, Option<String>) {
-    let raw = raw.trim();
-    if let Some(rest) = raw.strip_prefix("group:") {
-        (rest.to_string(), Some(rest.to_string()), None)
-    } else if let Some(rest) = raw.strip_prefix("user:") {
-        (rest.to_string(), None, Some(rest.to_string()))
-    } else if raw.ends_with("@chatroom") {
-        (raw.to_string(), Some(raw.to_string()), None)
-    } else {
-        (raw.to_string(), None, Some(raw.to_string()))
-    }
-}
-
-fn target_params(target: &str, login_id: Option<&str>) -> serde_json::Map<String, Value> {
-    let (channel, group, user) = parse_target(target);
-    let mut params = serde_json::Map::new();
-    params.insert("channel_id".into(), json!(channel));
-    if let Some(group) = group {
-        params.insert("group_id".into(), json!(group));
-    }
-    if let Some(user) = user {
-        params.insert("user_id".into(), json!(user));
-    }
-    if let Some(login_id) = login_id {
-        params.insert("login_id".into(), json!(login_id));
-    }
-    params
-}
-
-/// 找当前在线的微信登录。只有一条时返回它的 login_id；
-/// 没有微信连接时返回 None（开发/隔离实例沿用调用上下文登录）。
-pub async fn resolve_wechat_login(ctx: &PluginContext) -> Result<Option<String>, String> {
-    let value = match ctx.call_timeout("satori_logins", json!({}), 5000).await {
-        Ok(value) => value,
-        Err(_) => return Ok(None),
-    };
-    let list = value
-        .get("connections")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut live: Vec<(String, String)> = Vec::new();
-    for item in list {
-        let platform = item.get("platform").and_then(Value::as_str).unwrap_or("");
-        let online = item
-            .get("events_live")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            || item.get("online").and_then(Value::as_bool).unwrap_or(false);
-        if platform != "wechat" || !online {
-            continue;
-        }
-        let login_id = item
-            .get("login_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let adapter = item
-            .get("adapter")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if !login_id.is_empty() {
-            live.push((login_id, adapter));
-        }
-    }
-    if live.is_empty() {
-        return Ok(None);
-    }
-    let preferred: Vec<_> = live
-        .iter()
-        .filter(|(_, adapter)| adapter.contains("wx"))
-        .collect();
-    if preferred.len() == 1 {
-        return Ok(Some(preferred[0].0.clone()));
-    }
-    if live.len() == 1 {
-        return Ok(Some(live[0].0.clone()));
-    }
-    Err("登录了多个微信账号，无法确定发送账号".into())
-}
-
 fn classify(result: Result<Value, ProtoError>) -> Sent {
     match result {
         Ok(value) => match value.get("status").and_then(Value::as_str).unwrap_or("") {
-            "sent" => Sent::Accepted,
+            "sent" | "confirmed" => Sent::Accepted,
             "unknown" | "pending" => Sent::Uncertain,
             "failed" => Sent::Retry,
             _ => Sent::Uncertain,
@@ -116,17 +34,21 @@ pub struct Route {
 
 impl Route {
     pub async fn resolve(ctx: &PluginContext, target: &str) -> Result<Self, String> {
-        let login_id = resolve_wechat_login(ctx).await?;
         Ok(Self {
             ctx: ctx.clone(),
-            target: target.to_string(),
-            login_id,
+            target: target.trim().to_string(),
+            login_id: None,
         })
     }
 
     async fn call_send(&self, mut params: serde_json::Map<String, Value>, op_id: &str) -> Sent {
-        for (key, value) in target_params(&self.target, self.login_id.as_deref()) {
-            params.entry(key).or_insert(value);
+        params
+            .entry("target".to_string())
+            .or_insert_with(|| json!(self.target));
+        if let Some(login_id) = &self.login_id {
+            params
+                .entry("login_id".to_string())
+                .or_insert_with(|| json!(login_id));
         }
         if !op_id.is_empty() {
             params.insert("op_id".into(), json!(op_id));
@@ -245,9 +167,7 @@ impl Route {
         if image {
             params.insert("image".into(), json!(true));
         }
-        for (key, value) in target_params(&self.target, self.login_id.as_deref()) {
-            params.entry(key).or_insert(value);
-        }
+        params.insert("target".into(), json!(self.target));
         if !op_id.is_empty() {
             params.insert("op_id".into(), json!(op_id));
         }

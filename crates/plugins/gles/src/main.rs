@@ -20,7 +20,9 @@ mod watermark;
 mod wechat;
 
 use acumen_proto::{Manifest, ProtoError};
-use acumen_sdk::{EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext};
+use acumen_sdk::{
+    EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext, Target,
+};
 use config::Config;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -35,22 +37,27 @@ async fn schedule_watch(ctx: &PluginContext, cfg: &Config) -> Result<(), ProtoEr
         let _ = ctx.schedule_cancel("watch").await;
         return Ok(());
     };
-    let (channel, group, _user) = wechat::parse_target(target);
-    if channel.is_empty() {
-        return Ok(());
-    }
+    let target = match Target::parse(target, "", "group") {
+        Ok(t) => t,
+        Err(error) => {
+            ctx.log("warn", &format!("gles watch target invalid: {error}"));
+            let _ = ctx.schedule_cancel("watch").await;
+            return Ok(());
+        }
+    };
     let every = cfg.poll_seconds.clamp(5, 600) as u64;
-    let login_id = wechat::resolve_wechat_login(ctx).await.ok().flatten();
     let mut params = json!({
         "id": "watch",
         "every_seconds": every,
-        "channel_id": channel,
-        "group_id": group,
-        "platform": "wechat",
         "payload": {"phase": "watch"},
     });
-    if let Some(login_id) = login_id {
-        params["login_id"] = json!(login_id);
+    if let Some(obj) = params.as_object_mut() {
+        for (key, value) in target.params() {
+            if key != "target_type" {
+                obj.insert(key, value);
+            }
+        }
+        obj.insert("target_type".into(), json!(target.kind));
     }
     if let Err(error) = ctx.call_timeout("schedule_set", params, 8000).await {
         ctx.log(
@@ -67,13 +74,6 @@ async fn maybe_reschedule(ctx: &PluginContext, cfg: &Config) {
     let want = cfg.poll_seconds.clamp(5, 600);
     if SCHEDULED_EVERY.load(Ordering::Relaxed) != want {
         let _ = schedule_watch(ctx, cfg).await;
-    }
-}
-
-async fn has_live_wechat(ctx: &PluginContext) -> bool {
-    match wechat::resolve_wechat_login(ctx).await {
-        Ok(Some(_)) => true,
-        _ => false,
     }
 }
 
@@ -134,6 +134,11 @@ impl Plugin for Gles {
         if event.topic != "message.created" {
             return EventResult::default();
         }
+        if let Some(platform) = cfg.platform_hint()
+            && event.platform != platform
+        {
+            return EventResult::default();
+        }
         let Some(command) = event.command.as_ref() else {
             return EventResult::default();
         };
@@ -152,25 +157,17 @@ impl Plugin for Gles {
         if !is_gles {
             return EventResult::default();
         }
-        if event.platform != "wechat" && has_live_wechat(ctx).await {
-            return EventResult::default();
-        }
         let is_bind = matches!(command.name.as_str(), "排序绑定" | "排序认领");
         if !is_bind && !cfg.commands_anywhere() {
             let session = event
                 .group_id
                 .clone()
                 .filter(|s| !s.is_empty())
-                .or_else(|| Some(event.user_id.clone()).filter(|s| !s.is_empty()))
                 .unwrap_or_else(|| event.channel_id.clone());
             let allowed = cfg.routes().iter().any(|route| {
-                let target = route
-                    .target
-                    .trim()
-                    .strip_prefix("group:")
-                    .or_else(|| route.target.trim().strip_prefix("user:"))
-                    .unwrap_or(route.target.trim());
-                target == session
+                Target::parse(route.target.trim(), "", "group")
+                    .map(|t| t.channel_id == session)
+                    .unwrap_or(false)
             });
             if !allowed {
                 ctx.log(

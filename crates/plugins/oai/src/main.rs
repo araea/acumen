@@ -263,19 +263,9 @@ fn history_item(
     )
 }
 
-/// 号主在 QQ 客户端亲手发的消息也会带 self_id 当 user_id（satori_qq manual_self / qq-client:），
-/// 这不是机器人代发的回声，指令必须照常处理。
+/// 号主在客户端亲手发的消息由宿主统一归一为 manual_self，插件不再识别平台扩展字段。
 fn is_manual_self(event: &EventEnvelope) -> bool {
-    event
-        .payload
-        .pointer("/satori_qq/manual_self")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || event
-            .payload
-            .pointer("/user/id")
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.starts_with("qq-client:"))
+    event.manual_self
 }
 
 fn command_prefix(ctx: &PluginContext) -> String {

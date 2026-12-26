@@ -47,16 +47,7 @@ fn v_str(v: &Value, ptr: &str) -> String {
 }
 
 fn is_manual_self(event: &EventEnvelope) -> bool {
-    event
-        .payload
-        .pointer("/satori_qq/manual_self")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || event
-            .payload
-            .pointer("/user/id")
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.starts_with("qq-client:"))
+    event.manual_self
 }
 
 fn unescape_xml(s: &str) -> String {
@@ -353,10 +344,15 @@ pub(crate) async fn append_recent(ctx: &PluginContext, records: Vec<Value>) {
 }
 
 fn source_chat_target(event: &EventEnvelope) -> Target {
+    let fallback_platform = event
+        .login_id
+        .split_once(':')
+        .map(|(p, _)| p.to_string())
+        .unwrap_or_default();
     let plat = if event.platform.is_empty() {
-        "red"
+        fallback_platform.as_str()
     } else {
-        &event.platform
+        event.platform.as_str()
     };
     let t = if let Some(g) = event.group_id.as_deref().filter(|s| !s.is_empty()) {
         Target::group(plat, g)
@@ -388,7 +384,7 @@ async fn flush_batch_now(ctx: &PluginContext, dest_key: &str, batch_id: &str) {
     if items.is_empty() {
         return;
     }
-    let Ok(target) = Target::parse(dest_key, "red", "group") else {
+    let Ok(target) = Target::parse(dest_key, "", "group") else {
         return;
     };
     deliver::deliver_batch(ctx, &target, &items).await;
@@ -723,7 +719,7 @@ async fn recover_args_from_payload(payload: &Value) -> RecoverArgs {
         platform: payload
             .get("platform")
             .and_then(Value::as_str)
-            .unwrap_or("red")
+            .unwrap_or("")
             .to_string(),
         self_id: payload
             .get("self_id")
@@ -788,7 +784,7 @@ async fn set_targets_config(ctx: &PluginContext, targets: &[String]) -> Result<(
 }
 
 async fn status_text(_ctx: &PluginContext, cfg: &Cfg) -> String {
-    let dests = cfg.destinations("red", "", "");
+    let dests = cfg.destinations("", "", "");
     let dest_label = if cfg.target_raw.is_empty() && cfg.targets_raw.is_empty() {
         "默认号主自己的私聊（未填去处时自动选择）".to_string()
     } else {
@@ -894,7 +890,7 @@ async fn run_command(ctx: &PluginContext, cfg: &Cfg, args: &str, event: &EventEn
         }
         "目标" | "target" | "去处" => {
             if tokens.len() < 3 {
-                return "用法：防撤回 目标 添加 <群号 / private:QQ号 / 平台:group:群号 / wechat:private:wxid_…>，或 防撤回 目标 删除 <目标>".to_string();
+                return "用法：防撤回 目标 添加 <平台:group:群号 / 平台:private:ID>，或 防撤回 目标 删除 <目标>".to_string();
             }
             let mut cur: Vec<String> = cfg.targets_raw.clone();
             let raw_val = tokens[2..].join(" ");
@@ -905,14 +901,14 @@ async fn run_command(ctx: &PluginContext, cfg: &Cfg, args: &str, event: &EventEn
                         return "目标为空，未添加。".into();
                     }
                     for e in &mut entries {
-                        if let Ok(t) = Target::parse(e, "red", "group") {
+                        if let Ok(t) = Target::parse(e, "", "group") {
                             *e = t.key();
                         }
                     }
                     for e in &entries {
                         if !cur.iter().any(|x| {
                             x == e
-                                || Target::parse(x, "red", "group")
+                                || Target::parse(x, "", "group")
                                     .ok()
                                     .is_some_and(|t| t.key() == *e)
                         }) {
@@ -926,7 +922,7 @@ async fn run_command(ctx: &PluginContext, cfg: &Cfg, args: &str, event: &EventEn
                 }
                 "删除" | "remove" | "del" => {
                     let want = raw_val.trim();
-                    let want_key = Target::parse(want, "red", "group")
+                    let want_key = Target::parse(want, "", "group")
                         .map(|t| t.key())
                         .unwrap_or_else(|_| want.to_string());
                     let before = cur.len();
@@ -1099,7 +1095,7 @@ impl Plugin for AntiRecall {
         let cfg = Cfg::from_value(&ctx.config());
         let mut dest_list = Vec::new();
         if !cfg.target_raw.is_empty() || !cfg.targets_raw.is_empty() {
-            for t in cfg.destinations("red", "", "") {
+            for t in cfg.destinations("", "", "") {
                 let label = if t.kind == "group" {
                     format!("群 {}", t.channel_id)
                 } else {
@@ -1128,10 +1124,7 @@ impl Plugin for AntiRecall {
                 if !online {
                     continue;
                 }
-                let plat = conn
-                    .get("platform")
-                    .and_then(Value::as_str)
-                    .unwrap_or("red");
+                let plat = conn.get("platform").and_then(Value::as_str).unwrap_or("");
                 let sid = conn.get("self_id").and_then(Value::as_str).unwrap_or("");
                 let lid = conn.get("login_id").and_then(Value::as_str).unwrap_or("");
                 if sid.is_empty() {
@@ -1140,10 +1133,8 @@ impl Plugin for AntiRecall {
                 for t in cfg.destinations(plat, sid, lid) {
                     let label = if t.kind == "group" {
                         format!("群 {}", t.channel_id)
-                    } else if model::is_wechat_platform(plat) {
-                        "微信「文件传输助手」".to_string()
                     } else {
-                        format!("号主自己的私聊（QQ {}）", t.channel_id)
+                        "号主自己的私聊".to_string()
                     };
                     dest_list.push(json!({"key": t.key(), "kind": t.kind, "channel_id": t.channel_id, "platform": t.platform, "label": label}));
                 }
@@ -1208,7 +1199,7 @@ impl Plugin for AntiRecall {
                 let mut cur = cfg.targets_raw.clone();
                 let mut added = Vec::new();
                 for e in entries {
-                    let key = Target::parse(&e, "red", "group")
+                    let key = Target::parse(&e, "", "group")
                         .map(|t| t.key())
                         .unwrap_or(e.clone());
                     if !cur.contains(&key) {
@@ -1230,7 +1221,7 @@ impl Plugin for AntiRecall {
                 if raw.is_empty() {
                     return Ok(json!({"ok": false, "error": "缺少 target"}));
                 }
-                let key = Target::parse(raw, "red", "group")
+                let key = Target::parse(raw, "", "group")
                     .map(|t| t.key())
                     .unwrap_or_else(|_| raw.to_string());
                 let mut cur = cfg.targets_raw.clone();
@@ -1247,11 +1238,11 @@ impl Plugin for AntiRecall {
                     .map(str::trim)
                     .filter(|s| !s.is_empty());
                 let dests = if let Some(raw) = custom_target {
-                    let t = Target::parse(raw, "red", "group")
+                    let t = Target::parse(raw, "", "group")
                         .map_err(|e| ProtoError::new("bad_params", e))?;
                     vec![t]
                 } else {
-                    cfg.destinations("red", "", "")
+                    cfg.destinations("", "", "")
                 };
                 if dests.is_empty() {
                     return Ok(json!({"ok": false, "error": "当前没有可用登录账号与去处"}));

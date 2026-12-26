@@ -1,173 +1,123 @@
-use crate::app::App;
-use crate::db::SqlVal;
-use crate::event::InboundEvent;
-use serde_json::Value;
-use std::collections::HashSet;
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+//! 宿主定时任务接线：持久任务与调度 actor 位于 acumen-scheduler。
 
-pub async fn run_scheduler(app: Arc<App>) {
-    let running: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
-    loop {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        if app.shutdown.load(Ordering::Relaxed) {
-            break;
+use crate::app::App;
+use crate::event::InboundEvent;
+use acumen_scheduler::{ScheduledTask, Scheduler, TaskExecutor, TaskStore};
+use async_trait::async_trait;
+use serde_json::Value;
+use std::sync::Arc;
+
+struct HostExecutor {
+    app: Arc<App>,
+    store: TaskStore,
+}
+
+#[async_trait]
+impl TaskExecutor for HostExecutor {
+    async fn execute(&self, task: &ScheduledTask) -> Result<(), String> {
+        let app = &self.app;
+        let index = app.index();
+        let Some(entry) = index.features.get(&task.feature) else {
+            let _ = self.store.disable(&task.id, "feature not installed");
+            return Ok(());
+        };
+        if !entry.enabled {
+            return Ok(());
         }
-        let now = crate::util::now_secs();
-        let rows = match app.db.query(
-            "SELECT id, plugin_id, feature, generation, login_id, platform, adapter, channel_id, payload, every_seconds, next_run FROM tasks WHERE active = 1 AND next_run <= ? ORDER BY next_run ASC LIMIT 20",
-            &[SqlVal::Int(now)],
-        ) {
-            Ok(rows) => rows,
-            Err(error) => {
-                app.log_line(&format!("scheduler query failed: {error}"));
-                continue;
+        // 只按任务显式绑定的 login_id / platform 解析连接；禁止跨平台兜底或从最近会话猜测。
+        let resolved = if !task.login_id.is_empty() {
+            match app.satori.lookup_connection(&task.login_id) {
+                Some(conn) => {
+                    if !task.platform.is_empty() && conn.platform != task.platform {
+                        Err(format!(
+                            "login {} belongs to platform {}, not {}",
+                            task.login_id, conn.platform, task.platform
+                        ))
+                    } else if conn.online || conn.events_live {
+                        Ok(conn)
+                    } else {
+                        Err(format!("login {} is offline", task.login_id))
+                    }
+                }
+                None => Err(format!("login {} is not connected", task.login_id)),
+            }
+        } else if !task.platform.is_empty() {
+            app.satori
+                .resolve_connection(&task.platform, &task.adapter, "")
+                .map_err(|(_, message)| message)
+        } else {
+            Err("task has no bound platform or login".to_string())
+        };
+        let conn = match resolved {
+            Ok(conn) => conn,
+            Err(reason) => {
+                app.log_line(&format!(
+                    "schedule task {} for {} skipped: {reason}",
+                    task.id, task.feature
+                ));
+                self.store
+                    .finish_failure(&task.id, crate::util::now_secs(), &reason)?;
+                return Ok(());
             }
         };
-        for row in rows {
-            if row.len() < 11 {
-                continue;
-            }
-            let id = row[0].as_str().to_string();
-            let feature = row[2].as_str().to_string();
-            let login_id = row[4].as_str().to_string();
-            let platform = row[5].as_str().to_string();
-            let adapter = row[6].as_str().to_string();
-            let channel_id = row[7].as_str().to_string();
-            let payload: Value = serde_json::from_str(row[8].as_str()).unwrap_or(Value::Null);
-            let every = row[9].as_i64().max(5);
-            let prev_run = row[10].as_i64();
-            let mut next = prev_run + every;
-            if next <= now {
-                next = now + every;
-            }
-            let claimed = app.db.execute(
-                "UPDATE tasks SET next_run = ?, updated_at = ? WHERE id = ? AND active = 1 AND next_run = ?",
-                &[SqlVal::Int(next), SqlVal::Int(now), SqlVal::Text(id.clone()), SqlVal::Int(prev_run)],
-            ).unwrap_or(0);
-            if claimed == 0 {
-                continue;
-            }
-            {
-                let mut guard = running.lock().unwrap();
-                if guard.contains(&id) {
-                    app.log_line(&format!(
-                        "schedule task {id} still running; skipped overlapping tick"
-                    ));
-                    continue;
-                }
-                guard.insert(id.clone());
-            }
-            let app2 = app.clone();
-            let running2 = running.clone();
-            let id2 = id.clone();
-            let payload2 = payload.clone();
-            tokio::spawn(async move {
-                let index = app2.index();
-                let Some(entry) = index.features.get(&feature) else {
-                    let _ = app2.db.execute(
-                        "UPDATE tasks SET active = 0, last_error = ? WHERE id = ?",
-                        &[
-                            SqlVal::Text("feature not installed".into()),
-                            SqlVal::Text(id2.clone()),
-                        ],
-                    );
-                    running2.lock().unwrap().remove(&id2);
-                    return;
-                };
-                if !entry.enabled {
-                    running2.lock().unwrap().remove(&id2);
-                    return;
-                }
-                // 只按任务显式绑定的 login_id / platform 解析连接；禁止跨平台兜底或从最近会话猜测。
-                let resolved = if !login_id.is_empty() {
-                    match app2.satori.lookup_connection(&login_id) {
-                        Some(conn) => {
-                            if !platform.is_empty() && conn.platform != platform {
-                                Err(format!(
-                                    "login {login_id} belongs to platform {}, not {platform}",
-                                    conn.platform
-                                ))
-                            } else if conn.online.load(Ordering::Relaxed)
-                                || conn.events_live.load(Ordering::Relaxed)
-                            {
-                                Ok(conn)
-                            } else {
-                                Err(format!("login {login_id} is offline"))
-                            }
-                        }
-                        None => Err(format!("login {login_id} is not connected")),
-                    }
-                } else if !platform.is_empty() {
-                    app2.satori
-                        .resolve_connection(&platform, &adapter, "")
-                        .map_err(|(_, message)| message)
-                } else {
-                    Err("task has no bound platform or login".to_string())
-                };
-                let conn = match resolved {
-                    Ok(conn) => conn,
-                    Err(reason) => {
-                        let finished = crate::util::now_secs();
-                        app2.log_line(&format!(
-                            "schedule task {id2} for {feature} skipped: {reason}"
-                        ));
-                        let _ = app2.db.execute(
-                            "UPDATE tasks SET last_run = ?, failures = failures + 1, last_error = ? WHERE id = ?",
-                            &[SqlVal::Int(finished), SqlVal::Text(reason), SqlVal::Text(id2.clone())],
-                        );
-                        running2.lock().unwrap().remove(&id2);
-                        return;
-                    }
-                };
-                let event = InboundEvent {
-                    topic: "schedule.tick".into(),
-                    event_id: format!("schedule:{id}:{prev_run}"),
-                    platform: conn.platform.clone(),
-                    adapter: conn.adapter.clone(),
-                    login_id: conn.login_id.clone(),
-                    self_id: conn.self_id.clone(),
-                    channel_id,
-                    group_id: payload2
-                        .get("__group_id")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_string),
-                    user_id: "scheduler".into(),
-                    message_id: String::new(),
-                    text: String::new(),
-                    reply_to: None,
-                    segments: Value::Null,
-                    raw: payload2,
-                    timestamp: now,
-                    received_at: crate::util::now_ms(),
-                    is_self: false,
-                    actor: None,
-                    call_chain: vec![format!("task:{id}")],
-                    skip_features: Vec::new(),
-                };
-                let result = app2
-                    .invoke_feature(
-                        &feature,
-                        "pipeline",
-                        &event,
-                        None,
-                        crate::pipeline::event_timeout_ms(),
-                    )
-                    .await;
-                let finished = crate::util::now_secs();
-                match &result {
-                    Ok(_) => {
-                        let _ = app2.db.execute("UPDATE tasks SET last_run = ?, failures = 0, last_error = '' WHERE id = ?", &[SqlVal::Int(finished), SqlVal::Text(id2.clone())]);
-                    }
-                    Err(error) => {
-                        app2.log_line(&format!("schedule task {id} for {feature} failed: {error}"));
-                        let _ = app2.db.execute("UPDATE tasks SET last_run = ?, failures = failures + 1, last_error = ? WHERE id = ?", &[SqlVal::Int(finished), SqlVal::Text(error.to_string()), SqlVal::Text(id2.clone())]);
-                    }
-                }
-                running2.lock().unwrap().remove(&id2);
-            });
-        }
+        let event = InboundEvent {
+            topic: "schedule.tick".into(),
+            event_id: format!("schedule:{}:{}", task.id, task.prev_run),
+            platform: conn.platform.clone(),
+            adapter: conn.adapter.clone(),
+            login_id: conn.login_id.clone(),
+            self_id: conn.self_id.clone(),
+            channel_id: task.channel_id.clone(),
+            group_id: task
+                .payload
+                .get("__group_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            user_id: "scheduler".into(),
+            message_id: String::new(),
+            text: String::new(),
+            reply_to: None,
+            segments: Value::Null,
+            raw: task.payload.clone(),
+            timestamp: crate::util::now_secs(),
+            received_at: crate::util::now_ms(),
+            is_self: false,
+            manual_self: false,
+            actor: None,
+            call_chain: vec![format!("task:{}", task.id)],
+            skip_features: Vec::new(),
+            session_id: conn.session_id.clone(),
+            session_epoch: conn.session_epoch,
+            sequence: 0,
+            echo_of: None,
+            late_session: false,
+        };
+        app.invoke_feature(
+            &task.feature,
+            "pipeline",
+            &event,
+            None,
+            crate::pipeline::event_timeout_ms(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|error| {
+            app.log_line(&format!(
+                "schedule task {} for {} failed: {error}",
+                task.id, task.feature
+            ));
+            error.to_string()
+        })
     }
+}
+
+pub async fn run_scheduler(app: Arc<App>) {
+    let store = TaskStore::new(app.db.clone());
+    let executor = Arc::new(HostExecutor {
+        app: app.clone(),
+        store: store.clone(),
+    });
+    let scheduler = Scheduler::new(store, executor, app.shutdown.clone());
+    scheduler.run().await;
 }

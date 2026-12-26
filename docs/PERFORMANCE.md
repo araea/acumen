@@ -69,3 +69,12 @@
 - `history import` 承接生产 3,006,997 行 `bot.db`（1.6GB）到隔离副本：全量明细 + 北京时间 `daily_stats` 用 SQLite Backup + 批提交 208.262 秒（**14,438.5 行/秒**），目标主库约 1.99 GiB；重复执行幂等，`daily_stats` 合计精确等于源行数（168,241 行、SUM=3,006,997），绝不双算。
 - `history verify` 43.956 秒；归档（同盘 rename 到 `backups/history-archive/bot.db`）45.171 秒；归档后按群查询 15.6 ms、某群近 30 天 `stats` COUNT 约 9.8 ms，历史在 1.6GB 旧库移走后仍毫秒级可见。
 - 防撤回内存缓存改 `HashMap` O(1) 查找（替代 6000 条线性扫描）。
+
+
+## 8. 4.0.0 架构热点基准（release / aarch64 Termux）
+
+- 80k 行 FTS5+jieba 历史检索：冷查询 66.265 ms，500 次热点均值 0.090 ms（修订号结果缓存，条目 2、命中 500、失配 2）→ **740.3×**；索引构建 80k 行 2.23 s。
+- 10 万行 `message_id` 精确查询：旧窗口扫描中位 24.264 ms（0/30 命中）→ 新索引 0.0122 ms（200/200 命中）→ **1983×**。
+- 系统日志增量缓存（20 文件 × 4000 行 / 9.14 MB）：冷读 868.92 ms → 热读中位 4.93 ms → **176.3×**。
+- 80 条回执批量对账：HTTP list 调用 80 → 1（80×），0.0555 s；控制面 `/api/state` 200/304 中位 ~4.3 ms。
+- 原始数据：`docs/architecture-bench-4.0.0.json`；复现：`cargo run --offline --release -p acumen-history --example bench`。
