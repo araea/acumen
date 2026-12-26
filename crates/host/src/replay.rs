@@ -9,19 +9,31 @@ use std::path::Path;
 fn load_events(path: &str) -> Result<Vec<InboundEvent>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("read events {path}: {e}"))?;
     let trimmed = text.trim();
-    if trimmed.is_empty() { return Ok(Vec::new()); }
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut out = Vec::new();
     if trimmed.starts_with('[') {
-        let values: Vec<Value> = serde_json::from_str(trimmed).map_err(|e| format!("parse events array: {e}"))?;
+        let values: Vec<Value> =
+            serde_json::from_str(trimmed).map_err(|e| format!("parse events array: {e}"))?;
         for value in values {
-            out.push(serde_json::from_value::<InboundEvent>(value).map_err(|e| format!("event parse: {e}"))?);
+            out.push(
+                serde_json::from_value::<InboundEvent>(value)
+                    .map_err(|e| format!("event parse: {e}"))?,
+            );
         }
     } else {
         for (idx, line) in trimmed.lines().enumerate() {
             let line = line.trim();
-            if line.is_empty() || line.starts_with('#') { continue; }
-            let value: Value = serde_json::from_str(line).map_err(|e| format!("line {}: {e}", idx + 1))?;
-            out.push(serde_json::from_value::<InboundEvent>(value).map_err(|e| format!("line {}: {e}", idx + 1))?);
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let value: Value =
+                serde_json::from_str(line).map_err(|e| format!("line {}: {e}", idx + 1))?;
+            out.push(
+                serde_json::from_value::<InboundEvent>(value)
+                    .map_err(|e| format!("line {}: {e}", idx + 1))?,
+            );
         }
     }
     Ok(out)
@@ -36,10 +48,16 @@ fn build_index(root: &str) -> Result<(Instance, Index), String> {
 }
 
 fn decision(index: &Index, event: &InboundEvent) -> Value {
-    let command = if event.topic == "message.created" { index.parse_command(&event.text) } else { None };
+    let command = if event.topic == "message.created" {
+        index.parse_command(&event.text)
+    } else {
+        None
+    };
     let mut hooks = serde_json::Map::new();
     for hook in ["receive", "pipeline"] {
-        let list: Vec<Value> = index.candidates(hook, event, command.as_ref()).into_iter()
+        let list: Vec<Value> = index
+            .candidates(hook, event, command.as_ref())
+            .into_iter()
             .map(|c| json!({"feature": c.feature, "observe": c.observe}))
             .collect();
         hooks.insert(hook.to_string(), Value::Array(list));
@@ -55,7 +73,12 @@ fn decision(index: &Index, event: &InboundEvent) -> Value {
 }
 
 pub fn cmd(rest: &[String]) -> Result<u32, String> {
-    let value = |name: &str| rest.iter().position(|a| a == name).and_then(|i| rest.get(i + 1)).cloned();
+    let value = |name: &str| {
+        rest.iter()
+            .position(|a| a == name)
+            .and_then(|i| rest.get(i + 1))
+            .cloned()
+    };
     let events_path = value("--events").ok_or("replay 需要 --events <事件 JSON/JSONL>")?;
     let root = value("--root");
     let compare = value("--compare");
@@ -73,7 +96,9 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
     let other = if let Some(other_root) = compare.as_deref() {
         let (_other_inst, other_index) = build_index(other_root)?;
         Some(other_index)
-    } else { None };
+    } else {
+        None
+    };
     let mut decisions = Vec::new();
     let mut differences = Vec::new();
     for event in &events {
@@ -81,7 +106,8 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
         if let Some(other_index) = &other {
             let before = decision(other_index, event);
             if before != after {
-                differences.push(json!({"event_id": event.event_id, "before": before, "after": after}));
+                differences
+                    .push(json!({"event_id": event.event_id, "before": before, "after": after}));
             }
         }
         decisions.push(after);
@@ -97,8 +123,15 @@ pub fn cmd(rest: &[String]) -> Result<u32, String> {
         "decisions": decisions,
     });
     if let Some(out) = value("--out") {
-        std::fs::write(Path::new(&out), serde_json::to_string_pretty(&report).unwrap_or_default()).map_err(|e| format!("write out: {e}"))?;
+        std::fs::write(
+            Path::new(&out),
+            serde_json::to_string_pretty(&report).unwrap_or_default(),
+        )
+        .map_err(|e| format!("write out: {e}"))?;
     }
-    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    );
     Ok(0)
 }

@@ -27,13 +27,19 @@ impl Instance {
         Ok(Self { root, dev })
     }
 
-    pub fn config_path(&self) -> PathBuf { self.root.join("config.toml") }
-    pub fn data_dir(&self) -> PathBuf { self.root.join("data") }
+    pub fn config_path(&self) -> PathBuf {
+        self.root.join("config.toml")
+    }
+    pub fn data_dir(&self) -> PathBuf {
+        self.root.join("data")
+    }
     pub fn db_path(&self) -> PathBuf {
         let clean = self.data_dir().join("acumen.db");
         if !clean.exists() {
             let old = self.data_dir().join("acumen2.db");
-            if old.exists() { return old; }
+            if old.exists() {
+                return old;
+            }
         }
         clean
     }
@@ -44,30 +50,61 @@ impl Instance {
         let data = self.data_dir();
         let clean = data.join("acumen.db");
         let old = data.join("acumen2.db");
-        if clean.exists() || !old.exists() { return; }
+        if clean.exists() || !old.exists() {
+            return;
+        }
         if std::fs::rename(&old, &clean).is_ok() {
             for suffix in ["-wal", "-shm"] {
                 let o = data.join(format!("acumen2.db{suffix}"));
                 let n = data.join(format!("acumen.db{suffix}"));
-                if o.exists() && !n.exists() { let _ = std::fs::rename(o, n); }
+                if o.exists() && !n.exists() {
+                    let _ = std::fs::rename(o, n);
+                }
             }
         }
     }
-    pub fn packages_dir(&self) -> PathBuf { self.root.join("packages") }
-    pub fn resources_dir(&self) -> PathBuf { self.root.join("resources") }
-    pub fn state_dir(&self) -> PathBuf { self.root.join("state") }
-    pub fn logs_dir(&self) -> PathBuf { self.root.join("logs") }
-    pub fn backups_dir(&self) -> PathBuf { self.root.join("backups") }
-    pub fn migration_dir(&self) -> PathBuf { self.root.join("migration") }
-    pub fn run_dir(&self) -> PathBuf { self.root.join("run") }
-    pub fn trust_dir(&self) -> PathBuf { self.root.join("trust") }
-    pub fn plugin_data_dir(&self, feature: &str) -> PathBuf { self.data_dir().join("plugins").join(feature) }
+    pub fn packages_dir(&self) -> PathBuf {
+        self.root.join("packages")
+    }
+    pub fn resources_dir(&self) -> PathBuf {
+        self.root.join("resources")
+    }
+    pub fn state_dir(&self) -> PathBuf {
+        self.root.join("state")
+    }
+    pub fn logs_dir(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+    pub fn backups_dir(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+    pub fn migration_dir(&self) -> PathBuf {
+        self.root.join("migration")
+    }
+    pub fn run_dir(&self) -> PathBuf {
+        self.root.join("run")
+    }
+    pub fn trust_dir(&self) -> PathBuf {
+        self.root.join("trust")
+    }
+    pub fn plugin_data_dir(&self, feature: &str) -> PathBuf {
+        self.data_dir().join("plugins").join(feature)
+    }
 
     pub fn init(&self) -> Result<(), String> {
         self.migrate_db_filename();
-        for dir in [self.data_dir(), self.packages_dir(), self.resources_dir(), self.state_dir(),
-                    self.logs_dir(), self.backups_dir(), self.migration_dir(), self.run_dir(),
-                    self.trust_dir(), self.data_dir().join("plugins")] {
+        for dir in [
+            self.data_dir(),
+            self.packages_dir(),
+            self.resources_dir(),
+            self.state_dir(),
+            self.logs_dir(),
+            self.backups_dir(),
+            self.migration_dir(),
+            self.run_dir(),
+            self.trust_dir(),
+            self.data_dir().join("plugins"),
+        ] {
             ensure_dir(&dir).map_err(|e| format!("create dir {}: {e}", dir.display()))?;
         }
         let id_path = self.state_dir().join("instance-id");
@@ -80,10 +117,14 @@ impl Instance {
 
     pub fn lock(&self) -> Result<FileLock, String> {
         ensure_dir(&self.run_dir()).map_err(|e| e.to_string())?;
-        FileLock::acquire(&self.run_dir().join("instance.lock")).map_err(|e| format!("lock instance: {e}"))
+        FileLock::acquire(&self.run_dir().join("instance.lock"))
+            .map_err(|e| format!("lock instance: {e}"))
     }
 
     pub fn instance_id(&self) -> String {
-        std::fs::read_to_string(self.state_dir().join("instance-id")).unwrap_or_default().trim().to_string()
+        std::fs::read_to_string(self.state_dir().join("instance-id"))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
     }
 }

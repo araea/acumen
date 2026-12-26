@@ -1,6 +1,6 @@
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, ParsedCommand, Plugin, PluginContext};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now_secs() -> i64 {
@@ -64,7 +64,11 @@ fn mention_list(event: &EventEnvelope) -> Vec<(String, String)> {
             if id.is_empty() || id.eq_ignore_ascii_case("all") {
                 continue;
             }
-            let name = data.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+            let name = data
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             if !out.iter().any(|(_, seen)| seen == &id) {
                 out.push((name, id));
             }
@@ -112,7 +116,10 @@ fn payload_staff(event: &EventEnvelope) -> bool {
 }
 
 fn is_admin(cfg: &Value, event: &EventEnvelope) -> bool {
-    if cfg_list(cfg, "admins").iter().any(|id| id == &event.user_id) {
+    if cfg_list(cfg, "admins")
+        .iter()
+        .any(|id| id == &event.user_id)
+    {
         return true;
     }
     payload_staff(event)
@@ -149,14 +156,22 @@ fn role_label(roles: &[Value]) -> String {
         for key in ["id", "name", "role"] {
             if let Some(name) = role.get(key).and_then(Value::as_str) {
                 let lower = name.to_ascii_lowercase();
-                if lower.contains("owner") || name == "群主" { return "owner".into(); }
-                if lower.contains("admin") || name == "管理员" { return "admin".into(); }
+                if lower.contains("owner") || name == "群主" {
+                    return "owner".into();
+                }
+                if lower.contains("admin") || name == "管理员" {
+                    return "admin".into();
+                }
             }
         }
         if let Some(name) = role.as_str() {
             let lower = name.to_ascii_lowercase();
-            if lower.contains("owner") || name == "群主" { return "owner".into(); }
-            if lower.contains("admin") || name == "管理员" { return "admin".into(); }
+            if lower.contains("owner") || name == "群主" {
+                return "owner".into();
+            }
+            if lower.contains("admin") || name == "管理员" {
+                return "admin".into();
+            }
         }
     }
     "member".into()
@@ -165,7 +180,11 @@ fn role_label(roles: &[Value]) -> String {
 async fn bot_role(ctx: &PluginContext, group_id: &str, self_id: &str) -> Option<String> {
     let value = ctx.member_get(group_id, self_id).await.ok()?;
     let member = value.get("member").unwrap_or(&value);
-    let roles = member.get("roles").and_then(Value::as_array).cloned().unwrap_or_default();
+    let roles = member
+        .get("roles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Some(role_label(&roles))
 }
 
@@ -174,27 +193,65 @@ fn result_of(value: &Value) -> &Value {
 }
 
 /// 写入真实群专属头衔，并在需要时打开「展示成员群头衔」开关。
-async fn remote_set_title(ctx: &PluginContext, group_id: &str, target_id: &str, title: &str) -> Result<(), String> {
-    let mut first: Result<Value, String> = ctx.satori_api("internal/special_title", json!({
-        "guild_id": group_id, "user_id": target_id, "title": title,
-    })).await.map(|v| result_of(&v).clone()).map_err(|e| e.message);
+async fn remote_set_title(
+    ctx: &PluginContext,
+    group_id: &str,
+    target_id: &str,
+    title: &str,
+) -> Result<(), String> {
+    let mut first: Result<Value, String> = ctx
+        .satori_api(
+            "internal/special_title",
+            json!({
+                "guild_id": group_id, "user_id": target_id, "title": title,
+            }),
+        )
+        .await
+        .map(|v| result_of(&v).clone())
+        .map_err(|e| e.message);
     // 确认显示开关；没开就打开（开关关着时写头衔不会显示）。
-    let display = ctx.satori_api("internal/title_display", json!({ "guild_id": group_id })).await;
-    let open = display.as_ref().ok().map(|v| result_of(v).get("title_open").and_then(Value::as_bool).unwrap_or(false));
+    let display = ctx
+        .satori_api("internal/title_display", json!({ "guild_id": group_id }))
+        .await;
+    let open = display.as_ref().ok().map(|v| {
+        result_of(v)
+            .get("title_open")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    });
     if open == Some(false) {
-        match ctx.satori_api("internal/title_display", json!({ "guild_id": group_id, "show": true })).await {
+        match ctx
+            .satori_api(
+                "internal/title_display",
+                json!({ "guild_id": group_id, "show": true }),
+            )
+            .await
+        {
             Ok(_) => {
                 if first.is_err() {
                     // 开关原本关着又正好写失败：打开后补一次。
-                    first = ctx.satori_api("internal/special_title", json!({
-                        "guild_id": group_id, "user_id": target_id, "title": title,
-                    })).await.map(|v| result_of(&v).clone()).map_err(|e| e.message);
+                    first = ctx
+                        .satori_api(
+                            "internal/special_title",
+                            json!({
+                                "guild_id": group_id, "user_id": target_id, "title": title,
+                            }),
+                        )
+                        .await
+                        .map(|v| result_of(&v).clone())
+                        .map_err(|e| e.message);
                 }
             }
-            Err(error) => ctx.log("warn", &format!("group_title enable display failed: {}", error.message)),
+            Err(error) => ctx.log(
+                "warn",
+                &format!("group_title enable display failed: {}", error.message),
+            ),
         }
     } else if let Err(error) = &display {
-        ctx.log("warn", &format!("group_title read display failed: {}", error.message));
+        ctx.log(
+            "warn",
+            &format!("group_title read display failed: {}", error.message),
+        );
     }
     match first {
         Ok(value) => {
@@ -226,34 +283,56 @@ async fn set_title(
     if target_id != event.user_id && !is_admin(cfg, event) {
         return "只有群主、管理员或配置中的管理员可以设置他人的头衔。".to_string();
     }
-    let sync_remote = cfg.get("sync_remote").and_then(Value::as_bool).unwrap_or(true);
+    let sync_remote = cfg
+        .get("sync_remote")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     if sync_remote {
         match bot_role(ctx, group_id, &event.self_id).await {
             Some(role) if role == "owner" => {}
             Some(role) => {
-                return format!("无法设置头衔：机器人需要群主权限（当前身份：{role}）。请由群主调整权限后重试。");
+                return format!(
+                    "无法设置头衔：机器人需要群主权限（当前身份：{role}）。请由群主调整权限后重试。"
+                );
             }
-            None => return "暂时无法查询机器人群权限。请稍后重试；详细原因已记录在日志中。".to_string(),
+            None => {
+                return "暂时无法查询机器人群权限。请稍后重试；详细原因已记录在日志中。"
+                    .to_string();
+            }
         }
         if let Err(error) = remote_set_title(ctx, group_id, target_id, title).await {
-            ctx.log("error", &format!("group_title set failed group={group_id} user={target_id}: {error}"));
-            return "头衔未设置成功。请检查群权限与头衔长度后重试；详细原因已记录在日志中。".to_string();
+            ctx.log(
+                "error",
+                &format!("group_title set failed group={group_id} user={target_id}: {error}"),
+            );
+            return "头衔未设置成功。请检查群权限与头衔长度后重试；详细原因已记录在日志中。"
+                .to_string();
         }
     }
     let mut titles = load_titles(ctx).await;
-    let group_entry = titles.entry(group_id.to_string()).or_insert_with(|| json!({}));
-    if !group_entry.is_object() { *group_entry = json!({}); }
+    let group_entry = titles
+        .entry(group_id.to_string())
+        .or_insert_with(|| json!({}));
+    if !group_entry.is_object() {
+        *group_entry = json!({});
+    }
     if let Some(users) = group_entry.as_object_mut() {
-        users.insert(target_id.to_string(), json!({
-            "title": title, "user_name": target_name, "updated_at": now_secs(),
-            "updated_by": event.user_id, "synced": sync_remote,
-        }));
+        users.insert(
+            target_id.to_string(),
+            json!({
+                "title": title, "user_name": target_name, "updated_at": now_secs(),
+                "updated_by": event.user_id, "synced": sync_remote,
+            }),
+        );
     }
     if let Err(error) = save_titles(ctx, &titles).await {
         return format!("保存群头衔失败：{error}");
     }
     ctx.log("info", &format!("group_title set group={group_id} user={target_id} title={title} by={} remote={sync_remote}", event.user_id));
-    format!("已设置 {} 的群头衔：{title}", target_label(target_name, target_id))
+    format!(
+        "已设置 {} 的群头衔：{title}",
+        target_label(target_name, target_id)
+    )
 }
 
 async fn clear_title(
@@ -267,7 +346,10 @@ async fn clear_title(
     if target_id != event.user_id && !is_admin(cfg, event) {
         return "只有群主、管理员或配置中的管理员可以清除他人的头衔。".to_string();
     }
-    let sync_remote = cfg.get("sync_remote").and_then(Value::as_bool).unwrap_or(true);
+    let sync_remote = cfg
+        .get("sync_remote")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     if sync_remote {
         match bot_role(ctx, group_id, &event.self_id).await {
             Some(role) if role == "owner" => {}
@@ -275,7 +357,10 @@ async fn clear_title(
             None => return "暂时无法查询机器人群权限。请稍后重试。".to_string(),
         }
         if let Err(error) = remote_set_title(ctx, group_id, target_id, "").await {
-            ctx.log("error", &format!("group_title clear failed group={group_id} user={target_id}: {error}"));
+            ctx.log(
+                "error",
+                &format!("group_title clear failed group={group_id} user={target_id}: {error}"),
+            );
             return format!("清除头衔未成功：{error}");
         }
     }
@@ -283,11 +368,21 @@ async fn clear_title(
     let mut removed = false;
     if let Some(group_entry) = titles.get_mut(group_id).and_then(Value::as_object_mut) {
         removed = group_entry.remove(target_id).is_some();
-        if group_entry.is_empty() { titles.remove(group_id); }
+        if group_entry.is_empty() {
+            titles.remove(group_id);
+        }
     }
     if removed {
-        if let Err(error) = save_titles(ctx, &titles).await { return format!("清除群头衔失败：{error}"); }
-        ctx.log("info", &format!("group_title cleared group={group_id} user={target_id} by={}", event.user_id));
+        if let Err(error) = save_titles(ctx, &titles).await {
+            return format!("清除群头衔失败：{error}");
+        }
+        ctx.log(
+            "info",
+            &format!(
+                "group_title cleared group={group_id} user={target_id} by={}",
+                event.user_id
+            ),
+        );
         format!("已清除 {} 的群头衔。", target_label(target_name, target_id))
     } else {
         format!("已清除 {} 的群头衔。", target_label(target_name, target_id))
@@ -367,11 +462,7 @@ async fn run_command(
             .unwrap_or_default()
     };
     let action = if alias {
-        if raw.is_empty() {
-            "view"
-        } else {
-            "set"
-        }
+        if raw.is_empty() { "view" } else { "set" }
     } else {
         let (verb, rest) = split_verb(raw);
         let _ = rest;
@@ -399,9 +490,7 @@ async fn run_command(
             };
             set_title(ctx, cfg, event, &group_id, &target_id, &target_name, title).await
         }
-        "clear" => {
-            clear_title(ctx, cfg, event, &group_id, &target_id, &target_name).await
-        }
+        "clear" => clear_title(ctx, cfg, event, &group_id, &target_id, &target_name).await,
         _ => "用法：群头衔 [查看|列表|设置 <头衔>|清除] [@成员]".to_string(),
     }
 }
@@ -429,7 +518,10 @@ impl Plugin for GroupTitle {
         if let Err(error) = ctx.send_text(&reply).await {
             ctx.log("error", &format!("group_title send failed: {error}"));
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_panel_view(
@@ -475,7 +567,10 @@ impl Plugin for GroupTitle {
             ctx.log("info", "group_title cleared all titles via panel");
             return Ok(json!({ "ok": true, "cleared": "titles" }));
         }
-        Err(ProtoError::new("unknown_action", format!("unknown action {action}")))
+        Err(ProtoError::new(
+            "unknown_action",
+            format!("unknown action {action}"),
+        ))
     }
 }
 

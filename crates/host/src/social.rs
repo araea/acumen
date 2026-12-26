@@ -34,7 +34,15 @@ pub const DEFAULT_MAX: usize = 120;
 pub const HARD_MAX: usize = 400;
 /// 无标签时落库的名字。
 pub const FALLBACK_LABEL: &str = "表情";
-const GENERIC_LABELS: &[&str] = &["", "表情", "[图片]", "图片", "[表情]", "表情包", "[动画表情]"];
+const GENERIC_LABELS: &[&str] = &[
+    "",
+    "表情",
+    "[图片]",
+    "图片",
+    "[表情]",
+    "表情包",
+    "[动画表情]",
+];
 
 #[derive(Debug, Clone)]
 pub enum SocialError {
@@ -217,12 +225,17 @@ fn prepare(bytes: Vec<u8>) -> Result<Prepared, SocialError> {
         return Err(SocialError::Bad("图片内容为空".into()));
     }
     if bytes.len() > MAX_BYTES {
-        return Err(SocialError::Bad(format!("表情不能超过 {} MB", MAX_BYTES / 1024 / 1024)));
+        return Err(SocialError::Bad(format!(
+            "表情不能超过 {} MB",
+            MAX_BYTES / 1024 / 1024
+        )));
     }
     let mut reader = image::ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|_| SocialError::Bad("不是可识别的图片".into()))?;
-    let format = reader.format().ok_or_else(|| SocialError::Bad("不是可识别的图片".into()))?;
+    let format = reader
+        .format()
+        .ok_or_else(|| SocialError::Bad("不是可识别的图片".into()))?;
     let (ext, mime) = match format {
         image::ImageFormat::Png => ("png", "image/png"),
         image::ImageFormat::Jpeg => ("jpg", "image/jpeg"),
@@ -231,17 +244,28 @@ fn prepare(bytes: Vec<u8>) -> Result<Prepared, SocialError> {
         _ => return Err(SocialError::Bad("只支持 PNG / JPEG / GIF / WebP".into())),
     };
     reader.limits(limits());
-    let image = reader.decode().map_err(|_| SocialError::Bad("图片损坏或尺寸超过上限".into()))?;
+    let image = reader
+        .decode()
+        .map_err(|_| SocialError::Bad("图片损坏或尺寸超过上限".into()))?;
     let (width, height) = (image.width(), image.height());
     if width == 0 || height == 0 || width > MAX_EDGE || height > MAX_EDGE {
         return Err(SocialError::Bad("图片损坏或尺寸超过上限".into()));
     }
     let mut out = Cursor::new(Vec::new());
     // 缩略图保留透明通道：表情多是透明底 PNG，转成 JPEG 会把底涂成黑色，在浅色卡片上很脏。
-    image.thumbnail(THUMB_EDGE, THUMB_EDGE).to_rgba8()
+    image
+        .thumbnail(THUMB_EDGE, THUMB_EDGE)
+        .to_rgba8()
         .write_to(&mut out, image::ImageFormat::Png)
         .map_err(|e| SocialError::Internal(format!("缩略图生成失败：{e}")))?;
-    Ok(Prepared { bytes, thumb: out.into_inner(), ext, mime, width, height })
+    Ok(Prepared {
+        bytes,
+        thumb: out.into_inner(),
+        ext,
+        mime,
+        width,
+        height,
+    })
 }
 
 #[derive(Debug, Clone, Default)]
@@ -255,25 +279,42 @@ pub struct ImportMeta {
 }
 
 fn clamp_max(max: usize) -> usize {
-    if max == 0 { DEFAULT_MAX } else { max.clamp(1, HARD_MAX) }
+    if max == 0 {
+        DEFAULT_MAX
+    } else {
+        max.clamp(1, HARD_MAX)
+    }
 }
 
 fn trim_library(lib: &mut Library, max: usize) -> Vec<String> {
     let mut removed = Vec::new();
     while lib.entries.len() > max {
-        let Some(index) = lib.entries.iter().enumerate().min_by(|(_, a), (_, b)| {
-            a.uses.cmp(&b.uses)
-                .then(a.last_used.cmp(&b.last_used))
-                .then(a.added_at.cmp(&b.added_at))
-                .then(a.id.cmp(&b.id))
-        }).map(|(i, _)| i) else { break };
+        let Some(index) = lib
+            .entries
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                a.uses
+                    .cmp(&b.uses)
+                    .then(a.last_used.cmp(&b.last_used))
+                    .then(a.added_at.cmp(&b.added_at))
+                    .then(a.id.cmp(&b.id))
+            })
+            .map(|(i, _)| i)
+        else {
+            break;
+        };
         removed.push(lib.entries.remove(index).file);
     }
     removed
 }
 
 fn safe_file(file: &str) -> bool {
-    !file.is_empty() && file.len() <= 64 && !file.contains(['/', '\\', '\0']) && !file.contains("..") && !file.starts_with('.')
+    !file.is_empty()
+        && file.len() <= 64
+        && !file.contains(['/', '\\', '\0'])
+        && !file.contains("..")
+        && !file.starts_with('.')
 }
 
 fn remove_files(root: &Path, files: &[String]) {
@@ -303,7 +344,8 @@ pub async fn import_bytes(
     let file = format!("{short}.{}", prepared.ext);
     let label = clean_label(&meta.label);
     // 只有群聊顺手带的文本/空标签交给视觉模型补全；模型写的 note 与控制台/接口明确给的标签视为人工锁定。
-    let label_auto = label.is_empty() || is_generic(&label)
+    let label_auto = label.is_empty()
+        || is_generic(&label)
         || !(meta.replace_label || meta.source.eq_ignore_ascii_case("console"));
     let (root, store) = lock_store(inst);
     let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
@@ -325,15 +367,25 @@ pub async fn import_bytes(
             guard.entries[index].digest = sha;
             changed = true;
         }
-        if changed { persist(&root, &guard)?; }
+        if changed {
+            persist(&root, &guard)?;
+        }
         let entry = guard.entries[index].clone();
         return Ok((entry, true));
     }
-    let final_label = if label.is_empty() { FALLBACK_LABEL.to_string() } else { label };
+    let final_label = if label.is_empty() {
+        FALLBACK_LABEL.to_string()
+    } else {
+        label
+    };
     let path = root.join(&file);
     atomic_write(&path, &prepared.bytes, 0o600)
         .map_err(|e| SocialError::Internal(format!("write sticker image: {e}")))?;
-    let _ = atomic_write(&root.join("thumbs").join(format!("{file}.png")), &prepared.thumb, 0o600);
+    let _ = atomic_write(
+        &root.join("thumbs").join(format!("{file}.png")),
+        &prepared.thumb,
+        0o600,
+    );
     let id = guard.next_id.saturating_add(1);
     guard.next_id = id;
     let entry = Sticker {
@@ -379,28 +431,44 @@ pub async fn import_from_plugin_path(
     if !acumen_proto::safe_relative_path(rel) {
         return Err(SocialError::Bad("图片路径无效".into()));
     }
-    let base = plugin_data.canonicalize().map_err(|e| SocialError::Bad(format!("插件数据目录不可用：{e}")))?;
+    let base = plugin_data
+        .canonicalize()
+        .map_err(|e| SocialError::Bad(format!("插件数据目录不可用：{e}")))?;
     let path = plugin_data.join(rel);
-    let canonical = path.canonicalize().map_err(|e| SocialError::NotFound(format!("图片文件不存在：{e}")))?;
+    let canonical = path
+        .canonicalize()
+        .map_err(|e| SocialError::NotFound(format!("图片文件不存在：{e}")))?;
     if !canonical.starts_with(&base) {
         return Err(SocialError::Bad("图片路径越界".into()));
     }
-    let meta_meta = std::fs::metadata(&canonical).map_err(|e| SocialError::NotFound(format!("图片文件不可读：{e}")))?;
+    let meta_meta = std::fs::metadata(&canonical)
+        .map_err(|e| SocialError::NotFound(format!("图片文件不可读：{e}")))?;
     if !meta_meta.is_file() {
         return Err(SocialError::Bad("图片路径不是文件".into()));
     }
     if meta_meta.len() > MAX_BYTES as u64 {
-        return Err(SocialError::Bad(format!("表情不能超过 {} MB", MAX_BYTES / 1024 / 1024)));
+        return Err(SocialError::Bad(format!(
+            "表情不能超过 {} MB",
+            MAX_BYTES / 1024 / 1024
+        )));
     }
-    let bytes = std::fs::read(&canonical).map_err(|e| SocialError::Internal(format!("read sticker file: {e}")))?;
+    let bytes = std::fs::read(&canonical)
+        .map_err(|e| SocialError::Internal(format!("read sticker file: {e}")))?;
     import_bytes(inst, bytes, meta, max).await
 }
 
 /// 导出给插件发送：把图片拷进该插件数据目录的 social-cache/，同时记一次使用。
-pub fn export_to_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<Value, SocialError> {
+pub fn export_to_plugin(
+    inst: &Instance,
+    id: u32,
+    plugin_data: &Path,
+) -> Result<Value, SocialError> {
     let (root, store) = lock_store(inst);
     let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-    let index = guard.entries.iter().position(|e| e.id == id)
+    let index = guard
+        .entries
+        .iter()
+        .position(|e| e.id == id)
         .ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     let file = guard.entries[index].file.clone();
     if !safe_file(&file) {
@@ -412,7 +480,9 @@ pub fn export_to_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<
         Err(_) => {
             guard.entries.remove(index);
             let _ = persist(&root, &guard);
-            return Err(SocialError::NotFound(format!("表情 #{id} 的图片文件已丢失，已从库里移除")));
+            return Err(SocialError::NotFound(format!(
+                "表情 #{id} 的图片文件已丢失，已从库里移除"
+            )));
         }
     };
     let now = now_secs();
@@ -423,9 +493,24 @@ pub fn export_to_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<
     persist(&root, &guard)?;
     let cache_rel = format!("social-cache/{file}");
     let dest = plugin_data.join(&cache_rel);
-    atomic_write(&dest, &bytes, 0o600).map_err(|e| SocialError::Internal(format!("write sticker cache: {e}")))?;
-    let clean: String = entry.label.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c }).collect();
-    let stem = if clean.trim().is_empty() { format!("sticker-{}", entry.id) } else { clean.trim().chars().take(24).collect() };
+    atomic_write(&dest, &bytes, 0o600)
+        .map_err(|e| SocialError::Internal(format!("write sticker cache: {e}")))?;
+    let clean: String = entry
+        .label
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let stem = if clean.trim().is_empty() {
+        format!("sticker-{}", entry.id)
+    } else {
+        clean.trim().chars().take(24).collect()
+    };
     Ok(json!({
         "ok": true,
         "id": entry.id,
@@ -438,9 +523,14 @@ pub fn export_to_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<
 }
 
 /// 视觉识别取原图：复制到调用插件的数据目录，但不增加使用次数（看图和贴图不是一回事）。
-pub fn stage_for_plugin(inst: &Instance, id: u32, plugin_data: &Path) -> Result<Value, SocialError> {
+pub fn stage_for_plugin(
+    inst: &Instance,
+    id: u32,
+    plugin_data: &Path,
+) -> Result<Value, SocialError> {
     let root = root_dir(inst);
-    let entry = by_id(inst, id).ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
+    let entry =
+        by_id(inst, id).ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     if !safe_file(&entry.file) {
         return Err(SocialError::Internal("表情索引里的文件名不规范".into()));
     }
@@ -493,7 +583,10 @@ pub fn update_label(inst: &Instance, id: u32, label: &str) -> Result<Sticker, So
     }
     let (root, store) = lock_store(inst);
     let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-    let index = guard.entries.iter().position(|e| e.id == id)
+    let index = guard
+        .entries
+        .iter()
+        .position(|e| e.id == id)
         .ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     guard.entries[index].label = cleaned;
     guard.entries[index].label_auto = false;
@@ -516,7 +609,10 @@ pub fn apply_auto_label(
     }
     let (root, store) = lock_store(inst);
     let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
-    let index = guard.entries.iter().position(|e| e.id == id)
+    let index = guard
+        .entries
+        .iter()
+        .position(|e| e.id == id)
         .ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     let now = now_secs();
     let entry = &mut guard.entries[index];
@@ -551,9 +647,14 @@ pub fn delete(inst: &Instance, id: u32) -> Result<Value, SocialError> {
 }
 
 /// 控制台/预览读取图片；width 给定时返回缩略图（JPEG）。
-pub fn read_image(inst: &Instance, id: u32, width: Option<u32>) -> Result<(Vec<u8>, &'static str), SocialError> {
+pub fn read_image(
+    inst: &Instance,
+    id: u32,
+    width: Option<u32>,
+) -> Result<(Vec<u8>, &'static str), SocialError> {
     let root = root_dir(inst);
-    let entry = by_id(inst, id).ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
+    let entry =
+        by_id(inst, id).ok_or_else(|| SocialError::NotFound(format!("表情 #{id} 不存在")))?;
     if !safe_file(&entry.file) {
         return Err(SocialError::NotFound(format!("表情 #{id} 的文件名不规范")));
     }
@@ -571,7 +672,8 @@ pub fn read_image(inst: &Instance, id: u32, width: Option<u32>) -> Result<(Vec<u
             }
         }
     }
-    let bytes = std::fs::read(&source).map_err(|_| SocialError::NotFound(format!("表情 #{id} 的图片文件已丢失")))?;
+    let bytes = std::fs::read(&source)
+        .map_err(|_| SocialError::NotFound(format!("表情 #{id} 的图片文件已丢失")))?;
     let mime = match entry.mime.as_str() {
         "image/png" => "image/png",
         "image/gif" => "image/gif",
@@ -589,12 +691,17 @@ mod tests {
     fn png_bytes(rgb: [u8; 3]) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
         let img = image::RgbImage::from_pixel(8, 8, image::Rgb(rgb));
-        image::DynamicImage::ImageRgb8(img).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
         out.into_inner()
     }
 
     fn temp_inst(tag: &str) -> Instance {
-        let root = std::env::temp_dir().join(format!("acumen-social-{tag}-{}", crate::util::random_hex(6)));
+        let root = std::env::temp_dir().join(format!(
+            "acumen-social-{tag}-{}",
+            crate::util::random_hex(6)
+        ));
         let inst = Instance { root, dev: false };
         inst.init().unwrap();
         inst
@@ -606,16 +713,57 @@ mod tests {
         let a = png_bytes([255, 0, 0]);
         let b = png_bytes([0, 255, 0]);
         let c = png_bytes([0, 0, 255]);
-        let (s1, dup) = import_bytes(&inst, a.clone(), ImportMeta { label: "红方块".into(), source: "test".into(), ..Default::default() }, 2).await.unwrap();
+        let (s1, dup) = import_bytes(
+            &inst,
+            a.clone(),
+            ImportMeta {
+                label: "红方块".into(),
+                source: "test".into(),
+                ..Default::default()
+            },
+            2,
+        )
+        .await
+        .unwrap();
         assert!(!dup);
         assert_eq!(s1.label, "红方块");
         assert_eq!(s1.width, 8);
-        let (again, dup2) = import_bytes(&inst, a.clone(), ImportMeta { label: "另一个名字".into(), ..Default::default() }, 2).await.unwrap();
+        let (again, dup2) = import_bytes(
+            &inst,
+            a.clone(),
+            ImportMeta {
+                label: "另一个名字".into(),
+                ..Default::default()
+            },
+            2,
+        )
+        .await
+        .unwrap();
         assert!(dup2);
         assert_eq!(again.id, s1.id);
         assert_eq!(again.label, "红方块");
-        let (s2, _) = import_bytes(&inst, b, ImportMeta { label: "绿方块".into(), ..Default::default() }, 2).await.unwrap();
-        let (s3, _) = import_bytes(&inst, c, ImportMeta { label: "蓝方块".into(), ..Default::default() }, 2).await.unwrap();
+        let (s2, _) = import_bytes(
+            &inst,
+            b,
+            ImportMeta {
+                label: "绿方块".into(),
+                ..Default::default()
+            },
+            2,
+        )
+        .await
+        .unwrap();
+        let (s3, _) = import_bytes(
+            &inst,
+            c,
+            ImportMeta {
+                label: "蓝方块".into(),
+                ..Default::default()
+            },
+            2,
+        )
+        .await
+        .unwrap();
         let all = list_entries(&inst);
         assert_eq!(all.len(), 2, "trim to max 2");
         assert!(all.iter().any(|e| e.id == s2.id));
@@ -632,12 +780,36 @@ mod tests {
     #[tokio::test]
     async fn generic_label_gets_upgraded_and_rejects_junk() {
         let inst = temp_inst("labels");
-        let (entry, _) = import_bytes(&inst, png_bytes([10, 20, 30]), ImportMeta { label: "[图片]".into(), ..Default::default() }, 10).await.unwrap();
+        let (entry, _) = import_bytes(
+            &inst,
+            png_bytes([10, 20, 30]),
+            ImportMeta {
+                label: "[图片]".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert_eq!(entry.label, "[图片]");
-        let (upgraded, dup) = import_bytes(&inst, png_bytes([10, 20, 30]), ImportMeta { label: "猫猫点头".into(), ..Default::default() }, 10).await.unwrap();
+        let (upgraded, dup) = import_bytes(
+            &inst,
+            png_bytes([10, 20, 30]),
+            ImportMeta {
+                label: "猫猫点头".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert!(dup);
         assert_eq!(upgraded.label, "猫猫点头");
-        assert!(import_bytes(&inst, b"not an image".to_vec(), ImportMeta::default(), 10).await.is_err());
+        assert!(
+            import_bytes(&inst, b"not an image".to_vec(), ImportMeta::default(), 10)
+                .await
+                .is_err()
+        );
         let renamed = update_label(&inst, entry.id, "  新 标签  ").unwrap();
         assert_eq!(renamed.label, "新 标签");
         assert!(update_label(&inst, entry.id, "   ").is_err());
@@ -649,7 +821,17 @@ mod tests {
         let inst = temp_inst("export");
         let plugin_data = inst.plugin_data_dir("demo");
         std::fs::create_dir_all(&plugin_data).unwrap();
-        let (entry, _) = import_bytes(&inst, png_bytes([7, 8, 9]), ImportMeta { label: "小图".into(), ..Default::default() }, 10).await.unwrap();
+        let (entry, _) = import_bytes(
+            &inst,
+            png_bytes([7, 8, 9]),
+            ImportMeta {
+                label: "小图".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         let exported = export_to_plugin(&inst, entry.id, &plugin_data).unwrap();
         let rel = exported["path"].as_str().unwrap();
         assert!(plugin_data.join(rel).is_file());
@@ -668,12 +850,31 @@ mod tests {
         let inst = temp_inst("escape");
         let plugin_data = inst.plugin_data_dir("demo");
         std::fs::create_dir_all(&plugin_data).unwrap();
-        let err = import_from_plugin_path(&inst, &plugin_data, "../evil.png", ImportMeta::default(), 10).await.unwrap_err();
+        let err = import_from_plugin_path(
+            &inst,
+            &plugin_data,
+            "../evil.png",
+            ImportMeta::default(),
+            10,
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, SocialError::Bad(_)));
         let tmp = plugin_data.join("tmp.png");
         let mut f = std::fs::File::create(&tmp).unwrap();
         f.write_all(&png_bytes([1, 2, 3])).unwrap();
-        let (entry, _) = import_from_plugin_path(&inst, &plugin_data, "tmp.png", ImportMeta { label: "来自插件".into(), ..Default::default() }, 10).await.unwrap();
+        let (entry, _) = import_from_plugin_path(
+            &inst,
+            &plugin_data,
+            "tmp.png",
+            ImportMeta {
+                label: "来自插件".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert_eq!(entry.label, "来自插件");
         let _ = std::fs::remove_dir_all(&inst.root);
     }
@@ -683,9 +884,18 @@ mod tests {
         let inst = temp_inst("autolabel");
         let plugin_data = inst.plugin_data_dir("demo");
         std::fs::create_dir_all(&plugin_data).unwrap();
-        let (entry, _) = import_bytes(&inst, png_bytes([90, 120, 150]), ImportMeta {
-            label: "群里说的".into(), source: "ambient".into(), ..Default::default()
-        }, 10).await.unwrap();
+        let (entry, _) = import_bytes(
+            &inst,
+            png_bytes([90, 120, 150]),
+            ImportMeta {
+                label: "群里说的".into(),
+                source: "ambient".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert!(entry.label_auto);
         assert_eq!(entry.digest.len(), 64);
         assert_eq!(entry.vision_at, 0);
@@ -693,7 +903,8 @@ mod tests {
         let rel = staged["path"].as_str().unwrap();
         assert!(plugin_data.join(rel).is_file());
         assert_eq!(by_id(&inst, entry.id).unwrap().uses, 0);
-        let (updated, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "橘猫点头", false).unwrap();
+        let (updated, changed) =
+            apply_auto_label(&inst, entry.id, &entry.digest, "橘猫点头", false).unwrap();
         assert!(changed);
         assert_eq!(updated.label, "橘猫点头");
         assert!(updated.label_auto);
@@ -701,19 +912,32 @@ mod tests {
         // 人工改名后视觉自动标签不再覆盖，force 才允许
         let manual = update_label(&inst, entry.id, "我自己起的名").unwrap();
         assert!(!manual.label_auto);
-        let (same, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "模型又想改名", false).unwrap();
+        let (same, changed) =
+            apply_auto_label(&inst, entry.id, &entry.digest, "模型又想改名", false).unwrap();
         assert!(!changed);
         assert_eq!(same.label, "我自己起的名");
-        let (forced, changed) = apply_auto_label(&inst, entry.id, "wrong-digest", "摘要不符", true).unwrap();
+        let (forced, changed) =
+            apply_auto_label(&inst, entry.id, "wrong-digest", "摘要不符", true).unwrap();
         assert!(!changed);
         assert_eq!(forced.label, "我自己起的名");
-        let (forced, changed) = apply_auto_label(&inst, entry.id, &entry.digest, "强制改名", true).unwrap();
+        let (forced, changed) =
+            apply_auto_label(&inst, entry.id, &entry.digest, "强制改名", true).unwrap();
         assert!(changed);
         assert_eq!(forced.label, "强制改名");
         // 带 note 的重复导入（replace_label）视为人工改名
-        let (again, dup) = import_bytes(&inst, png_bytes([90, 120, 150]), ImportMeta {
-            label: "带 note 的名字".into(), source: "oai".into(), replace_label: true, ..Default::default()
-        }, 10).await.unwrap();
+        let (again, dup) = import_bytes(
+            &inst,
+            png_bytes([90, 120, 150]),
+            ImportMeta {
+                label: "带 note 的名字".into(),
+                source: "oai".into(),
+                replace_label: true,
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert!(dup);
         assert_eq!(again.id, entry.id);
         assert!(!again.label_auto);
@@ -724,13 +948,31 @@ mod tests {
     #[tokio::test]
     async fn console_label_is_locked_but_generic_label_stays_auto() {
         let inst = temp_inst("console-lock");
-        let (a, _) = import_bytes(&inst, png_bytes([1, 2, 3]), ImportMeta {
-            label: "潮牌猫".into(), source: "console".into(), ..Default::default()
-        }, 10).await.unwrap();
+        let (a, _) = import_bytes(
+            &inst,
+            png_bytes([1, 2, 3]),
+            ImportMeta {
+                label: "潮牌猫".into(),
+                source: "console".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert!(!a.label_auto);
-        let (b, _) = import_bytes(&inst, png_bytes([4, 5, 6]), ImportMeta {
-            label: "表情".into(), source: "console".into(), ..Default::default()
-        }, 10).await.unwrap();
+        let (b, _) = import_bytes(
+            &inst,
+            png_bytes([4, 5, 6]),
+            ImportMeta {
+                label: "表情".into(),
+                source: "console".into(),
+                ..Default::default()
+            },
+            10,
+        )
+        .await
+        .unwrap();
         assert!(b.label_auto);
         let _ = std::fs::remove_dir_all(&inst.root);
     }

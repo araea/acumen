@@ -17,7 +17,11 @@ use url::{Host, Url};
 pub(super) struct Network(pub bool);
 
 pub(super) fn test_bypass() -> bool {
-    std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP").or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP")).ok().as_deref() == Some("1")
+    std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP")
+        .or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP"))
+        .ok()
+        .as_deref()
+        == Some("1")
 }
 
 fn build(network: Network) -> reqwest::Client {
@@ -268,11 +272,17 @@ fn rand_u128() -> u128 {
         }
     }
     use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let pid = std::process::id() as u128;
     let mut x = nanos ^ (pid << 64) ^ 0x9e37_79b9_7f4a_7c15u128;
-    x ^= x >> 64; x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9); x ^= x >> 47;
-    x = x.wrapping_mul(0x94d0_49bb_1331_11eb); x ^= x >> 47;
+    x ^= x >> 64;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 47;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^= x >> 47;
     x
 }
 
@@ -288,28 +298,34 @@ async fn tunnel(stream: TcpStream, token: &str, network: Network) -> Result<()> 
     // 目标站不在放行名单里：直接拒绝，不去连。
     let remote = match target {
         Err(_) => {
-            client.write_all(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n").await?;
+            client
+                .write_all(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
+                .await?;
             return Ok(());
         }
-        Ok((host, port)) => timeout(Duration::from_secs(10), async {
-            let addrs = public_addrs(&host, port, network).await?;
-            TcpStream::connect(addrs.as_slice()).await
-        }).await,
+        Ok((host, port)) => {
+            timeout(Duration::from_secs(10), async {
+                let addrs = public_addrs(&host, port, network).await?;
+                TcpStream::connect(addrs.as_slice()).await
+            })
+            .await
+        }
     };
     // 解析或连接失败：回 502，客户端会自己换源或报错。
     let Ok(Ok(mut remote)) = remote else {
-        client.write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n").await?;
+        client
+            .write_all(b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n")
+            .await?;
         return Ok(());
     };
-    client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+    client
+        .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        .await?;
     tokio::io::copy_bidirectional(&mut client, &mut remote).await?;
     Ok(())
 }
 
-async fn connect_target(
-    client: &mut BufReader<TcpStream>,
-    token: &str,
-) -> Result<(String, u16)> {
+async fn connect_target(client: &mut BufReader<TcpStream>, token: &str) -> Result<(String, u16)> {
     let mut input = client.take(8192);
     let mut line = String::new();
     input.read_line(&mut line).await?;
@@ -376,7 +392,11 @@ mod tests {
         }
         assert!(public_ip("1.1.1.1".parse().unwrap()));
         assert!(public_ip("2606:4700::1111".parse().unwrap()));
-        assert!(public_shape(&Url::parse("https://1.1.1.1:4483/video.mp4").unwrap()));
-        assert!(!public_shape(&Url::parse("http://127.0.0.1:4483/video.mp4").unwrap()));
+        assert!(public_shape(
+            &Url::parse("https://1.1.1.1:4483/video.mp4").unwrap()
+        ));
+        assert!(!public_shape(
+            &Url::parse("http://127.0.0.1:4483/video.mp4").unwrap()
+        ));
     }
 }

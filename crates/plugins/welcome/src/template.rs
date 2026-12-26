@@ -14,17 +14,32 @@ impl Template {
         Self(vec![value.to_string()])
     }
     pub fn variants(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(String::as_str).filter(|t| !t.trim().is_empty())
+        self.0
+            .iter()
+            .map(String::as_str)
+            .filter(|t| !t.trim().is_empty())
     }
-    pub fn count(&self) -> usize { self.variants().count() }
-    pub fn silent(&self) -> bool { self.count() == 0 }
+    pub fn count(&self) -> usize {
+        self.variants().count()
+    }
+    pub fn silent(&self) -> bool {
+        self.count() == 0
+    }
     pub fn pick(&self) -> Option<String> {
         let list: Vec<&str> = self.variants().collect();
-        if list.is_empty() { return None; }
+        if list.is_empty() {
+            return None;
+        }
         Some(list[rand_index(list.len())].to_string())
     }
     pub fn normalized(&self) -> Self {
-        Self(self.0.iter().filter(|t| !t.trim().is_empty()).cloned().collect())
+        Self(
+            self.0
+                .iter()
+                .filter(|t| !t.trim().is_empty())
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -38,7 +53,10 @@ impl<'de> Deserialize<'de> for Template {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged)]
-        enum Raw { One(String), Many(Vec<String>) }
+        enum Raw {
+            One(String),
+            Many(Vec<String>),
+        }
         Ok(Self(match Raw::deserialize(deserializer)? {
             Raw::One(text) => vec![text],
             Raw::Many(list) => list,
@@ -48,16 +66,25 @@ impl<'de> Deserialize<'de> for Template {
 
 static RAND_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub fn rand_index(len: usize) -> usize {
-    if len <= 1 { return 0; }
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
+    if len <= 1 {
+        return 0;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
     let c = RAND_COUNTER.fetch_add(0x9E3779B97F4A7C15u64, Ordering::Relaxed);
     let mut x = nanos ^ c ^ (std::process::id() as u64).rotate_left(17);
-    x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
     ((x.wrapping_mul(0x2545F4914F6CDD1D)) as usize) % len
 }
 
 pub fn rand_range(start: u32, end: u32) -> u32 {
-    if end <= start { return start; }
+    if end <= start {
+        return start;
+    }
     start + (rand_index((end - start) as usize + 1) as u32)
 }
 
@@ -76,7 +103,12 @@ pub struct Vars {
 }
 
 impl Vars {
-    pub fn new() -> Self { Self { values: HashMap::new(), custom: Default::default() } }
+    pub fn new() -> Self {
+        Self {
+            values: HashMap::new(),
+            custom: Default::default(),
+        }
+    }
     pub fn set(mut self, key: &str, value: impl Into<String>) -> Self {
         self.values.insert(key.to_string(), value.into());
         self
@@ -134,9 +166,18 @@ fn parse_inner(template: &str, vars: &Vars, allow_media: bool, depth: usize) -> 
             continue;
         }
         match inner.as_str() {
-            "at" => { flush(&mut out, &mut text); out.push(Piece::At); }
-            "image" if allow_media => { flush(&mut out, &mut text); out.push(Piece::Image(None)); }
-            "avatar" if allow_media => { flush(&mut out, &mut text); out.push(Piece::Avatar); }
+            "at" => {
+                flush(&mut out, &mut text);
+                out.push(Piece::At);
+            }
+            "image" if allow_media => {
+                flush(&mut out, &mut text);
+                out.push(Piece::Image(None));
+            }
+            "avatar" if allow_media => {
+                flush(&mut out, &mut text);
+                out.push(Piece::Avatar);
+            }
             _ => {
                 if let Some(value) = vars.values.get(&inner) {
                     text.push_str(value);
@@ -147,7 +188,10 @@ fn parse_inner(template: &str, vars: &Vars, allow_media: bool, depth: usize) -> 
                             for piece in sub {
                                 match piece {
                                     Piece::Text(t) => text.push_str(&t),
-                                    other => { flush(&mut out, &mut text); out.push(other); }
+                                    other => {
+                                        flush(&mut out, &mut text);
+                                        out.push(other);
+                                    }
                                 }
                             }
                         }
@@ -165,14 +209,20 @@ fn parse_inner(template: &str, vars: &Vars, allow_media: bool, depth: usize) -> 
 }
 
 pub fn plain_text(template: &str, vars: &Vars) -> String {
-    parse_pieces(template, vars, false).into_iter().filter_map(|p| match p {
-        Piece::Text(t) => Some(t),
-        _ => None,
-    }).collect()
+    parse_pieces(template, vars, false)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn xml_escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 #[cfg(test)]
@@ -194,11 +244,18 @@ mod tests {
         let mut vars = Vars::new();
         vars.set_mut("name", "小林");
         vars.set_mut("group", "测试群");
-        vars.custom.insert("群规".into(), Template::of(&["不发广告，欢迎来到{group}{face:14}"]));
+        vars.custom.insert(
+            "群规".into(),
+            Template::of(&["不发广告，欢迎来到{group}{face:14}"]),
+        );
         let pieces = parse_pieces("欢迎 {at} {name} {群规}", &vars, true);
         assert!(pieces.iter().any(|p| matches!(p, Piece::At)));
         assert!(pieces.iter().any(|p| matches!(p, Piece::Text(t) if t.contains("小林") && t.contains("测试群") && t.contains("不发广告"))));
-        assert!(pieces.iter().any(|p| matches!(p, Piece::Face(id) if id == "14")));
+        assert!(
+            pieces
+                .iter()
+                .any(|p| matches!(p, Piece::Face(id) if id == "14"))
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::config::Config;
 use acumen_sdk::PluginContext;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,11 +9,17 @@ pub const TICK_SECONDS: u64 = 15;
 pub const MIN_POLL_SECONDS: u64 = 30;
 
 pub fn now_millis() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 pub fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -56,31 +62,52 @@ pub async fn load_state(ctx: &PluginContext) -> State {
 }
 
 pub async fn save_state(ctx: &PluginContext, state: &State) {
-    if let Err(error) = ctx.kv_set("state", serde_json::to_value(state).unwrap_or(Value::Null)).await {
+    if let Err(error) = ctx
+        .kv_set("state", serde_json::to_value(state).unwrap_or(Value::Null))
+        .await
+    {
         ctx.log("error", &format!("live_remind save state failed: {error}"));
     }
 }
-
 
 pub fn unique_rids(cfg: &Config) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for target in &cfg.targets {
         for streamer in &target.streamers {
             let rid = streamer.rid.trim().to_string();
-            if !rid.is_empty() && !out.contains(&rid) { out.push(rid); }
+            if !rid.is_empty() && !out.contains(&rid) {
+                out.push(rid);
+            }
         }
     }
     out
 }
 
 pub async fn ensure_schedule(ctx: &PluginContext, cfg: &Config) {
-    let anchor = cfg.targets.iter().find_map(|t| {
-        let g = t.group.trim();
-        if g.is_empty() { None } else { Some(g.to_string()) }
-    }).unwrap_or_else(|| "system".into());
+    let anchor = cfg
+        .targets
+        .iter()
+        .find_map(|t| {
+            let g = t.group.trim();
+            if g.is_empty() {
+                None
+            } else {
+                Some(g.to_string())
+            }
+        })
+        .unwrap_or_else(|| "system".into());
     let target = crate::config::live_target(&anchor);
-    match ctx.schedule_set_target("tick", TICK_SECONDS, &target, json!({"kind": "live_tick"})).await {
-        Ok(_) => ctx.log("info", &format!("live_remind schedule registered every {}s anchor {}", TICK_SECONDS, anchor)),
+    match ctx
+        .schedule_set_target("tick", TICK_SECONDS, &target, json!({"kind": "live_tick"}))
+        .await
+    {
+        Ok(_) => ctx.log(
+            "info",
+            &format!(
+                "live_remind schedule registered every {}s anchor {}",
+                TICK_SECONDS, anchor
+            ),
+        ),
         Err(error) => ctx.log("warn", &format!("live_remind schedule failed: {error}")),
     }
 }

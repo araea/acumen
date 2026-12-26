@@ -3,26 +3,40 @@ mod template;
 
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext, Target};
-use config::{date_text, duration_text, task_text, punish_text, chances_text, Config, GroupOverride};
+use config::{
+    Config, GroupOverride, chances_text, date_text, duration_text, punish_text, task_text,
+};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use template::{parse_pieces, rand_index, rand_range, xml_escape, Piece, Template, Vars};
+use template::{Piece, Template, Vars, parse_pieces, rand_index, rand_range, xml_escape};
 
 fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn state_text(v: &Value, pointers: &[&str]) -> String {
     for p in pointers {
-        if let Some(s) = v.pointer(p).and_then(Value::as_str).or_else(|| v.pointer(p).and_then(Value::as_i64).map(|_| "")) {
-            if !s.trim().is_empty() { return s.to_string(); }
+        if let Some(s) = v
+            .pointer(p)
+            .and_then(Value::as_str)
+            .or_else(|| v.pointer(p).and_then(Value::as_i64).map(|_| ""))
+        {
+            if !s.trim().is_empty() {
+                return s.to_string();
+            }
         }
         if let Some(n) = v.pointer(p).and_then(Value::as_i64) {
             return n.to_string();
@@ -50,22 +64,46 @@ fn normalize_answer(text: &str) -> String {
         .collect()
 }
 
-fn template_vars(cfg: &Config, group: &str, group_name: &str, group_id: &str, member_count: Option<u64>, user_id: &str, name: &str) -> Vars {
+fn template_vars(
+    cfg: &Config,
+    group: &str,
+    group_name: &str,
+    group_id: &str,
+    member_count: Option<u64>,
+    user_id: &str,
+    name: &str,
+) -> Vars {
     let mut vars = cfg.vars(group);
     vars.set_mut("group", group_name.to_string());
     vars.set_mut("group_id", group_id.to_string());
-    vars.set_mut("member_count", member_count.map(|n| n.to_string()).unwrap_or_default());
+    vars.set_mut(
+        "member_count",
+        member_count.map(|n| n.to_string()).unwrap_or_default(),
+    );
     vars.set_mut("user_id", user_id.to_string());
-    vars.set_mut("name", if name.trim().is_empty() { user_id } else { name });
+    vars.set_mut(
+        "name",
+        if name.trim().is_empty() {
+            user_id
+        } else {
+            name
+        },
+    );
     vars
 }
 
 fn random_hex(n: usize) -> String {
     let mut out = String::new();
     let chars = b"0123456789abcdef";
-    let mut x = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) ^ ((std::process::id() as u64) << 32);
+    let mut x = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(1)
+        ^ ((std::process::id() as u64) << 32);
     while out.len() < n {
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
         out.push(chars[(x as usize) % 16] as char);
     }
     out
@@ -167,13 +205,18 @@ struct WelcomeState {
     cancel_review: Vec<(String, i64)>,
 }
 
-static STATE: LazyLock<tokio::sync::Mutex<WelcomeState>> = LazyLock::new(|| tokio::sync::Mutex::new(WelcomeState::default()));
+static STATE: LazyLock<tokio::sync::Mutex<WelcomeState>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(WelcomeState::default()));
 static STATE_LOADED: AtomicBool = AtomicBool::new(false);
 
 async fn ensure_state(ctx: &PluginContext) {
-    if STATE_LOADED.load(Ordering::Acquire) { return; }
+    if STATE_LOADED.load(Ordering::Acquire) {
+        return;
+    }
     let mut lock = STATE.lock().await;
-    if STATE_LOADED.load(Ordering::Acquire) { return; }
+    if STATE_LOADED.load(Ordering::Acquire) {
+        return;
+    }
     let mut loaded: WelcomeState = match ctx.kv_get("state_v2").await {
         Ok(Some(v)) => serde_json::from_value(v).unwrap_or_default(),
         _ => WelcomeState::default(),
@@ -187,7 +230,10 @@ async fn ensure_state(ctx: &PluginContext) {
 }
 
 async fn persist_state(ctx: &PluginContext, st: &WelcomeState) {
-    if let Err(error) = ctx.kv_set("state_v2", serde_json::to_value(st).unwrap_or_default()).await {
+    if let Err(error) = ctx
+        .kv_set("state_v2", serde_json::to_value(st).unwrap_or_default())
+        .await
+    {
         ctx.log("warn", &format!("welcome save state failed: {error}"));
     }
 }
@@ -213,13 +259,18 @@ impl Record {
     }
 }
 
-static RECORDS: LazyLock<tokio::sync::Mutex<Vec<Record>>> = LazyLock::new(|| tokio::sync::Mutex::new(Vec::new()));
+static RECORDS: LazyLock<tokio::sync::Mutex<Vec<Record>>> =
+    LazyLock::new(|| tokio::sync::Mutex::new(Vec::new()));
 static RECORDS_LOADED: AtomicBool = AtomicBool::new(false);
 
 async fn ensure_records(ctx: &PluginContext) {
-    if RECORDS_LOADED.load(Ordering::Acquire) { return; }
+    if RECORDS_LOADED.load(Ordering::Acquire) {
+        return;
+    }
     let mut lock = RECORDS.lock().await;
-    if RECORDS_LOADED.load(Ordering::Acquire) { return; }
+    if RECORDS_LOADED.load(Ordering::Acquire) {
+        return;
+    }
     let loaded: Vec<Record> = match ctx.kv_get("records_v2").await {
         Ok(Some(v)) => serde_json::from_value(v).unwrap_or_default(),
         _ => Vec::new(),
@@ -229,7 +280,13 @@ async fn ensure_records(ctx: &PluginContext) {
 }
 
 async fn persist_records(ctx: &PluginContext, records: &[Record]) {
-    if let Err(error) = ctx.kv_set("records_v2", serde_json::to_value(records).unwrap_or_default()).await {
+    if let Err(error) = ctx
+        .kv_set(
+            "records_v2",
+            serde_json::to_value(records).unwrap_or_default(),
+        )
+        .await
+    {
         ctx.log("warn", &format!("welcome save records failed: {error}"));
     }
 }
@@ -247,7 +304,9 @@ fn prune_records(records: &mut Vec<Record>, cfg: &Config, at: i64) {
         *c += 1;
         *c <= limit
     });
-    if records.len() > 5000 { records.truncate(5000); }
+    if records.len() > 5000 {
+        records.truncate(5000);
+    }
 }
 
 async fn add_record(ctx: &PluginContext, cfg: &Config, p: &Pending, reason: &str) {
@@ -255,12 +314,21 @@ async fn add_record(ctx: &PluginContext, cfg: &Config, p: &Pending, reason: &str
     let mut records = RECORDS.lock().await;
     let failed_at = now_secs();
     records.retain(|r| !(r.self_id == p.self_id && r.group == p.group && r.user_id == p.user_id));
-    records.insert(0, Record {
-        self_id: p.self_id.clone(), group: p.group.clone(),
-        revision: format!("{:016x}{}", failed_at, random_hex(8)),
-        user_id: p.user_id.clone(), name: p.name.clone(), joined_at: p.joined_at,
-        failed_at, mode: p.mode.clone(), reason: reason.to_string(), attempts: p.wrong,
-    });
+    records.insert(
+        0,
+        Record {
+            self_id: p.self_id.clone(),
+            group: p.group.clone(),
+            revision: format!("{:016x}{}", failed_at, random_hex(8)),
+            user_id: p.user_id.clone(),
+            name: p.name.clone(),
+            joined_at: p.joined_at,
+            failed_at,
+            mode: p.mode.clone(),
+            reason: reason.to_string(),
+            attempts: p.wrong,
+        },
+    );
     prune_records(&mut records, cfg, failed_at);
     persist_records(ctx, &records).await;
 }
@@ -270,7 +338,9 @@ async fn forget_record(ctx: &PluginContext, self_id: &str, group: &str, user_id:
     let mut records = RECORDS.lock().await;
     let before = records.len();
     records.retain(|r| !(r.self_id == self_id && r.group == group && r.user_id == user_id));
-    if records.len() != before { persist_records(ctx, &records).await; }
+    if records.len() != before {
+        persist_records(ctx, &records).await;
+    }
 }
 
 // ==================== 缓存与远端读取 ====================
@@ -283,51 +353,109 @@ struct Cache {
     ticks: HashSet<String>,
     cooldowns: HashMap<String, i64>,
 }
-static CACHE: LazyLock<std::sync::Mutex<Cache>> = LazyLock::new(|| std::sync::Mutex::new(Cache::default()));
+static CACHE: LazyLock<std::sync::Mutex<Cache>> =
+    LazyLock::new(|| std::sync::Mutex::new(Cache::default()));
 
-async fn satori_call(ctx: &PluginContext, login_id: &str, platform: &str, method: &str, args: Value, timeout_ms: u64) -> Result<Value, ProtoError> {
+async fn satori_call(
+    ctx: &PluginContext,
+    login_id: &str,
+    platform: &str,
+    method: &str,
+    args: Value,
+    timeout_ms: u64,
+) -> Result<Value, ProtoError> {
     let mut params = json!({"method": method, "params": args});
-    if !login_id.is_empty() { params["login_id"] = json!(login_id); }
-    if !platform.is_empty() { params["platform"] = json!(platform); }
+    if !login_id.is_empty() {
+        params["login_id"] = json!(login_id);
+    }
+    if !platform.is_empty() {
+        params["platform"] = json!(platform);
+    }
     let value = ctx.call_timeout("satori_api", params, timeout_ms).await?;
     Ok(value.get("result").cloned().unwrap_or(Value::Null))
 }
 
 fn unwrap_member(v: &Value) -> &Value {
-    if v.get("member").is_some() { v.get("member").unwrap() } else { v }
+    if v.get("member").is_some() {
+        v.get("member").unwrap()
+    } else {
+        v
+    }
 }
 
 fn role_from_roles(roles: Option<&Value>) -> Option<String> {
     let mut any_member = false;
     if let Some(arr) = roles.and_then(Value::as_array) {
         for role in arr {
-            let text = role.get("id").and_then(Value::as_str).or_else(|| role.get("name").and_then(Value::as_str)).or_else(|| role.get("role").and_then(Value::as_str)).or_else(|| role.as_str()).unwrap_or("");
+            let text = role
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| role.get("name").and_then(Value::as_str))
+                .or_else(|| role.get("role").and_then(Value::as_str))
+                .or_else(|| role.as_str())
+                .unwrap_or("");
             let lower = text.to_ascii_lowercase();
-            if lower.contains("owner") || text == "群主" { return Some("owner".into()); }
-            if lower.contains("admin") || text == "管理员" { return Some("admin".into()); }
-            if !text.is_empty() { any_member = true; }
+            if lower.contains("owner") || text == "群主" {
+                return Some("owner".into());
+            }
+            if lower.contains("admin") || text == "管理员" {
+                return Some("admin".into());
+            }
+            if !text.is_empty() {
+                any_member = true;
+            }
         }
     }
     any_member.then(|| "member".to_string())
 }
 
-async fn member_role(ctx: &PluginContext, login_id: &str, platform: &str, group: &str, user_id: &str) -> Option<String> {
-    if group.is_empty() || user_id.is_empty() { return None; }
+async fn member_role(
+    ctx: &PluginContext,
+    login_id: &str,
+    platform: &str,
+    group: &str,
+    user_id: &str,
+) -> Option<String> {
+    if group.is_empty() || user_id.is_empty() {
+        return None;
+    }
     let key = format!("{login_id}|{group}|{user_id}");
     let now = now_secs();
     if let Some((role, at)) = CACHE.lock().unwrap().roles.get(&key).cloned() {
-        if now - at < 300 { return role; }
+        if now - at < 300 {
+            return role;
+        }
     }
-    let res = satori_call(ctx, login_id, platform, "guild.member.get", json!({"guild_id": group, "user_id": user_id}), 4000).await;
+    let res = satori_call(
+        ctx,
+        login_id,
+        platform,
+        "guild.member.get",
+        json!({"guild_id": group, "user_id": user_id}),
+        4000,
+    )
+    .await;
     let role = res.ok().and_then(|v| {
         let m = unwrap_member(&v);
-        role_from_roles(m.get("roles")).or_else(|| if m.get("user").is_some() { Some("member".into()) } else { None })
+        role_from_roles(m.get("roles")).or_else(|| {
+            if m.get("user").is_some() {
+                Some("member".into())
+            } else {
+                None
+            }
+        })
     });
     CACHE.lock().unwrap().roles.insert(key, (role.clone(), now));
     role
 }
 
-async fn own_role(ctx: &PluginContext, login_id: &str, platform: &str, group: &str, self_id: &str) -> Option<String> {
+async fn own_role(
+    ctx: &PluginContext,
+    login_id: &str,
+    platform: &str,
+    group: &str,
+    self_id: &str,
+) -> Option<String> {
     member_role(ctx, login_id, platform, group, self_id).await
 }
 
@@ -335,42 +463,111 @@ fn role_is_staff(role: Option<&str>) -> bool {
     matches!(role, Some("owner") | Some("admin"))
 }
 
-async fn group_info(ctx: &PluginContext, login_id: &str, platform: &str, group: &str, payload: &Value) -> (String, Option<u64>) {
+async fn group_info(
+    ctx: &PluginContext,
+    login_id: &str,
+    platform: &str,
+    group: &str,
+    payload: &Value,
+) -> (String, Option<u64>) {
     let mut name = state_text(payload, &["/guild/name", "/channel/name"]);
-    let mut count = payload.pointer("/guild/member_count").and_then(Value::as_u64);
-    if !name.is_empty() && count.is_some() { return (name, count); }
+    let mut count = payload
+        .pointer("/guild/member_count")
+        .and_then(Value::as_u64);
+    if !name.is_empty() && count.is_some() {
+        return (name, count);
+    }
     let now = now_secs();
     let cached = CACHE.lock().unwrap().groups.get(group).cloned();
     if let Some((n, c, at)) = cached {
         if now - at < 600 {
-            if name.is_empty() { name = n; }
-            if count.is_none() { count = c; }
-            if !name.is_empty() { return (name, count); }
+            if name.is_empty() {
+                name = n;
+            }
+            if count.is_none() {
+                count = c;
+            }
+            if !name.is_empty() {
+                return (name, count);
+            }
         }
     }
-    if let Ok(v) = satori_call(ctx, login_id, platform, "guild.get", json!({"guild_id": group}), 1800).await {
+    if let Ok(v) = satori_call(
+        ctx,
+        login_id,
+        platform,
+        "guild.get",
+        json!({"guild_id": group}),
+        1800,
+    )
+    .await
+    {
         let obj = v.get("data").unwrap_or(&v);
-        let n = obj.get("name").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let n = obj
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let c = obj.get("member_count").and_then(Value::as_u64);
         if !n.is_empty() {
-            CACHE.lock().unwrap().groups.insert(group.to_string(), (n.clone(), c, now));
-            if name.is_empty() { name = n; }
-            if count.is_none() { count = c; }
+            CACHE
+                .lock()
+                .unwrap()
+                .groups
+                .insert(group.to_string(), (n.clone(), c, now));
+            if name.is_empty() {
+                name = n;
+            }
+            if count.is_none() {
+                count = c;
+            }
         }
     }
-    if name.is_empty() { name = group.to_string(); }
+    if name.is_empty() {
+        name = group.to_string();
+    }
     (name, count)
 }
 
-async fn display_name(ctx: &PluginContext, login_id: &str, platform: &str, group: &str, user_id: &str, payload: &Value) -> String {
-    let mut name = state_text(payload, &["/member/nick", "/member/user/name", "/user/name", "/user/nick", "/member/name"]);
-    if !name.is_empty() { return name; }
+async fn display_name(
+    ctx: &PluginContext,
+    login_id: &str,
+    platform: &str,
+    group: &str,
+    user_id: &str,
+    payload: &Value,
+) -> String {
+    let mut name = state_text(
+        payload,
+        &[
+            "/member/nick",
+            "/member/user/name",
+            "/user/name",
+            "/user/nick",
+            "/member/name",
+        ],
+    );
+    if !name.is_empty() {
+        return name;
+    }
     let key = format!("{login_id}|{group}|{user_id}");
     let now = now_secs();
     if let Some((n, at)) = CACHE.lock().unwrap().names.get(&key).cloned() {
-        if now - at < 600 { return n; }
+        if now - at < 600 {
+            return n;
+        }
     }
-    if let Ok(v) = satori_call(ctx, login_id, platform, "guild.member.get", json!({"guild_id": group, "user_id": user_id}), 1200).await {
+    if let Ok(v) = satori_call(
+        ctx,
+        login_id,
+        platform,
+        "guild.member.get",
+        json!({"guild_id": group, "user_id": user_id}),
+        1200,
+    )
+    .await
+    {
         let m = unwrap_member(&v);
         let n = state_text(m, &["/nick", "/user/name", "/user/nick", "/name"]);
         if !n.is_empty() {
@@ -378,23 +575,45 @@ async fn display_name(ctx: &PluginContext, login_id: &str, platform: &str, group
             return n;
         }
     }
-    if name.is_empty() { name = user_id.to_string(); }
+    if name.is_empty() {
+        name = user_id.to_string();
+    }
     name
 }
 
 async fn ensure_tick(ctx: &PluginContext, login_id: &str, platform: &str) {
-    if login_id.is_empty() || platform.is_empty() { return; }
+    if login_id.is_empty() || platform.is_empty() {
+        return;
+    }
     let key = format!("{login_id}|{platform}");
-    if CACHE.lock().unwrap().ticks.contains(&key) { return; }
-    let safe: String = login_id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    if CACHE.lock().unwrap().ticks.contains(&key) {
+        return;
+    }
+    let safe: String = login_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     let id = format!("tick-{}", safe);
-    let res = ctx.call("schedule_set", json!({
-        "id": id, "every_seconds": 5,
-        "channel_id": "__acumen_tick__", "target_type": "group",
-        "platform": platform, "login_id": login_id,
-        "payload": {"kind": "welcome_tick"},
-    })).await;
-    if res.is_ok() { CACHE.lock().unwrap().ticks.insert(key); }
+    let res = ctx
+        .call(
+            "schedule_set",
+            json!({
+                "id": id, "every_seconds": 5,
+                "channel_id": "__acumen_tick__", "target_type": "group",
+                "platform": platform, "login_id": login_id,
+                "payload": {"kind": "welcome_tick"},
+            }),
+        )
+        .await;
+    if res.is_ok() {
+        CACHE.lock().unwrap().ticks.insert(key);
+    }
 }
 
 async fn register_existing_ticks(ctx: &PluginContext) {
@@ -420,10 +639,16 @@ struct Dest {
 
 impl Dest {
     fn from_event(event: &EventEnvelope, group: &str) -> Self {
-        Self { platform: event.platform.clone(), login_id: event.login_id.clone(), group: group.to_string() }
+        Self {
+            platform: event.platform.clone(),
+            login_id: event.login_id.clone(),
+            group: group.to_string(),
+        }
     }
     fn target(&self) -> Option<Target> {
-        Target::group(&self.platform, &self.group).ok().map(|t| t.with_login(&self.login_id))
+        Target::group(&self.platform, &self.group)
+            .ok()
+            .map(|t| t.with_login(&self.login_id))
     }
 }
 
@@ -433,7 +658,13 @@ struct Composed {
     visible: bool,
 }
 
-fn compose_pieces(tpl: &str, vars: &Vars, at_users: &[String], gallery_images: &[String], avatar_urls: &[String]) -> Composed {
+fn compose_pieces(
+    tpl: &str,
+    vars: &Vars,
+    at_users: &[String],
+    gallery_images: &[String],
+    avatar_urls: &[String],
+) -> Composed {
     let pieces = parse_pieces(tpl, vars, true);
     let has_image = pieces.iter().any(|p| matches!(p, Piece::Image(_)));
     let mut xml = String::new();
@@ -442,19 +673,33 @@ fn compose_pieces(tpl: &str, vars: &Vars, at_users: &[String], gallery_images: &
     for piece in pieces {
         match piece {
             Piece::Text(t) => {
-                if !t.is_empty() { xml.push_str(&xml_escape(&t)); }
-                if !t.trim().is_empty() { visible = true; }
+                if !t.is_empty() {
+                    xml.push_str(&xml_escape(&t));
+                }
+                if !t.trim().is_empty() {
+                    visible = true;
+                }
             }
             Piece::At => {
                 for (i, user) in at_users.iter().enumerate() {
-                    if user.is_empty() { continue; }
-                    if i > 0 { xml.push(' '); }
+                    if user.is_empty() {
+                        continue;
+                    }
+                    if i > 0 {
+                        xml.push(' ');
+                    }
                     xml.push_str(&format!("<at id=\"{}\"/>", xml_escape(user)));
                 }
                 visible = true;
             }
-            Piece::Face(id) => { xml.push_str(&format!("<face id=\"{}\"/>", xml_escape(&id))); visible = true; }
-            Piece::Image(Some(src)) => { images.push(src); visible = true; }
+            Piece::Face(id) => {
+                xml.push_str(&format!("<face id=\"{}\"/>", xml_escape(&id)));
+                visible = true;
+            }
+            Piece::Image(Some(src)) => {
+                images.push(src);
+                visible = true;
+            }
             Piece::Image(None) => {
                 if !gallery_images.is_empty() {
                     images.push(gallery_images[rand_index(gallery_images.len())].clone());
@@ -462,7 +707,10 @@ fn compose_pieces(tpl: &str, vars: &Vars, at_users: &[String], gallery_images: &
                 }
             }
             Piece::Avatar => {
-                for url in avatar_urls.iter().take(5) { images.push(url.clone()); visible = true; }
+                for url in avatar_urls.iter().take(5) {
+                    images.push(url.clone());
+                    visible = true;
+                }
             }
         }
     }
@@ -470,18 +718,26 @@ fn compose_pieces(tpl: &str, vars: &Vars, at_users: &[String], gallery_images: &
         images.push(gallery_images[rand_index(gallery_images.len())].clone());
         visible = true;
     }
-    Composed { xml, images, visible }
+    Composed {
+        xml,
+        images,
+        visible,
+    }
 }
 
 fn avatar_urls_for(platform: &str, at_users: &[String], known_avatar: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
-    if let Some(url) = known_avatar.filter(|u| u.starts_with("http")) { out.push(url.to_string()); }
+    if let Some(url) = known_avatar.filter(|u| u.starts_with("http")) {
+        out.push(url.to_string());
+    }
     let qq = matches!(platform.to_ascii_lowercase().as_str(), "red" | "qq");
     if qq {
         for u in at_users {
             if !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()) {
                 let url = format!("https://q.qlogo.cn/headimg_dl?dst_uin={u}&spec=640");
-                if !out.contains(&url) { out.push(url); }
+                if !out.contains(&url) {
+                    out.push(url);
+                }
             }
         }
     }
@@ -492,11 +748,21 @@ fn extract_message_ids(v: &Value) -> Vec<String> {
     let mut ids = Vec::new();
     for pointer in ["/message_ids", "/result/message_ids"] {
         if let Some(arr) = v.pointer(pointer).and_then(Value::as_array) {
-            for id in arr { if let Some(s) = id.as_str() { ids.push(s.to_string()); } }
+            for id in arr {
+                if let Some(s) = id.as_str() {
+                    ids.push(s.to_string());
+                }
+            }
         }
     }
     if let Some(arr) = v.get("message_ids").and_then(Value::as_array) {
-        for id in arr { if let Some(s) = id.as_str() { if !ids.contains(&s.to_string()) { ids.push(s.to_string()); } } }
+        for id in arr {
+            if let Some(s) = id.as_str() {
+                if !ids.contains(&s.to_string()) {
+                    ids.push(s.to_string());
+                }
+            }
+        }
     }
     ids
 }
@@ -504,67 +770,131 @@ fn extract_message_ids(v: &Value) -> Vec<String> {
 fn image_mime(name: &str) -> Option<&'static str> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
     match ext.as_str() {
-        "png" => Some("image/png"), "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"), "gif" => Some("image/gif"), _ => None,
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
     }
 }
 
 fn plain_gallery_name(raw: &str) -> bool {
-    !raw.is_empty() && raw.len() <= 160 && !raw.starts_with('.') && !raw.contains(['/', '\\', '\0']) && raw != ".."
+    !raw.is_empty()
+        && raw.len() <= 160
+        && !raw.starts_with('.')
+        && !raw.contains(['/', '\\', '\0'])
+        && raw != ".."
 }
 
-async fn send_xml(ctx: &PluginContext, dest: &Dest, xml: &str, reply_to: Option<&str>, op_id: &str) -> Result<Value, ProtoError> {
+async fn send_xml(
+    ctx: &PluginContext,
+    dest: &Dest,
+    xml: &str,
+    reply_to: Option<&str>,
+    op_id: &str,
+) -> Result<Value, ProtoError> {
     let mut params = json!({"text": "", "content": xml, "op_id": op_id});
-    if let Some(r) = reply_to { params["reply_to"] = json!(r); }
+    if let Some(r) = reply_to {
+        params["reply_to"] = json!(r);
+    }
     if let Some(target) = dest.target() {
         let mut obj = target.params();
-        for (k, v) in params.as_object().unwrap() { obj.insert(k.clone(), v.clone()); }
+        for (k, v) in params.as_object().unwrap() {
+            obj.insert(k.clone(), v.clone());
+        }
         params = Value::Object(obj);
     }
     ctx.call_timeout("send_message", params, 30_000).await
 }
 
-async fn send_gallery_image(ctx: &PluginContext, dest: &Dest, image: &str, stamp: u128, reply_to: Option<&str>) -> Result<Option<String>, ProtoError> {
-    let (rel, name, mime, cleanup) = if image.starts_with("http://") || image.starts_with("https://") {
-        let ext = image.rsplit_once('.').map(|(_, e)| e.trim().to_ascii_lowercase())
-            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif")).unwrap_or_else(|| "jpg".to_string());
-        let rel_tmp = format!("cache/join-{stamp}.{ext}");
-        let mut fp = json!({"url": image, "path": rel_tmp, "max_bytes": 16 * 1024 * 1024});
-        if !dest.login_id.is_empty() { fp["login_id"] = json!(dest.login_id); }
-        if !dest.platform.is_empty() { fp["platform"] = json!(dest.platform); }
-        ctx.call_timeout("fetch_media", fp, 30_000).await?;
-        let fname = format!("welcome.{ext}");
-        let mime = image_mime(&fname).unwrap_or("image/jpeg");
-        (rel_tmp, fname, mime, true)
-    } else {
-        if !plain_gallery_name(image) { return Err(ProtoError::new("bad_params", "invalid gallery image name")); }
-        let Some(mime) = image_mime(image) else { return Err(ProtoError::new("bad_params", "unsupported gallery image type")); };
-        if !ctx.data_dir().join(image).is_file() { return Err(ProtoError::new("not_found", format!("gallery image missing: {image}"))); }
-        (image.to_string(), image.to_string(), mime, false)
-    };
+async fn send_gallery_image(
+    ctx: &PluginContext,
+    dest: &Dest,
+    image: &str,
+    stamp: u128,
+    reply_to: Option<&str>,
+) -> Result<Option<String>, ProtoError> {
+    let (rel, name, mime, cleanup) =
+        if image.starts_with("http://") || image.starts_with("https://") {
+            let ext = image
+                .rsplit_once('.')
+                .map(|(_, e)| e.trim().to_ascii_lowercase())
+                .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+                .unwrap_or_else(|| "jpg".to_string());
+            let rel_tmp = format!("cache/join-{stamp}.{ext}");
+            let mut fp = json!({"url": image, "path": rel_tmp, "max_bytes": 16 * 1024 * 1024});
+            if !dest.login_id.is_empty() {
+                fp["login_id"] = json!(dest.login_id);
+            }
+            if !dest.platform.is_empty() {
+                fp["platform"] = json!(dest.platform);
+            }
+            ctx.call_timeout("fetch_media", fp, 30_000).await?;
+            let fname = format!("welcome.{ext}");
+            let mime = image_mime(&fname).unwrap_or("image/jpeg");
+            (rel_tmp, fname, mime, true)
+        } else {
+            if !plain_gallery_name(image) {
+                return Err(ProtoError::new("bad_params", "invalid gallery image name"));
+            }
+            let Some(mime) = image_mime(image) else {
+                return Err(ProtoError::new(
+                    "bad_params",
+                    "unsupported gallery image type",
+                ));
+            };
+            if !ctx.data_dir().join(image).is_file() {
+                return Err(ProtoError::new(
+                    "not_found",
+                    format!("gallery image missing: {image}"),
+                ));
+            }
+            (image.to_string(), image.to_string(), mime, false)
+        };
     let mut params = json!({"path": rel, "name": name, "mime": mime, "image": true});
-    if let Some(r) = reply_to { params["reply_to"] = json!(r); }
+    if let Some(r) = reply_to {
+        params["reply_to"] = json!(r);
+    }
     if let Some(target) = dest.target() {
         let mut obj = target.params();
-        for (k, v) in params.as_object().unwrap() { obj.insert(k.clone(), v.clone()); }
+        for (k, v) in params.as_object().unwrap() {
+            obj.insert(k.clone(), v.clone());
+        }
         params = Value::Object(obj);
     }
     let res = ctx.call_timeout("send_file", params, 40_000).await;
-    if cleanup { let _ = std::fs::remove_file(ctx.data_dir().join(&rel)); }
+    if cleanup {
+        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+    }
     res.map(|v| extract_message_ids(&v).into_iter().next())
 }
 
 async fn schedule_recall(ctx: &PluginContext, dest: &Dest, ids: &[String], seconds: u64) {
-    if seconds == 0 || ids.is_empty() { return; }
+    if seconds == 0 || ids.is_empty() {
+        return;
+    }
     let due = now_secs() + seconds as i64;
     let mut st = STATE.lock().await;
     for id in ids {
-        st.recalls.push(Recall { login_id: dest.login_id.clone(), platform: dest.platform.clone(), group: dest.group.clone(), message_id: id.clone(), at: due });
+        st.recalls.push(Recall {
+            login_id: dest.login_id.clone(),
+            platform: dest.platform.clone(),
+            group: dest.group.clone(),
+            message_id: id.clone(),
+            at: due,
+        });
     }
     persist_state(ctx, &st).await;
 }
 
-async fn send_composed(ctx: &PluginContext, dest: &Dest, comp: &Composed, reply_to: Option<&str>, op_id: &str, recall_seconds: u64) -> Result<Vec<String>, ProtoError> {
+async fn send_composed(
+    ctx: &PluginContext,
+    dest: &Dest,
+    comp: &Composed,
+    reply_to: Option<&str>,
+    op_id: &str,
+    recall_seconds: u64,
+) -> Result<Vec<String>, ProtoError> {
     let mut ids = Vec::new();
     if !comp.xml.is_empty() && comp.xml.chars().any(|c| !c.is_whitespace()) {
         match send_xml(ctx, dest, &comp.xml, reply_to, op_id).await {
@@ -575,7 +905,10 @@ async fn send_composed(ctx: &PluginContext, dest: &Dest, comp: &Composed, reply_
             }
         }
     }
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     for (i, image) in comp.images.iter().enumerate() {
         let img_op = format!("{op_id}-img{i}");
         match send_gallery_image(ctx, dest, image, stamp + i as u128, None).await {
@@ -585,7 +918,9 @@ async fn send_composed(ctx: &PluginContext, dest: &Dest, comp: &Composed, reply_
         }
         let _ = img_op;
     }
-    if recall_seconds > 0 { schedule_recall(ctx, dest, &ids, recall_seconds).await; }
+    if recall_seconds > 0 {
+        schedule_recall(ctx, dest, &ids, recall_seconds).await;
+    }
     Ok(ids)
 }
 
@@ -593,9 +928,29 @@ async fn send_composed(ctx: &PluginContext, dest: &Dest, comp: &Composed, reply_
 
 fn challenge(mode: &str, answers: &[String], cfg: &Config) -> (String, Vec<String>, String) {
     match mode {
-        "code" => ("code".into(), vec![format!("{:04}", rand_range(0, 9999))], String::new()),
-        "math" => { let a = rand_range(2, 19); let b = rand_range(2, 19); ("math".into(), vec![(a + b).to_string()], format!("{a} + {b}")) }
-        "answer" if answers.iter().any(|a| !a.trim().is_empty()) => ("answer".into(), answers.iter().filter(|a| !a.trim().is_empty()).cloned().collect(), String::new()),
+        "code" => (
+            "code".into(),
+            vec![format!("{:04}", rand_range(0, 9999))],
+            String::new(),
+        ),
+        "math" => {
+            let a = rand_range(2, 19);
+            let b = rand_range(2, 19);
+            (
+                "math".into(),
+                vec![(a + b).to_string()],
+                format!("{a} + {b}"),
+            )
+        }
+        "answer" if answers.iter().any(|a| !a.trim().is_empty()) => (
+            "answer".into(),
+            answers
+                .iter()
+                .filter(|a| !a.trim().is_empty())
+                .cloned()
+                .collect(),
+            String::new(),
+        ),
         _ => {
             let _ = cfg;
             ("any".into(), Vec::new(), String::new())
@@ -608,10 +963,17 @@ fn passes(p: &Pending, text: &str) -> bool {
     match p.mode.as_str() {
         "code" | "math" => {
             let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-            p.answers.iter().any(|a| a == &digits) || text.split(|c: char| !c.is_ascii_digit()).any(|n| !n.is_empty() && p.answers.iter().any(|a| a == n))
+            p.answers.iter().any(|a| a == &digits)
+                || text
+                    .split(|c: char| !c.is_ascii_digit())
+                    .any(|n| !n.is_empty() && p.answers.iter().any(|a| a == n))
         }
         _ if p.answers.is_empty() => !text.is_empty(),
-        _ => p.answers.iter().map(|a| normalize_answer(a)).any(|a| !a.is_empty() && text.contains(&a)),
+        _ => p
+            .answers
+            .iter()
+            .map(|a| normalize_answer(a))
+            .any(|a| !a.is_empty() && text.contains(&a)),
     }
 }
 
@@ -625,62 +987,137 @@ fn confirm_key(group: &str, actor: &str) -> String {
     format!("{group}|{actor}")
 }
 
-async fn submit_waiter(ctx: &PluginContext, p: &Pending, remaining_ms: i64) -> Option<(String, i64)> {
+async fn submit_waiter(
+    ctx: &PluginContext,
+    p: &Pending,
+    remaining_ms: i64,
+) -> Option<(String, i64)> {
     let timeout = remaining_ms.clamp(1000, 300_000);
-    let res = ctx.matcher_submit(json!({
-        "group_id": p.group, "user_id": p.user_id,
-        "login_id": p.login_id, "platform": p.platform,
-        "topics": ["message.created"], "timeout_ms": timeout, "passthrough": true,
-    })).await;
+    let res = ctx
+        .matcher_submit(json!({
+            "group_id": p.group, "user_id": p.user_id,
+            "login_id": p.login_id, "platform": p.platform,
+            "topics": ["message.created"], "timeout_ms": timeout, "passthrough": true,
+        }))
+        .await;
     match res {
         Ok(v) => {
-            let wait_id = v.get("wait_id").and_then(Value::as_str).unwrap_or("").to_string();
-            if wait_id.is_empty() { None } else { Some((wait_id, now_ms() + timeout)) }
+            let wait_id = v
+                .get("wait_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if wait_id.is_empty() {
+                None
+            } else {
+                Some((wait_id, now_ms() + timeout))
+            }
         }
-        Err(error) => { ctx.log("warn", &format!("welcome matcher_submit failed: {error}")); None }
+        Err(error) => {
+            ctx.log("warn", &format!("welcome matcher_submit failed: {error}"));
+            None
+        }
     }
 }
 
 fn phrase_vars(cfg: &Config, p: &Pending, group_name: &str) -> Vars {
-    let mut vars = template_vars(cfg, &p.group, group_name, &p.group, None, &p.user_id, &p.name);
+    let mut vars = template_vars(
+        cfg, &p.group, group_name, &p.group, None, &p.user_id, &p.name,
+    );
     vars.set_mut("timeout", duration_text(cfg.verify.timeout_seconds));
     vars.set_mut("task", task_text(cfg, &p.mode, &p.answers, &p.question));
-    vars.set_mut("answer", if p.mode == "math" { p.question.clone() } else { p.answers.first().cloned().unwrap_or_default() });
-    vars.set_mut("punish", punish_text(cfg, &cfg.verify.action, cfg.verify.mute_seconds));
-    let left = if cfg.verify.attempts > 0 { Some(cfg.verify.attempts.saturating_sub(p.wrong)) } else { None };
+    vars.set_mut(
+        "answer",
+        if p.mode == "math" {
+            p.question.clone()
+        } else {
+            p.answers.first().cloned().unwrap_or_default()
+        },
+    );
+    vars.set_mut(
+        "punish",
+        punish_text(cfg, &cfg.verify.action, cfg.verify.mute_seconds),
+    );
+    let left = if cfg.verify.attempts > 0 {
+        Some(cfg.verify.attempts.saturating_sub(p.wrong))
+    } else {
+        None
+    };
     vars.set_mut("chances", chances_text(cfg, left));
     vars
 }
 
-async fn send_prompt_and_welcome(ctx: &PluginContext, cfg: &Config, p: &Pending, dest: &Dest, group_name: &str, member_count: Option<u64>, _event_payload: &Value, known_avatar: Option<&str>) -> Result<Option<(String, i64)>, ProtoError> {
+async fn send_prompt_and_welcome(
+    ctx: &PluginContext,
+    cfg: &Config,
+    p: &Pending,
+    dest: &Dest,
+    group_name: &str,
+    member_count: Option<u64>,
+    _event_payload: &Value,
+    known_avatar: Option<&str>,
+) -> Result<Option<(String, i64)>, ProtoError> {
     let eff = cfg.for_group(&p.group);
     let avatars = avatar_urls_for(&p.platform, std::slice::from_ref(&p.user_id), known_avatar);
-    let mut comp = Composed { xml: String::new(), images: Vec::new(), visible: false };
+    let mut comp = Composed {
+        xml: String::new(),
+        images: Vec::new(),
+        visible: false,
+    };
     if eff.join {
         if let Some(template) = eff.join_text.pick() {
-            let vars = template_vars(cfg, &p.group, group_name, &p.group, member_count, &p.user_id, &p.name);
-            comp = compose_pieces(&template, &vars, std::slice::from_ref(&p.user_id), &eff.images, &avatars);
+            let vars = template_vars(
+                cfg,
+                &p.group,
+                group_name,
+                &p.group,
+                member_count,
+                &p.user_id,
+                &p.name,
+            );
+            comp = compose_pieces(
+                &template,
+                &vars,
+                std::slice::from_ref(&p.user_id),
+                &eff.images,
+                &avatars,
+            );
         }
     }
     if eff.verify {
         if let Some(prompt_tpl) = cfg.verify.prompt_text.pick() {
             let pv = phrase_vars(cfg, p, group_name);
-            let prompt = compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&p.user_id), &[], &[]);
+            let prompt =
+                compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&p.user_id), &[], &[]);
             if prompt.visible && !prompt.xml.is_empty() {
-                if !comp.xml.is_empty() { comp.xml.push('\n'); }
+                if !comp.xml.is_empty() {
+                    comp.xml.push('\n');
+                }
                 comp.xml.push_str(&prompt.xml);
                 comp.visible = true;
             }
         }
     }
-    if !comp.visible { return Ok(None); }
-    let recall = if eff.verify { 0 } else { cfg.join.recall_seconds };
+    if !comp.visible {
+        return Ok(None);
+    }
+    let recall = if eff.verify {
+        0
+    } else {
+        cfg.join.recall_seconds
+    };
     let op_id = format!("welcome:{}:{}:{}", p.group, p.user_id, p.joined_at);
     let ids = send_composed(ctx, dest, &comp, None, &op_id, recall).await?;
     Ok(ids.first().cloned().map(|id| (id, now_secs())))
 }
 
-async fn ask_question_only(ctx: &PluginContext, cfg: &Config, p: &Pending, dest: &Dest, group_name: &str) {
+async fn ask_question_only(
+    ctx: &PluginContext,
+    cfg: &Config,
+    p: &Pending,
+    dest: &Dest,
+    group_name: &str,
+) {
     if let Some(prompt_tpl) = cfg.verify.prompt_text.pick() {
         let pv = phrase_vars(cfg, p, group_name);
         let prompt = compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&p.user_id), &[], &[]);
@@ -696,17 +1133,23 @@ async fn settle_reminders(ctx: &PluginContext, self_id: &str, group: &str, user_
     {
         let mut st = STATE.lock().await;
         st.reminders.retain_mut(|r| {
-            if r.group != group { return true; }
+            if r.group != group {
+                return true;
+            }
             let before = r.users.len();
             r.users.retain(|u| u != user_id);
             if r.users.is_empty() && before > 0 {
                 stale.push((r.login_id.clone(), r.message_id.clone()));
                 false
-            } else { true }
+            } else {
+                true
+            }
         });
         // 清理该用户不在 pending 的提醒用户也可以顺手做
         let _ = self_id;
-        if !stale.is_empty() { persist_state(ctx, &st).await; }
+        if !stale.is_empty() {
+            persist_state(ctx, &st).await;
+        }
     }
     for (login, mid) in stale {
         let _ = ctx.call("satori_api", json!({
@@ -718,7 +1161,9 @@ async fn settle_reminders(ctx: &PluginContext, self_id: &str, group: &str, user_
 
 async fn delete_notices(ctx: &PluginContext, login_id: &str, group: &str, ids: Vec<String>) {
     for mid in ids {
-        if mid.is_empty() { continue; }
+        if mid.is_empty() {
+            continue;
+        }
         let _ = ctx.call("satori_api", json!({
             "method": "message.delete", "login_id": login_id,
             "params": {"message_id": mid, "channel_id": group, "group_id": group, "guild_id": group},
@@ -734,7 +1179,13 @@ async fn drop_pending(ctx: &PluginContext, p: &Pending) {
     }
 }
 
-async fn pass_pending(ctx: &PluginContext, cfg: &Config, p: Pending, dest: &Dest, group_name: &str) {
+async fn pass_pending(
+    ctx: &PluginContext,
+    cfg: &Config,
+    p: Pending,
+    dest: &Dest,
+    group_name: &str,
+) {
     forget_record(ctx, &p.self_id, &p.group, &p.user_id).await;
     drop_pending(ctx, &p).await;
     if let Some(tpl) = cfg.verify.pass_text.pick() {
@@ -750,29 +1201,55 @@ async fn pass_pending(ctx: &PluginContext, cfg: &Config, p: Pending, dest: &Dest
             schedule_recall(ctx, dest, &[wid], left).await;
         }
     }
-    ctx.log("info", &format!("welcome verify passed group={} user={}", p.group, p.user_id));
+    ctx.log(
+        "info",
+        &format!("welcome verify passed group={} user={}", p.group, p.user_id),
+    );
 }
 
-async fn expire_pending(ctx: &PluginContext, cfg: &Config, mut p: Pending, reason: &str, dest: &Dest, group_name: &str) {
-    if p.wait_id.is_empty() == false { let _ = ctx.matcher_cancel(&p.wait_id).await; }
+async fn expire_pending(
+    ctx: &PluginContext,
+    cfg: &Config,
+    mut p: Pending,
+    reason: &str,
+    dest: &Dest,
+    group_name: &str,
+) {
+    if p.wait_id.is_empty() == false {
+        let _ = ctx.matcher_cancel(&p.wait_id).await;
+    }
     drop_pending(ctx, &p).await;
     let action = cfg.verify.action.as_str();
     let mut handled = false;
     if matches!(action, "kick" | "mute") {
         let role = own_role(ctx, &p.login_id, &p.platform, &p.group, &p.self_id).await;
         if role.is_some() && !role_is_staff(role.as_deref()) {
-            ctx.log("info", &format!("welcome verify skip punish (bot not staff) group={} user={}", p.group, p.user_id));
+            ctx.log(
+                "info",
+                &format!(
+                    "welcome verify skip punish (bot not staff) group={} user={}",
+                    p.group, p.user_id
+                ),
+            );
             return;
         }
-        let op_id = format!("welcome-verify:{action}:{}:{}:{}", p.group, p.user_id, p.joined_at);
+        let op_id = format!(
+            "welcome-verify:{action}:{}:{}:{}",
+            p.group, p.user_id, p.joined_at
+        );
         let args = if action == "kick" {
             json!({"guild_id": p.group, "user_id": p.user_id, "permanent": cfg.verify.kick_permanent})
         } else {
             let minutes = ((cfg.verify.mute_seconds + 59) / 60).max(1);
             json!({"guild_id": p.group, "user_id": p.user_id, "duration": minutes * 60 * 1000})
         };
-        let method = if action == "kick" { "guild.member.kick" } else { "guild.member.mute" };
-        let mut res = satori_call(ctx, &p.login_id, &p.platform, method, args.clone(), 20_000).await;
+        let method = if action == "kick" {
+            "guild.member.kick"
+        } else {
+            "guild.member.mute"
+        };
+        let mut res =
+            satori_call(ctx, &p.login_id, &p.platform, method, args.clone(), 20_000).await;
         if res.is_err() {
             tokio::time::sleep(Duration::from_secs(2)).await;
             res = satori_call(ctx, &p.login_id, &p.platform, method, args, 20_000).await;
@@ -783,12 +1260,25 @@ async fn expire_pending(ctx: &PluginContext, cfg: &Config, mut p: Pending, reaso
                 handled = true;
                 if action == "kick" {
                     let mut st = STATE.lock().await;
-                    st.expected.push((p.group.clone(), p.user_id.clone(), now_secs()));
+                    st.expected
+                        .push((p.group.clone(), p.user_id.clone(), now_secs()));
                     persist_state(ctx, &st).await;
                 }
-                ctx.log("info", &format!("welcome verify {action} ok group={} user={}", p.group, p.user_id));
+                ctx.log(
+                    "info",
+                    &format!(
+                        "welcome verify {action} ok group={} user={}",
+                        p.group, p.user_id
+                    ),
+                );
             }
-            Err(error) => ctx.log("warn", &format!("welcome verify {action} failed group={} user={}: {}", p.group, p.user_id, error.message)),
+            Err(error) => ctx.log(
+                "warn",
+                &format!(
+                    "welcome verify {action} failed group={} user={}: {}",
+                    p.group, p.user_id, error.message
+                ),
+            ),
         }
     }
     if action == "kick" && handled {
@@ -805,30 +1295,61 @@ async fn expire_pending(ctx: &PluginContext, cfg: &Config, mut p: Pending, reaso
     }
 }
 
-async fn wrong_hint(ctx: &PluginContext, cfg: &Config, p: &Pending, dest: &Dest, group_name: &str) -> Option<String> {
+async fn wrong_hint(
+    ctx: &PluginContext,
+    cfg: &Config,
+    p: &Pending,
+    dest: &Dest,
+    group_name: &str,
+) -> Option<String> {
     let tpl = cfg.verify.wrong_text.pick()?;
     let vars = phrase_vars(cfg, p, group_name);
     let comp = compose_pieces(&tpl, &vars, std::slice::from_ref(&p.user_id), &[], &[]);
-    if !comp.visible { return None; }
+    if !comp.visible {
+        return None;
+    }
     let op = format!("welcome-wrong:{}:{}:{}", p.group, p.user_id, now_ms());
-    let ids = send_composed(ctx, dest, &comp, Some(""), &op, 0).await.ok().unwrap_or_default();
+    let ids = send_composed(ctx, dest, &comp, Some(""), &op, 0)
+        .await
+        .ok()
+        .unwrap_or_default();
     ids.first().cloned()
 }
 
 // ==================== 留档复核辅助 ====================
 
 async fn is_manager(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> bool {
-    if cfg.admins.iter().any(|u| u == &event.user_id) { return true; }
-    if role_from_roles(event.payload.pointer("/member/roles")).or_else(|| role_from_roles(event.payload.pointer("/roles"))).is_some_and(|r| r != "member") { return true; }
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return false; };
-    role_is_staff(member_role(ctx, &event.login_id, &event.platform, group, &event.user_id).await.as_deref())
+    if cfg.admins.iter().any(|u| u == &event.user_id) {
+        return true;
+    }
+    if role_from_roles(event.payload.pointer("/member/roles"))
+        .or_else(|| role_from_roles(event.payload.pointer("/roles")))
+        .is_some_and(|r| r != "member")
+    {
+        return true;
+    }
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return false;
+    };
+    role_is_staff(
+        member_role(ctx, &event.login_id, &event.platform, group, &event.user_id)
+            .await
+            .as_deref(),
+    )
 }
 
 async fn is_manager_lenient(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> bool {
-    if is_manager(ctx, cfg, event).await { return true; }
-    let levels = role_from_roles(event.payload.pointer("/member/roles")).or_else(|| role_from_roles(event.payload.pointer("/roles")));
-    if levels.is_some() { return false; }
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return true; };
+    if is_manager(ctx, cfg, event).await {
+        return true;
+    }
+    let levels = role_from_roles(event.payload.pointer("/member/roles"))
+        .or_else(|| role_from_roles(event.payload.pointer("/roles")));
+    if levels.is_some() {
+        return false;
+    }
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return true;
+    };
     match member_role(ctx, &event.login_id, &event.platform, group, &event.user_id).await {
         Some(role) => role != "member",
         None => true,
@@ -837,11 +1358,18 @@ async fn is_manager_lenient(ctx: &PluginContext, cfg: &Config, event: &EventEnve
 
 fn parse_indices(spec: &str, total: usize) -> Option<Vec<usize>> {
     let spec = spec.trim();
-    if spec.is_empty() { return None; }
-    if spec == "全部" || spec == "all" { return Some((1..=total).collect()); }
+    if spec.is_empty() {
+        return None;
+    }
+    if spec == "全部" || spec == "all" {
+        return Some((1..=total).collect());
+    }
     if let Some(rest) = spec.strip_prefix("全部") {
         let rest = rest.trim();
-        if let Some(ex) = rest.strip_prefix("除").or_else(|| rest.strip_prefix("除了")) {
+        if let Some(ex) = rest
+            .strip_prefix("除")
+            .or_else(|| rest.strip_prefix("除了"))
+        {
             let mut out: Vec<usize> = (1..=total).collect();
             let ex = parse_indices(ex, total)?;
             out.retain(|n| !ex.contains(n));
@@ -850,35 +1378,72 @@ fn parse_indices(spec: &str, total: usize) -> Option<Vec<usize>> {
     }
     let mut out = Vec::new();
     for token in spec.split(|c: char| c.is_whitespace() || c == ',' || c == '，' || c == '、') {
-        if token.is_empty() { continue; }
+        if token.is_empty() {
+            continue;
+        }
         if let Some((a, b)) = token.split_once('-').or_else(|| token.split_once('~')) {
-            let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else { return None; };
-            if a == 0 || b < a || b > total { return None; }
-            for i in a..=b { if !out.contains(&i) { out.push(i); } }
+            let (Ok(a), Ok(b)) = (a.trim().parse::<usize>(), b.trim().parse::<usize>()) else {
+                return None;
+            };
+            if a == 0 || b < a || b > total {
+                return None;
+            }
+            for i in a..=b {
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            }
         } else {
-            let Ok(n) = token.parse::<usize>() else { return None; };
-            if n == 0 || n > total { return None; }
-            if !out.contains(&n) { out.push(n); }
+            let Ok(n) = token.parse::<usize>() else {
+                return None;
+            };
+            if n == 0 || n > total {
+                return None;
+            }
+            if !out.contains(&n) {
+                out.push(n);
+            }
         }
     }
     if out.is_empty() { None } else { Some(out) }
 }
 
 fn record_reason_text(r: &Record) -> String {
-    if r.reason == "attempts" { format!("答错 {} 次", r.attempts) } else { "验证超时".into() }
+    if r.reason == "attempts" {
+        format!("答错 {} 次", r.attempts)
+    } else {
+        "验证超时".into()
+    }
 }
 
 fn record_line(idx: usize, r: &Record) -> String {
-    let name = if r.name.trim().is_empty() { &r.user_id } else { &r.name };
-    format!("{}. {}（{}）· {} · {}", idx, name, r.user_id, record_reason_text(r), date_text(r.failed_at))
+    let name = if r.name.trim().is_empty() {
+        &r.user_id
+    } else {
+        &r.name
+    };
+    format!(
+        "{}. {}（{}）· {} · {}",
+        idx,
+        name,
+        r.user_id,
+        record_reason_text(r),
+        date_text(r.failed_at)
+    )
 }
 
-async fn collect_records_page(ctx: &PluginContext, cfg: &Config, page: usize) -> (Vec<Record>, usize, usize, usize) {
+async fn collect_records_page(
+    ctx: &PluginContext,
+    cfg: &Config,
+    page: usize,
+) -> (Vec<Record>, usize, usize, usize) {
     ensure_records(ctx).await;
     let mut records = RECORDS.lock().await;
     let before = records.len();
     prune_records(&mut records, cfg, now_secs());
-    if records.len() != before { persist_records(ctx, &records).await; }
+    if records.len() != before {
+        persist_records(ctx, &records).await;
+    }
     let per = cfg.verify.record_page_size.clamp(5, 100) as usize;
     let total = records.len();
     let pages = total.div_ceil(per).max(1);
@@ -888,36 +1453,68 @@ async fn collect_records_page(ctx: &PluginContext, cfg: &Config, page: usize) ->
     (slice, page, pages, total)
 }
 
-async fn show_records(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, group: &str, page: usize, staff: bool) -> String {
+async fn show_records(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    group: &str,
+    page: usize,
+    staff: bool,
+) -> String {
     let all = {
         ensure_records(ctx).await;
         let mut records = RECORDS.lock().await;
         prune_records(&mut records, cfg, now_secs());
-        records.iter().filter(|r| r.group == group && r.self_id == event.self_id).cloned().collect::<Vec<_>>()
+        records
+            .iter()
+            .filter(|r| r.group == group && r.self_id == event.self_id)
+            .cloned()
+            .collect::<Vec<_>>()
     };
-    if all.is_empty() { return "本群没有仍在保留期内的入群验证留档。".into(); }
+    if all.is_empty() {
+        return "本群没有仍在保留期内的入群验证留档。".into();
+    }
     let per = cfg.verify.record_page_size.clamp(5, 100) as usize;
     let pages = all.len().div_ceil(per).max(1);
     if page == 0 || page > pages {
-        return format!("页码写 1 到 {pages}；本群共 {} 条留档，每页 {per} 人。", all.len());
+        return format!(
+            "页码写 1 到 {pages}；本群共 {} 条留档，每页 {per} 人。",
+            all.len()
+        );
     }
     let start = (page - 1) * per;
     let rows: Vec<Record> = all.iter().skip(start).take(per).cloned().collect();
-    let mut lines = vec![format!("验证未通过留档（本群共 {} 条，第 {page}/{pages} 页）：", all.len())];
+    let mut lines = vec![format!(
+        "验证未通过留档（本群共 {} 条，第 {page}/{pages} 页）：",
+        all.len()
+    )];
     if staff {
         let mut st = STATE.lock().await;
         let snap = PageSnap {
-            at: now_secs(), start,
-            rows: rows.iter().enumerate().map(|(i, r)| PageRow { no: start + i + 1, user_id: r.user_id.clone(), name: r.name.clone(), revision: r.revision.clone() }).collect(),
+            at: now_secs(),
+            start,
+            rows: rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| PageRow {
+                    no: start + i + 1,
+                    user_id: r.user_id.clone(),
+                    name: r.name.clone(),
+                    revision: r.revision.clone(),
+                })
+                .collect(),
         };
-        st.pages.insert(page_key(&event.self_id, group, &event.user_id), snap);
+        st.pages
+            .insert(page_key(&event.self_id, group, &event.user_id), snap);
         persist_state(ctx, &st).await;
     }
     for (i, r) in rows.iter().enumerate() {
         let mut line = record_line(start + i + 1, r);
         if staff && cfg.verify.record_review_hours == 0 {
             let role = member_role(ctx, &event.login_id, &event.platform, group, &r.user_id).await;
-            if role.as_deref() == Some("member") { line.push_str(" · 可复核移出"); }
+            if role.as_deref() == Some("member") {
+                line.push_str(" · 可复核移出");
+            }
         }
         lines.push(line);
     }
@@ -925,47 +1522,124 @@ async fn show_records(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, 
     clip_lines(&lines.join("\n"))
 }
 
-async fn handle_record_clear(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, group: &str, selector: &str) -> String {
+async fn handle_record_clear(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    group: &str,
+    selector: &str,
+) -> String {
     let all = {
         ensure_records(ctx).await;
         let records = RECORDS.lock().await;
-        records.iter().filter(|r| r.group == group && r.self_id == event.self_id).cloned().collect::<Vec<_>>()
+        records
+            .iter()
+            .filter(|r| r.group == group && r.self_id == event.self_id)
+            .cloned()
+            .collect::<Vec<_>>()
     };
-    if all.is_empty() { return "本群没有仍在保留期内的入群验证留档。".into(); }
+    if all.is_empty() {
+        return "本群没有仍在保留期内的入群验证留档。".into();
+    }
     let mut picks: Vec<(usize, Record)> = Vec::new();
-    let at_ids: Vec<String> = event.segments.as_array().map(|arr| arr.iter().filter(|s| s.get("type").and_then(Value::as_str) == Some("at")).filter_map(|s| s.pointer("/data/id").and_then(Value::as_str).map(str::to_string)).collect()).unwrap_or_default();
+    let at_ids: Vec<String> = event
+        .segments
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|s| s.get("type").and_then(Value::as_str) == Some("at"))
+                .filter_map(|s| {
+                    s.pointer("/data/id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     if !at_ids.is_empty() && selector.trim().is_empty() {
-        for (idx, r) in all.iter().enumerate() { if at_ids.contains(&r.user_id) { picks.push((idx + 1, r.clone())); } }
+        for (idx, r) in all.iter().enumerate() {
+            if at_ids.contains(&r.user_id) {
+                picks.push((idx + 1, r.clone()));
+            }
+        }
     } else {
         let Some(indices) = parse_indices(selector, all.len()) else {
-            return format!("没有找到要清除的留档。用法：欢迎 记录 清除 1-3 或 欢迎 记录 清除 全部");
+            return format!(
+                "没有找到要清除的留档。用法：欢迎 记录 清除 1-3 或 欢迎 记录 清除 全部"
+            );
         };
-        for i in indices { if let Some(r) = all.get(i - 1) { picks.push((i, r.clone())); } }
+        for i in indices {
+            if let Some(r) = all.get(i - 1) {
+                picks.push((i, r.clone()));
+            }
+        }
     }
-    if picks.is_empty() { return "没有找到要清除的留档。".into(); }
+    if picks.is_empty() {
+        return "没有找到要清除的留档。".into();
+    }
     let ids: Vec<String> = picks.iter().map(|(_, r)| r.user_id.clone()).collect();
-    let shown: Vec<String> = picks.iter().take(6).map(|(n, r)| format!("#{n} {}", r.name)).collect();
+    let shown: Vec<String> = picks
+        .iter()
+        .take(6)
+        .map(|(n, r)| format!("#{n} {}", r.name))
+        .collect();
     let plan = ConfirmPlan {
-        kind: "clear".into(), login_id: event.login_id.clone(), platform: event.platform.clone(), group: group.to_string(),
-        actor: event.user_id.clone(), ids, targets: Vec::new(), count: picks.len(), expires: now_ms() + 120_000,
+        kind: "clear".into(),
+        login_id: event.login_id.clone(),
+        platform: event.platform.clone(),
+        group: group.to_string(),
+        actor: event.user_id.clone(),
+        ids,
+        targets: Vec::new(),
+        count: picks.len(),
+        expires: now_ms() + 120_000,
     };
     {
         let mut st = STATE.lock().await;
         let key = confirm_key(group, &event.user_id);
-        st.confirms.retain(|c| confirm_key(&c.group, &c.actor) != key);
+        st.confirms
+            .retain(|c| confirm_key(&c.group, &c.actor) != key);
         st.confirms.push(plan);
         persist_state(ctx, &st).await;
     }
     let _ = cfg;
-    format!("将清除 {} 条留档：{}{}。\n清除只删留档，不会移出群。2 分钟内回「确认清除」才删，或回「取消清除」。", picks.len(), shown.join("、"), if picks.len() > 6 { " 等" } else { "" })
+    format!(
+        "将清除 {} 条留档：{}{}。\n清除只删留档，不会移出群。2 分钟内回「确认清除」才删，或回「取消清除」。",
+        picks.len(),
+        shown.join("、"),
+        if picks.len() > 6 { " 等" } else { "" }
+    )
 }
 
-async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, group: &str, selector: &str, mode: &str) -> String {
+async fn handle_record_review(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    group: &str,
+    selector: &str,
+    mode: &str,
+) -> String {
     if mode == "进度" {
         let st = STATE.lock().await;
-        if let Some(plan) = st.confirms.iter().find(|c| c.group == group && c.actor == event.user_id) {
-            let n = if plan.kind == "kick" { plan.targets.len() } else { plan.ids.len() };
-            return format!("待{} {} 条，等待确认。", if plan.kind == "kick" { "移出" } else { "清除" }, n);
+        if let Some(plan) = st
+            .confirms
+            .iter()
+            .find(|c| c.group == group && c.actor == event.user_id)
+        {
+            let n = if plan.kind == "kick" {
+                plan.targets.len()
+            } else {
+                plan.ids.len()
+            };
+            return format!(
+                "待{} {} 条，等待确认。",
+                if plan.kind == "kick" {
+                    "移出"
+                } else {
+                    "清除"
+                },
+                n
+            );
         }
         return "当前没有待确认的留档操作。".into();
     }
@@ -978,19 +1652,36 @@ async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEn
     if mode == "取消移出" || mode == "取消清除" || mode == "取消" {
         let mut st = STATE.lock().await;
         let key = confirm_key(group, &event.user_id);
-        st.confirms.retain(|c| confirm_key(&c.group, &c.actor) != key);
+        st.confirms
+            .retain(|c| confirm_key(&c.group, &c.actor) != key);
         persist_state(ctx, &st).await;
         return "已取消。".into();
     }
     let all = {
         ensure_records(ctx).await;
         let records = RECORDS.lock().await;
-        records.iter().filter(|r| r.group == group && r.self_id == event.self_id).cloned().collect::<Vec<_>>()
+        records
+            .iter()
+            .filter(|r| r.group == group && r.self_id == event.self_id)
+            .cloned()
+            .collect::<Vec<_>>()
     };
-    let page = STATE.lock().await.pages.get(&page_key(&event.self_id, group, &event.user_id)).cloned();
+    let page = STATE
+        .lock()
+        .await
+        .pages
+        .get(&page_key(&event.self_id, group, &event.user_id))
+        .cloned();
     let max_no = if let Some(snap) = page.as_ref().filter(|snap| now_secs() - snap.at <= 600) {
-        snap.rows.iter().map(|r| r.no).max().unwrap_or(all.len()).max(all.len())
-    } else { all.len() };
+        snap.rows
+            .iter()
+            .map(|r| r.no)
+            .max()
+            .unwrap_or(all.len())
+            .max(all.len())
+    } else {
+        all.len()
+    };
     let Some(indices) = parse_indices(selector, max_no) else {
         return "没有找到要复核的留档。用法：欢迎 记录 移出 1-3".into();
     };
@@ -998,7 +1689,10 @@ async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEn
     if let Some(snap) = page.as_ref().filter(|snap| now_secs() - snap.at <= 600) {
         for &no in &indices {
             if let Some(row) = snap.rows.iter().find(|r| r.no == no) {
-                if let Some(rec) = all.iter().find(|r| r.matches_pick(&row.user_id, &row.revision)) {
+                if let Some(rec) = all
+                    .iter()
+                    .find(|r| r.matches_pick(&row.user_id, &row.revision))
+                {
                     picked.push((no, rec.clone()));
                 }
             }
@@ -1006,13 +1700,17 @@ async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEn
         if picked.is_empty() {
             for &no in &indices {
                 if let Some(rec) = all.get(no - 1) {
-                    if snap.rows.iter().any(|r| r.no == no) { picked.push((no, rec.clone())); }
+                    if snap.rows.iter().any(|r| r.no == no) {
+                        picked.push((no, rec.clone()));
+                    }
                 }
             }
         }
     } else {
         for &no in &indices {
-            if let Some(rec) = all.get(no - 1) { picked.push((no, rec.clone())); }
+            if let Some(rec) = all.get(no - 1) {
+                picked.push((no, rec.clone()));
+            }
         }
     }
     let mut eligible: Vec<PendingTarget> = Vec::new();
@@ -1020,13 +1718,26 @@ async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEn
     let now = now_secs();
     for (i, r) in picked {
         let i = i;
-        let name = if r.name.trim().is_empty() { r.user_id.clone() } else { r.name.clone() };
-        if cfg.verify.record_review_hours > 0 && now - r.failed_at < cfg.verify.record_review_hours as i64 * 3600 {
-            skipped.push(format!("#{i} {name}：观察期未满")); continue;
+        let name = if r.name.trim().is_empty() {
+            r.user_id.clone()
+        } else {
+            r.name.clone()
+        };
+        if cfg.verify.record_review_hours > 0
+            && now - r.failed_at < cfg.verify.record_review_hours as i64 * 3600
+        {
+            skipped.push(format!("#{i} {name}：观察期未满"));
+            continue;
         }
         match member_role(ctx, &event.login_id, &event.platform, group, &r.user_id).await {
-            None => { skipped.push(format!("#{i} {name}：已不在群内或无法核实")); continue; }
-            Some(role) if role != "member" => { skipped.push(format!("#{i} {name}：受保护（{role}）")); continue; }
+            None => {
+                skipped.push(format!("#{i} {name}：已不在群内或无法核实"));
+                continue;
+            }
+            Some(role) if role != "member" => {
+                skipped.push(format!("#{i} {name}：受保护（{role}）"));
+                continue;
+            }
             _ => {}
         }
         if r.joined_at > 0 {
@@ -1037,41 +1748,88 @@ async fn handle_record_review(ctx: &PluginContext, cfg: &Config, event: &EventEn
                 skipped.push(format!("#{i} {name}：发言记录读不出来，暂不处理")); continue;
             }
         }
-        eligible.push(PendingTarget { user_id: r.user_id.clone(), name, revision: r.revision.clone(), no: i });
+        eligible.push(PendingTarget {
+            user_id: r.user_id.clone(),
+            name,
+            revision: r.revision.clone(),
+            no: i,
+        });
     }
     if eligible.is_empty() {
-        return format!("没有可复核移出的人：\n{}", if skipped.is_empty() { "请检查编号。".into() } else { skipped.join("\n") });
+        return format!(
+            "没有可复核移出的人：\n{}",
+            if skipped.is_empty() {
+                "请检查编号。".into()
+            } else {
+                skipped.join("\n")
+            }
+        );
     }
-    let list: Vec<String> = eligible.iter().map(|t| format!("#{} {}（{}）", t.no, t.name, t.user_id)).collect();
-    let shown: Vec<String> = eligible.iter().take(8).map(|t| format!("#{} {}", t.no, t.name)).collect();
+    let list: Vec<String> = eligible
+        .iter()
+        .map(|t| format!("#{} {}（{}）", t.no, t.name, t.user_id))
+        .collect();
+    let shown: Vec<String> = eligible
+        .iter()
+        .take(8)
+        .map(|t| format!("#{} {}", t.no, t.name))
+        .collect();
     let plan = ConfirmPlan {
-        kind: "kick".into(), login_id: event.login_id.clone(), platform: event.platform.clone(), group: group.to_string(),
-        actor: event.user_id.clone(), ids: Vec::new(), targets: eligible.clone(), count: eligible.len(), expires: now_ms() + 120_000,
+        kind: "kick".into(),
+        login_id: event.login_id.clone(),
+        platform: event.platform.clone(),
+        group: group.to_string(),
+        actor: event.user_id.clone(),
+        ids: Vec::new(),
+        targets: eligible.clone(),
+        count: eligible.len(),
+        expires: now_ms() + 120_000,
     };
     {
         let mut st = STATE.lock().await;
         let key = confirm_key(group, &event.user_id);
-        st.confirms.retain(|c| confirm_key(&c.group, &c.actor) != key);
+        st.confirms
+            .retain(|c| confirm_key(&c.group, &c.actor) != key);
         st.confirms.push(plan);
         persist_state(ctx, &st).await;
     }
     let cond = if eligible.len() > 8 { " 等" } else { "" };
     let sep = if list.is_empty() { "" } else { "\n" };
-    let mut reply = format!("将复核移出 {} 人：{}{}。\n{}{}2 分钟内回「确认移出」执行，或回「取消移出」。",
-        eligible.len(), shown.join("、"), cond, list.join("\n"), sep);
-    if !skipped.is_empty() { reply.push_str(&format!("\n跳过：\n{}", skipped.join("\n"))); }
+    let mut reply = format!(
+        "将复核移出 {} 人：{}{}。\n{}{}2 分钟内回「确认移出」执行，或回「取消移出」。",
+        eligible.len(),
+        shown.join("、"),
+        cond,
+        list.join("\n"),
+        sep
+    );
+    if !skipped.is_empty() {
+        reply.push_str(&format!("\n跳过：\n{}", skipped.join("\n")));
+    }
     reply
 }
 
-async fn confirm_plan(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, group: &str, actor: &str, text: &str) -> Option<String> {
+async fn confirm_plan(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    group: &str,
+    actor: &str,
+    text: &str,
+) -> Option<String> {
     let is_clear = text == "确认清除" || text == "取消清除";
     let is_kick = text == "确认移出" || text == "取消移出";
-    if !is_clear && !is_kick { return None; }
+    if !is_clear && !is_kick {
+        return None;
+    }
     let kind = if is_clear { "clear" } else { "kick" };
     let cancel = text.starts_with("取消");
     let key = confirm_key(group, actor);
     let mut st = STATE.lock().await;
-    let pos = st.confirms.iter().position(|c| confirm_key(&c.group, &c.actor) == key && c.kind == kind)?;
+    let pos = st
+        .confirms
+        .iter()
+        .position(|c| confirm_key(&c.group, &c.actor) == key && c.kind == kind)?;
     if cancel {
         st.confirms.remove(pos);
         persist_state(ctx, &st).await;
@@ -1080,11 +1838,17 @@ async fn confirm_plan(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, 
     let plan = st.confirms.remove(pos);
     persist_state(ctx, &st).await;
     drop(st);
-    if plan.expires < now_ms() { return Some("确认已过期，请重新发起。".into()); }
+    if plan.expires < now_ms() {
+        return Some("确认已过期，请重新发起。".into());
+    }
     if plan.login_id != event.login_id || plan.platform != event.platform {
         // 以发起时的账号为准
     }
-    let dest = Dest { platform: plan.platform.clone(), login_id: plan.login_id.clone(), group: plan.group.clone() };
+    let dest = Dest {
+        platform: plan.platform.clone(),
+        login_id: plan.login_id.clone(),
+        group: plan.group.clone(),
+    };
     if plan.kind == "clear" {
         let mut records = RECORDS.lock().await;
         let before = records.len();
@@ -1095,33 +1859,74 @@ async fn confirm_plan(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, 
         return Some(format!("已清除 {} 条验证留档（未改动群成员）。", removed));
     }
     let now = now_secs();
-    let cancel_flag = { let st = STATE.lock().await; st.cancel_review.iter().any(|(g, ts)| g == group && now - *ts < 300) };
+    let cancel_flag = {
+        let st = STATE.lock().await;
+        st.cancel_review
+            .iter()
+            .any(|(g, ts)| g == group && now - *ts < 300)
+    };
     let _ = cancel_flag;
     let mut ok_ids: Vec<String> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     for (idx, t) in plan.targets.iter().enumerate() {
-        let cancelled = { let st = STATE.lock().await; st.cancel_review.iter().any(|(g, ts)| g == group && now_secs() - *ts < 300) };
-        if cancelled { skipped.push(format!("{}（已停止）", t.name)); break; }
+        let cancelled = {
+            let st = STATE.lock().await;
+            st.cancel_review
+                .iter()
+                .any(|(g, ts)| g == group && now_secs() - *ts < 300)
+        };
+        if cancelled {
+            skipped.push(format!("{}（已停止）", t.name));
+            break;
+        }
         // 执行前逐人再核
         let still = {
             ensure_records(ctx).await;
             let records = RECORDS.lock().await;
-            records.iter().any(|r| r.matches_pick(&t.user_id, &t.revision))
+            records
+                .iter()
+                .any(|r| r.matches_pick(&t.user_id, &t.revision))
         };
-        if !still { skipped.push(format!("{}：原留档已清除或发生变化", t.name)); continue; }
+        if !still {
+            skipped.push(format!("{}：原留档已清除或发生变化", t.name));
+            continue;
+        }
         if cfg.verify.record_review_hours > 0 {
             // 重新检查观察期
-            let failed_at = { let records = RECORDS.lock().await; records.iter().find(|r| r.matches_pick(&t.user_id, &t.revision)).map(|r| r.failed_at).unwrap_or(0) };
-            if failed_at > 0 && now_secs() - failed_at < cfg.verify.record_review_hours as i64 * 3600 {
-                skipped.push(format!("{}：观察期未满", t.name)); continue;
+            let failed_at = {
+                let records = RECORDS.lock().await;
+                records
+                    .iter()
+                    .find(|r| r.matches_pick(&t.user_id, &t.revision))
+                    .map(|r| r.failed_at)
+                    .unwrap_or(0)
+            };
+            if failed_at > 0
+                && now_secs() - failed_at < cfg.verify.record_review_hours as i64 * 3600
+            {
+                skipped.push(format!("{}：观察期未满", t.name));
+                continue;
             }
         }
         match member_role(ctx, &plan.login_id, &plan.platform, group, &t.user_id).await {
             Some(role) if role == "member" => {}
-            Some(role) => { skipped.push(format!("{}：受保护（{role}）", t.name)); continue; }
-            None => { skipped.push(format!("{}：已不在群内或无法核实", t.name)); continue; }
+            Some(role) => {
+                skipped.push(format!("{}：受保护（{role}）", t.name));
+                continue;
+            }
+            None => {
+                skipped.push(format!("{}：已不在群内或无法核实", t.name));
+                continue;
+            }
         }
-        let failed_at = { let records = RECORDS.lock().await; records.iter().find(|r| r.matches_pick(&t.user_id, &t.revision)).map(|r| r.failed_at).unwrap_or(0) };
+        let failed_at = {
+            let records = RECORDS.lock().await;
+            records
+                .iter()
+                .find(|r| r.matches_pick(&t.user_id, &t.revision))
+                .map(|r| r.failed_at)
+                .unwrap_or(0)
+        };
         if failed_at > 0 {
             if let Ok(v) = ctx.call("activity_query", json!({"group_id": group, "since": failed_at, "until": now_secs() + 1, "login_id": plan.login_id, "self_id": plan.login_id.split_once(':').map(|(_, id)| id).unwrap_or("")})).await {
                 let spoke = v.get("activity").and_then(Value::as_array).map(|a| a.iter().any(|x| x.get("user_id").and_then(Value::as_str) == Some(t.user_id.as_str()) && x.get("count").and_then(Value::as_i64).unwrap_or(0) > 0)).unwrap_or(false);
@@ -1131,26 +1936,53 @@ async fn confirm_plan(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, 
         let args = json!({"guild_id": group, "user_id": t.user_id, "permanent": false});
         let op = format!("welcome-review:{group}:{}:{}", t.user_id, t.revision);
         let _ = op;
-        match satori_call(ctx, &plan.login_id, &plan.platform, "guild.member.kick", args, 20_000).await {
-            Ok(_) => { ok_ids.push(t.user_id.clone()); ctx.log("info", &format!("welcome review kicked group={group} user={}", t.user_id)); }
+        match satori_call(
+            ctx,
+            &plan.login_id,
+            &plan.platform,
+            "guild.member.kick",
+            args,
+            20_000,
+        )
+        .await
+        {
+            Ok(_) => {
+                ok_ids.push(t.user_id.clone());
+                ctx.log(
+                    "info",
+                    &format!("welcome review kicked group={group} user={}", t.user_id),
+                );
+            }
             Err(error) => skipped.push(format!("{}：{}", t.name, error.message)),
         }
-        if idx + 1 < plan.targets.len() { tokio::time::sleep(Duration::from_millis(500)).await; }
+        if idx + 1 < plan.targets.len() {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     }
     if !ok_ids.is_empty() {
         let mut records = RECORDS.lock().await;
         let before = records.len();
         records.retain(|r| !(r.group == group && ok_ids.contains(&r.user_id)));
-        if records.len() != before { persist_records(ctx, &records).await; }
+        if records.len() != before {
+            persist_records(ctx, &records).await;
+        }
     }
     let mut reply = format!("已复核移出 {} 人，对应留档已清除。", ok_ids.len());
-    if !skipped.is_empty() { reply.push_str(&format!("\n跳过 {} 人：\n{}", skipped.len(), skipped.join("\n"))); }
+    if !skipped.is_empty() {
+        reply.push_str(&format!(
+            "\n跳过 {} 人：\n{}",
+            skipped.len(),
+            skipped.join("\n")
+        ));
+    }
     let _ = dest;
     Some(reply)
 }
 
 fn clip_lines(text: &str) -> String {
-    if text.chars().count() <= 3800 { return text.to_string(); }
+    if text.chars().count() <= 3800 {
+        return text.to_string();
+    }
     let mut out: String = text.chars().take(3800).collect();
     out.push_str("\n…（内容过长已截断）");
     out
@@ -1159,18 +1991,60 @@ fn clip_lines(text: &str) -> String {
 // ==================== 群申请审批 ====================
 
 async fn list_requests(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> String {
-    if !is_manager(ctx, cfg, event).await { return "查看入群申请需要群主或管理员。".into(); }
-    match satori_call(ctx, &event.login_id, &event.platform, "internal/request_list", json!({"refresh": true}), 8000).await {
+    if !is_manager(ctx, cfg, event).await {
+        return "查看入群申请需要群主或管理员。".into();
+    }
+    match satori_call(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        "internal/request_list",
+        json!({"refresh": true}),
+        8000,
+    )
+    .await
+    {
         Ok(v) => {
-            let items = v.get("result").and_then(|r| r.get("data")).or_else(|| v.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
+            let items = v
+                .get("result")
+                .and_then(|r| r.get("data"))
+                .or_else(|| v.get("data"))
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             let mut lines = vec![format!("待处理申请 {} 条：", items.len())];
             for (i, item) in items.iter().take(30).enumerate() {
-                let ty = item.get("type").or_else(|| item.get("request_type")).and_then(Value::as_str).unwrap_or("request");
-                let uid = item.pointer("/user/id").or_else(|| item.get("user_id")).map(id_value).unwrap_or_default();
-                let name = item.pointer("/user/name").and_then(Value::as_str).unwrap_or("");
-                let comment = item.pointer("/message/content").and_then(Value::as_str).unwrap_or("");
-                let flag = item.pointer("/message/id").map(id_value).unwrap_or_default();
-                lines.push(format!("{}. [{}] {}（{}）附言：{} · 编号 {}", i + 1, ty, name, uid, comment, flag));
+                let ty = item
+                    .get("type")
+                    .or_else(|| item.get("request_type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("request");
+                let uid = item
+                    .pointer("/user/id")
+                    .or_else(|| item.get("user_id"))
+                    .map(id_value)
+                    .unwrap_or_default();
+                let name = item
+                    .pointer("/user/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let comment = item
+                    .pointer("/message/content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let flag = item
+                    .pointer("/message/id")
+                    .map(id_value)
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "{}. [{}] {}（{}）附言：{} · 编号 {}",
+                    i + 1,
+                    ty,
+                    name,
+                    uid,
+                    comment,
+                    flag
+                ));
             }
             lines.push("发「欢迎 通过 <编号>」或「欢迎 拒绝 <编号>」处理。".into());
             clip_lines(&lines.join("\n"))
@@ -1179,62 +2053,175 @@ async fn list_requests(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope)
     }
 }
 
-async fn approve_manual(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, flag: &str, approve: bool) -> String {
-    if !is_manager(ctx, cfg, event).await { return "处理入群申请需要群主或管理员。".into(); }
-    if flag.is_empty() { return "用法：欢迎 通过|拒绝 <申请编号>".into(); }
+async fn approve_manual(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    flag: &str,
+    approve: bool,
+) -> String {
+    if !is_manager(ctx, cfg, event).await {
+        return "处理入群申请需要群主或管理员。".into();
+    }
+    if flag.is_empty() {
+        return "用法：欢迎 通过|拒绝 <申请编号>".into();
+    }
     let mut params = json!({"message_id": flag, "approve": approve});
     if !approve {
         let msg = cfg.approve.reject_message.clone();
-        if !msg.trim().is_empty() { params["comment"] = json!(msg); }
+        if !msg.trim().is_empty() {
+            params["comment"] = json!(msg);
+        }
     }
-    match satori_call(ctx, &event.login_id, &event.platform, "guild.member.approve", params, 10_000).await {
+    match satori_call(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        "guild.member.approve",
+        params,
+        10_000,
+    )
+    .await
+    {
         Ok(_) => format!("已{}申请 {}。", if approve { "同意" } else { "拒绝" }, flag),
         Err(error) => format!("处理申请失败：{}", error.message),
     }
 }
 
 async fn handle_request(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
-    let eff = if let Some(g) = event.group_id.as_deref() { cfg.for_group(g) } else { cfg.for_group("") };
-    if !cfg.enabled || !eff.approve { return; }
-    let ty = event.payload.get("type").and_then(Value::as_str).unwrap_or("");
-    if ty == "guild-request" { return; }
-    if let Some(sub) = event.payload.get("sub_type").and_then(Value::as_str) {
-        if !matches!(sub, "add" | "apply") { return; }
+    let eff = if let Some(g) = event.group_id.as_deref() {
+        cfg.for_group(g)
+    } else {
+        cfg.for_group("")
+    };
+    if !cfg.enabled || !eff.approve {
+        return;
     }
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return; };
-    let flag = if !event.message_id.is_empty() { event.message_id.clone() } else { event.payload.pointer("/message/id").map(id_value).unwrap_or_default() };
-    if flag.is_empty() { return; }
-    let comment_raw = event.payload.pointer("/message/content").and_then(Value::as_str).unwrap_or("");
+    let ty = event
+        .payload
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if ty == "guild-request" {
+        return;
+    }
+    if let Some(sub) = event.payload.get("sub_type").and_then(Value::as_str) {
+        if !matches!(sub, "add" | "apply") {
+            return;
+        }
+    }
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return;
+    };
+    let flag = if !event.message_id.is_empty() {
+        event.message_id.clone()
+    } else {
+        event
+            .payload
+            .pointer("/message/id")
+            .map(id_value)
+            .unwrap_or_default()
+    };
+    if flag.is_empty() {
+        return;
+    }
+    let comment_raw = event
+        .payload
+        .pointer("/message/content")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let comment = normalize_answer(comment_raw);
-    let keywords: Vec<String> = eff.keywords.iter().map(|k| normalize_answer(k)).filter(|k| !k.is_empty()).collect();
+    let keywords: Vec<String> = eff
+        .keywords
+        .iter()
+        .map(|k| normalize_answer(k))
+        .filter(|k| !k.is_empty())
+        .collect();
     let matched = keywords.is_empty() || keywords.iter().any(|k| comment.contains(k));
     if !matched && !cfg.approve.reject {
-        ctx.log("info", &format!("welcome request group={group} user={} comment mismatch, left for admin", event.user_id));
+        ctx.log(
+            "info",
+            &format!(
+                "welcome request group={group} user={} comment mismatch, left for admin",
+                event.user_id
+            ),
+        );
         return;
     }
     let mut params = json!({"message_id": flag, "approve": matched});
-    if !matched { params["comment"] = json!(cfg.approve.reject_message.clone()); }
-    let mut result = satori_call(ctx, &event.login_id, &event.platform, "guild.member.approve", params.clone(), 10_000).await;
+    if !matched {
+        params["comment"] = json!(cfg.approve.reject_message.clone());
+    }
+    let mut result = satori_call(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        "guild.member.approve",
+        params.clone(),
+        10_000,
+    )
+    .await;
     if result.is_err() {
         tokio::time::sleep(Duration::from_millis(700)).await;
-        result = satori_call(ctx, &event.login_id, &event.platform, "guild.member.approve", params, 10_000).await;
+        result = satori_call(
+            ctx,
+            &event.login_id,
+            &event.platform,
+            "guild.member.approve",
+            params,
+            10_000,
+        )
+        .await;
     }
     match result {
-        Ok(_) => ctx.log("info", &format!("welcome request group={group} user={} auto={}", event.user_id, if matched { "approve" } else { "reject" })),
-        Err(error) => ctx.log("warn", &format!("welcome request approve failed group={group}: {}", error.message)),
+        Ok(_) => ctx.log(
+            "info",
+            &format!(
+                "welcome request group={group} user={} auto={}",
+                event.user_id,
+                if matched { "approve" } else { "reject" }
+            ),
+        ),
+        Err(error) => ctx.log(
+            "warn",
+            &format!(
+                "welcome request approve failed group={group}: {}",
+                error.message
+            ),
+        ),
     }
 }
 
 // ==================== 事件处理 ====================
 
 async fn handle_join(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return; };
-    let user_id = if !event.user_id.is_empty() { event.user_id.clone() } else { state_text(&event.payload, &["/member/user/id", "/user/id", "/satori_qq/actual_user_id"]) };
-    if user_id.is_empty() { return; }
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return;
+    };
+    let user_id = if !event.user_id.is_empty() {
+        event.user_id.clone()
+    } else {
+        state_text(
+            &event.payload,
+            &["/member/user/id", "/user/id", "/satori_qq/actual_user_id"],
+        )
+    };
+    if user_id.is_empty() {
+        return;
+    }
     let eff = cfg.for_group(group);
     let dest = Dest::from_event(event, group);
-    let (group_name, member_count) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
-    let name = display_name(ctx, &event.login_id, &event.platform, group, &user_id, &event.payload).await;
+    let (group_name, member_count) =
+        group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+    let name = display_name(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        group,
+        &user_id,
+        &event.payload,
+    )
+    .await;
     let mut created: Option<Pending> = None;
     if eff.verify {
         // 机器人不是管理员时验证不生效（身份未知时照常发，处罚前再核）
@@ -1243,21 +2230,52 @@ async fn handle_join(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         if allowed {
             let (mode, answers, question) = challenge(&eff.mode, &eff.answers, cfg);
             let mut p = Pending {
-                login_id: event.login_id.clone(), platform: event.platform.clone(), self_id: event.self_id.clone(),
-                group: group.to_string(), user_id: user_id.clone(), name: name.clone(),
-                joined_at: now_secs(), deadline: now_secs() + cfg.verify.timeout_seconds as i64,
-                started: false, answers, mode, question, reminded: Vec::new(), notices: Vec::new(),
-                wrong: 0, hinted_at: 0, welcome: None, wait_id: String::new(), wait_until_ms: 0,
+                login_id: event.login_id.clone(),
+                platform: event.platform.clone(),
+                self_id: event.self_id.clone(),
+                group: group.to_string(),
+                user_id: user_id.clone(),
+                name: name.clone(),
+                joined_at: now_secs(),
+                deadline: now_secs() + cfg.verify.timeout_seconds as i64,
+                started: false,
+                answers,
+                mode,
+                question,
+                reminded: Vec::new(),
+                notices: Vec::new(),
+                wrong: 0,
+                hinted_at: 0,
+                welcome: None,
+                wait_id: String::new(),
+                wait_until_ms: 0,
             };
-            let spoke_before = { STATE.lock().await.spoke.get(&pending_key(&event.self_id, group, &user_id)).copied().unwrap_or(0) > p.joined_at };
+            let spoke_before = {
+                STATE
+                    .lock()
+                    .await
+                    .spoke
+                    .get(&pending_key(&event.self_id, group, &user_id))
+                    .copied()
+                    .unwrap_or(0)
+                    > p.joined_at
+            };
             if spoke_before && p.mode == "any" {
-                ctx.log("info", &format!("welcome early pass group={group} user={user_id}"));
+                ctx.log(
+                    "info",
+                    &format!("welcome early pass group={group} user={user_id}"),
+                );
             } else {
                 let waiter = submit_waiter(ctx, &p, (p.deadline - now_secs()) * 1000).await;
-                if let Some((wid, until)) = waiter { p.wait_id = wid; p.wait_until_ms = until; }
+                if let Some((wid, until)) = waiter {
+                    p.wait_id = wid;
+                    p.wait_until_ms = until;
+                }
                 created = Some(p.clone());
                 let mut st = STATE.lock().await;
-                st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+                st.pending.retain(|x| {
+                    !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+                });
                 st.pending.push(p);
                 persist_state(ctx, &st).await;
             }
@@ -1265,61 +2283,175 @@ async fn handle_join(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
     }
     let (welcome_sent, sent_at) = if eff.join || eff.verify {
         let base = created.clone().unwrap_or_else(|| Pending {
-            login_id: event.login_id.clone(), platform: event.platform.clone(), self_id: event.self_id.clone(),
-            group: group.to_string(), user_id: user_id.clone(), name: name.clone(), joined_at: now_secs(),
-            deadline: now_secs() + cfg.verify.timeout_seconds as i64, started: false, answers: Vec::new(),
-            mode: "any".into(), question: String::new(), reminded: Vec::new(), notices: Vec::new(),
-            wrong: 0, hinted_at: 0, welcome: None, wait_id: String::new(), wait_until_ms: 0,
+            login_id: event.login_id.clone(),
+            platform: event.platform.clone(),
+            self_id: event.self_id.clone(),
+            group: group.to_string(),
+            user_id: user_id.clone(),
+            name: name.clone(),
+            joined_at: now_secs(),
+            deadline: now_secs() + cfg.verify.timeout_seconds as i64,
+            started: false,
+            answers: Vec::new(),
+            mode: "any".into(),
+            question: String::new(),
+            reminded: Vec::new(),
+            notices: Vec::new(),
+            wrong: 0,
+            hinted_at: 0,
+            welcome: None,
+            wait_id: String::new(),
+            wait_until_ms: 0,
         });
-        let known_avatar = event.payload.pointer("/user/avatar").or_else(|| event.payload.pointer("/member/user/avatar")).and_then(Value::as_str);
-        match send_prompt_and_welcome(ctx, cfg, &base, &dest, &group_name, member_count, &event.payload, known_avatar).await {
-            Ok(sent) => sent.map(|(id, at)| (Some(id), at)).unwrap_or((None, now_secs())),
-            Err(error) => { ctx.log("warn", &format!("welcome send failed: {error}")); (None, now_secs()) }
+        let known_avatar = event
+            .payload
+            .pointer("/user/avatar")
+            .or_else(|| event.payload.pointer("/member/user/avatar"))
+            .and_then(Value::as_str);
+        match send_prompt_and_welcome(
+            ctx,
+            cfg,
+            &base,
+            &dest,
+            &group_name,
+            member_count,
+            &event.payload,
+            known_avatar,
+        )
+        .await
+        {
+            Ok(sent) => sent
+                .map(|(id, at)| (Some(id), at))
+                .unwrap_or((None, now_secs())),
+            Err(error) => {
+                ctx.log("warn", &format!("welcome send failed: {error}"));
+                (None, now_secs())
+            }
         }
-    } else { (None, now_secs()) };
+    } else {
+        (None, now_secs())
+    };
     if let Some(p) = created {
         let mut st = STATE.lock().await;
-        if let Some(cur) = st.pending.iter_mut().find(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id) {
+        if let Some(cur) = st
+            .pending
+            .iter_mut()
+            .find(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+        {
             cur.started = welcome_sent.is_some();
             cur.welcome = welcome_sent.map(|id| (id, sent_at));
-            if cur.started { cur.deadline = sent_at + cfg.verify.timeout_seconds as i64; }
+            if cur.started {
+                cur.deadline = sent_at + cfg.verify.timeout_seconds as i64;
+            }
             persist_state(ctx, &st).await;
         }
     }
-    ctx.log("info", &format!("welcome join group={group} user={user_id} verify={} join={}", eff.verify, eff.join));
+    ctx.log(
+        "info",
+        &format!(
+            "welcome join group={group} user={user_id} verify={} join={}",
+            eff.verify, eff.join
+        ),
+    );
 }
 
 async fn handle_leave(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return; };
-    let user_id = if !event.user_id.is_empty() { event.user_id.clone() } else { state_text(&event.payload, &["/member/user/id", "/user/id"]) };
-    if user_id.is_empty() { return; }
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return;
+    };
+    let user_id = if !event.user_id.is_empty() {
+        event.user_id.clone()
+    } else {
+        state_text(&event.payload, &["/member/user/id", "/user/id"])
+    };
+    if user_id.is_empty() {
+        return;
+    }
     let gone = {
         let mut st = STATE.lock().await;
-        let idx = st.pending.iter().position(|p| p.self_id == event.self_id && p.group == group && p.user_id == user_id);
+        let idx = st
+            .pending
+            .iter()
+            .position(|p| p.self_id == event.self_id && p.group == group && p.user_id == user_id);
         let p = idx.map(|i| st.pending.remove(i));
-        st.spoke.remove(&pending_key(&event.self_id, group, &user_id));
-        if p.is_some() { persist_state(ctx, &st).await; }
+        st.spoke
+            .remove(&pending_key(&event.self_id, group, &user_id));
+        if p.is_some() {
+            persist_state(ctx, &st).await;
+        }
         p
     };
-    if let Some(p) = gone { drop_pending(ctx, &p).await; ctx.log("info", &format!("welcome pending left group={group} user={user_id}")); }
+    if let Some(p) = gone {
+        drop_pending(ctx, &p).await;
+        ctx.log(
+            "info",
+            &format!("welcome pending left group={group} user={user_id}"),
+        );
+    }
     forget_record(ctx, &event.self_id, group, &user_id).await;
     let eff = cfg.for_group(group);
-    if !eff.leave { return; }
-    let operator = state_text(&event.payload, &["/operator_id", "/operator/id", "/member/operator_id"]);
+    if !eff.leave {
+        return;
+    }
+    let operator = state_text(
+        &event.payload,
+        &["/operator_id", "/operator/id", "/member/operator_id"],
+    );
     let kicked = !operator.is_empty() && operator != user_id;
     if kicked && operator == event.self_id {
         let mut st = STATE.lock().await;
-        if let Some(pos) = st.expected.iter().position(|(g, u, _)| g == group && u == &user_id) {
-            st.expected.remove(pos); persist_state(ctx, &st).await; return;
+        if let Some(pos) = st
+            .expected
+            .iter()
+            .position(|(g, u, _)| g == group && u == &user_id)
+        {
+            st.expected.remove(pos);
+            persist_state(ctx, &st).await;
+            return;
         }
     }
-    let template = if kicked { eff.kicked_text.clone() } else { eff.leave_text.clone() };
-    let Some(tpl) = template.pick() else { return; };
+    let template = if kicked {
+        eff.kicked_text.clone()
+    } else {
+        eff.leave_text.clone()
+    };
+    let Some(tpl) = template.pick() else {
+        return;
+    };
     let dest = Dest::from_event(event, group);
-    let (group_name, member_count) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
-    let name = display_name(ctx, &event.login_id, &event.platform, group, &user_id, &event.payload).await;
-    let op_name = if kicked { display_name(ctx, &event.login_id, &event.platform, group, &operator, &Value::Null).await } else { String::new() };
-    let mut vars = template_vars(cfg, group, &group_name, group, member_count, &user_id, &name);
+    let (group_name, member_count) =
+        group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+    let name = display_name(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        group,
+        &user_id,
+        &event.payload,
+    )
+    .await;
+    let op_name = if kicked {
+        display_name(
+            ctx,
+            &event.login_id,
+            &event.platform,
+            group,
+            &operator,
+            &Value::Null,
+        )
+        .await
+    } else {
+        String::new()
+    };
+    let mut vars = template_vars(
+        cfg,
+        group,
+        &group_name,
+        group,
+        member_count,
+        &user_id,
+        &name,
+    );
     vars.set_mut("operator", op_name);
     let avatars = avatar_urls_for(&event.platform, std::slice::from_ref(&user_id), None);
     let comp = compose_pieces(&tpl, &vars, std::slice::from_ref(&user_id), &[], &avatars);
@@ -1328,20 +2460,52 @@ async fn handle_leave(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) 
 }
 
 async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
-    let Some(wait_id) = data.get("wait_id").and_then(Value::as_str).map(str::to_string) else { return; };
+    let Some(wait_id) = data
+        .get("wait_id")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    else {
+        return;
+    };
     let event_val = data.get("event").cloned().unwrap_or(Value::Null);
-    let text = event_val.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let text = event_val
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     let segments = event_val.get("segments").cloned().unwrap_or(Value::Null);
     let payload = event_val.get("payload").cloned().unwrap_or(Value::Null);
     let body = !text.trim().is_empty() || segments.as_array().is_some_and(|a| !a.is_empty());
-    let group = event_val.get("group_id").and_then(Value::as_str).or_else(|| event_val.get("channel_id").and_then(Value::as_str)).unwrap_or("").to_string();
-    let user_id = event_val.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
-    let message_id = event_val.get("message_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let group = event_val
+        .get("group_id")
+        .and_then(Value::as_str)
+        .or_else(|| event_val.get("channel_id").and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string();
+    let user_id = event_val
+        .get("user_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let message_id = event_val
+        .get("message_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let now = now_secs();
-    enum Action { Ignore, Early, Passed(Pending), Out(Pending), Hint(Pending) }
+    enum Action {
+        Ignore,
+        Early,
+        Passed(Pending),
+        Out(Pending),
+        Hint(Pending),
+    }
     let action = {
         let mut st = STATE.lock().await;
-        let Some(idx) = st.pending.iter().position(|p| p.wait_id == wait_id) else { return; };
+        let Some(idx) = st.pending.iter().position(|p| p.wait_id == wait_id) else {
+            return;
+        };
         let started = st.pending[idx].started;
         let is_any = st.pending[idx].mode == "any";
         let passed = is_any || passes(&st.pending[idx], &text);
@@ -1371,11 +2535,18 @@ async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
             }
         }
         if matches!(action, Action::Ignore) {
-            if let Some(cur) = st.pending.iter_mut().find(|p| p.user_id == user_id && p.group == group) {
+            if let Some(cur) = st
+                .pending
+                .iter_mut()
+                .find(|p| p.user_id == user_id && p.group == group)
+            {
                 let remaining = (cur.deadline - now).max(1) * 1000;
                 cur.wait_id.clear();
                 let waiter = submit_waiter(ctx, cur, remaining).await;
-                if let Some((wid, until)) = waiter { cur.wait_id = wid; cur.wait_until_ms = until; }
+                if let Some((wid, until)) = waiter {
+                    cur.wait_id = wid;
+                    cur.wait_until_ms = until;
+                }
             }
         }
         persist_state(ctx, &st).await;
@@ -1383,25 +2554,47 @@ async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
     };
     let _ = payload;
     match action {
-        Action::Early => { ctx.log("info", &format!("welcome early verified group={group} user={user_id}")); return; }
+        Action::Early => {
+            ctx.log(
+                "info",
+                &format!("welcome early verified group={group} user={user_id}"),
+            );
+            return;
+        }
         Action::Passed(p) => {
-            let dest = Dest { platform: p.platform.clone(), login_id: p.login_id.clone(), group: p.group.clone() };
+            let dest = Dest {
+                platform: p.platform.clone(),
+                login_id: p.login_id.clone(),
+                group: p.group.clone(),
+            };
             let (gn, _) = group_info(ctx, &p.login_id, &p.platform, &p.group, &Value::Null).await;
             pass_pending(ctx, cfg, p, &dest, &gn).await;
             return;
         }
         Action::Out(p) => {
-            let dest = Dest { platform: p.platform.clone(), login_id: p.login_id.clone(), group: p.group.clone() };
+            let dest = Dest {
+                platform: p.platform.clone(),
+                login_id: p.login_id.clone(),
+                group: p.group.clone(),
+            };
             let (gn, _) = group_info(ctx, &p.login_id, &p.platform, &p.group, &Value::Null).await;
             expire_pending(ctx, cfg, p, "attempts", &dest, &gn).await;
             return;
         }
         Action::Hint(p) => {
-            let dest = Dest { platform: p.platform.clone(), login_id: p.login_id.clone(), group: p.group.clone() };
+            let dest = Dest {
+                platform: p.platform.clone(),
+                login_id: p.login_id.clone(),
+                group: p.group.clone(),
+            };
             let (gn, _) = group_info(ctx, &p.login_id, &p.platform, &p.group, &Value::Null).await;
             if let Some(mid) = wrong_hint(ctx, cfg, &p, &dest, &gn).await {
                 let mut st = STATE.lock().await;
-                if let Some(cur) = st.pending.iter_mut().find(|x| x.user_id == p.user_id && x.group == p.group) {
+                if let Some(cur) = st
+                    .pending
+                    .iter_mut()
+                    .find(|x| x.user_id == p.user_id && x.group == p.group)
+                {
                     let stale = std::mem::replace(&mut cur.notices, vec![mid]);
                     cur.wait_id.clear();
                     cur.wait_until_ms = 0;
@@ -1413,7 +2606,10 @@ async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
             // 答错后立刻重新挂一个等待，避免下一条回复落在 tick 重挂之前
             {
                 let mut st = STATE.lock().await;
-                let idx = st.pending.iter().position(|x| x.user_id == p.user_id && x.group == p.group);
+                let idx = st
+                    .pending
+                    .iter()
+                    .position(|x| x.user_id == p.user_id && x.group == p.group);
                 if let Some(idx) = idx {
                     let remaining = (st.pending[idx].deadline - now_secs()).max(1) * 1000;
                     let waiter = submit_waiter(ctx, &st.pending[idx].clone(), remaining).await;
@@ -1430,14 +2626,24 @@ async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
     }
     // 撤回验证通过前未验证成员的发言
     if cfg.verify.recall_unverified && !message_id.is_empty() {
-        let login = event_val.get("login_id").and_then(Value::as_str).unwrap_or("");
-        let platform = event_val.get("platform").and_then(Value::as_str).unwrap_or("");
+        let login = event_val
+            .get("login_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let platform = event_val
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let mut params = json!({
             "method": "message.delete",
             "params": {"message_id": message_id, "channel_id": group, "group_id": group, "guild_id": group},
         });
-        if !login.is_empty() { params["login_id"] = json!(login); }
-        if !platform.is_empty() { params["platform"] = json!(platform); }
+        if !login.is_empty() {
+            params["login_id"] = json!(login);
+        }
+        if !platform.is_empty() {
+            params["platform"] = json!(platform);
+        }
         let _ = ctx.call("satori_api", params).await;
         let _ = body;
     }
@@ -1448,16 +2654,26 @@ async fn expire_due(ctx: &PluginContext, cfg: &Config) {
     let nowm = now_ms();
     let due: Vec<Pending> = {
         let st = STATE.lock().await;
-        st.pending.iter().filter(|p| {
-            if !p.started { p.deadline <= now }
-            else { p.deadline <= now || (p.wait_id.is_empty() || p.wait_until_ms <= nowm + 1000) && false }
-        }).cloned().collect()
+        st.pending
+            .iter()
+            .filter(|p| {
+                if !p.started {
+                    p.deadline <= now
+                } else {
+                    p.deadline <= now
+                        || (p.wait_id.is_empty() || p.wait_until_ms <= nowm + 1000) && false
+                }
+            })
+            .cloned()
+            .collect()
     };
     let mut expired = Vec::new();
     for p in due {
         if !p.started {
             let mut st = STATE.lock().await;
-            st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+            st.pending.retain(|x| {
+                !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+            });
             persist_state(ctx, &st).await;
             drop(st);
             drop_pending(ctx, &p).await;
@@ -1465,13 +2681,17 @@ async fn expire_due(ctx: &PluginContext, cfg: &Config) {
             let eff = cfg.for_group(&p.group);
             if !eff.verify {
                 let mut st = STATE.lock().await;
-                st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+                st.pending.retain(|x| {
+                    !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+                });
                 persist_state(ctx, &st).await;
                 drop(st);
                 drop_pending(ctx, &p).await;
             } else {
                 let mut st = STATE.lock().await;
-                st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+                st.pending.retain(|x| {
+                    !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+                });
                 persist_state(ctx, &st).await;
                 drop(st);
                 expired.push(p);
@@ -1479,7 +2699,11 @@ async fn expire_due(ctx: &PluginContext, cfg: &Config) {
         }
     }
     for p in expired {
-        let dest = Dest { platform: p.platform.clone(), login_id: p.login_id.clone(), group: p.group.clone() };
+        let dest = Dest {
+            platform: p.platform.clone(),
+            login_id: p.login_id.clone(),
+            group: p.group.clone(),
+        };
         let (gn, _) = group_info(ctx, &p.login_id, &p.platform, &p.group, &Value::Null).await;
         expire_pending(ctx, cfg, p, "timeout", &dest, &gn).await;
     }
@@ -1494,9 +2718,16 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         let mut st = STATE.lock().await;
         let mut due = Vec::new();
         st.recalls.retain(|r| {
-            if r.at <= now { due.push(r.clone()); false } else { true }
+            if r.at <= now {
+                due.push(r.clone());
+                false
+            } else {
+                true
+            }
         });
-        if !due.is_empty() { persist_state(ctx, &st).await; }
+        if !due.is_empty() {
+            persist_state(ctx, &st).await;
+        }
         due
     };
     for r in recalls {
@@ -1513,7 +2744,9 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         let eff = cfg.for_group(&p.group);
         if !cfg.enabled || !eff.verify {
             let mut st = STATE.lock().await;
-            st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+            st.pending.retain(|x| {
+                !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+            });
             persist_state(ctx, &st).await;
             drop(st);
             drop_pending(ctx, &p).await;
@@ -1522,7 +2755,9 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         if !p.started {
             if p.deadline <= now {
                 let mut st = STATE.lock().await;
-                st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+                st.pending.retain(|x| {
+                    !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+                });
                 persist_state(ctx, &st).await;
                 drop(st);
                 drop_pending(ctx, &p).await;
@@ -1536,13 +2771,21 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         let remaining = p.deadline - now;
         let mut points: Vec<u64> = cfg.verify.remind_seconds.clone();
         points.sort_unstable_by(|a, b| b.cmp(a));
-        let due_point = points.iter().copied().filter(|pt| remaining <= *pt as i64 && !p.reminded.contains(pt)).min();
+        let due_point = points
+            .iter()
+            .copied()
+            .filter(|pt| remaining <= *pt as i64 && !p.reminded.contains(pt))
+            .min();
         if let Some(point) = due_point {
             let mut st = STATE.lock().await;
-            let idx = st.pending.iter().position(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id);
+            let idx = st.pending.iter().position(|x| {
+                x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id
+            });
             if let Some(idx) = idx {
                 for skipped in points.iter().filter(|q| **q >= point) {
-                    if !st.pending[idx].reminded.contains(skipped) { st.pending[idx].reminded.push(*skipped); }
+                    if !st.pending[idx].reminded.contains(skipped) {
+                        st.pending[idx].reminded.push(*skipped);
+                    }
                 }
                 let cloned = st.pending[idx].clone();
                 persist_state(ctx, &st).await;
@@ -1551,10 +2794,15 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
         }
         if p.wait_id.is_empty() || p.wait_until_ms <= nowm + 1000 {
             let mut st = STATE.lock().await;
-            if let Some(cur) = st.pending.iter_mut().find(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id) {
+            if let Some(cur) = st
+                .pending
+                .iter_mut()
+                .find(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id)
+            {
                 let remaining_ms = (cur.deadline - now).max(1) * 1000;
                 if let Some((wid, until)) = submit_waiter(ctx, cur, remaining_ms).await {
-                    cur.wait_id = wid; cur.wait_until_ms = until;
+                    cur.wait_id = wid;
+                    cur.wait_until_ms = until;
                     persist_state(ctx, &st).await;
                 }
             }
@@ -1562,40 +2810,74 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
     }
     for p in expire_due {
         let mut st = STATE.lock().await;
-        st.pending.retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
+        st.pending
+            .retain(|x| !(x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id));
         persist_state(ctx, &st).await;
         drop(st);
-        let dest = Dest { platform: p.platform.clone(), login_id: p.login_id.clone(), group: p.group.clone() };
+        let dest = Dest {
+            platform: p.platform.clone(),
+            login_id: p.login_id.clone(),
+            group: p.group.clone(),
+        };
         let (gn, _) = group_info(ctx, &p.login_id, &p.platform, &p.group, &Value::Null).await;
         expire_pending(ctx, cfg, p, "timeout", &dest, &gn).await;
     }
     // 3) 合并提醒：按账号/群分组后逐群发一条
     if !remind_due.is_empty() {
         let mut groups: BTreeMap<(String, String, String), Vec<Pending>> = BTreeMap::new();
-        for p in remind_due { groups.entry((p.login_id.clone(), p.platform.clone(), p.group.clone())).or_default().push(p); }
+        for p in remind_due {
+            groups
+                .entry((p.login_id.clone(), p.platform.clone(), p.group.clone()))
+                .or_default()
+                .push(p);
+        }
         for ((login_id, platform, group), people) in groups {
             let mut st = STATE.lock().await;
             let mut stale: Vec<String> = Vec::new();
             st.reminders.retain(|r| {
                 if r.login_id == login_id && r.group == group {
-                    if !r.message_id.is_empty() { stale.push(r.message_id.clone()); }
+                    if !r.message_id.is_empty() {
+                        stale.push(r.message_id.clone());
+                    }
                     false
-                } else { true }
+                } else {
+                    true
+                }
             });
             st.spoke.retain(|_, at| now - *at < 3600);
             persist_state(ctx, &st).await;
             drop(st);
             delete_notices(ctx, &login_id, &group, stale).await;
-            let Some(tpl) = cfg.verify.remind_text.pick() else { continue; };
+            let Some(tpl) = cfg.verify.remind_text.pick() else {
+                continue;
+            };
             let (gn, _) = group_info(ctx, &login_id, &platform, &group, &Value::Null).await;
-            let mut sections: BTreeMap<(String, String, String, String, bool), Vec<Pending>> = BTreeMap::new();
+            let mut sections: BTreeMap<(String, String, String, String, bool), Vec<Pending>> =
+                BTreeMap::new();
             for p in &people {
                 let remaining = (p.deadline - now).max(0);
-                let rounded = if remaining >= 120 { remaining / 60 * 60 } else { ((remaining + 9) / 10) * 10 };
+                let rounded = if remaining >= 120 {
+                    remaining / 60 * 60
+                } else {
+                    ((remaining + 9) / 10) * 10
+                };
                 let task = task_text(cfg, &p.mode, &p.answers, &p.question);
-                let answer = if p.mode == "math" { p.question.clone() } else { p.answers.first().cloned().unwrap_or_default() };
+                let answer = if p.mode == "math" {
+                    p.question.clone()
+                } else {
+                    p.answers.first().cloned().unwrap_or_default()
+                };
                 let punish = punish_text(cfg, &cfg.verify.action, cfg.verify.mute_seconds);
-                sections.entry((duration_text(rounded as u64), task, answer, punish, p.mode == "any")).or_default().push(p.clone());
+                sections
+                    .entry((
+                        duration_text(rounded as u64),
+                        task,
+                        answer,
+                        punish,
+                        p.mode == "any",
+                    ))
+                    .or_default()
+                    .push(p.clone());
             }
             let mut xml = String::new();
             let mut all_users: Vec<String> = Vec::new();
@@ -1603,28 +2885,61 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
                 let mut vars = cfg.vars(&group);
                 vars.set_mut("group", gn.clone());
                 vars.set_mut("group_id", group.clone());
-                vars.set_mut("name", group_people.iter().map(|p| if p.name.trim().is_empty() { p.user_id.clone() } else { p.name.clone() }).collect::<Vec<_>>().join("、"));
+                vars.set_mut(
+                    "name",
+                    group_people
+                        .iter()
+                        .map(|p| {
+                            if p.name.trim().is_empty() {
+                                p.user_id.clone()
+                            } else {
+                                p.name.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("、"),
+                );
                 vars.set_mut("remaining", rem);
                 vars.set_mut("timeout", duration_text(cfg.verify.timeout_seconds));
                 vars.set_mut("task", task);
                 vars.set_mut("answer", answer);
                 vars.set_mut("punish", punish);
-                let at_users: Vec<String> = group_people.iter().map(|p| p.user_id.clone()).collect();
+                let at_users: Vec<String> =
+                    group_people.iter().map(|p| p.user_id.clone()).collect();
                 let comp = compose_pieces(&tpl, &vars, &at_users, &[], &[]);
                 if comp.visible && !comp.xml.is_empty() {
-                    if !xml.is_empty() { xml.push('\n'); }
+                    if !xml.is_empty() {
+                        xml.push('\n');
+                    }
                     xml.push_str(&comp.xml);
                     all_users.extend(at_users);
                 }
             }
-            if xml.is_empty() { continue; }
-            let dest = Dest { platform: platform.clone(), login_id: login_id.clone(), group: group.clone() };
+            if xml.is_empty() {
+                continue;
+            }
+            let dest = Dest {
+                platform: platform.clone(),
+                login_id: login_id.clone(),
+                group: group.clone(),
+            };
             let op = format!("welcome-remind:{}:{}:{}", group, people[0].joined_at, now);
-            let comp = Composed { xml, images: Vec::new(), visible: true };
+            let comp = Composed {
+                xml,
+                images: Vec::new(),
+                visible: true,
+            };
             if let Ok(ids) = send_composed(ctx, &dest, &comp, None, &op, 0).await {
                 if let Some(mid) = ids.first().cloned() {
                     let mut st = STATE.lock().await;
-                    st.reminders.push(Reminder { login_id, platform, group, message_id: mid, users: all_users, at: now });
+                    st.reminders.push(Reminder {
+                        login_id,
+                        platform,
+                        group,
+                        message_id: mid,
+                        users: all_users,
+                        at: now,
+                    });
                     persist_state(ctx, &st).await;
                 }
             }
@@ -1633,14 +2948,30 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
 }
 
 async fn handle_verify_message(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> bool {
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return false; };
-    let user_id = if event.user_id.is_empty() { return false; } else { event.user_id.clone() };
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return false;
+    };
+    let user_id = if event.user_id.is_empty() {
+        return false;
+    } else {
+        event.user_id.clone()
+    };
     let now = now_secs();
-    let body = !event.text.trim().is_empty() || event.segments.as_array().is_some_and(|a| !a.is_empty());
-    enum Step { None, Early, Pass(Pending), Out(Pending), Hint(Pending) }
+    let body =
+        !event.text.trim().is_empty() || event.segments.as_array().is_some_and(|a| !a.is_empty());
+    enum Step {
+        None,
+        Early,
+        Pass(Pending),
+        Out(Pending),
+        Hint(Pending),
+    }
     let step = {
         let mut st = STATE.lock().await;
-        let idx = st.pending.iter().position(|p| p.self_id == event.self_id && p.group == group && p.user_id == user_id);
+        let idx = st
+            .pending
+            .iter()
+            .position(|p| p.self_id == event.self_id && p.group == group && p.user_id == user_id);
         if let Some(idx) = idx {
             let started = st.pending[idx].started;
             let passed = st.pending[idx].mode == "any" || passes(&st.pending[idx], &event.text);
@@ -1678,31 +3009,43 @@ async fn handle_verify_message(ctx: &PluginContext, cfg: &Config, event: &EventE
             }
             step
         } else {
-            st.spoke.insert(pending_key(&event.self_id, group, &user_id), now);
+            st.spoke
+                .insert(pending_key(&event.self_id, group, &user_id), now);
             Step::None
         }
     };
     match step {
         Step::None => {}
-        Step::Early => { ctx.log("info", &format!("welcome early verified group={group} user={user_id}")); return false; }
+        Step::Early => {
+            ctx.log(
+                "info",
+                &format!("welcome early verified group={group} user={user_id}"),
+            );
+            return false;
+        }
         Step::Pass(p) => {
             let dest = Dest::from_event(event, group);
-            let (gn, _) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+            let (gn, _) =
+                group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
             pass_pending(ctx, cfg, p, &dest, &gn).await;
             return cfg.verify.recall_unverified;
         }
         Step::Out(p) => {
             let dest = Dest::from_event(event, group);
-            let (gn, _) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+            let (gn, _) =
+                group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
             expire_pending(ctx, cfg, p, "attempts", &dest, &gn).await;
             return cfg.verify.recall_unverified;
         }
         Step::Hint(p) => {
             let dest = Dest::from_event(event, group);
-            let (gn, _) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+            let (gn, _) =
+                group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
             if let Some(mid) = wrong_hint(ctx, cfg, &p, &dest, &gn).await {
                 let mut st = STATE.lock().await;
-                if let Some(cur) = st.pending.iter_mut().find(|x| x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id) {
+                if let Some(cur) = st.pending.iter_mut().find(|x| {
+                    x.self_id == p.self_id && x.group == p.group && x.user_id == p.user_id
+                }) {
                     let stale = std::mem::replace(&mut cur.notices, vec![mid]);
                     persist_state(ctx, &st).await;
                     drop(st);
@@ -1725,42 +3068,97 @@ async fn handle_verify_message(ctx: &PluginContext, cfg: &Config, event: &EventE
 // ==================== 指令与面板 ====================
 
 async fn status_text(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> String {
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return "欢迎设置在群里查看。".into(); };
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return "欢迎设置在群里查看。".into();
+    };
     let eff = cfg.for_group(group);
     let onoff = |b: bool| if b { "开" } else { "关" };
     let mut lines = vec!["本群的入群欢迎".to_string()];
     let mut j = format!("· 欢迎：{}", onoff(eff.join && !eff.join_text.silent()));
     if eff.join && !eff.join_text.silent() {
         let mut bits = vec![format!("{} 种说法随机发", eff.join_text.count())];
-        if !eff.images.is_empty() { bits.push(format!("配图 {} 张", eff.images.len())); }
-        if cfg.join.recall_seconds > 0 { bits.push(format!("{}后撤回", duration_text(cfg.join.recall_seconds))); }
+        if !eff.images.is_empty() {
+            bits.push(format!("配图 {} 张", eff.images.len()));
+        }
+        if cfg.join.recall_seconds > 0 {
+            bits.push(format!("{}后撤回", duration_text(cfg.join.recall_seconds)));
+        }
         j.push_str(&format!("（{}）", bits.join("，")));
     }
     lines.push(j);
     lines.push(format!("· 送别：{}", onoff(eff.leave)));
     if eff.verify {
         let mode = match eff.mode.as_str() {
-            "code" => "回验证码".to_string(), "math" => "算一道加法".to_string(),
-            "answer" => "发口令".to_string(), _ => "说任意一句话".to_string(),
+            "code" => "回验证码".to_string(),
+            "math" => "算一道加法".to_string(),
+            "answer" => "发口令".to_string(),
+            _ => "说任意一句话".to_string(),
         };
-        lines.push(format!("· 入群验证：{mode}，{}内完成，超时{}", duration_text(cfg.verify.timeout_seconds), punish_text(cfg, &cfg.verify.action, cfg.verify.mute_seconds)));
-    } else { lines.push("· 入群验证：关".into()); }
+        lines.push(format!(
+            "· 入群验证：{mode}，{}内完成，超时{}",
+            duration_text(cfg.verify.timeout_seconds),
+            punish_text(cfg, &cfg.verify.action, cfg.verify.mute_seconds)
+        ));
+    } else {
+        lines.push("· 入群验证：关".into());
+    }
     lines.push(format!("· 申请审批：{}", onoff(eff.approve)));
     let st = STATE.lock().await;
-    let pending: Vec<&Pending> = st.pending.iter().filter(|p| p.group == group && p.self_id == event.self_id).collect();
+    let pending: Vec<&Pending> = st
+        .pending
+        .iter()
+        .filter(|p| p.group == group && p.self_id == event.self_id)
+        .collect();
     if !pending.is_empty() {
-        let names: Vec<String> = pending.iter().map(|p| format!("{}（{}）", p.name, if p.started { "验证中" } else { "等待欢迎发出" })).collect();
-        lines.push(format!("· 待验证 {} 人：{}", pending.len(), names.join("、")));
+        let names: Vec<String> = pending
+            .iter()
+            .map(|p| {
+                format!(
+                    "{}（{}）",
+                    p.name,
+                    if p.started {
+                        "验证中"
+                    } else {
+                        "等待欢迎发出"
+                    }
+                )
+            })
+            .collect();
+        lines.push(format!(
+            "· 待验证 {} 人：{}",
+            pending.len(),
+            names.join("、")
+        ));
     }
     drop(st);
-    let archived = { ensure_records(ctx).await; RECORDS.lock().await.iter().filter(|r| r.group == group && r.self_id == event.self_id).count() };
-    if archived > 0 { lines.push(format!("· 验证留档 {} 人：发「欢迎 记录」分页查看；未通过验证不等于潜水", archived)); }
+    let archived = {
+        ensure_records(ctx).await;
+        RECORDS
+            .lock()
+            .await
+            .iter()
+            .filter(|r| r.group == group && r.self_id == event.self_id)
+            .count()
+    };
+    if archived > 0 {
+        lines.push(format!(
+            "· 验证留档 {} 人：发「欢迎 记录」分页查看；未通过验证不等于潜水",
+            archived
+        ));
+    }
     lines.push("发「欢迎 预览」看看新人会收到什么。".into());
     lines.join("\n")
 }
 
-async fn preview(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, what: &str) -> Result<String, String> {
-    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else { return Err("预览只能在群里用。".into()); };
+async fn preview(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    what: &str,
+) -> Result<String, String> {
+    let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
+        return Err("预览只能在群里用。".into());
+    };
     let eff = cfg.for_group(group);
     let (tpl, images): (Template, Vec<String>) = match what.trim() {
         "" | "欢迎" => (eff.join_text.clone(), eff.images.clone()),
@@ -1773,40 +3171,101 @@ async fn preview(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, what:
         "超时" | "失败" => (cfg.verify.fail_text.clone(), Vec::new()),
         other => return Err(format!("没有「{other}」这条提示。")),
     };
-    let Some(text) = tpl.pick() else { return Err("这条提示留空了，真遇到时不会发".into()); };
-    let (group_name, count) = group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
-    let name = display_name(ctx, &event.login_id, &event.platform, group, &event.user_id, &event.payload).await;
+    let Some(text) = tpl.pick() else {
+        return Err("这条提示留空了，真遇到时不会发".into());
+    };
+    let (group_name, count) =
+        group_info(ctx, &event.login_id, &event.platform, group, &event.payload).await;
+    let name = display_name(
+        ctx,
+        &event.login_id,
+        &event.platform,
+        group,
+        &event.user_id,
+        &event.payload,
+    )
+    .await;
     let (mode, answers, question) = challenge(&eff.mode, &eff.answers, cfg);
     let sample = Pending {
-        login_id: event.login_id.clone(), platform: event.platform.clone(), self_id: event.self_id.clone(),
-        group: group.to_string(), user_id: event.user_id.clone(), name: name.clone(), joined_at: now_secs(),
-        deadline: now_secs() + cfg.verify.timeout_seconds as i64, started: true, answers, mode, question,
-        reminded: Vec::new(), notices: Vec::new(), wrong: 1, hinted_at: 0, welcome: None, wait_id: String::new(), wait_until_ms: 0,
+        login_id: event.login_id.clone(),
+        platform: event.platform.clone(),
+        self_id: event.self_id.clone(),
+        group: group.to_string(),
+        user_id: event.user_id.clone(),
+        name: name.clone(),
+        joined_at: now_secs(),
+        deadline: now_secs() + cfg.verify.timeout_seconds as i64,
+        started: true,
+        answers,
+        mode,
+        question,
+        reminded: Vec::new(),
+        notices: Vec::new(),
+        wrong: 1,
+        hinted_at: 0,
+        welcome: None,
+        wait_id: String::new(),
+        wait_until_ms: 0,
     };
     let mut vars = phrase_vars(cfg, &sample, &group_name);
     vars.set_mut("group", group_name.clone());
     vars.set_mut("group_id", group.to_string());
-    vars.set_mut("member_count", count.map(|n| n.to_string()).unwrap_or_default());
+    vars.set_mut(
+        "member_count",
+        count.map(|n| n.to_string()).unwrap_or_default(),
+    );
     vars.set_mut("user_id", event.user_id.clone());
     vars.set_mut("name", name.clone());
-    let rem = cfg.verify.remind_seconds.iter().copied().max().unwrap_or(60).min(cfg.verify.timeout_seconds);
+    let rem = cfg
+        .verify
+        .remind_seconds
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(60)
+        .min(cfg.verify.timeout_seconds);
     vars.set_mut("remaining", duration_text(rem));
-    let avatars = avatar_urls_for(&event.platform, std::slice::from_ref(&event.user_id), event.payload.pointer("/user/avatar").and_then(Value::as_str));
-    let mut comp = compose_pieces(&text, &vars, std::slice::from_ref(&event.user_id), &images, &avatars);
+    let avatars = avatar_urls_for(
+        &event.platform,
+        std::slice::from_ref(&event.user_id),
+        event
+            .payload
+            .pointer("/user/avatar")
+            .and_then(Value::as_str),
+    );
+    let mut comp = compose_pieces(
+        &text,
+        &vars,
+        std::slice::from_ref(&event.user_id),
+        &images,
+        &avatars,
+    );
     if matches!(what.trim(), "" | "欢迎") && eff.verify {
         if let Some(prompt_tpl) = cfg.verify.prompt_text.pick() {
             let pv = phrase_vars(cfg, &sample, &group_name);
-            let prompt = compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&event.user_id), &[], &[]);
+            let prompt = compose_pieces(
+                &prompt_tpl,
+                &pv,
+                std::slice::from_ref(&event.user_id),
+                &[],
+                &[],
+            );
             if prompt.visible && !prompt.xml.is_empty() {
-                if !comp.xml.is_empty() { comp.xml.push('\n'); }
+                if !comp.xml.is_empty() {
+                    comp.xml.push('\n');
+                }
                 comp.xml.push_str(&prompt.xml);
             }
         }
     }
-    if !comp.visible { return Err("这条提示渲染出来是空的".into()); }
+    if !comp.visible {
+        return Err("这条提示渲染出来是空的".into());
+    }
     let dest = Dest::from_event(event, group);
     let op = format!("welcome-preview:{}:{}:{}", group, event.user_id, now_ms());
-    send_composed(ctx, &dest, &comp, Some(&event.message_id), &op, 0).await.map_err(|e| format!("没发出去：{e}"))?;
+    send_composed(ctx, &dest, &comp, Some(&event.message_id), &op, 0)
+        .await
+        .map_err(|e| format!("没发出去：{e}"))?;
     Ok(String::new())
 }
 
@@ -1820,10 +3279,17 @@ async fn usage() -> String {
         .to_string()
 }
 
-async fn run_command(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, args: &str) -> Option<String> {
+async fn run_command(
+    ctx: &PluginContext,
+    cfg: &Config,
+    event: &EventEnvelope,
+    args: &str,
+) -> Option<String> {
     let group = event.group_id.clone().unwrap_or_default();
     let args = args.trim();
-    let (word, rest) = args.split_once(char::is_whitespace).map_or((args, ""), |(w, r)| (w, r.trim()));
+    let (word, rest) = args
+        .split_once(char::is_whitespace)
+        .map_or((args, ""), |(w, r)| (w, r.trim()));
     // 兼容 3.x 设置指令
     if args.is_empty() || matches!(args, "状态" | "设置" | "列表") {
         return Some(status_text(ctx, cfg, event).await);
@@ -1831,28 +3297,52 @@ async fn run_command(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, a
     if args == "帮助" || args == "help" || args == "-h" {
         return Some(usage().await);
     }
-    if args == "预览" || args.starts_with("预览 ") || matches!(word, "预览" | "试试" | "测试") {
+    if args == "预览" || args.starts_with("预览 ") || matches!(word, "预览" | "试试" | "测试")
+    {
         let what = if word == "预览" { rest } else { "" };
-        return Some(match preview(ctx, cfg, event, what).await { Ok(t) if t.is_empty() => String::new(), Ok(t) => t, Err(e) => e });
+        return Some(match preview(ctx, cfg, event, what).await {
+            Ok(t) if t.is_empty() => String::new(),
+            Ok(t) => t,
+            Err(e) => e,
+        });
     }
     if let Some(text) = args.strip_prefix("设置欢迎语") {
         let text = text.trim();
-        if text.is_empty() { return Some("用法：欢迎 设置欢迎语 <内容>".into()); }
-        return Some(match save_config_patch(ctx, json!({"welcome_text": text, "join": {"text": [text]}})).await {
-            Ok(_) => "已更新欢迎语".into(), Err(e) => format!("保存失败：{e}"),
-        });
+        if text.is_empty() {
+            return Some("用法：欢迎 设置欢迎语 <内容>".into());
+        }
+        return Some(
+            match save_config_patch(ctx, json!({"welcome_text": text, "join": {"text": [text]}}))
+                .await
+            {
+                Ok(_) => "已更新欢迎语".into(),
+                Err(e) => format!("保存失败：{e}"),
+            },
+        );
     }
     if args == "关闭验证" {
-        return Some(match save_config_patch(ctx, json!({"verify_enabled": false, "verify": {"enabled": false}})).await {
-            Ok(_) => "已关闭入群验证".into(), Err(e) => format!("保存失败：{e}"),
-        });
+        return Some(
+            match save_config_patch(
+                ctx,
+                json!({"verify_enabled": false, "verify": {"enabled": false}}),
+            )
+            .await
+            {
+                Ok(_) => "已关闭入群验证".into(),
+                Err(e) => format!("保存失败：{e}"),
+            },
+        );
     }
     if let Some(rest) = args.strip_prefix("设置验证") {
         let rest = rest.trim();
         let pair = rest.split_once('|').or_else(|| rest.split_once('｜'));
-        let Some((q, a)) = pair else { return Some("用法：欢迎 设置验证 <问题>|<答案>".into()); };
+        let Some((q, a)) = pair else {
+            return Some("用法：欢迎 设置验证 <问题>|<答案>".into());
+        };
         let (q, a) = (q.trim(), a.trim());
-        if q.is_empty() || a.is_empty() { return Some("用法：欢迎 设置验证 <问题>|<答案>".into()); }
+        if q.is_empty() || a.is_empty() {
+            return Some("用法：欢迎 设置验证 <问题>|<答案>".into());
+        }
         let prompt = format!("{{at}} {q}");
         return Some(match save_config_patch(ctx, json!({
             "verify_enabled": true, "verify_question": q, "verify_answer": a,
@@ -1866,73 +3356,203 @@ async fn run_command(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope, a
         return Some(list_requests(ctx, cfg, event).await);
     }
     if matches!(word, "放行" | "通过") {
-        let at_ids: Vec<String> = event.segments.as_array().map(|arr| arr.iter().filter(|s| s.get("type").and_then(Value::as_str) == Some("at")).filter_map(|s| s.pointer("/data/id").and_then(Value::as_str).map(str::to_string)).collect()).unwrap_or_default();
+        let at_ids: Vec<String> = event
+            .segments
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter(|s| s.get("type").and_then(Value::as_str) == Some("at"))
+                    .filter_map(|s| {
+                        s.pointer("/data/id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut ids: Vec<String> = at_ids;
-        for token in rest.split_whitespace() { if !token.is_empty() && !token.chars().all(|c| c.is_ascii_digit()) { ids.push(token.trim_start_matches('@').to_string()); } }
-        let pending_ids: Vec<String> = { STATE.lock().await.pending.iter().filter(|p| p.group == group && p.self_id == event.self_id).map(|p| p.user_id.clone()).collect() };
-        let target_ids: Vec<String> = ids.iter().filter(|id| pending_ids.contains(id)).cloned().collect();
+        for token in rest.split_whitespace() {
+            if !token.is_empty() && !token.chars().all(|c| c.is_ascii_digit()) {
+                ids.push(token.trim_start_matches('@').to_string());
+            }
+        }
+        let pending_ids: Vec<String> = {
+            STATE
+                .lock()
+                .await
+                .pending
+                .iter()
+                .filter(|p| p.group == group && p.self_id == event.self_id)
+                .map(|p| p.user_id.clone())
+                .collect()
+        };
+        let target_ids: Vec<String> = ids
+            .iter()
+            .filter(|id| pending_ids.contains(id))
+            .cloned()
+            .collect();
         if !target_ids.is_empty() {
             let mut missed = Vec::new();
             for id in target_ids {
-                let p = { let mut st = STATE.lock().await; let idx = st.pending.iter().position(|p| p.group == group && p.self_id == event.self_id && p.user_id == id); let p = idx.map(|i| st.pending.remove(i)); if p.is_some() { persist_state(ctx, &st).await; } p };
+                let p = {
+                    let mut st = STATE.lock().await;
+                    let idx = st.pending.iter().position(|p| {
+                        p.group == group && p.self_id == event.self_id && p.user_id == id
+                    });
+                    let p = idx.map(|i| st.pending.remove(i));
+                    if p.is_some() {
+                        persist_state(ctx, &st).await;
+                    }
+                    p
+                };
                 if let Some(p) = p {
                     let dest = Dest::from_event(event, &group);
-                    let (gn, _) = group_info(ctx, &event.login_id, &event.platform, &group, &event.payload).await;
+                    let (gn, _) = group_info(
+                        ctx,
+                        &event.login_id,
+                        &event.platform,
+                        &group,
+                        &event.payload,
+                    )
+                    .await;
                     pass_pending(ctx, cfg, p, &dest, &gn).await;
-                } else { missed.push(id); }
+                } else {
+                    missed.push(id);
+                }
             }
-            return Some(if missed.is_empty() { String::new() } else { format!("{} 不在本群的待验证名单里", missed.join("、")) });
+            return Some(if missed.is_empty() {
+                String::new()
+            } else {
+                format!("{} 不在本群的待验证名单里", missed.join("、"))
+            });
         }
         // 无待验证匹配时：处理入群申请（按编号 / 申请编号）
         let token = rest.split_whitespace().next().unwrap_or(rest).trim();
-        if token.is_empty() { return Some("要放行谁？发「欢迎 放行 @某人」，或发「欢迎 申请」查看申请编号。".into()); }
+        if token.is_empty() {
+            return Some("要放行谁？发「欢迎 放行 @某人」，或发「欢迎 申请」查看申请编号。".into());
+        }
         let flag = if token.chars().all(|c| c.is_ascii_digit()) {
             let idx: usize = token.parse().unwrap_or(0);
-            match satori_call(ctx, &event.login_id, &event.platform, "internal/request_list", json!({"refresh": true}), 8000).await.ok() {
+            match satori_call(
+                ctx,
+                &event.login_id,
+                &event.platform,
+                "internal/request_list",
+                json!({"refresh": true}),
+                8000,
+            )
+            .await
+            .ok()
+            {
                 Some(v) => {
-                    let items = v.get("result").and_then(|r| r.get("data")).or_else(|| v.get("data")).and_then(Value::as_array).cloned().unwrap_or_default();
-                    items.get(idx.saturating_sub(1)).and_then(|it| it.pointer("/message/id").map(id_value)).filter(|s| !s.is_empty()).unwrap_or_else(|| token.to_string())
+                    let items = v
+                        .get("result")
+                        .and_then(|r| r.get("data"))
+                        .or_else(|| v.get("data"))
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    items
+                        .get(idx.saturating_sub(1))
+                        .and_then(|it| it.pointer("/message/id").map(id_value))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| token.to_string())
                 }
                 None => token.to_string(),
             }
-        } else { token.to_string() };
-        return Some(approve_manual(ctx, cfg, event, &flag, word == "通过" || word == "放行").await);
+        } else {
+            token.to_string()
+        };
+        return Some(
+            approve_manual(ctx, cfg, event, &flag, word == "通过" || word == "放行").await,
+        );
     }
     if matches!(word, "拒绝") {
-        if !is_manager(ctx, cfg, event).await { return Some("处理入群申请需要群主或管理员。".into()); }
-        let flag = if rest.is_empty() { String::new() } else { rest.split_whitespace().next().unwrap_or(rest).to_string() };
+        if !is_manager(ctx, cfg, event).await {
+            return Some("处理入群申请需要群主或管理员。".into());
+        }
+        let flag = if rest.is_empty() {
+            String::new()
+        } else {
+            rest.split_whitespace().next().unwrap_or(rest).to_string()
+        };
         return Some(approve_manual(ctx, cfg, event, &flag, false).await);
     }
     if matches!(word, "记录" | "留档") {
-        if rest.is_empty() || rest == "查看" || rest == "列表" || rest.chars().all(|c| c.is_ascii_digit()) {
-            let page = if rest.is_empty() { 1 } else { rest.parse::<usize>().unwrap_or(1) };
+        if rest.is_empty()
+            || rest == "查看"
+            || rest == "列表"
+            || rest.chars().all(|c| c.is_ascii_digit())
+        {
+            let page = if rest.is_empty() {
+                1
+            } else {
+                rest.parse::<usize>().unwrap_or(1)
+            };
             let staff = is_manager(ctx, cfg, event).await;
             let text = show_records(ctx, cfg, event, &group, page, staff).await;
             return Some(text);
         }
-        let (op, tail) = rest.split_once(char::is_whitespace).map_or((rest, ""), |(o, t)| (o, t.trim()));
+        let (op, tail) = rest
+            .split_once(char::is_whitespace)
+            .map_or((rest, ""), |(o, t)| (o, t.trim()));
         if matches!(op, "清除" | "删除" | "移除") {
-            if !is_manager(ctx, cfg, event).await { return Some("清除留档需要群主或管理员。".into()); }
+            if !is_manager(ctx, cfg, event).await {
+                return Some("清除留档需要群主或管理员。".into());
+            }
             return Some(handle_record_clear(ctx, cfg, event, &group, tail).await);
         }
-        if matches!(op, "移出" | "踢" | "复核" | "确认清除" | "确认移出" | "取消移出" | "进度" | "停止移出" | "取消清除") {
+        if matches!(
+            op,
+            "移出"
+                | "踢"
+                | "复核"
+                | "确认清除"
+                | "确认移出"
+                | "取消移出"
+                | "进度"
+                | "停止移出"
+                | "取消清除"
+        ) {
             if op == "进度" {
                 return Some(handle_record_review(ctx, cfg, event, &group, tail, "进度").await);
             }
-            if !is_manager(ctx, cfg, event).await { return Some("复核移出需要群主或管理员。".into()); }
-            if op == "确认清除" || op == "确认移出" || op == "取消移出" || op == "取消清除" {
-                let txt = if op == "确认移出" { "确认移出" } else if op == "确认清除" { "确认清除" } else if op == "取消清除" { "取消清除" } else { "取消移出" };
-                return Some(confirm_plan(ctx, cfg, event, &group, &event.user_id, txt).await.unwrap_or_else(|| "当前没有待确认的留档操作。".into()));
+            if !is_manager(ctx, cfg, event).await {
+                return Some("复核移出需要群主或管理员。".into());
+            }
+            if op == "确认清除" || op == "确认移出" || op == "取消移出" || op == "取消清除"
+            {
+                let txt = if op == "确认移出" {
+                    "确认移出"
+                } else if op == "确认清除" {
+                    "确认清除"
+                } else if op == "取消清除" {
+                    "取消清除"
+                } else {
+                    "取消移出"
+                };
+                return Some(
+                    confirm_plan(ctx, cfg, event, &group, &event.user_id, txt)
+                        .await
+                        .unwrap_or_else(|| "当前没有待确认的留档操作。".into()),
+                );
             }
             return Some(handle_record_review(ctx, cfg, event, &group, tail, op).await);
         }
-        return Some(format!("不认识的留档用法「{op}」。发「{}{}」查看说明。", "", usage().await));
+        return Some(format!(
+            "不认识的留档用法「{op}」。发「{}{}」查看说明。",
+            "",
+            usage().await
+        ));
     }
     Some(format!("不认识「{word}」\n{}", usage().await))
 }
 
 async fn save_config_patch(ctx: &PluginContext, patch: Value) -> Result<(), String> {
-    ctx.call_timeout("self_config_update", json!({"config": patch}), 30_000).await.map(|_| ()).map_err(|e| e.to_string())
+    ctx.call_timeout("self_config_update", json!({"config": patch}), 30_000)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 // ==================== 插件入口 ====================
@@ -1960,52 +3580,98 @@ impl Plugin for Welcome {
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
         let cfg = {
             let raw = ctx.config();
-            serde_json::from_value::<Config>(raw).unwrap_or_default().effective()
+            serde_json::from_value::<Config>(raw)
+                .unwrap_or_default()
+                .effective()
         };
         if event.topic == "schedule.tick" {
             ensure_state(ctx).await;
             ensure_records(ctx).await;
-            if cfg.enabled { tick(ctx, &cfg, &event).await; }
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            if cfg.enabled {
+                tick(ctx, &cfg, &event).await;
+            }
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
-        if !event.login_id.is_empty() { ensure_tick(ctx, &event.login_id, &event.platform).await; }
+        if !event.login_id.is_empty() {
+            ensure_tick(ctx, &event.login_id, &event.platform).await;
+        }
         match event.topic.as_str() {
             "notice.group_increase" => {
-                if cfg.enabled { handle_join(ctx, &cfg, &event).await; }
-                EventResult { action: EventAction::Consume, rewrite_text: None }
+                if cfg.enabled {
+                    handle_join(ctx, &cfg, &event).await;
+                }
+                EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                }
             }
             "notice.group_decrease" => {
-                if cfg.enabled { handle_leave(ctx, &cfg, &event).await; }
-                EventResult { action: EventAction::Consume, rewrite_text: None }
+                if cfg.enabled {
+                    handle_leave(ctx, &cfg, &event).await;
+                }
+                EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                }
             }
             "request.group" => {
-                if cfg.enabled { handle_request(ctx, &cfg, &event).await; }
+                if cfg.enabled {
+                    handle_request(ctx, &cfg, &event).await;
+                }
                 EventResult::default()
             }
             "message.created" => {
-                if !cfg.enabled && event.command.is_none() { return EventResult::default(); }
+                if !cfg.enabled && event.command.is_none() {
+                    return EventResult::default();
+                }
                 ensure_state(ctx).await;
                 ensure_records(ctx).await;
-                if cfg.enabled { expire_due(ctx, &cfg).await; }
+                if cfg.enabled {
+                    expire_due(ctx, &cfg).await;
+                }
                 // 1) 无前缀二次确认
                 if event.command.is_none() {
                     let group = event.group_id.clone().unwrap_or_default();
-                    let text = event.text.trim().trim_matches(|c: char| c == '。' || c == '！' || c == '!' || c == '.' || c == ' ');
-                    if matches!(text, "确认清除" | "取消清除" | "确认移出" | "取消移出") {
-                        if let Some(reply) = confirm_plan(ctx, &cfg, &event, &group, &event.user_id, text).await {
-                            if !reply.is_empty() { let _ = ctx.send_text(&reply).await; }
-                            return EventResult { action: EventAction::Consume, rewrite_text: None };
+                    let text = event.text.trim().trim_matches(|c: char| {
+                        c == '。' || c == '！' || c == '!' || c == '.' || c == ' '
+                    });
+                    if matches!(text, "确认清除" | "取消清除" | "确认移出" | "取消移出")
+                    {
+                        if let Some(reply) =
+                            confirm_plan(ctx, &cfg, &event, &group, &event.user_id, text).await
+                        {
+                            if !reply.is_empty() {
+                                let _ = ctx.send_text(&reply).await;
+                            }
+                            return EventResult {
+                                action: EventAction::Consume,
+                                rewrite_text: None,
+                            };
                         }
                     }
                 }
                 // 2) 入群验证消息（不依赖 matcher 的兜底路径；通常 matcher 已先消费）
-                if event.command.is_none() || event.command.as_ref().is_some_and(|c| c.name != "欢迎") {
+                if event.command.is_none()
+                    || event.command.as_ref().is_some_and(|c| c.name != "欢迎")
+                {
                     let handled = handle_verify_message(ctx, &cfg, &event).await;
-                    if handled { return EventResult { action: EventAction::Consume, rewrite_text: None }; }
+                    if handled {
+                        return EventResult {
+                            action: EventAction::Consume,
+                            rewrite_text: None,
+                        };
+                    }
                 }
                 // 3) 指令
-                let Some(cmd) = event.command.as_ref() else { return EventResult::default(); };
-                if cmd.name != "欢迎" { return EventResult::default(); }
+                let Some(cmd) = event.command.as_ref() else {
+                    return EventResult::default();
+                };
+                if cmd.name != "欢迎" {
+                    return EventResult::default();
+                }
                 let args = cmd.args.trim().to_string();
                 if let Some(reply) = run_command(ctx, &cfg, &event, &args).await {
                     if !reply.trim().is_empty() {
@@ -2014,25 +3680,40 @@ impl Plugin for Welcome {
                         }
                     }
                 }
-                EventResult { action: EventAction::Consume, rewrite_text: None }
+                EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                }
             }
             _ => EventResult::default(),
         }
     }
 
     async fn on_notify(&self, ctx: &PluginContext, event: &str, data: Value) {
-        if event != "matcher.matched" { return; }
+        if event != "matcher.matched" {
+            return;
+        }
         let cfg = {
             let raw = ctx.config();
-            serde_json::from_value::<Config>(raw).unwrap_or_default().effective()
+            serde_json::from_value::<Config>(raw)
+                .unwrap_or_default()
+                .effective()
         };
         ensure_state(ctx).await;
         ensure_records(ctx).await;
         handle_matched(ctx, &cfg, data).await;
     }
 
-    async fn on_service(&self, ctx: &PluginContext, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
-        if service != "welcome_records" { return Err(ProtoError::new("not_found", "unknown service")); }
+    async fn on_service(
+        &self,
+        ctx: &PluginContext,
+        service: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
+        if service != "welcome_records" {
+            return Err(ProtoError::new("not_found", "unknown service"));
+        }
         ensure_records(ctx).await;
         match method {
             "marks" => {
@@ -2040,7 +3721,10 @@ impl Plugin for Welcome {
                 let self_id = params.get("self_id").and_then(Value::as_str).unwrap_or("");
                 let records = RECORDS.lock().await;
                 let mut out = Map::new();
-                for r in records.iter().filter(|r| r.group == group && (self_id.is_empty() || r.self_id == self_id)) {
+                for r in records
+                    .iter()
+                    .filter(|r| r.group == group && (self_id.is_empty() || r.self_id == self_id))
+                {
                     out.insert(r.user_id.clone(), json!(r.failed_at));
                 }
                 Ok(json!({"marks": out}))
@@ -2056,11 +3740,20 @@ impl Plugin for Welcome {
         }
     }
 
-    async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, _params: Value) -> Result<Value, ProtoError> {
-        if panel != "welcome_console" { return Ok(json!({})); }
+    async fn on_panel_view(
+        &self,
+        ctx: &PluginContext,
+        panel: &str,
+        _params: Value,
+    ) -> Result<Value, ProtoError> {
+        if panel != "welcome_console" {
+            return Ok(json!({}));
+        }
         let cfg = {
             let raw = ctx.config();
-            serde_json::from_value::<Config>(raw).unwrap_or_default().effective()
+            serde_json::from_value::<Config>(raw)
+                .unwrap_or_default()
+                .effective()
         };
         ensure_state(ctx).await;
         ensure_records(ctx).await;
@@ -2069,8 +3762,15 @@ impl Plugin for Welcome {
         let records = RECORDS.lock().await.clone();
         let summary = format!(
             "欢迎语：{}；送别语：{}；入群验证：{}；待验证：{}；留档：{}",
-            cfg.join.text.pick().unwrap_or_default(), cfg.leave.text.pick().unwrap_or_default(),
-            if cfg.verify.enabled { "开启" } else { "关闭" }, waiters, records.len()
+            cfg.join.text.pick().unwrap_or_default(),
+            cfg.leave.text.pick().unwrap_or_default(),
+            if cfg.verify.enabled {
+                "开启"
+            } else {
+                "关闭"
+            },
+            waiters,
+            records.len()
         );
         Ok(json!({
             "panel": "welcome_console",
@@ -2098,9 +3798,21 @@ impl Plugin for Welcome {
         }))
     }
 
-    async fn on_panel_action(&self, ctx: &PluginContext, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
-        if panel != "welcome_console" { return Err(ProtoError::new("not_found", "unknown panel")); }
-        let cfg = { serde_json::from_value::<Config>(ctx.config()).unwrap_or_default().effective() };
+    async fn on_panel_action(
+        &self,
+        ctx: &PluginContext,
+        panel: &str,
+        action: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
+        if panel != "welcome_console" {
+            return Err(ProtoError::new("not_found", "unknown panel"));
+        }
+        let cfg = {
+            serde_json::from_value::<Config>(ctx.config())
+                .unwrap_or_default()
+                .effective()
+        };
         match action {
             "preview" => {
                 let tpl = cfg.join.text.pick().unwrap_or_default();
@@ -2110,17 +3822,40 @@ impl Plugin for Welcome {
                 vars.set_mut("user_id", "10001");
                 vars.set_mut("name", "新成员");
                 vars.set_mut("timeout", duration_text(cfg.verify.timeout_seconds));
-                vars.set_mut("task", task_text(&cfg, &cfg.verify.mode, &cfg.verify.answers, "7 + 5"));
-                vars.set_mut("answer", cfg.verify.answers.first().cloned().unwrap_or_else(|| "4821".into()));
-                vars.set_mut("punish", punish_text(&cfg, &cfg.verify.action, cfg.verify.mute_seconds));
+                vars.set_mut(
+                    "task",
+                    task_text(&cfg, &cfg.verify.mode, &cfg.verify.answers, "7 + 5"),
+                );
+                vars.set_mut(
+                    "answer",
+                    cfg.verify
+                        .answers
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "4821".into()),
+                );
+                vars.set_mut(
+                    "punish",
+                    punish_text(&cfg, &cfg.verify.action, cfg.verify.mute_seconds),
+                );
                 let text = {
                     let mut out = String::new();
-                    for piece in parse_pieces(&tpl, &vars, false) { if let Piece::Text(t) = piece { out.push_str(&t); } }
+                    for piece in parse_pieces(&tpl, &vars, false) {
+                        if let Piece::Text(t) = piece {
+                            out.push_str(&t);
+                        }
+                    }
                     out
                 };
                 let empty = text.trim().is_empty();
-                let welcome_text = if empty { "尚未设置欢迎语".to_string() } else { text.clone() };
-                Ok(json!({"ok": true, "text": welcome_text, "welcome_text": text, "farewell_text": cfg.leave.text.pick().unwrap_or_default(), "verify_enabled": cfg.verify.enabled, "verify_question": cfg.verify.prompt_text.pick().unwrap_or_default()}))
+                let welcome_text = if empty {
+                    "尚未设置欢迎语".to_string()
+                } else {
+                    text.clone()
+                };
+                Ok(
+                    json!({"ok": true, "text": welcome_text, "welcome_text": text, "farewell_text": cfg.leave.text.pick().unwrap_or_default(), "verify_enabled": cfg.verify.enabled, "verify_question": cfg.verify.prompt_text.pick().unwrap_or_default()}),
+                )
             }
             "records" => {
                 ensure_records(ctx).await;
@@ -2136,12 +3871,19 @@ impl Plugin for Welcome {
                 let group = params.get("group").and_then(Value::as_str).unwrap_or("");
                 let mut records = RECORDS.lock().await;
                 let before = records.len();
-                if group.is_empty() { records.clear(); } else { records.retain(|r| r.group != group); }
+                if group.is_empty() {
+                    records.clear();
+                } else {
+                    records.retain(|r| r.group != group);
+                }
                 let removed = before - records.len();
                 persist_records(ctx, &records).await;
                 Ok(json!({"ok": true, "removed": removed}))
             }
-            other => Err(ProtoError::new("unsupported", format!("unknown action {other}"))),
+            other => Err(ProtoError::new(
+                "unsupported",
+                format!("unknown action {other}"),
+            )),
         }
     }
 }

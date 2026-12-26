@@ -1,16 +1,44 @@
 use serde_json::Value;
 
 pub fn normalize(s: &str) -> String {
-    s.chars().map(|c| match c {
-        '！' => '!', '＠' => '@', '＃' => '#', '＄' => '$', '％' => '%', '＊' => '*',
-        '（' => '(', '）' => ')', '－' => '-', '＋' => '+', '：' => ':', '；' => ';',
-        '“' | '”' => '"', '‘' | '’' => '\'', '，' => ',', '。' => '.', '？' => '?',
-        '～' => '~', '＿' => '_', '＆' => '&', '／' => '/', '＝' => '=',
-        '　' => ' ',
-        '０' => '0', '１' => '1', '２' => '2', '３' => '3', '４' => '4',
-        '５' => '5', '６' => '6', '７' => '7', '８' => '8', '９' => '9',
-        _ => c,
-    }).collect()
+    s.chars()
+        .map(|c| match c {
+            '！' => '!',
+            '＠' => '@',
+            '＃' => '#',
+            '＄' => '$',
+            '％' => '%',
+            '＊' => '*',
+            '（' => '(',
+            '）' => ')',
+            '－' => '-',
+            '＋' => '+',
+            '：' => ':',
+            '；' => ';',
+            '“' | '”' => '"',
+            '‘' | '’' => '\'',
+            '，' => ',',
+            '。' => '.',
+            '？' => '?',
+            '～' => '~',
+            '＿' => '_',
+            '＆' => '&',
+            '／' => '/',
+            '＝' => '=',
+            '　' => ' ',
+            '０' => '0',
+            '１' => '1',
+            '２' => '2',
+            '３' => '3',
+            '４' => '4',
+            '５' => '5',
+            '６' => '6',
+            '７' => '7',
+            '８' => '8',
+            '９' => '9',
+            _ => c,
+        })
+        .collect()
 }
 
 /// 取 raw 去掉前 n 个字符后的切片；raw 可能含全角标点（多字节），不能按字节偏移直接切。
@@ -33,9 +61,14 @@ pub fn split_thinking(model: &str) -> (String, Option<String>) {
 pub fn split_provider(model: &str) -> (Option<String>, String) {
     let trimmed = model.trim();
     match trimmed.split_once('/') {
-        Some((provider, rest)) if !provider.is_empty() && !rest.is_empty() && !provider.contains(':') => {
-            if provider == "http" || provider == "https" { (None, trimmed.to_string()) }
-            else { (Some(provider.to_string()), rest.to_string()) }
+        Some((provider, rest))
+            if !provider.is_empty() && !rest.is_empty() && !provider.contains(':') =>
+        {
+            if provider == "http" || provider == "https" {
+                (None, trimmed.to_string())
+            } else {
+                (Some(provider.to_string()), rest.to_string())
+            }
         }
         _ => (None, trimmed.to_string()),
     }
@@ -46,14 +79,20 @@ pub fn parse_indices(s: &str) -> Vec<usize> {
     let mut out = Vec::new();
     for token in s.split(|c: char| !(c.is_ascii_digit() || c == '-')) {
         let token = token.trim_matches('-');
-        if token.is_empty() { continue; }
+        if token.is_empty() {
+            continue;
+        }
         let pieces: Vec<&str> = token.split('-').filter(|p| !p.is_empty()).collect();
         if pieces.len() == 2 {
             if let (Ok(a), Ok(b)) = (pieces[0].parse::<usize>(), pieces[1].parse::<usize>()) {
-                if a <= b && b - a < 500 { out.extend(a..=b); }
+                if a <= b && b - a < 500 {
+                    out.extend(a..=b);
+                }
             }
         } else if pieces.len() == 1 {
-            if let Ok(a) = pieces[0].parse::<usize>() { out.push(a); }
+            if let Ok(a) = pieces[0].parse::<usize>() {
+                out.push(a);
+            }
         }
     }
     out.sort();
@@ -64,7 +103,9 @@ pub fn parse_indices(s: &str) -> Vec<usize> {
 pub fn valid_agent_name(name: &str) -> bool {
     !name.is_empty()
         && name.chars().count() <= 7
-        && !name.chars().any(|c| c.is_whitespace() || "&\"#~/ _'!@$%:*".contains(c))
+        && !name
+            .chars()
+            .any(|c| c.is_whitespace() || "&\"#~/ _'!@$%:*".contains(c))
         && !name.contains('-')
 }
 
@@ -76,69 +117,169 @@ pub enum Global {
     ClearAllPublic,
     ClearEverything,
     AutoFill,
-    Connect { name: Option<String>, base: Option<String>, key: Option<String>, clear: bool, use_spec: Option<String> },
+    Connect {
+        name: Option<String>,
+        base: Option<String>,
+        key: Option<String>,
+        clear: bool,
+        use_spec: Option<String>,
+    },
     /// 看起来是 oai 指令但参数没看懂：明确报错，不再静默吞掉。
     Unknown(String),
 }
 
-fn is_url(t: &str) -> bool { t.starts_with("http://") || t.starts_with("https://") }
-fn is_key(t: &str) -> bool { t.len() >= 8 && t.is_ascii() && !t.contains(char::is_whitespace) && !is_url(t) }
-fn is_name(t: &str) -> bool { !t.is_empty() && t.len() <= 32 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') && !is_url(t) }
+fn is_url(t: &str) -> bool {
+    t.starts_with("http://") || t.starts_with("https://")
+}
+fn is_key(t: &str) -> bool {
+    t.len() >= 8 && t.is_ascii() && !t.contains(char::is_whitespace) && !is_url(t)
+}
+fn is_name(t: &str) -> bool {
+    !t.is_empty()
+        && t.len() <= 32
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && !is_url(t)
+}
 
 pub fn parse_global(raw: &str) -> Option<Global> {
     let norm = normalize(raw.trim());
     // 命令前缀兼容：线上前缀是 !，历史文档/习惯用 /，这里统一剥掉开头的 ! 或 /。
     let head = norm.trim_start_matches(['!', '/']).trim();
-    if head == "#" { return Some(Global::List); }
-    if head == "%" { return Some(Global::ListModels); }
-    if head == "-*" { return Some(Global::ClearAllPublic); }
-    if head == "-*!" { return Some(Global::ClearEverything); }
-    if head.starts_with("##:") { return Some(Global::AutoFill); }
-    if head == "oai" { return Some(Global::Help); }
+    if head == "#" {
+        return Some(Global::List);
+    }
+    if head == "%" {
+        return Some(Global::ListModels);
+    }
+    if head == "-*" {
+        return Some(Global::ClearAllPublic);
+    }
+    if head == "-*!" {
+        return Some(Global::ClearEverything);
+    }
+    if head.starts_with("##:") {
+        return Some(Global::AutoFill);
+    }
+    if head == "oai" {
+        return Some(Global::Help);
+    }
     if let Some(rest) = head.strip_prefix("oai") {
-        if !rest.starts_with(char::is_whitespace) { return None; }
+        if !rest.starts_with(char::is_whitespace) {
+            return None;
+        }
         let tokens: Vec<&str> = rest.split_whitespace().collect();
-        if tokens.is_empty() { return Some(Global::Help); }
+        if tokens.is_empty() {
+            return Some(Global::Help);
+        }
         let first_low = tokens[0].to_ascii_lowercase();
-        if tokens.len() == 1 && matches!(first_low.as_str(), "帮助" | "help" | "?" | "用法" | "说明") {
+        if tokens.len() == 1
+            && matches!(first_low.as_str(), "帮助" | "help" | "?" | "用法" | "说明")
+        {
             return Some(Global::Help);
         }
         let use_word = |w: &str| matches!(w, "用" | "默认" | "换" | "use" | "default");
         if use_word(&first_low) && tokens.len() <= 2 {
             let spec = tokens.get(1).copied().unwrap_or("").to_string();
-            return Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some(spec) });
+            return Some(Global::Connect {
+                name: None,
+                base: None,
+                key: None,
+                clear: false,
+                use_spec: Some(spec),
+            });
         }
         // 无空格写法：oai 用deepseek/deepseek-flash、oai 换模型
-        if let Some(spec) = tokens[0].strip_prefix('用').or_else(|| tokens[0].strip_prefix('换')) {
+        if let Some(spec) = tokens[0]
+            .strip_prefix('用')
+            .or_else(|| tokens[0].strip_prefix('换'))
+        {
             if !spec.is_empty() && tokens.len() <= 2 {
-                let joined = if tokens.len() == 2 { format!("{spec} {}", tokens[1]) } else { spec.to_string() };
-                return Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some(joined) });
+                let joined = if tokens.len() == 2 {
+                    format!("{spec} {}", tokens[1])
+                } else {
+                    spec.to_string()
+                };
+                return Some(Global::Connect {
+                    name: None,
+                    base: None,
+                    key: None,
+                    clear: false,
+                    use_spec: Some(joined),
+                });
             }
         }
-        let clear_word = |w: &str| matches!(w, "清除" | "删除" | "移除" | "取消" | "clear" | "remove" | "-");
+        let clear_word = |w: &str| {
+            matches!(
+                w,
+                "清除" | "删除" | "移除" | "取消" | "clear" | "remove" | "-"
+            )
+        };
         if tokens.len() == 2 {
             if is_name(tokens[0]) && clear_word(&tokens[1].to_ascii_lowercase()) {
-                return Some(Global::Connect { name: Some(tokens[0].to_ascii_lowercase()), base: None, key: None, clear: true, use_spec: None });
+                return Some(Global::Connect {
+                    name: Some(tokens[0].to_ascii_lowercase()),
+                    base: None,
+                    key: None,
+                    clear: true,
+                    use_spec: None,
+                });
             }
             if clear_word(&tokens[0].to_ascii_lowercase()) && is_name(tokens[1]) {
-                return Some(Global::Connect { name: Some(tokens[1].to_ascii_lowercase()), base: None, key: None, clear: true, use_spec: None });
+                return Some(Global::Connect {
+                    name: Some(tokens[1].to_ascii_lowercase()),
+                    base: None,
+                    key: None,
+                    clear: true,
+                    use_spec: None,
+                });
             }
         }
         match tokens.as_slice() {
             [a, b] if is_url(a) && is_key(b) => {
-                return Some(Global::Connect { name: None, base: Some((*a).into()), key: Some((*b).into()), clear: false, use_spec: None });
+                return Some(Global::Connect {
+                    name: None,
+                    base: Some((*a).into()),
+                    key: Some((*b).into()),
+                    clear: false,
+                    use_spec: None,
+                });
             }
             [a, b] if is_key(a) && is_url(b) => {
-                return Some(Global::Connect { name: None, base: Some((*b).into()), key: Some((*a).into()), clear: false, use_spec: None });
+                return Some(Global::Connect {
+                    name: None,
+                    base: Some((*b).into()),
+                    key: Some((*a).into()),
+                    clear: false,
+                    use_spec: None,
+                });
             }
             [name, key] if is_name(name) && is_key(key) => {
-                return Some(Global::Connect { name: Some(name.to_ascii_lowercase()), base: None, key: Some((*key).into()), clear: false, use_spec: None });
+                return Some(Global::Connect {
+                    name: Some(name.to_ascii_lowercase()),
+                    base: None,
+                    key: Some((*key).into()),
+                    clear: false,
+                    use_spec: None,
+                });
             }
             [name, a, b] if is_name(name) && is_url(a) && is_key(b) => {
-                return Some(Global::Connect { name: Some(name.to_ascii_lowercase()), base: Some((*a).into()), key: Some((*b).into()), clear: false, use_spec: None });
+                return Some(Global::Connect {
+                    name: Some(name.to_ascii_lowercase()),
+                    base: Some((*a).into()),
+                    key: Some((*b).into()),
+                    clear: false,
+                    use_spec: None,
+                });
             }
             [name, a, b] if is_name(name) && is_key(a) && is_url(b) => {
-                return Some(Global::Connect { name: Some(name.to_ascii_lowercase()), base: Some((*b).into()), key: Some((*a).into()), clear: false, use_spec: None });
+                return Some(Global::Connect {
+                    name: Some(name.to_ascii_lowercase()),
+                    base: Some((*b).into()),
+                    key: Some((*a).into()),
+                    clear: false,
+                    use_spec: None,
+                });
             }
             _ => {}
         }
@@ -151,45 +292,87 @@ pub fn parse_create(raw: &str) -> Option<(String, String, String, String)> {
     let norm = normalize(raw.trim());
     let norm = norm.trim();
     let norm = norm.trim_start_matches(['!', '/']).trim_start();
-    if !norm.starts_with("##") { return None; }
+    if !norm.starts_with("##") {
+        return None;
+    }
     let after = &norm[2..];
-    let name_end = after.find(|c: char| c.is_whitespace() || c == '(' || c == '（').unwrap_or(after.len());
+    let name_end = after
+        .find(|c: char| c.is_whitespace() || c == '(' || c == '（')
+        .unwrap_or(after.len());
     let name = after[..name_end].trim();
-    if !valid_agent_name(name) { return None; }
+    if !valid_agent_name(name) {
+        return None;
+    }
     let rest = after[name_end..].trim_start();
-    let (desc, after_desc) = if let Some(rest_stripped) = rest.strip_prefix('(').or_else(|| rest.strip_prefix('（')) {
-        if let Some(pos) = rest_stripped.find(')').or_else(|| rest_stripped.find('）')) {
-            let close_len = rest_stripped[pos..].chars().next().map(char::len_utf8).unwrap_or(1);
-            (rest_stripped[..pos].to_string(), &rest_stripped[pos + close_len..])
+    let (desc, after_desc) =
+        if let Some(rest_stripped) = rest.strip_prefix('(').or_else(|| rest.strip_prefix('（')) {
+            if let Some(pos) = rest_stripped.find(')').or_else(|| rest_stripped.find('）')) {
+                let close_len = rest_stripped[pos..]
+                    .chars()
+                    .next()
+                    .map(char::len_utf8)
+                    .unwrap_or(1);
+                (
+                    rest_stripped[..pos].to_string(),
+                    &rest_stripped[pos + close_len..],
+                )
+            } else {
+                (String::new(), rest)
+            }
         } else {
             (String::new(), rest)
-        }
-    } else {
-        (String::new(), rest)
-    };
+        };
     let mut parts: Vec<&str> = after_desc.split_whitespace().collect();
-    if parts.first().is_some_and(|first| !first.is_ascii() && *first != "默认") {
+    if parts
+        .first()
+        .is_some_and(|first| !first.is_ascii() && *first != "默认")
+    {
         parts.insert(0, "");
     }
     let model = parts.first().unwrap_or(&"").to_string();
-    if model.chars().count() > 50 { return None; }
-    let prompt = if parts.len() > 1 { parts[1..].join(" ") } else { String::new() };
+    if model.chars().count() > 50 {
+        return None;
+    }
+    let prompt = if parts.len() > 1 {
+        parts[1..].join(" ")
+    } else {
+        String::new()
+    };
     Some((name.to_string(), desc, model, prompt))
 }
 
 pub fn parse_delete(raw: &str, agents: &[String]) -> Option<String> {
     let norm = normalize(raw.trim());
     let head = norm.trim_start_matches(['!', '/']);
-    if !head.starts_with("-#") { return None; }
+    if !head.starts_with("-#") {
+        return None;
+    }
     let name = head[2..].trim();
-    agents.iter().find(|a| a.eq_ignore_ascii_case(name)).cloned()
+    agents
+        .iter()
+        .find(|a| a.eq_ignore_ascii_case(name))
+        .cloned()
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Chat, Regenerate, Stop, Copy, Rename, SetDesc, SetModel, SetThinking, SetTools,
-    SetPrompt, ViewPrompt, ViewAll(bool), ViewAt(bool), Export(bool), EditAt(bool),
-    DeleteAt(bool), ClearHistory(bool),
+    Chat,
+    Regenerate,
+    Stop,
+    Copy,
+    Rename,
+    SetDesc,
+    SetModel,
+    SetThinking,
+    SetTools,
+    SetPrompt,
+    ViewPrompt,
+    ViewAll(bool),
+    ViewAt(bool),
+    Export(bool),
+    EditAt(bool),
+    DeleteAt(bool),
+    ClearHistory(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -208,12 +391,23 @@ fn thinking_command(arg: &str) -> Option<&str> {
     let trimmed = arg.trim();
     let lower = trimmed.to_ascii_lowercase();
     for word in WORDS {
-        let Some(head) = lower.get(..word.len()) else { continue; };
-        if head != word { continue; }
+        let Some(head) = lower.get(..word.len()) else {
+            continue;
+        };
+        if head != word {
+            continue;
+        }
         let rest = &trimmed[word.len()..];
         let first = rest.chars().next();
-        if first.is_none() || first.is_some_and(|c| c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝')) {
-            return Some(rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝')).trim());
+        if first.is_none()
+            || first.is_some_and(|c| c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝'))
+        {
+            return Some(
+                rest.trim_start_matches(|c: char| {
+                    c.is_whitespace() || matches!(c, ':' | '=' | '：' | '＝')
+                })
+                .trim(),
+            );
         }
     }
     None
@@ -222,51 +416,111 @@ fn thinking_command(arg: &str) -> Option<&str> {
 fn parse_suffix(norm_s: &str, raw: &str, has_priv_prefix: bool) -> (Action, String, Vec<usize>) {
     let s = norm_s.trim();
     let r = raw.trim();
-    if s.is_empty() { return (Action::Chat, r.to_string(), vec![]); }
-    if s == "!" { return (Action::Stop, String::new(), vec![]); }
-    if s.starts_with("~#") { return (Action::Copy, tail_chars(r, 2).trim().to_string(), vec![]); }
-    if s.starts_with("~=") { return (Action::Rename, tail_chars(r, 2).trim().to_string(), vec![]); }
-    if s.starts_with('~') { return (Action::Regenerate, tail_chars(r, 1).trim().to_string(), vec![]); }
-    if s.starts_with(':') && !s.starts_with(":/") { return (Action::SetDesc, tail_chars(r, 1).trim().to_string(), vec![]); }
+    if s.is_empty() {
+        return (Action::Chat, r.to_string(), vec![]);
+    }
+    if s == "!" {
+        return (Action::Stop, String::new(), vec![]);
+    }
+    if s.starts_with("~#") {
+        return (Action::Copy, tail_chars(r, 2).trim().to_string(), vec![]);
+    }
+    if s.starts_with("~=") {
+        return (Action::Rename, tail_chars(r, 2).trim().to_string(), vec![]);
+    }
+    if s.starts_with('~') {
+        return (
+            Action::Regenerate,
+            tail_chars(r, 1).trim().to_string(),
+            vec![],
+        );
+    }
+    if s.starts_with(':') && !s.starts_with(":/") {
+        return (Action::SetDesc, tail_chars(r, 1).trim().to_string(), vec![]);
+    }
     if s.starts_with('%') {
         let arg = tail_chars(r, 1).trim();
-        if let Some(rest) = thinking_command(arg) { return (Action::SetThinking, rest.to_string(), vec![]); }
-        let arg = if let Some(rest) = arg.strip_prefix("模型") { rest.trim() } else { arg };
-        let arg = if arg.len() >= 5 && arg.as_bytes()[..5].eq_ignore_ascii_case(b"model") { arg[5..].trim() } else { arg };
+        if let Some(rest) = thinking_command(arg) {
+            return (Action::SetThinking, rest.to_string(), vec![]);
+        }
+        let arg = if let Some(rest) = arg.strip_prefix("模型") {
+            rest.trim()
+        } else {
+            arg
+        };
+        let arg = if arg.len() >= 5 && arg.as_bytes()[..5].eq_ignore_ascii_case(b"model") {
+            arg[5..].trim()
+        } else {
+            arg
+        };
         return (Action::SetModel, arg.to_string(), vec![]);
     }
-    if s.starts_with('?') { return (Action::SetTools, tail_chars(r, 1).trim().to_string(), vec![]); }
-    if s == "/$" { return (Action::ViewPrompt, String::new(), vec![]); }
-    if s.starts_with('$') { return (Action::SetPrompt, tail_chars(r, 1).trim().to_string(), vec![]); }
+    if s.starts_with('?') {
+        return (
+            Action::SetTools,
+            tail_chars(r, 1).trim().to_string(),
+            vec![],
+        );
+    }
+    if s == "/$" {
+        return (Action::ViewPrompt, String::new(), vec![]);
+    }
+    if s.starts_with('$') {
+        return (
+            Action::SetPrompt,
+            tail_chars(r, 1).trim().to_string(),
+            vec![],
+        );
+    }
     let (has_local_priv, clean, clean_raw) = if let Some(stripped) = s.strip_prefix('&') {
         (true, stripped, tail_chars(r, 1).trim())
-    } else { (false, s, r) };
+    } else {
+        (false, s, r)
+    };
     let private = has_priv_prefix || has_local_priv;
-    if clean == "/*" { return (Action::ViewAll(private), String::new(), vec![]); }
+    if clean == "/*" {
+        return (Action::ViewAll(private), String::new(), vec![]);
+    }
     if clean.starts_with('/') && clean.len() > 1 {
         let indices = parse_indices(&clean[1..]);
-        if !indices.is_empty() { return (Action::ViewAt(private), String::new(), indices); }
+        if !indices.is_empty() {
+            return (Action::ViewAt(private), String::new(), indices);
+        }
     }
-    if clean == "_*" { return (Action::Export(private), String::new(), vec![]); }
+    if clean == "_*" {
+        return (Action::Export(private), String::new(), vec![]);
+    }
     if clean.starts_with('\'') {
-        let parts: Vec<&str> = clean_raw.strip_prefix('\'').unwrap_or("").splitn(2, ' ').collect();
+        let parts: Vec<&str> = clean_raw
+            .strip_prefix('\'')
+            .unwrap_or("")
+            .splitn(2, ' ')
+            .collect();
         if !parts.is_empty() {
             let indices = parse_indices(parts[0]);
             let content = parts.get(1).unwrap_or(&"").to_string();
-            if !indices.is_empty() { return (Action::EditAt(private), content, indices); }
+            if !indices.is_empty() {
+                return (Action::EditAt(private), content, indices);
+            }
         }
     }
-    if clean == "-*" { return (Action::ClearHistory(private), String::new(), vec![]); }
+    if clean == "-*" {
+        return (Action::ClearHistory(private), String::new(), vec![]);
+    }
     if clean.starts_with('-') && clean.len() > 1 {
         let indices = parse_indices(&clean[1..]);
-        if !indices.is_empty() { return (Action::DeleteAt(private), String::new(), indices); }
+        if !indices.is_empty() {
+            return (Action::DeleteAt(private), String::new(), indices);
+        }
     }
     (Action::Chat, r.to_string(), vec![])
 }
 
 pub fn parse_agent_cmd(raw: &str, agents: &[String]) -> Option<RoomCmd> {
     let raw = raw.trim();
-    if raw.is_empty() { return None; }
+    if raw.is_empty() {
+        return None;
+    }
     let norm = normalize(raw);
     let chars: Vec<char> = norm.chars().collect();
     let mut idx = 0usize;
@@ -293,24 +547,50 @@ pub fn parse_agent_cmd(raw: &str, agents: &[String]) -> Option<RoomCmd> {
             break;
         }
     }
-    if agent_name.is_empty() { return None; }
+    if agent_name.is_empty() {
+        return None;
+    }
     let match_chars = agent_name.chars().count();
     let suffix_byte_len: usize = content.chars().take(match_chars).map(char::len_utf8).sum();
     let suffix = content[suffix_byte_len..].trim();
     let raw_prefix_bytes: usize = raw.chars().take(idx).map(char::len_utf8).sum();
     let raw_after_prefix = raw.get(raw_prefix_bytes..).unwrap_or(raw);
-    let raw_agent_bytes: usize = raw_after_prefix.chars().take(match_chars).map(char::len_utf8).sum();
+    let raw_agent_bytes: usize = raw_after_prefix
+        .chars()
+        .take(match_chars)
+        .map(char::len_utf8)
+        .sum();
     let raw_suffix = raw_after_prefix.get(raw_agent_bytes..).unwrap_or("").trim();
     let (action, args, indices) = parse_suffix(suffix, raw_suffix, private_reply);
-    Some(RoomCmd { agent: agent_name, action, args, indices, private_reply, text_mode, temp_mode })
+    Some(RoomCmd {
+        agent: agent_name,
+        action,
+        args,
+        indices,
+        private_reply,
+        text_mode,
+        temp_mode,
+    })
 }
 
 pub fn format_history(history: &[super::state::ChatMessage], start: usize) -> String {
-    if history.is_empty() { return "(空)".into(); }
-    history.iter().enumerate().skip(start).map(|(i, m)| {
-        let label = match m.role.as_str() { "user" => "用户", "assistant" => "助手", other => other };
-        format!("{}. [{}] {}", i + 1, label, m.content)
-    }).collect::<Vec<_>>().join("\n")
+    if history.is_empty() {
+        return "(空)".into();
+    }
+    history
+        .iter()
+        .enumerate()
+        .skip(start)
+        .map(|(i, m)| {
+            let label = match m.role.as_str() {
+                "user" => "用户",
+                "assistant" => "助手",
+                other => other,
+            };
+            format!("{}. [{}] {}", i + 1, label, m.content)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[allow(dead_code)]
@@ -326,7 +606,16 @@ mod tests {
         assert_eq!(parse_global("!oai"), Some(Global::Help));
         assert_eq!(parse_global("oai 帮助"), Some(Global::Help));
         assert_eq!(parse_global("!oai help"), Some(Global::Help));
-        assert_eq!(parse_global("！oai　用　默认"), Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some("默认".into()) }));
+        assert_eq!(
+            parse_global("！oai　用　默认"),
+            Some(Global::Connect {
+                name: None,
+                base: None,
+                key: None,
+                clear: false,
+                use_spec: Some("默认".into())
+            })
+        );
         assert_eq!(parse_global("!#"), Some(Global::List));
         assert_eq!(parse_global("/#"), Some(Global::List));
         assert_eq!(parse_global("＃"), Some(Global::List));
@@ -334,27 +623,66 @@ mod tests {
         assert_eq!(parse_global("/%"), Some(Global::ListModels));
         assert_eq!(parse_global("!-*"), Some(Global::ClearAllPublic));
         assert_eq!(parse_global("!-*!"), Some(Global::ClearEverything));
-        assert_eq!(parse_global("oai 用mock/mock-chat"), Some(Global::Connect { name: None, base: None, key: None, clear: false, use_spec: Some("mock/mock-chat".into()) }));
-        assert_eq!(parse_global("oai 清除 mock"), Some(Global::Connect { name: Some("mock".into()), base: None, key: None, clear: true, use_spec: None }));
-        assert!(matches!(parse_global("oai 乱七八糟"), Some(Global::Unknown(_))));
+        assert_eq!(
+            parse_global("oai 用mock/mock-chat"),
+            Some(Global::Connect {
+                name: None,
+                base: None,
+                key: None,
+                clear: false,
+                use_spec: Some("mock/mock-chat".into())
+            })
+        );
+        assert_eq!(
+            parse_global("oai 清除 mock"),
+            Some(Global::Connect {
+                name: Some("mock".into()),
+                base: None,
+                key: None,
+                clear: true,
+                use_spec: None
+            })
+        );
+        assert!(matches!(
+            parse_global("oai 乱七八糟"),
+            Some(Global::Unknown(_))
+        ));
         assert_eq!(parse_global("oai是什么"), None);
     }
 
     #[test]
     fn create_accepts_fullwidth_parens_and_prefix_without_panicking() {
         let (name, desc, model, prompt) = parse_create("!##测试（描述） 默认 你好").unwrap();
-        assert_eq!((name.as_str(), desc.as_str(), model.as_str(), prompt.as_str()), ("测试", "描述", "默认", "你好"));
-        let (name, desc, model, _) = parse_create("##房间 (中文描述) mock/mock-chat 提示词").unwrap();
-        assert_eq!((name.as_str(), desc.as_str(), model.as_str()), ("房间", "中文描述", "mock/mock-chat"));
+        assert_eq!(
+            (
+                name.as_str(),
+                desc.as_str(),
+                model.as_str(),
+                prompt.as_str()
+            ),
+            ("测试", "描述", "默认", "你好")
+        );
+        let (name, desc, model, _) =
+            parse_create("##房间 (中文描述) mock/mock-chat 提示词").unwrap();
+        assert_eq!(
+            (name.as_str(), desc.as_str(), model.as_str()),
+            ("房间", "中文描述", "mock/mock-chat")
+        );
     }
 
     #[test]
     fn room_commands_accept_prefix_and_fullwidth_suffix() {
         let agents = vec!["测试".to_string(), "管家大人".to_string()];
         let cmd = parse_agent_cmd("!测试 你好", &agents).unwrap();
-        assert_eq!((cmd.agent.as_str(), cmd.action, cmd.args.as_str()), ("测试", Action::Chat, "你好"));
+        assert_eq!(
+            (cmd.agent.as_str(), cmd.action, cmd.args.as_str()),
+            ("测试", Action::Chat, "你好")
+        );
         let cmd = parse_agent_cmd("管家大人％思考 高", &agents).unwrap();
-        assert_eq!((cmd.agent.as_str(), cmd.action.clone(), cmd.args.as_str()), ("管家大人", Action::SetThinking, "高"));
+        assert_eq!(
+            (cmd.agent.as_str(), cmd.action.clone(), cmd.args.as_str()),
+            ("管家大人", Action::SetThinking, "高")
+        );
         let cmd = parse_agent_cmd("测试：描述", &agents).unwrap();
         assert_eq!((cmd.action, cmd.args.as_str()), (Action::SetDesc, "描述"));
         let cmd = parse_agent_cmd("测试!", &agents).unwrap();

@@ -69,10 +69,19 @@ pub struct Agent {
 impl Default for Agent {
     fn default() -> Self {
         Self {
-            name: String::new(), description: String::new(), section: String::new(),
-            tools: "off".into(), model: String::new(), thinking: String::new(), engine: String::new(),
-            system_prompt: String::new(), public_history: Vec::new(), private_histories: HashMap::new(),
-            generation_id: 0, created_at: chrono::Utc::now().timestamp(), extra: Map::new(),
+            name: String::new(),
+            description: String::new(),
+            section: String::new(),
+            tools: "off".into(),
+            model: String::new(),
+            thinking: String::new(),
+            engine: String::new(),
+            system_prompt: String::new(),
+            public_history: Vec::new(),
+            private_histories: HashMap::new(),
+            generation_id: 0,
+            created_at: chrono::Utc::now().timestamp(),
+            extra: Map::new(),
         }
     }
 }
@@ -80,13 +89,19 @@ impl Default for Agent {
 impl Agent {
     pub fn new(name: &str, model: &str, prompt: &str, desc: &str) -> Self {
         Self {
-            name: name.to_string(), description: desc.to_string(), model: model.to_string(),
-            system_prompt: prompt.to_string(), ..Default::default()
+            name: name.to_string(),
+            description: desc.to_string(),
+            model: model.to_string(),
+            system_prompt: prompt.to_string(),
+            ..Default::default()
         }
     }
     pub fn history(&self, private: bool, uid: &str) -> &[ChatMessage] {
         if private {
-            self.private_histories.get(uid).map(Vec::as_slice).unwrap_or(&[])
+            self.private_histories
+                .get(uid)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
         } else {
             &self.public_history
         }
@@ -100,17 +115,33 @@ impl Agent {
     }
     pub fn clear_history(&mut self, private: bool, uid: &str) {
         if private {
-            if let Some(h) = self.private_histories.get_mut(uid) { h.clear(); }
+            if let Some(h) = self.private_histories.get_mut(uid) {
+                h.clear();
+            }
         } else {
             self.public_history.clear();
         }
     }
     pub fn effective_thinking(&self, default_model: &str, default_flash: &str) -> Option<String> {
         let (_, suffix) = super::parser::split_thinking(&self.model);
-        if suffix.is_some() { return suffix; }
-        if let Some(level) = normalize_thinking(&self.thinking) { return Some(level); }
-        let model = if self.model.trim().is_empty() { default_model } else { &self.model };
-        let id = model.split(':').next().unwrap_or(model).rsplit('/').next().unwrap_or(model);
+        if suffix.is_some() {
+            return suffix;
+        }
+        if let Some(level) = normalize_thinking(&self.thinking) {
+            return Some(level);
+        }
+        let model = if self.model.trim().is_empty() {
+            default_model
+        } else {
+            &self.model
+        };
+        let id = model
+            .split(':')
+            .next()
+            .unwrap_or(model)
+            .rsplit('/')
+            .next()
+            .unwrap_or(model);
         if id.eq_ignore_ascii_case("deepseek-flash") {
             return Some(normalize_thinking(default_flash).unwrap_or_else(|| "max".into()));
         }
@@ -183,7 +214,13 @@ pub struct ModelFilter {
 
 fn filter_str_list(v: Option<&Value>) -> Vec<String> {
     v.and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -207,13 +244,17 @@ fn wildcard_match(pat: &str, text: &str) -> bool {
             return false;
         }
     }
-    while i < p.len() && p[i] == '*' { i += 1; }
+    while i < p.len() && p[i] == '*' {
+        i += 1;
+    }
     i == p.len()
 }
 
 fn rule_matches(rule: &str, lower_full: &str, lower_bare: &str) -> bool {
     let p = rule.trim().to_ascii_lowercase();
-    if p.is_empty() { return false; }
+    if p.is_empty() {
+        return false;
+    }
     if p.contains('*') {
         wildcard_match(&p, lower_full) || wildcard_match(&p, lower_bare)
     } else {
@@ -228,28 +269,44 @@ impl ModelFilter {
                 keep: filter_str_list(v.and_then(|x| x.get("keep"))),
                 drop: filter_str_list(v.and_then(|x| x.get("drop"))),
             },
-            Some(Value::Array(_)) => Self { keep: filter_str_list(v), drop: Vec::new() },
+            Some(Value::Array(_)) => Self {
+                keep: filter_str_list(v),
+                drop: Vec::new(),
+            },
             _ => Self::default(),
         }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.keep.iter().all(|s| s.trim().is_empty()) && self.drop.iter().all(|s| s.trim().is_empty())
+        self.keep.iter().all(|s| s.trim().is_empty())
+            && self.drop.iter().all(|s| s.trim().is_empty())
     }
 
     pub fn accepts(&self, model: &str) -> bool {
         let trimmed = model.trim();
-        if trimmed.is_empty() { return false; }
+        if trimmed.is_empty() {
+            return false;
+        }
         let full = trimmed.to_ascii_lowercase();
-        let bare = trimmed.rsplit('/').next().unwrap_or(trimmed).to_ascii_lowercase();
-        if self.drop.iter().any(|r| rule_matches(r, &full, &bare)) { return false; }
+        let bare = trimmed
+            .rsplit('/')
+            .next()
+            .unwrap_or(trimmed)
+            .to_ascii_lowercase();
+        if self.drop.iter().any(|r| rule_matches(r, &full, &bare)) {
+            return false;
+        }
         let keeps: Vec<&String> = self.keep.iter().filter(|s| !s.trim().is_empty()).collect();
-        if keeps.is_empty() { return true; }
+        if keeps.is_empty() {
+            return true;
+        }
         keeps.iter().any(|r| rule_matches(r, &full, &bare))
     }
 
     pub fn filter(&self, models: Vec<String>) -> Vec<String> {
-        if self.is_empty() { return models; }
+        if self.is_empty() {
+            return models;
+        }
         models.into_iter().filter(|m| self.accepts(m)).collect()
     }
 }
@@ -313,13 +370,29 @@ impl Default for OaiCfg {
             chat_max_messages: 40,
             chat_max_searches: 6,
             chat_max_images: 4,
-            image_models: vec!["gpt-image-2.6", "gpt-image-2", "flux-2", "seedream-v5", "gemini-3.1-flash-image", "qwen-image-3.0"].into_iter().map(str::to_string).collect(),
+            image_models: vec![
+                "gpt-image-2.6",
+                "gpt-image-2",
+                "flux-2",
+                "seedream-v5",
+                "gemini-3.1-flash-image",
+                "qwen-image-3.0",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
             mj_mode: "relax".into(),
             mj_version: "8.2".into(),
-            music_models: vec!["suno", "chirp", "musicgen"].into_iter().map(str::to_string).collect(),
+            music_models: vec!["suno", "chirp", "musicgen"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
             music_version: "chirp-v5".into(),
             music_send: "both".into(),
-            video_models: vec!["sora", "veo", "kling", "hailuo", "seedance"].into_iter().map(str::to_string).collect(),
+            video_models: vec!["sora", "veo", "kling", "hailuo", "seedance"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
             video_seconds: 5,
             video_send: "both".into(),
             media_timeout_seconds: 900,
@@ -338,30 +411,80 @@ impl Default for OaiCfg {
 impl OaiCfg {
     pub fn from_value(v: &Value) -> Self {
         let mut cfg = Self::default();
-        if let Some(b) = v.get("enabled").and_then(Value::as_bool) { cfg.enabled = b; }
-        if let Some(s) = v.get("agent_default_model").and_then(Value::as_str) { if !s.trim().is_empty() { cfg.agent_default_model = s.to_string(); } }
-        if let Some(s) = v.get("agent_default_thinking").and_then(Value::as_str) { cfg.agent_default_thinking = s.to_string(); }
-        if let Some(b) = v.get("agent_owner_only").and_then(Value::as_bool) { cfg.agent_owner_only = b; }
-        if let Some(n) = v.get("request_timeout_seconds").and_then(Value::as_u64) { cfg.request_timeout_seconds = n.clamp(30, 600); }
-        if let Some(n) = v.get("request_stall_seconds").and_then(Value::as_u64) { cfg.request_stall_seconds = n.min(600); }
-        if let Some(n) = v.get("plain_text_max_chars").and_then(Value::as_u64) { cfg.plain_text_max_chars = n as usize; }
-        if let Some(b) = v.get("image_enabled").and_then(Value::as_bool) { cfg.image_enabled = b; }
-        if let Some(n) = v.get("image_scale").and_then(Value::as_f64) { if (1.0..=4.0).contains(&n) { cfg.image_scale = n; } }
-        if let Some(b) = v.get("show_trace_footer").and_then(Value::as_bool) { cfg.show_trace_footer = b; }
+        if let Some(b) = v.get("enabled").and_then(Value::as_bool) {
+            cfg.enabled = b;
+        }
+        if let Some(s) = v.get("agent_default_model").and_then(Value::as_str) {
+            if !s.trim().is_empty() {
+                cfg.agent_default_model = s.to_string();
+            }
+        }
+        if let Some(s) = v.get("agent_default_thinking").and_then(Value::as_str) {
+            cfg.agent_default_thinking = s.to_string();
+        }
+        if let Some(b) = v.get("agent_owner_only").and_then(Value::as_bool) {
+            cfg.agent_owner_only = b;
+        }
+        if let Some(n) = v.get("request_timeout_seconds").and_then(Value::as_u64) {
+            cfg.request_timeout_seconds = n.clamp(30, 600);
+        }
+        if let Some(n) = v.get("request_stall_seconds").and_then(Value::as_u64) {
+            cfg.request_stall_seconds = n.min(600);
+        }
+        if let Some(n) = v.get("plain_text_max_chars").and_then(Value::as_u64) {
+            cfg.plain_text_max_chars = n as usize;
+        }
+        if let Some(b) = v.get("image_enabled").and_then(Value::as_bool) {
+            cfg.image_enabled = b;
+        }
+        if let Some(n) = v.get("image_scale").and_then(Value::as_f64) {
+            if (1.0..=4.0).contains(&n) {
+                cfg.image_scale = n;
+            }
+        }
+        if let Some(b) = v.get("show_trace_footer").and_then(Value::as_bool) {
+            cfg.show_trace_footer = b;
+        }
         if let Some(arr) = v.get("admins").and_then(Value::as_array) {
-            cfg.admins = arr.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            cfg.admins = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
         }
         if let Some(table) = v.get("providers").and_then(Value::as_object) {
             for (name, entry) in table {
-                cfg.providers.insert(name.to_ascii_lowercase(), Provider {
-                    api_base: entry.get("api_base").and_then(Value::as_str).unwrap_or("").to_string(),
-                    api_key: entry.get("api_key").and_then(Value::as_str).unwrap_or("").to_string(),
-                    models: entry.get("models").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-                });
+                cfg.providers.insert(
+                    name.to_ascii_lowercase(),
+                    Provider {
+                        api_base: entry
+                            .get("api_base")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        api_key: entry
+                            .get("api_key")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                        models: entry
+                            .get("models")
+                            .and_then(Value::as_array)
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    },
+                );
             }
         }
         if let Some(search) = v.get("search").and_then(Value::as_object) {
-            if let Some(b) = search.get("enabled").and_then(Value::as_bool) { cfg.search_enabled = b; }
+            if let Some(b) = search.get("enabled").and_then(Value::as_bool) {
+                cfg.search_enabled = b;
+            }
         }
         if let Some(arr) = v.get("model_filter").and_then(Value::as_array) {
             cfg.model_filter = ModelFilter::from_value(Some(&Value::Array(arr.clone())));
@@ -375,46 +498,136 @@ impl OaiCfg {
             cfg.model_filter.drop = filter_str_list(Some(&Value::Array(table.clone())));
         }
         if let Some(chat) = v.get("chat").and_then(Value::as_object) {
-            if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n.min(100) as u32; }
-            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n.clamp(1, 100) as u32; }
-            if let Some(n) = chat.get("max_images").and_then(Value::as_u64) { cfg.chat_max_images = n.min(4) as u32; }
+            if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) {
+                cfg.chat_max_messages = n.min(100) as u32;
+            }
+            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) {
+                cfg.chat_max_searches = n.clamp(1, 100) as u32;
+            }
+            if let Some(n) = chat.get("max_images").and_then(Value::as_u64) {
+                cfg.chat_max_images = n.min(4) as u32;
+            }
         }
-        if let Some(n) = v.get("chat_max_messages").and_then(Value::as_u64) { cfg.chat_max_messages = n.min(100) as u32; }
-        if let Some(n) = v.get("chat_max_searches").and_then(Value::as_u64) { cfg.chat_max_searches = n.clamp(1, 100) as u32; }
-        if let Some(n) = v.get("chat_max_images").and_then(Value::as_u64) { cfg.chat_max_images = n.min(4) as u32; }
+        if let Some(n) = v.get("chat_max_messages").and_then(Value::as_u64) {
+            cfg.chat_max_messages = n.min(100) as u32;
+        }
+        if let Some(n) = v.get("chat_max_searches").and_then(Value::as_u64) {
+            cfg.chat_max_searches = n.clamp(1, 100) as u32;
+        }
+        if let Some(n) = v.get("chat_max_images").and_then(Value::as_u64) {
+            cfg.chat_max_images = n.min(4) as u32;
+        }
         let list = |key: &str| -> Option<Vec<String>> {
-            v.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string).collect())
+            v.get(key).and_then(Value::as_array).map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
         };
-        if let Some(items) = list("image_models") { if !items.is_empty() { cfg.image_models = items; } }
+        if let Some(items) = list("image_models") {
+            if !items.is_empty() {
+                cfg.image_models = items;
+            }
+        }
         if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
             let m = s.trim().to_ascii_lowercase();
-            if matches!(m.as_str(), "relax" | "fast" | "turbo") { cfg.mj_mode = m; }
+            if matches!(m.as_str(), "relax" | "fast" | "turbo") {
+                cfg.mj_mode = m;
+            }
         }
         if let Some(s) = v.get("mj_version").and_then(Value::as_str) {
             let ver = s.trim();
-            if ver.chars().all(|c| c.is_ascii_digit() || c == '.') && ver.len() <= 8 { cfg.mj_version = ver.to_string(); }
+            if ver.chars().all(|c| c.is_ascii_digit() || c == '.') && ver.len() <= 8 {
+                cfg.mj_version = ver.to_string();
+            }
         }
-        if let Some(items) = list("music_models") { if !items.is_empty() { cfg.music_models = items; } }
-        if let Some(items) = list("video_models") { if !items.is_empty() { cfg.video_models = items; } }
-        if let Some(s) = v.get("music_version").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.music_version = s.trim().to_string(); }
-        if let Some(s) = v.get("music_send").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.music_send = s.trim().to_string(); }
-        if let Some(s) = v.get("video_send").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.video_send = s.trim().to_string(); }
-        if let Some(n) = v.get("video_seconds").and_then(Value::as_u64) { cfg.video_seconds = n.clamp(1, 30) as u32; }
-        if let Some(n) = v.get("media_timeout_seconds").and_then(Value::as_u64) { cfg.media_timeout_seconds = n.clamp(60, 3600); }
-        if let Some(b) = v.get("terminal_enabled").and_then(Value::as_bool) { cfg.terminal_enabled = b; }
-        if let Some(n) = v.get("terminal_timeout_seconds").and_then(Value::as_u64) { cfg.terminal_timeout_seconds = n.clamp(3, 60); }
-        if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) { cfg.attachment_inbox = b; }
-        if let Some(b) = v.get("vision_enabled").and_then(Value::as_bool) { cfg.vision_enabled = b; }
-        if let Some(n) = v.get("vision_daily_limit").and_then(Value::as_u64) { cfg.vision_daily_limit = n.min(500) as u32; }
-        if let Some(n) = v.get("vision_ttl_hours").and_then(Value::as_u64) { cfg.vision_ttl_hours = n.clamp(1, 720) as u32; }
-        if let Some(s) = v.get("vision_model").and_then(Value::as_str) { cfg.vision_model = s.trim().to_string(); }
+        if let Some(items) = list("music_models") {
+            if !items.is_empty() {
+                cfg.music_models = items;
+            }
+        }
+        if let Some(items) = list("video_models") {
+            if !items.is_empty() {
+                cfg.video_models = items;
+            }
+        }
+        if let Some(s) = v
+            .get("music_version")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            cfg.music_version = s.trim().to_string();
+        }
+        if let Some(s) = v
+            .get("music_send")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            cfg.music_send = s.trim().to_string();
+        }
+        if let Some(s) = v
+            .get("video_send")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            cfg.video_send = s.trim().to_string();
+        }
+        if let Some(n) = v.get("video_seconds").and_then(Value::as_u64) {
+            cfg.video_seconds = n.clamp(1, 30) as u32;
+        }
+        if let Some(n) = v.get("media_timeout_seconds").and_then(Value::as_u64) {
+            cfg.media_timeout_seconds = n.clamp(60, 3600);
+        }
+        if let Some(b) = v.get("terminal_enabled").and_then(Value::as_bool) {
+            cfg.terminal_enabled = b;
+        }
+        if let Some(n) = v.get("terminal_timeout_seconds").and_then(Value::as_u64) {
+            cfg.terminal_timeout_seconds = n.clamp(3, 60);
+        }
+        if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) {
+            cfg.attachment_inbox = b;
+        }
+        if let Some(b) = v.get("vision_enabled").and_then(Value::as_bool) {
+            cfg.vision_enabled = b;
+        }
+        if let Some(n) = v.get("vision_daily_limit").and_then(Value::as_u64) {
+            cfg.vision_daily_limit = n.min(500) as u32;
+        }
+        if let Some(n) = v.get("vision_ttl_hours").and_then(Value::as_u64) {
+            cfg.vision_ttl_hours = n.clamp(1, 720) as u32;
+        }
+        if let Some(s) = v.get("vision_model").and_then(Value::as_str) {
+            cfg.vision_model = s.trim().to_string();
+        }
         if let Some(deep) = v.get("deepseek").and_then(Value::as_object) {
-            if let Some(b) = deep.get("enabled").and_then(Value::as_bool) { cfg.deepseek.enabled = b; }
-            if let Some(b) = deep.get("asr").and_then(Value::as_bool) { cfg.deepseek.asr = b; }
-            if let Some(s) = deep.get("tts").and_then(Value::as_str) { cfg.deepseek.tts = s.to_string(); }
-            if let Some(s) = deep.get("voice_id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.deepseek.voice_id = s.trim().to_string(); }
-            if let Some(b) = deep.get("tts_stream").and_then(Value::as_bool) { cfg.deepseek.tts_stream = b; }
-            if let Some(s) = deep.get("official_base").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) { cfg.deepseek.official_base = s.trim().trim_end_matches('/').to_string(); }
+            if let Some(b) = deep.get("enabled").and_then(Value::as_bool) {
+                cfg.deepseek.enabled = b;
+            }
+            if let Some(b) = deep.get("asr").and_then(Value::as_bool) {
+                cfg.deepseek.asr = b;
+            }
+            if let Some(s) = deep.get("tts").and_then(Value::as_str) {
+                cfg.deepseek.tts = s.to_string();
+            }
+            if let Some(s) = deep
+                .get("voice_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                cfg.deepseek.voice_id = s.trim().to_string();
+            }
+            if let Some(b) = deep.get("tts_stream").and_then(Value::as_bool) {
+                cfg.deepseek.tts_stream = b;
+            }
+            if let Some(s) = deep
+                .get("official_base")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                cfg.deepseek.official_base = s.trim().trim_end_matches('/').to_string();
+            }
         }
         cfg
     }
@@ -422,7 +635,9 @@ impl OaiCfg {
         self.admins.is_empty() || self.admins.iter().any(|a| a == user_id)
     }
     pub fn request_timeout_ms(&self) -> u64 {
-        self.request_timeout_seconds.saturating_mul(1000).clamp(30_000, 600_000)
+        self.request_timeout_seconds
+            .saturating_mul(1000)
+            .clamp(30_000, 600_000)
     }
     /// 非流式模型补全请求的实际超时：取「请求超时」与「静默超时」较小者；静默超时为 0 时只看请求超时。
     /// 未显式传 timeout_ms 时使用该上限（默认 180s，与线上原默认一致；调小静默超时会立即收紧）。
@@ -432,7 +647,9 @@ impl OaiCfg {
         }
         let req_ms = self.request_timeout_ms();
         if self.request_stall_seconds > 0 {
-            req_ms.min(self.request_stall_seconds.saturating_mul(1000)).clamp(500, 600_000)
+            req_ms
+                .min(self.request_stall_seconds.saturating_mul(1000))
+                .clamp(500, 600_000)
         } else {
             req_ms
         }
@@ -454,12 +671,16 @@ pub fn normalize_thinking(value: &str) -> Option<String> {
     Some(canonical.to_string())
 }
 
-pub fn config_path(ctx: &PluginContext) -> PathBuf { ctx.data_dir().join("config.json") }
+pub fn config_path(ctx: &PluginContext) -> PathBuf {
+    ctx.data_dir().join("config.json")
+}
 
 pub fn load(ctx: &PluginContext) -> StoredConfig {
     let path = config_path(ctx);
-    let mut cfg: StoredConfig = std::fs::read_to_string(&path).ok()
-        .and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut cfg: StoredConfig = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
     let mut dirty = false;
     if cfg.default_model.trim().is_empty() || cfg.default_model.eq_ignore_ascii_case("gpt-4o") {
         cfg.default_model = DEFAULT_MODEL.to_string();
@@ -467,7 +688,9 @@ pub fn load(ctx: &PluginContext) -> StoredConfig {
     }
     if cfg.defaults_version < CURRENT_DEFAULTS_VERSION {
         for agent in &mut cfg.agents {
-            if agent.system_prompt == "You are a helpful assistant." { agent.system_prompt.clear(); }
+            if agent.system_prompt == "You are a helpful assistant." {
+                agent.system_prompt.clear();
+            }
             if ["agent", "pi"].contains(&agent.engine.to_ascii_lowercase().as_str()) {
                 agent.tools = "full".into();
             } else if agent.tools.is_empty() || agent.tools == "off" {
@@ -475,17 +698,28 @@ pub fn load(ctx: &PluginContext) -> StoredConfig {
             }
             if agent.name.eq_ignore_ascii_case(BUILTIN_ROOM)
                 && ["agent", "pi"].contains(&agent.engine.to_ascii_lowercase().as_str())
-                && [DEFAULT_MODEL, "deepseek/deepseek-flash"].iter().any(|m| agent.model.eq_ignore_ascii_case(m))
+                && [DEFAULT_MODEL, "deepseek/deepseek-flash"]
+                    .iter()
+                    .any(|m| agent.model.eq_ignore_ascii_case(m))
             {
                 agent.model.clear();
             }
         }
-        cfg.seeded_presets.retain(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM));
+        cfg.seeded_presets
+            .retain(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM));
         cfg.defaults_version = CURRENT_DEFAULTS_VERSION;
         dirty = true;
     }
-    if !cfg.seeded_presets.iter().any(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM)) {
-        if !cfg.agents.iter().any(|a| a.name.eq_ignore_ascii_case(BUILTIN_ROOM)) {
+    if !cfg
+        .seeded_presets
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(BUILTIN_ROOM))
+    {
+        if !cfg
+            .agents
+            .iter()
+            .any(|a| a.name.eq_ignore_ascii_case(BUILTIN_ROOM))
+        {
             let mut room = Agent::new(BUILTIN_ROOM, "", BUILTIN_PERSONA, "终端与联网工具助手");
             room.tools = "full".into();
             cfg.agents.push(room);
@@ -493,7 +727,9 @@ pub fn load(ctx: &PluginContext) -> StoredConfig {
         cfg.seeded_presets.push(BUILTIN_ROOM.to_string());
         dirty = true;
     }
-    if dirty { let _ = save(ctx, &cfg); }
+    if dirty {
+        let _ = save(ctx, &cfg);
+    }
     cfg
 }
 
@@ -563,12 +799,25 @@ pub struct Endpoint {
     pub provider: Option<String>,
 }
 
-pub fn resolve_endpoint(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig, spec: &str) -> Result<Endpoint, String> {
+pub fn resolve_endpoint(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    stored: &StoredConfig,
+    spec: &str,
+) -> Result<Endpoint, String> {
     let _ = ctx;
     let (bare, _) = super::parser::split_thinking(spec.trim());
-    let spec = if bare.trim().is_empty() { effective_default_model(cfg, stored) } else { bare };
+    let spec = if bare.trim().is_empty() {
+        effective_default_model(cfg, stored)
+    } else {
+        bare
+    };
     let (provider, model) = super::parser::split_provider(&spec);
-    let model = if model.trim().is_empty() { spec.clone() } else { model };
+    let model = if model.trim().is_empty() {
+        spec.clone()
+    } else {
+        model
+    };
     let mut base = String::new();
     let mut key = String::new();
     match provider.as_deref() {
@@ -578,7 +827,10 @@ pub fn resolve_endpoint(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig
         }
         Some(name) => {
             let lower = name.to_ascii_lowercase();
-            if lower == "apilio" && !cfg.providers.contains_key(&lower) && !stored.local_providers.contains_key(&lower) {
+            if lower == "apilio"
+                && !cfg.providers.contains_key(&lower)
+                && !stored.local_providers.contains_key(&lower)
+            {
                 base = stored.api_base.clone();
                 key = stored.api_key.clone();
             } else if let Some(local) = stored.local_providers.get(&lower) {
@@ -589,14 +841,20 @@ pub fn resolve_endpoint(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig
                 key = entry.api_key.clone();
             }
             if base.trim().is_empty() {
-                if let Some((official, _)) = known_official(&lower) { base = official.to_string(); }
+                if let Some((official, _)) = known_official(&lower) {
+                    base = official.to_string();
+                }
             }
             if key.trim().is_empty() {
                 if let Some((_, env_name)) = known_official(&lower) {
-                    if let Ok(value) = std::env::var(env_name) { key = value; }
+                    if let Ok(value) = std::env::var(env_name) {
+                        key = value;
+                    }
                 }
                 if key.trim().is_empty() && lower == "deepseek" {
-                    if let Ok(value) = std::env::var("DEEPSEEK_API_KEY") { key = value; }
+                    if let Ok(value) = std::env::var("DEEPSEEK_API_KEY") {
+                        key = value;
+                    }
                 }
             }
         }
@@ -604,42 +862,83 @@ pub fn resolve_endpoint(ctx: &PluginContext, cfg: &OaiCfg, stored: &StoredConfig
     if base.trim().is_empty() || key.trim().is_empty() {
         return Err("模型接口还没配：发 oai deepseek <密钥>、oai <地址> <密钥>，或在控制台配置 [oai.providers]".into());
     }
-    Ok(Endpoint { base: openai_api_base(&base), key, model: model.trim().to_string(), provider })
+    Ok(Endpoint {
+        base: openai_api_base(&base),
+        key,
+        model: model.trim().to_string(),
+        provider,
+    })
 }
 
 pub fn extract_text(value: &Value) -> Option<String> {
     let message = value.pointer("/choices/0/message")?;
     let content = message.get("content").and_then(|c| {
-        c.as_str().map(str::to_string).or_else(|| c.as_array().map(|parts| {
-            parts.iter().filter_map(|p| p.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("")
-        }))
+        c.as_str().map(str::to_string).or_else(|| {
+            c.as_array().map(|parts| {
+                parts
+                    .iter()
+                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                    .collect::<Vec<_>>()
+                    .join("")
+            })
+        })
     });
     let content = content.filter(|s| !s.trim().is_empty());
-    if content.is_some() { return content; }
-    message.get("reasoning_content").and_then(Value::as_str).map(str::to_string).filter(|s| !s.trim().is_empty())
+    if content.is_some() {
+        return content;
+    }
+    message
+        .get("reasoning_content")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|s| !s.trim().is_empty())
 }
 
 pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, String> {
     let config_val = ctx.config();
     let cfg = OaiCfg::from_value(&config_val);
-    if !cfg.enabled { return Err("oai 插件已停用".into()); }
-    let stored = { let _g = store_lock().lock().unwrap_or_else(|e| e.into_inner()); load(ctx) };
-    let model_spec = params.get("model").and_then(Value::as_str).unwrap_or("").to_string();
+    if !cfg.enabled {
+        return Err("oai 插件已停用".into());
+    }
+    let stored = {
+        let _g = store_lock().lock().unwrap_or_else(|e| e.into_inner());
+        load(ctx)
+    };
+    let model_spec = params
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let endpoint = resolve_endpoint(ctx, &cfg, &stored, &model_spec)?;
     let mut body = json!({
         "model": endpoint.model,
         "messages": params.get("messages").cloned().unwrap_or_else(|| json!([])),
         "stream": false
     });
-    if let Some(thinking) = params.get("thinking").and_then(Value::as_str).and_then(normalize_thinking) {
+    if let Some(thinking) = params
+        .get("thinking")
+        .and_then(Value::as_str)
+        .and_then(normalize_thinking)
+    {
         if thinking != "off" {
-            let effort = match thinking.as_str() { "xhigh" => "max", other => other };
+            let effort = match thinking.as_str() {
+                "xhigh" => "max",
+                other => other,
+            };
             body["reasoning_effort"] = json!(effort);
         }
     }
-    if let Some(temp) = params.get("temperature").and_then(Value::as_f64) { body["temperature"] = json!(temp); }
-    if let Some(max) = params.get("max_tokens").and_then(Value::as_u64) { body["max_tokens"] = json!(max); }
-    if let Some(tools) = params.get("tools").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+    if let Some(temp) = params.get("temperature").and_then(Value::as_f64) {
+        body["temperature"] = json!(temp);
+    }
+    if let Some(max) = params.get("max_tokens").and_then(Value::as_u64) {
+        body["max_tokens"] = json!(max);
+    }
+    if let Some(tools) = params
+        .get("tools")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
         body["tools"] = json!(tools);
     }
     let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
@@ -662,7 +961,9 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         "max_bytes": 16 * 1024 * 1024, "timeout_ms": timeout_ms,
     });
     let started = std::time::Instant::now();
-    let call_result = ctx.call_timeout("http_request", http_params, timeout_ms + 5_000).await;
+    let call_result = ctx
+        .call_timeout("http_request", http_params, timeout_ms + 5_000)
+        .await;
     let resp = match call_result {
         Ok(value) => value,
         Err(e) => {
@@ -670,8 +971,10 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
             let _ = std::fs::remove_file(&resp_path);
             let lower = e.message.to_ascii_lowercase();
             let hit_timeout = started.elapsed().as_millis() + 60 >= u128::from(timeout_ms)
-                || lower.contains("timed out") || lower.contains("timeout")
-                || e.code == "timeout" || e.code == "rpc_timeout";
+                || lower.contains("timed out")
+                || lower.contains("timeout")
+                || e.code == "timeout"
+                || e.code == "rpc_timeout";
             return Err(if hit_timeout {
                 format!("模型请求超时（等待上限 {} 秒）：{e}", timeout_ms / 1000)
             } else {
@@ -680,7 +983,10 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         }
     };
     let text = std::fs::read_to_string(&resp_path).unwrap_or_else(|_| {
-        resp.get("body").and_then(Value::as_str).unwrap_or("").to_string()
+        resp.get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
     });
     let _ = std::fs::remove_file(&req_path);
     let _ = std::fs::remove_file(&resp_path);
@@ -689,11 +995,20 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         let snippet: String = text.chars().take(160).collect();
         return Err(format!("模型接口返回 HTTP {status}：{snippet}"));
     }
-    let parsed: Value = serde_json::from_str(&text).map_err(|e| format!("模型响应不是 JSON：{e}"))?;
+    let parsed: Value =
+        serde_json::from_str(&text).map_err(|e| format!("模型响应不是 JSON：{e}"))?;
     if let Some(err) = parsed.get("error") {
-        return Err(format!("模型接口报错：{}", err.get("message").and_then(Value::as_str).unwrap_or(&err.to_string())));
+        return Err(format!(
+            "模型接口报错：{}",
+            err.get("message")
+                .and_then(Value::as_str)
+                .unwrap_or(&err.to_string())
+        ));
     }
-    let tool_calls = parsed.pointer("/choices/0/message/tool_calls").cloned().unwrap_or_else(|| json!([]));
+    let tool_calls = parsed
+        .pointer("/choices/0/message/tool_calls")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
     let has_tools = tool_calls.as_array().is_some_and(|a| !a.is_empty());
     let answer = match extract_text(&parsed) {
         Some(text) => text,
@@ -708,18 +1023,35 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
     }))
 }
 
-pub async fn list_models_for(ctx: &PluginContext, base: &str, key: &str) -> Result<Vec<String>, String> {
+pub async fn list_models_for(
+    ctx: &PluginContext,
+    base: &str,
+    key: &str,
+) -> Result<Vec<String>, String> {
     let url = format!("{}/models", openai_api_base(base).trim_end_matches('/'));
     let headers = json!({ "Authorization": format!("Bearer {key}") });
-    let resp = ctx.http_request_with_timeout("GET", &url, headers, None, 512 * 1024, 20_000).await
+    let resp = ctx
+        .http_request_with_timeout("GET", &url, headers, None, 512 * 1024, 20_000)
+        .await
         .map_err(|e| format!("请求模型列表失败：{e}"))?;
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
-    if matches!(status, 401 | 403) { return Err(format!("密钥无效（HTTP {status}）")); }
-    if !(200..300).contains(&status) { return Err(format!("HTTP {status}")); }
+    if matches!(status, 401 | 403) {
+        return Err(format!("密钥无效（HTTP {status}）"));
+    }
+    if !(200..300).contains(&status) {
+        return Err(format!("HTTP {status}"));
+    }
     let body = resp.get("body").and_then(Value::as_str).unwrap_or("");
     let value: Value = serde_json::from_str(body).map_err(|e| format!("模型列表不是 JSON：{e}"))?;
-    let mut models: Vec<String> = value.get("data").and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|m| m.get("id").and_then(Value::as_str)).map(str::to_string).collect())
+    let mut models: Vec<String> = value
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| m.get("id").and_then(Value::as_str))
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
     models.sort();
     models.dedup();
@@ -732,7 +1064,9 @@ mod config_truth_unit_tests {
 
     #[test]
     fn model_filter_keep_drop_wildcard_and_substring() {
-        let f = ModelFilter::from_value(Some(&json!({"keep": ["deepseek/*", "*flash*"], "drop": ["-mini", "legacy"]})));
+        let f = ModelFilter::from_value(Some(
+            &json!({"keep": ["deepseek/*", "*flash*"], "drop": ["-mini", "legacy"]}),
+        ));
         assert!(f.accepts("deepseek/deepseek-chat"));
         assert!(f.accepts("apilio/gemini-flash"));
         assert!(!f.accepts("deepseek/deepseek-v3-mini"));
@@ -740,19 +1074,26 @@ mod config_truth_unit_tests {
         assert!(!f.accepts("gpt-4o"));
         let empty = ModelFilter::from_value(Some(&json!({"keep": [], "drop": []})));
         assert!(empty.accepts("anything/at-all"));
-        assert_eq!(empty.filter(vec!["a".into(), "b".into()]), vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(
+            empty.filter(vec!["a".into(), "b".into()]),
+            vec!["a".to_string(), "b".to_string()]
+        );
     }
 
     #[test]
     fn chat_limits_and_stall_timeout_follow_config() {
-        let cfg = OaiCfg::from_value(&json!({"chat": {"max_messages": 3, "max_searches": 2, "max_images": 1}, "request_stall_seconds": 7}));
+        let cfg = OaiCfg::from_value(
+            &json!({"chat": {"max_messages": 3, "max_searches": 2, "max_images": 1}, "request_stall_seconds": 7}),
+        );
         assert_eq!(cfg.chat_max_messages, 3);
         assert_eq!(cfg.chat_max_searches, 2);
         assert_eq!(cfg.chat_max_images, 1);
         assert_eq!(cfg.chat_request_timeout_ms(None), 7_000);
         let off = OaiCfg::from_value(&json!({"request_stall_seconds": 0}));
         assert_eq!(off.chat_request_timeout_ms(None), 180_000);
-        let req600 = OaiCfg::from_value(&json!({"request_timeout_seconds": 600, "request_stall_seconds": 0}));
+        let req600 = OaiCfg::from_value(
+            &json!({"request_timeout_seconds": 600, "request_stall_seconds": 0}),
+        );
         assert_eq!(req600.chat_request_timeout_ms(None), 600_000);
         assert_eq!(req600.chat_request_timeout_ms(Some(400)), 500);
     }

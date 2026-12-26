@@ -2,36 +2,52 @@ use crate::crypto::{self, TrustEnvelope};
 use crate::instance::Instance;
 use crate::util::{atomic_write, ensure_dir, now_secs};
 use acumen_proto::{PublisherKey, canonical_json};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const EMBEDDED_TRUST: &str = include_str!("../assets/trust-root.json");
 
 pub fn parse_bundle(text: &str) -> Result<TrustEnvelope, String> {
-    let bundle: TrustEnvelope = serde_json::from_str(text).map_err(|e| format!("parse trust root: {e}"))?;
+    let bundle: TrustEnvelope =
+        serde_json::from_str(text).map_err(|e| format!("parse trust root: {e}"))?;
     bundle.verify()?;
     verify_signed_metadata(&bundle.tuf, None)?;
     Ok(bundle)
 }
 
-pub fn verify_signed_metadata(meta: &Value, allowed_key_ids: Option<&[String]>) -> Result<(), String> {
+pub fn verify_signed_metadata(
+    meta: &Value,
+    allowed_key_ids: Option<&[String]>,
+) -> Result<(), String> {
     let signed = meta.get("signed").ok_or("metadata has no signed body")?;
-    let signatures = meta.get("signatures").and_then(Value::as_array).ok_or("metadata has no signatures")?;
+    let signatures = meta
+        .get("signatures")
+        .and_then(Value::as_array)
+        .ok_or("metadata has no signatures")?;
     let keys = signed.get("keys").and_then(Value::as_object);
     let payload = canonical_json(signed).into_bytes();
     let mut valid = 0usize;
     for sig in signatures {
-        let Some(keyid) = sig.get("keyid").and_then(Value::as_str) else { continue; };
+        let Some(keyid) = sig.get("keyid").and_then(Value::as_str) else {
+            continue;
+        };
         if let Some(allowed) = allowed_key_ids {
-            if !allowed.iter().any(|k| k == keyid) { continue; }
+            if !allowed.iter().any(|k| k == keyid) {
+                continue;
+            }
         }
         let public = if let Some(keys) = keys {
-            keys.get(keyid).and_then(|k| k.pointer("/keyval/public")).and_then(Value::as_str).map(str::to_string)
+            keys.get(keyid)
+                .and_then(|k| k.pointer("/keyval/public"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
         } else {
             None
         };
-        let Some(public) = public else { continue; };
+        let Some(public) = public else {
+            continue;
+        };
         if crypto::key_id(&public) != keyid {
             continue;
         }
@@ -41,7 +57,11 @@ pub fn verify_signed_metadata(meta: &Value, allowed_key_ids: Option<&[String]>) 
             }
         }
     }
-    if valid >= 1 { Ok(()) } else { Err("no valid signatures for metadata".into()) }
+    if valid >= 1 {
+        Ok(())
+    } else {
+        Err("no valid signatures for metadata".into())
+    }
 }
 
 pub fn key_dir() -> std::path::PathBuf {
@@ -51,12 +71,17 @@ pub fn key_dir() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     let clean = std::path::PathBuf::from(&home).join(".config/acumen/keys");
     let legacy = std::path::PathBuf::from(&home).join(".config/acumen2/keys");
-    if clean.exists() || !legacy.exists() { clean } else { legacy }
+    if clean.exists() || !legacy.exists() {
+        clean
+    } else {
+        legacy
+    }
 }
 
 pub fn load_seed(role: &str) -> Result<String, String> {
     let path = key_dir().join(format!("{role}.key"));
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("read key {}: {e}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).map_err(|e| format!("read key {}: {e}", path.display()))?;
     let seed = text.trim().to_string();
     hex::decode(&seed).map_err(|_| "key file is not valid hex".to_string())?;
     if seed.len() != 64 {
@@ -129,10 +154,15 @@ pub fn keygen(emit_trust: Option<&Path>) -> Result<Value, String> {
     let mut keys = serde_json::Map::new();
     for (_, public, _) in roles {
         let kid = crypto::key_id(public);
-        keys.insert(kid, json!({"keytype": "ed25519", "scheme": "ed25519", "keyval": {"public": public}}));
+        keys.insert(
+            kid,
+            json!({"keytype": "ed25519", "scheme": "ed25519", "keyval": {"public": public}}),
+        );
     }
     let role_ids = |public: &str| json!({"keyids": [crypto::key_id(public)], "threshold": 1});
-    let expires = (chrono::Utc::now() + chrono::Duration::days(365)).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let expires = (chrono::Utc::now() + chrono::Duration::days(365))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let signed = json!({
         "_type": "root",
         "spec_version": "1.0.31",
@@ -149,11 +179,14 @@ pub fn keygen(emit_trust: Option<&Path>) -> Result<Value, String> {
     });
     let root_meta = sign_metadata(signed, "root", &root_seed)?;
     let mut publishers = BTreeMap::new();
-    publishers.insert("araea".to_string(), PublisherKey {
-        role: "package".into(),
-        public: publisher_pub.clone(),
-        note: "知微官方插件签名密钥".into(),
-    });
+    publishers.insert(
+        "araea".to_string(),
+        PublisherKey {
+            role: "package".into(),
+            public: publisher_pub.clone(),
+            note: "知微官方插件签名密钥".into(),
+        },
+    );
     let mut envelope = TrustEnvelope {
         trust_version: 1,
         bootstrap_public: root_pub.clone(),

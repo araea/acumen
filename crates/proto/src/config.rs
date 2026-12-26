@@ -33,13 +33,40 @@ pub fn schema_defaults(fields: &[ConfigField]) -> Value {
 
 pub fn secret_like_key(key: &str) -> bool {
     let k = key.trim().to_ascii_lowercase();
-    if matches!(k.as_str(), "api_key" | "apikey" | "key" | "token" | "password" | "passwd" | "secret" | "cookie" | "authorization" | "access_token" | "refresh_token" | "private_key" | "app_secret" | "client_secret" | "x-api-key") {
+    if matches!(
+        k.as_str(),
+        "api_key"
+            | "apikey"
+            | "key"
+            | "token"
+            | "password"
+            | "passwd"
+            | "secret"
+            | "cookie"
+            | "authorization"
+            | "access_token"
+            | "refresh_token"
+            | "private_key"
+            | "app_secret"
+            | "client_secret"
+            | "x-api-key"
+    ) {
         return true;
     }
-    k.ends_with("_api_key") || k.ends_with("-api-key") || k.ends_with("_secret")
-        || k.ends_with("-secret") || k.ends_with("_token") || k.ends_with("-token")
-        || k.ends_with("_password") || k.ends_with("-password") || k.ends_with("_cookie")
-        || (k.ends_with("_key") && !matches!(k.as_str(), "sort_key" | "map_key" | "primary_key" | "backup_key"))
+    k.ends_with("_api_key")
+        || k.ends_with("-api-key")
+        || k.ends_with("_secret")
+        || k.ends_with("-secret")
+        || k.ends_with("_token")
+        || k.ends_with("-token")
+        || k.ends_with("_password")
+        || k.ends_with("-password")
+        || k.ends_with("_cookie")
+        || (k.ends_with("_key")
+            && !matches!(
+                k.as_str(),
+                "sort_key" | "map_key" | "primary_key" | "backup_key"
+            ))
 }
 
 fn redact_deep(value: &mut Value) {
@@ -52,14 +79,20 @@ fn redact_deep(value: &mut Value) {
                         Value::Null => false,
                         _ => true,
                     };
-                    *slot = Value::String(if present { "********".into() } else { String::new() });
+                    *slot = Value::String(if present {
+                        "********".into()
+                    } else {
+                        String::new()
+                    });
                 } else {
                     redact_deep(slot);
                 }
             }
         }
         Value::Array(items) => {
-            for item in items { redact_deep(item); }
+            for item in items {
+                redact_deep(item);
+            }
         }
         _ => {}
     }
@@ -75,7 +108,11 @@ pub fn redact_value(fields: &[ConfigField], config: &Value) -> Value {
                     Value::Null => false,
                     _ => true,
                 };
-                *slot = Value::String(if present { "********".into() } else { String::new() });
+                *slot = Value::String(if present {
+                    "********".into()
+                } else {
+                    String::new()
+                });
             }
         }
     }
@@ -84,19 +121,31 @@ pub fn redact_value(fields: &[ConfigField], config: &Value) -> Value {
 }
 
 pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
-    let mut report = ConfigReport { ok: true, ..Default::default() };
-    let mut config = if input.is_object() { input.clone() } else { Value::Object(Map::new()) };
+    let mut report = ConfigReport {
+        ok: true,
+        ..Default::default()
+    };
+    let mut config = if input.is_object() {
+        input.clone()
+    } else {
+        Value::Object(Map::new())
+    };
     for f in fields {
         let obj = config.as_object_mut().expect("object");
         if f.is_secret() && obj.get(&f.key).and_then(Value::as_str) == Some("********") {
-            report.warnings.push(format!("field {} still holds redacted placeholder", f.key));
+            report
+                .warnings
+                .push(format!("field {} still holds redacted placeholder", f.key));
         }
         if !obj.contains_key(&f.key) {
             if !f.default.is_null() {
                 obj.insert(f.key.clone(), f.default.clone());
             } else if f.required {
                 report.missing_required.push(f.key.clone());
-                report.errors.push(FieldError { key: f.key.clone(), message: "required field missing".into() });
+                report.errors.push(FieldError {
+                    key: f.key.clone(),
+                    message: "required field missing".into(),
+                });
                 report.ok = false;
                 continue;
             } else {
@@ -118,20 +167,29 @@ pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
             _ => false,
         };
         if invalid {
-            report.errors.push(FieldError { key: f.key.clone(), message: format!("expected {}", f.kind) });
+            report.errors.push(FieldError {
+                key: f.key.clone(),
+                message: format!("expected {}", f.kind),
+            });
             report.ok = false;
             continue;
         }
         if let Some(n) = value.as_f64() {
             if let Some(min) = f.min {
                 if n < min {
-                    report.errors.push(FieldError { key: f.key.clone(), message: format!("must be >= {min}") });
+                    report.errors.push(FieldError {
+                        key: f.key.clone(),
+                        message: format!("must be >= {min}"),
+                    });
                     report.ok = false;
                 }
             }
             if let Some(max) = f.max {
                 if n > max {
-                    report.errors.push(FieldError { key: f.key.clone(), message: format!("must be <= {max}") });
+                    report.errors.push(FieldError {
+                        key: f.key.clone(),
+                        message: format!("must be <= {max}"),
+                    });
                     report.ok = false;
                 }
             }
@@ -152,18 +210,44 @@ mod tests {
 
     fn fields() -> Vec<ConfigField> {
         vec![
-            ConfigField { key: "enabled".into(), kind: "bool".into(), default: json!(true), ..Default::default() },
-            ConfigField { key: "token".into(), kind: "secret".into(), default: json!(""), ..Default::default() },
-            ConfigField { key: "min_times".into(), kind: "int".into(), min: Some(2.0), max: Some(10.0), default: json!(2), ..Default::default() },
+            ConfigField {
+                key: "enabled".into(),
+                kind: "bool".into(),
+                default: json!(true),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "token".into(),
+                kind: "secret".into(),
+                default: json!(""),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "min_times".into(),
+                kind: "int".into(),
+                min: Some(2.0),
+                max: Some(10.0),
+                default: json!(2),
+                ..Default::default()
+            },
         ]
     }
-
 
     #[test]
     fn nested_secrets_are_redacted_but_structure_is_kept() {
         let fields = vec![
-            ConfigField { key: "providers".into(), kind: "table".into(), default: json!({}), ..Default::default() },
-            ConfigField { key: "cookie".into(), kind: "secret".into(), default: json!(""), ..Default::default() },
+            ConfigField {
+                key: "providers".into(),
+                kind: "table".into(),
+                default: json!({}),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "cookie".into(),
+                kind: "secret".into(),
+                default: json!(""),
+                ..Default::default()
+            },
         ];
         let input = json!({
             "cookie": "abc",
@@ -175,18 +259,27 @@ mod tests {
         });
         let red = redact_value(&fields, &input);
         assert_eq!(red["cookie"], "********");
-        assert_eq!(red["providers"]["deepseek"]["api_base"], "https://api.example/v1");
+        assert_eq!(
+            red["providers"]["deepseek"]["api_base"],
+            "https://api.example/v1"
+        );
         assert_eq!(red["providers"]["deepseek"]["api_key"], "********");
         assert_eq!(red["providers"]["deepseek"]["max_tokens"], 4096);
         assert_eq!(red["providers"]["openai"]["api_key"], "");
-        assert_eq!(red["providers"]["openai"]["headers"]["Authorization"], "********");
+        assert_eq!(
+            red["providers"]["openai"]["headers"]["Authorization"],
+            "********"
+        );
         assert_eq!(red["items"][0]["token"], "********");
         assert_eq!(red["items"][0]["name"], "ok");
     }
 
     #[test]
     fn validates_redacts_and_preserves_unknown_keys() {
-        let report = validate_config(&fields(), &json!({"enabled": true, "token": "abc", "custom": 9}));
+        let report = validate_config(
+            &fields(),
+            &json!({"enabled": true, "token": "abc", "custom": 9}),
+        );
         assert!(report.ok);
         assert_eq!(report.redacted["token"], "********");
         assert_eq!(report.config["custom"], 9);

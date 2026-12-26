@@ -303,9 +303,7 @@ fn clock(ts: i64, fmt: &str) -> String {
 
 /// 出图时刻（北京时间）。
 fn stamp() -> String {
-    crate::util::beijing_now()
-        .format("%m-%d %H:%M")
-        .to_string()
+    crate::util::beijing_now().format("%m-%d %H:%M").to_string()
 }
 
 /// 采集滞后的说法。90 秒以内不写：那只是轮询间隔，不是「滞后」。
@@ -597,10 +595,7 @@ fn infer_color(code: &str, contexts: &[&str]) -> Option<PaintStyle> {
         return None;
     }
     let has_context = contexts.iter().any(|context| !context.trim().is_empty());
-    if !exact
-        && has_context
-        && !contexts.iter().any(|context| context.contains("雾灯"))
-    {
+    if !exact && has_context && !contexts.iter().any(|context| context.contains("雾灯")) {
         return None;
     }
     Some(PaintStyle {
@@ -719,7 +714,11 @@ fn card_variant_counts(card: &Card) -> VariantCounts {
 
 /// 一张卡片图。统一走 `.shot` 选择器与 JPEG：长统计图比 PNG 小一个量级。
 pub async fn capture(ctx: &PluginContext, html: &str, scale: f64) -> Result<Vec<u8>> {
-    let rel = format!("out/cards/shot-{}-{}.jpg", crate::util::now_ms(), rand_suffix());
+    let rel = format!(
+        "out/cards/shot-{}-{}.jpg",
+        crate::util::now_ms(),
+        rand_suffix()
+    );
     let params = serde_json::json!({
         "html": html,
         "width": WIDTH,
@@ -732,26 +731,46 @@ pub async fn capture(ctx: &PluginContext, html: &str, scale: f64) -> Result<Vec<
         "path": rel,
         "timeout_ms": 35_000,
     });
-    let value = ctx.call_timeout("screenshot", params, 45_000).await.map_err(|e| anyhow::anyhow!("出图失败：{}", e.message))?;
+    let value = ctx
+        .call_timeout("screenshot", params, 45_000)
+        .await
+        .map_err(|e| anyhow::anyhow!("出图失败：{}", e.message))?;
     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
         anyhow::bail!("出图未返回图片");
     }
-    let raw = value.get("raw_path").and_then(serde_json::Value::as_str).unwrap_or("");
-    if raw.is_empty() { anyhow::bail!("出图没有路径"); }
-    let bytes = std::fs::read(ctx.data_dir().join(raw)).map_err(|e| anyhow::anyhow!("读取图片失败：{e}"))?;
+    let raw = value
+        .get("raw_path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if raw.is_empty() {
+        anyhow::bail!("出图没有路径");
+    }
+    let bytes = std::fs::read(ctx.data_dir().join(raw))
+        .map_err(|e| anyhow::anyhow!("读取图片失败：{e}"))?;
     let _ = std::fs::remove_file(ctx.data_dir().join(raw));
-    if bytes.len() < 100 { anyhow::bail!("图片为空"); }
+    if bytes.len() < 100 {
+        anyhow::bail!("图片为空");
+    }
     Ok(bytes)
 }
 
 fn rand_suffix() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(1);
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
-    t ^ SEQ.fetch_add(1, Ordering::Relaxed).wrapping_mul(0x9E3779B97F4A7C15)
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    t ^ SEQ
+        .fetch_add(1, Ordering::Relaxed)
+        .wrapping_mul(0x9E3779B97F4A7C15)
 }
 
-pub const DESIGN_SYSTEM: &str = concat!(include_str!("../res/cards/tokens.css"), "\n", include_str!("../res/cards/m3e.css"));
+pub const DESIGN_SYSTEM: &str = concat!(
+    include_str!("../res/cards/tokens.css"),
+    "\n",
+    include_str!("../res/cards/m3e.css")
+);
 
 /// 版式。令牌与组件基元来自 `res/cards/m3e.css`（[`DESIGN_SYSTEM`]），
 /// 这里只写这张卡自己的位置与节奏，不写色值字面量。
@@ -1330,7 +1349,11 @@ fn groups_html(card: &Card) -> (String, usize) {
             let (paint, variant) = item_style(item, &group.name);
             let paint = paint_html(paint.as_ref(), variant);
             let mark = variant_mark_html(variant);
-            let row_class = match variant { Some(Variant::P) => "row is-p", Some(Variant::Trial) => "row is-trial", None => "row" };
+            let row_class = match variant {
+                Some(Variant::P) => "row is-p",
+                Some(Variant::Trial) => "row is-trial",
+                None => "row",
+            };
             body.push_str(&format!(
                 r#"<div class="{row_class}"><div class="who"><b class="code">{}</b>{side}{paint}{mark}</div><div class="qty">{}</div><div class="meta">{}</div></div>"#,
                 esc(&item.key),
@@ -1410,7 +1433,9 @@ fn shifts_html(card: &Card) -> String {
     });
     format!(
         r#"<div class="panel"><h3>班次构成 · {} 单</h3><div class="splitbar"><i class="splitday" style="width:{day:.2}%"></i><i class="splitnight" style="width:{night:.2}%"></i></div><div class="shiftleg"><span class="splitday"><b>白班</b> {} 单 <i class="pct">{day_pct:.0}%</i></span><span class="splitnight"><b>夜班</b> {} 单 <i class="pct">{night_pct:.0}%</i></span></div></div>"#,
-        total, shifts.day, shifts.night,
+        total,
+        shifts.day,
+        shifts.night,
         day_pct = shifts.day.max(0) as f64 / total as f64 * 100.0,
         night_pct = shifts.night.max(0) as f64 / total as f64 * 100.0,
     )
@@ -1432,7 +1457,10 @@ fn ranges_html(card: &Card) -> String {
         let mut sups = String::new();
         for sup in &row.suppliers {
             let sup_chip = if sup.pending > 0 {
-                format!(r#"<span class="rchip rchip-soft">待出库 {}</span>"#, sup.pending)
+                format!(
+                    r#"<span class="rchip rchip-soft">待出库 {}</span>"#,
+                    sup.pending
+                )
             } else {
                 String::new()
             };
@@ -1750,7 +1778,9 @@ fn split_quantity(raw: &str) -> (String, String) {
         if !head.is_empty()
             && !tail.is_empty()
             && head.chars().any(|ch| ch.is_ascii_digit())
-            && tail.chars().all(|ch| ch.is_ascii_alphabetic() || !ch.is_ascii())
+            && tail
+                .chars()
+                .all(|ch| ch.is_ascii_alphabetic() || !ch.is_ascii())
         {
             return (head.to_string(), tail.to_string());
         }
@@ -2244,7 +2274,9 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
         (false, true) => format!(r#"<div class="osum">{summary_inner}</div>"#),
         (true, false) => format!(r#"<div class="osumrow">{variants}</div>"#),
         (false, false) => {
-            format!(r#"<div class="osumrow"><div class="osum">{summary_inner}</div>{variants}</div>"#)
+            format!(
+                r#"<div class="osumrow"><div class="osum">{summary_inner}</div>{variants}</div>"#
+            )
         }
     };
     let ea_column = !delivery
@@ -2297,13 +2329,20 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
         } else {
             format!(r#"<div class="oqty">{}</div>"#, qty_html(&item.quantity))
         };
-        let item_class = match variant { Some(Variant::P) => "oitem is-p", Some(Variant::Trial) => "oitem is-trial", None => "oitem" };
+        let item_class = match variant {
+            Some(Variant::P) => "oitem is-p",
+            Some(Variant::Trial) => "oitem is-trial",
+            None => "oitem",
+        };
         if delivery {
             rows.push_str(&format!(
                 r#"<li class="{item_class}"><div class="oline dline">{part}{qty}</div></li>"#
             ));
         } else {
-            let address = format!(r#"<div class="oaddr">{}</div>"#, address_html(&item.address));
+            let address = format!(
+                r#"<div class="oaddr">{}</div>"#,
+                address_html(&item.address)
+            );
             rows.push_str(&format!(
                 r#"<li class="{item_class}"><div class="oline">{part}{qty}{address}</div></li>"#
             ));
@@ -2324,9 +2363,7 @@ fn order_section_html(section: &ParsedSection, view: &OrderView, guide_html: &st
                 esc(qty_head)
             )
         };
-        format!(
-            r#"<div class="otable">{header}<ul class="oitems">{rows}</ul></div>"#
-        )
+        format!(r#"<div class="otable">{header}<ul class="oitems">{rows}</ul></div>"#)
     };
     let mut facts = String::new();
     for fact in &section.facts {
@@ -2430,7 +2467,11 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
     }
     let cols = rack.cols;
     let rows = rack.rows;
-    let split = if rack.split > 0 && rack.split < cols { rack.split } else { 0 };
+    let split = if rack.split > 0 && rack.split < cols {
+        rack.split
+    } else {
+        0
+    };
     let template = if split > 0 {
         format!(
             "grid-template-columns:repeat({split},minmax(0,1fr)) 5px repeat({},minmax(0,1fr))",
@@ -2461,7 +2502,11 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
         let slot_label = (idx + 1).to_string();
         let cell = guide.cells.get(idx).and_then(|c| c.as_ref());
         if let Some(cell) = cell {
-            let paint = if cell.paint.trim().is_empty() { "未知" } else { cell.paint.trim() };
+            let paint = if cell.paint.trim().is_empty() {
+                "未知"
+            } else {
+                cell.paint.trim()
+            };
             let label = if !cell.tag.trim().is_empty() {
                 cell.tag.trim()
             } else if !cell.paint.trim().is_empty() {
@@ -2483,7 +2528,10 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
                 "rk-cell"
             };
             let dir = if guide.mixed && !cell.direction.trim().is_empty() {
-                format!(r#"<span class="rk-dir">{}</span>"#, esc(cell.direction.trim()))
+                format!(
+                    r#"<span class="rk-dir">{}</span>"#,
+                    esc(cell.direction.trim())
+                )
             } else {
                 String::new()
             };
@@ -2545,7 +2593,11 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
     let mapping = if guide.mixed && !guide.mapping.is_empty() {
         let mut lines = String::new();
         for item in guide.mapping.iter().take(4) {
-            let class = if item.own { "rk-map-line is-own" } else { "rk-map-line" };
+            let class = if item.own {
+                "rk-map-line is-own"
+            } else {
+                "rk-map-line"
+            };
             lines.push_str(&format!(
                 r#"<div class="{class}">{}：{}</div>"#,
                 esc(&item.label),
@@ -2603,7 +2655,6 @@ fn rack_guide_html(guide: &GuideEntry) -> String {
     )
 }
 
-
 fn orders_html(orders: &[OrderView], theme: Theme) -> String {
     let css = format!("{DESIGN_SYSTEM}{CSS}");
     let all_sections: Vec<(&String, &OrderView, usize)> = orders
@@ -2623,10 +2674,7 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
         .map(|(text, view, index)| {
             let parsed = parse_sequence(text, view);
             let guides = if index == 0 {
-                view.guides
-                    .iter()
-                    .map(rack_guide_html)
-                    .collect::<String>()
+                view.guides.iter().map(rack_guide_html).collect::<String>()
             } else {
                 String::new()
             };
@@ -2702,7 +2750,11 @@ fn orders_html(orders: &[OrderView], theme: Theme) -> String {
         counts = esc(&counts),
         range = esc(&range),
         body = body,
-        foot_note = if pdfs > 0 { "随附纸单为准" } else { "以现场为准" },
+        foot_note = if pdfs > 0 {
+            "随附纸单为准"
+        } else {
+            "以现场为准"
+        },
     )
 }
 
@@ -2828,15 +2880,11 @@ mod tests {
     #[test]
     fn paint_mapping_covers_common_and_p_base_ranges() {
         let common = [
-            "3004", "3005", "3006", "3007", "3008", "3009", "2493", "2494", "2495", "2496",
-            "2823", "2824", "2825", "2826", "2827", "2828", "2829", "2830", "2831", "2832",
+            "3004", "3005", "3006", "3007", "3008", "3009", "2493", "2494", "2495", "2496", "2823",
+            "2824", "2825", "2826", "2827", "2828", "2829", "2830", "2831", "2832",
         ];
         for base in common {
-            for (suffix, name) in [
-                ("BD7", "高亮黑"),
-                ("E69", "酒红"),
-                ("K48", "铂金棕"),
-            ] {
+            for (suffix, name) in [("BD7", "高亮黑"), ("E69", "酒红"), ("K48", "铂金棕")] {
                 let short = format!("{base}{suffix}");
                 let full = format!("660820{base}{suffix}");
                 for code in [&short, &full] {
@@ -2848,8 +2896,8 @@ mod tests {
             }
         }
         let p_bases = [
-            "0424", "0425", "0426", "0427", "0092", "0094", "6819", "6821", "6824", "6832",
-            "3873", "3874", "3875", "3876", "3877", "3878", "3879", "3880", "3881", "3882",
+            "0424", "0425", "0426", "0427", "0092", "0094", "6819", "6821", "6824", "6832", "3873",
+            "3874", "3875", "3876", "3877", "3878", "3879", "3880", "3881", "3882",
         ];
         for base in p_bases {
             let short = format!("{base}BD7");
@@ -2894,7 +2942,9 @@ mod tests {
         );
         assert!(infer_color(full, &["左前轮眉总成"]).is_none());
         assert_eq!(
-            infer_color("6608503264", &["雾灯"]).expect("右前激情红").code,
+            infer_color("6608503264", &["雾灯"])
+                .expect("右前激情红")
+                .code,
             "3264"
         );
         for code in [
@@ -2933,7 +2983,9 @@ mod tests {
         )
         .expect("显式颜色字段可解析");
         let page = html(&with_field, Theme::Light);
-        assert!(page.contains(r#"data-swatch="科技品红" data-color-code="E62" data-variant="trial""#));
+        assert!(
+            page.contains(r#"data-swatch="科技品红" data-color-code="E62" data-variant="trial""#)
+        );
         assert!(page.contains("试装 1"));
     }
 
@@ -2954,13 +3006,15 @@ mod tests {
         let page = new_orders_html(&[view], Theme::Light);
         assert!(page.contains(r#"data-swatch="宫廷米" data-color-code="K34""#));
         assert!(page.contains(r#"data-swatch="冰岛灰" data-color-code="C49""#));
-        assert!(page.contains(
-            r#"data-swatch="女王紫" data-color-code="J16" data-variant="trial""#
-        ));
-        assert!(page.contains(
-            r#"data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#
-        ));
-        assert_eq!(page.matches(r#"class="paint" data-swatch="激情红""#).count(), 1);
+        assert!(
+            page.contains(r#"data-swatch="女王紫" data-color-code="J16" data-variant="trial""#)
+        );
+        assert!(page.contains(r#"data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#));
+        assert_eq!(
+            page.matches(r#"class="paint" data-swatch="激情红""#)
+                .count(),
+            1
+        );
         assert!(page.contains("试装 1"));
         assert!(page.contains("杠P 1"));
         assert!(page.contains("6608509493K34"));
@@ -3220,7 +3274,11 @@ mod tests {
         assert!(page.contains(r#"<span class="ofull">6608509493K34</span>"#));
         // 本来就是短码的料号不再把同料号重复第二遍。
         assert!(page.contains(r#"<b class="code">9494J16</b>"#));
-        assert_eq!(page.matches(r#"<span class="ofull">9494J16</span>"#).count(), 0);
+        assert_eq!(
+            page.matches(r#"<span class="ofull">9494J16</span>"#)
+                .count(),
+            0
+        );
     }
 
     #[test]
@@ -3267,11 +3325,17 @@ mod tests {
     #[ignore]
     async fn render_sample_orders() {
         let paints = [
-            "宫廷米", "冰岛灰", "女王紫", "科技品红", "高亮黑", "铂金棕", "瓦当绿", "碧霄蓝",
+            "宫廷米",
+            "冰岛灰",
+            "女王紫",
+            "科技品红",
+            "高亮黑",
+            "铂金棕",
+            "瓦当绿",
+            "碧霄蓝",
         ];
         let codes = [
-            "9493K34", "9494C49", "9494J16", "6216E62", "9493BD7", "9494K48", "9493I66",
-            "9494GC4",
+            "9493K34", "9494C49", "9494J16", "6216E62", "9493BD7", "9494K48", "9493I66", "9494GC4",
         ];
         let mut cells: Vec<Option<super::GuideCell>> = (0..48).map(|_| None).collect();
         for (i, code) in codes.iter().enumerate() {
@@ -3332,15 +3396,13 @@ mod tests {
         };
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work");
         tokio::fs::create_dir_all(&dir).await.expect("建目录");
-        for (theme, name) in [
-            (Theme::Light, "orders"),
-            (Theme::Dark, "orders-dark"),
-        ] {
+        for (theme, name) in [(Theme::Light, "orders"), (Theme::Dark, "orders-dark")] {
             let page = new_orders_html(&[view.clone(), delivery.clone()], theme);
             tokio::fs::write(dir.join(format!("{name}.html")), &page)
                 .await
                 .expect("写 HTML");
-            let _ = page; let bytes: Vec<u8> = Vec::new();
+            let _ = page;
+            let bytes: Vec<u8> = Vec::new();
             tokio::fs::write(dir.join(format!("{name}.jpg")), bytes)
                 .await
                 .expect("写图");
@@ -3386,7 +3448,6 @@ mod tests {
         assert!(page.contains("<b>12</b> 单 · <b>5</b> 序"));
         assert!(page.contains("美辰"));
     }
-
 
     #[test]
     fn summary_card_marks_pending_in_ranges_and_keeps_quiet_when_zero() {
@@ -3490,7 +3551,8 @@ mod tests {
             tokio::fs::write(dir.join(format!("{name}.html")), &page)
                 .await
                 .expect("写 HTML");
-            let _ = page; let bytes: Vec<u8> = Vec::new();
+            let _ = page;
+            let bytes: Vec<u8> = Vec::new();
             tokio::fs::write(dir.join(format!("{name}.jpg")), bytes)
                 .await
                 .expect("写图");
@@ -3510,8 +3572,12 @@ mod tests {
             ..Default::default()
         };
         let page = new_orders_html(&[view], Theme::Light);
-        let all = page.matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7""#).count();
-        let bold = page.matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#).count();
+        let all = page
+            .matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7""#)
+            .count();
+        let bold = page
+            .matches(r#"class="paint" data-swatch="高亮黑" data-color-code="BD7" data-variant="p""#)
+            .count();
         assert_eq!(all, 2, "应同时出现基础版与杠P 两枚高亮黑胶囊");
         assert_eq!(bold, 1, "杠P 应带 p 变体胶囊");
         assert_eq!(all - bold, 1, "黑色基础版应保留普通胶囊");
@@ -3526,7 +3592,10 @@ mod tests {
     }
 
     fn all_color_order(supplier: &str, codes: &[(&str, &str)]) -> OrderView {
-        let mut lines = format!("第 8 序｜{supplier} · 雾灯\n看板 RLN261224000009\n\n{} 种零件\n", codes.len());
+        let mut lines = format!(
+            "第 8 序｜{supplier} · 雾灯\n看板 RLN261224000009\n\n{} 种零件\n",
+            codes.len()
+        );
         for (index, (code, side)) in codes.iter().enumerate() {
             lines.push_str(&format!("{code} {side}｜1 EA｜地址 {}\n", index + 1));
         }
@@ -3542,7 +3611,20 @@ mod tests {
     }
 
     fn dense_rack_guide(cols: usize) -> OrderView {
-        let paints = ["高亮黑", "酒红", "铂金棕", "宫廷米", "冰岛灰", "女王紫", "科技灰", "科技品红", "天青月白", "瓦当绿", "碧霄蓝", "激情红"];
+        let paints = [
+            "高亮黑",
+            "酒红",
+            "铂金棕",
+            "宫廷米",
+            "冰岛灰",
+            "女王紫",
+            "科技灰",
+            "科技品红",
+            "天青月白",
+            "瓦当绿",
+            "碧霄蓝",
+            "激情红",
+        ];
         let mut cells = Vec::new();
         for idx in 0..(cols * 3) {
             if idx % 7 == 6 || idx == cols * 3 - 1 {
@@ -3550,11 +3632,19 @@ mod tests {
                 continue;
             }
             let paint = paints[idx % paints.len()];
-            let variant = match idx % 5 { 1 => "杠P", 3 => "试装", _ => "" };
+            let variant = match idx % 5 {
+                1 => "杠P",
+                3 => "试装",
+                _ => "",
+            };
             cells.push(Some(super::GuideCell {
                 slot: (idx + 1) as i64,
                 addr: (idx + 1).to_string(),
-                direction: if idx % 2 == 0 { "右".into() } else { "左".into() },
+                direction: if idx % 2 == 0 {
+                    "右".into()
+                } else {
+                    "左".into()
+                },
                 code: format!("9493{}", ["K34", "C49", "J16", "C34", "E62"][idx % 5]),
                 tag: paint.to_string(),
                 paint: paint.to_string(),
@@ -3598,9 +3688,14 @@ mod tests {
             let page = new_orders_html(&[dense_rack_guide(cols)], Theme::Light);
             assert!(page.contains(&format!(r#"class="rk-grid" data-cols="{cols}""#)));
             for paint in ["高亮黑", "科技品红", "天青月白", "铂金棕", "激情红"] {
-                assert!(page.contains(&format!(r#"<span class="rk-tag">{paint}</span>"#)), "missing {paint}");
+                assert!(
+                    page.contains(&format!(r#"<span class="rk-tag">{paint}</span>"#)),
+                    "missing {paint}"
+                );
             }
-            assert!(page.contains(&format!(".rk-grid[data-cols=\"{cols}\"] .rk-tag{{font-size:")));
+            assert!(page.contains(&format!(
+                ".rk-grid[data-cols=\"{cols}\"] .rk-tag{{font-size:"
+            )));
             assert!(page.contains(".rk-grid[data-cols=\"16\"] .rk-tag{font-size:6.1px}"));
             assert!(page.contains(".rk-grid[data-cols=\"13\"] .rk-tag{font-size:6.9px}"));
             assert!(page.contains("white-space:nowrap;overflow:hidden;text-overflow:ellipsis"));
@@ -3643,8 +3738,13 @@ mod tests {
         let page = new_orders_html(&[view], Theme::Light);
         assert!(page.contains(r#"<b class="rk-code" title="6608509493K34">9493K34</b>"#));
         assert!(!page.contains(r#"<b class="rk-code">6608509493K34</b>"#));
-        assert!(page.contains(r#"<b class="rk-code" title="超长中文料号测试">超长中文料号测试</b>"#));
-        assert!(page.contains(r#"<span class="rk-tag">冰岛灰</span>"#), "缺 tag 时退回漆色名");
+        assert!(
+            page.contains(r#"<b class="rk-code" title="超长中文料号测试">超长中文料号测试</b>"#)
+        );
+        assert!(
+            page.contains(r#"<span class="rk-tag">冰岛灰</span>"#),
+            "缺 tag 时退回漆色名"
+        );
         assert!(page.contains("长料号取末七位，全码见明细"));
     }
 
@@ -3657,21 +3757,43 @@ mod tests {
         for cols in [16usize, 13usize] {
             for (theme, suffix) in [(Theme::Light, ""), (Theme::Dark, "-dark")] {
                 let page = new_orders_html(&[dense_rack_guide(cols)], theme);
-                tokio::fs::write(dir.join(format!("rack-{cols}{suffix}.html")), page).await.expect("写 HTML");
+                tokio::fs::write(dir.join(format!("rack-{cols}{suffix}.html")), page)
+                    .await
+                    .expect("写 HTML");
             }
         }
         for (theme, suffix) in [(Theme::Light, ""), (Theme::Dark, "-dark")] {
             let page = new_orders_html(&[long_mixed_rack_guide()], theme);
-            tokio::fs::write(dir.join(format!("rack-mixed-long{suffix}.html")), page).await.expect("写 HTML");
+            tokio::fs::write(dir.join(format!("rack-mixed-long{suffix}.html")), page)
+                .await
+                .expect("写 HTML");
             let ranges = ranges_sample();
             let summary = html(&ranges, theme);
-            tokio::fs::write(dir.join(format!("summary-ranges{suffix}.html")), summary).await.expect("写 HTML");
+            tokio::fs::write(dir.join(format!("summary-ranges{suffix}.html")), summary)
+                .await
+                .expect("写 HTML");
         }
     }
 
     fn long_mixed_rack_guide() -> OrderView {
-        let paints = ["冰岛灰", "冰岛灰", "冰岛灰", "瓦当绿", "冰岛灰", "科技灰", "冰岛灰", "冰岛灰",
-                      "天青月白", "冰岛灰", "碧霄蓝", "冰岛灰", "群岛灰", "冰岛灰", "宫廷米", "冰岛灰"];
+        let paints = [
+            "冰岛灰",
+            "冰岛灰",
+            "冰岛灰",
+            "瓦当绿",
+            "冰岛灰",
+            "科技灰",
+            "冰岛灰",
+            "冰岛灰",
+            "天青月白",
+            "冰岛灰",
+            "碧霄蓝",
+            "冰岛灰",
+            "群岛灰",
+            "冰岛灰",
+            "宫廷米",
+            "冰岛灰",
+        ];
         let mut cells = Vec::new();
         for idx in 0..48usize {
             if idx % 9 == 8 {
@@ -3690,10 +3812,22 @@ mod tests {
             cells.push(Some(super::GuideCell {
                 slot: (idx + 1) as i64,
                 addr: (idx + 1).to_string(),
-                direction: if idx % 2 == 0 { "右".into() } else { "左".into() },
+                direction: if idx % 2 == 0 {
+                    "右".into()
+                } else {
+                    "左".into()
+                },
                 code,
-                tag: if paint == "群岛灰" { String::new() } else { paint.to_string() },
-                paint: if paint == "群岛灰" { "冰岛灰".into() } else { paint.to_string() },
+                tag: if paint == "群岛灰" {
+                    String::new()
+                } else {
+                    paint.to_string()
+                },
+                paint: if paint == "群岛灰" {
+                    "冰岛灰".into()
+                } else {
+                    paint.to_string()
+                },
                 variant: variant.to_string(),
                 own: idx % 7 == 0 || idx == 3,
             }));
@@ -3716,8 +3850,16 @@ mod tests {
             cells,
             mixed: true,
             mapping: vec![
-                super::GuideMapping { own: true, label: "本单原址".into(), text: "第 6 序 · 雾灯".into() },
-                super::GuideMapping { own: false, label: "同架混放".into(), text: "同架其它单按原址核对".into() },
+                super::GuideMapping {
+                    own: true,
+                    label: "本单原址".into(),
+                    text: "第 6 序 · 雾灯".into(),
+                },
+                super::GuideMapping {
+                    own: false,
+                    label: "同架混放".into(),
+                    text: "同架其它单按原址核对".into(),
+                },
             ],
             overflow: 1,
             conflicts: 1,
@@ -3751,8 +3893,18 @@ mod tests {
                     sequences: 3,
                     pending: 2,
                     spans: vec![
-                        super::RangeSpan { date: "2026-12-23".into(), day: "昨日".into(), seqs: "20–24".into(), count: 5 },
-                        super::RangeSpan { date: "2026-12-24".into(), day: "今日".into(), seqs: "1–5".into(), count: 5 },
+                        super::RangeSpan {
+                            date: "2026-12-23".into(),
+                            day: "昨日".into(),
+                            seqs: "20–24".into(),
+                            count: 5,
+                        },
+                        super::RangeSpan {
+                            date: "2026-12-24".into(),
+                            day: "今日".into(),
+                            seqs: "1–5".into(),
+                            count: 5,
+                        },
                     ],
                     omitted: 0,
                 },
@@ -3761,9 +3913,12 @@ mod tests {
                     docs: 3,
                     sequences: 2,
                     pending: 1,
-                    spans: vec![
-                        super::RangeSpan { date: "2026-12-24".into(), day: "今日".into(), seqs: "6–7".into(), count: 2 },
-                    ],
+                    spans: vec![super::RangeSpan {
+                        date: "2026-12-24".into(),
+                        day: "今日".into(),
+                        seqs: "6–7".into(),
+                        count: 2,
+                    }],
                     omitted: 0,
                 },
             ],
@@ -3785,24 +3940,48 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn render_color_matrix_orders() {
-        let wuchan = all_color_order("物产", &[
-            ("3004BD7", "右"), ("3004E69", "左"), ("3004K48", "右"),
-            ("3873BD7", "左"), ("3874BD7", "右"), ("3873E69", "左"),
-        ]);
-        let qiaolum = all_color_order("乔路铭", &[
-            ("2823BD7", "右"), ("2823K48", "左"), ("2824E69", "右"), ("3882BD7", "左"),
-        ]);
-        let meichen = all_color_order("美辰", &[
-            ("9493K34", "右"), ("9494C49", "左"), ("9493J16", "右"), ("9494C34", "左"),
-            ("9493E62", "右"), ("9494G79", "左"), ("9493I66", "右"), ("9494GC4", "左"),
-            ("6216K34", "左"), ("6215C49", "右"),
-        ]);
+        let wuchan = all_color_order(
+            "物产",
+            &[
+                ("3004BD7", "右"),
+                ("3004E69", "左"),
+                ("3004K48", "右"),
+                ("3873BD7", "左"),
+                ("3874BD7", "右"),
+                ("3873E69", "左"),
+            ],
+        );
+        let qiaolum = all_color_order(
+            "乔路铭",
+            &[
+                ("2823BD7", "右"),
+                ("2823K48", "左"),
+                ("2824E69", "右"),
+                ("3882BD7", "左"),
+            ],
+        );
+        let meichen = all_color_order(
+            "美辰",
+            &[
+                ("9493K34", "右"),
+                ("9494C49", "左"),
+                ("9493J16", "右"),
+                ("9494C34", "左"),
+                ("9493E62", "右"),
+                ("9494G79", "左"),
+                ("9493I66", "右"),
+                ("9494GC4", "左"),
+                ("6216K34", "左"),
+                ("6215C49", "右"),
+            ],
+        );
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".work");
         tokio::fs::create_dir_all(&dir).await.expect("建目录");
         for (theme, name) in [(Theme::Light, "colors"), (Theme::Dark, "colors-dark")] {
             let page = new_orders_html(&[wuchan.clone(), qiaolum.clone(), meichen.clone()], theme);
-            tokio::fs::write(dir.join(format!("{name}.html")), &page).await.expect("写 HTML");
+            tokio::fs::write(dir.join(format!("{name}.html")), &page)
+                .await
+                .expect("写 HTML");
         }
     }
-
 }

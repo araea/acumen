@@ -7,9 +7,9 @@
 use acumen_proto::ProtoError;
 use acumen_sdk::{JobEnvelope, PluginContext};
 use base64::Engine as _;
-use sha2::{Digest as _, Sha256};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -96,14 +96,28 @@ async fn acquire_vision_lock(ctx: &PluginContext) -> Result<VisionFileLock, Stri
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
         if let Ok(meta) = std::fs::metadata(&path) {
-            if meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(120)) {
+            if meta
+                .modified()
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(120))
+            {
                 let _ = std::fs::remove_file(&path);
             }
         }
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(mut file) => {
                 use std::io::Write as _;
-                let _ = write!(file, "{} {}", std::process::id(), chrono::Utc::now().timestamp());
+                let _ = write!(
+                    file,
+                    "{} {}",
+                    std::process::id(),
+                    chrono::Utc::now().timestamp()
+                );
                 return Ok(VisionFileLock { path });
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -185,10 +199,17 @@ fn consume_vision_budget(ctx: &PluginContext, cfg: &OaiCfg, kind: &str) -> Resul
         usage.avatars = 0;
     }
     if cfg.vision_daily_limit > 0 && usage.calls >= cfg.vision_daily_limit {
-        return Err(format!("今日视觉额度已用完（{} 次）", cfg.vision_daily_limit));
+        return Err(format!(
+            "今日视觉额度已用完（{} 次）",
+            cfg.vision_daily_limit
+        ));
     }
     usage.calls = usage.calls.saturating_add(1);
-    if kind == "avatar" { usage.avatars = usage.avatars.saturating_add(1); } else { usage.stickers = usage.stickers.saturating_add(1); }
+    if kind == "avatar" {
+        usage.avatars = usage.avatars.saturating_add(1);
+    } else {
+        usage.stickers = usage.stickers.saturating_add(1);
+    }
     write_private_json(&usage_path(ctx), &usage, "vision usage")?;
     Ok(())
 }
@@ -208,16 +229,30 @@ fn vision_cache_get(ctx: &PluginContext, key: &str, ttl_seconds: i64) -> Option<
 }
 
 fn vision_cache_put(ctx: &PluginContext, key: &str, note: &str) {
-    let Ok(_guard) = social_lock().lock() else { return };
+    let Ok(_guard) = social_lock().lock() else {
+        return;
+    };
     let mut cache = load_vision_cache(ctx);
-    cache.entries.insert(key.to_string(), VisionEntry { note: note.to_string(), checked_at: chrono::Utc::now().timestamp() });
+    cache.entries.insert(
+        key.to_string(),
+        VisionEntry {
+            note: note.to_string(),
+            checked_at: chrono::Utc::now().timestamp(),
+        },
+    );
     if cache.entries.len() > 800 {
         let now = chrono::Utc::now().timestamp();
         cache.entries.retain(|_, e| now - e.checked_at < 30 * 86400);
         if cache.entries.len() > 800 {
-            let mut older: Vec<(String, i64)> = cache.entries.iter().map(|(k, v)| (k.clone(), v.checked_at)).collect();
+            let mut older: Vec<(String, i64)> = cache
+                .entries
+                .iter()
+                .map(|(k, v)| (k.clone(), v.checked_at))
+                .collect();
             older.sort_by_key(|(_, t)| *t);
-            for (k, _) in older.into_iter().take(cache.entries.len() - 600) { cache.entries.remove(&k); }
+            for (k, _) in older.into_iter().take(cache.entries.len() - 600) {
+                cache.entries.remove(&k);
+            }
         }
     }
     if let Err(error) = write_private_json(&vision_cache_path(ctx), &cache, "vision cache") {
@@ -244,7 +279,9 @@ fn note_vision_failure(key: &str, message: &str) {
     if let Ok(mut map) = vision_failures().lock() {
         let now = chrono::Utc::now().timestamp();
         map.insert(key.to_string(), (now, message.to_string()));
-        if map.len() > 200 { map.retain(|_, (at, _)| now - *at < 3600); }
+        if map.len() > 200 {
+            map.retain(|_, (at, _)| now - *at < 3600);
+        }
     }
 }
 
@@ -299,10 +336,18 @@ fn image_data_url(bytes: &[u8], edge: u32, what: &str) -> Result<String, String>
     {
         use image::ImageEncoder as _;
         image::codecs::png::PngEncoder::new(&mut png)
-            .write_image(rgb.as_raw(), rgb.width(), rgb.height(), image::ExtendedColorType::Rgb8)
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
             .map_err(|e| format!("{what}转码失败：{e}"))?;
     }
-    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png.into_inner())))
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+    ))
 }
 
 /// 视觉描述选模型：显式配置的 vision_model 优先，其次调用方指定，最后沿用全局默认模型。
@@ -313,7 +358,12 @@ pub fn resolve_vision_model(ctx: &PluginContext, cfg: &OaiCfg, requested: &str) 
     if !requested.trim().is_empty() {
         return requested.trim().to_string();
     }
-    let stored = { let _guard = crate::state::store_lock().lock().unwrap_or_else(|e| e.into_inner()); crate::state::load(ctx) };
+    let stored = {
+        let _guard = crate::state::store_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::state::load(ctx)
+    };
     crate::state::effective_default_model(cfg, &stored)
 }
 
@@ -321,7 +371,12 @@ fn fallback(old_note: &str, warning: String) -> Result<AvatarNote, String> {
     if old_note.is_empty() {
         Err(warning)
     } else {
-        Ok(AvatarNote { note: old_note.to_string(), cached: true, digest: String::new(), warning: Some(warning) })
+        Ok(AvatarNote {
+            note: old_note.to_string(),
+            cached: true,
+            digest: String::new(),
+            warning: Some(warning),
+        })
     }
 }
 
@@ -339,13 +394,21 @@ fn clear_failure(key: &str) {
 fn failed(key: &str, old_note: &str, now: i64, warning: String) -> Result<AvatarNote, String> {
     if let Ok(mut map) = failures().lock() {
         map.insert(key.to_string(), (now, warning.clone()));
-        if map.len() > 200 { map.retain(|_, (at, _)| now - *at < 3600); }
+        if map.len() > 200 {
+            map.retain(|_, (at, _)| now - *at < 3600);
+        }
     }
     fallback(old_note, warning)
 }
 
 /// 取（必要时生成）某个账号的头像描述。缓存按 key（platform:self_id）存，内容摘要不变不重复看。
-pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str, model: &str) -> Result<AvatarNote, String> {
+pub async fn avatar_note(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    key: &str,
+    url: &str,
+    model: &str,
+) -> Result<AvatarNote, String> {
     let key = key.trim();
     if key.is_empty() {
         return Err("头像缓存键不能为空".into());
@@ -361,9 +424,17 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
         let cache = load_cache(ctx);
         if let Some(entry) = cache.entries.get(key) {
             old_note = entry.note.clone();
-            if entry.url == url && !entry.note.is_empty() && now - entry.checked_at < AVATAR_TTL_SECONDS {
+            if entry.url == url
+                && !entry.note.is_empty()
+                && now - entry.checked_at < AVATAR_TTL_SECONDS
+            {
                 clear_failure(key);
-                return Ok(AvatarNote { note: entry.note.clone(), cached: true, digest: entry.digest.clone(), warning: None });
+                return Ok(AvatarNote {
+                    note: entry.note.clone(),
+                    cached: true,
+                    digest: entry.digest.clone(),
+                    warning: None,
+                });
             }
         }
     }
@@ -374,10 +445,11 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
             }
         }
     }
-    let bytes = match crate::fetch::download_bytes(ctx, url, "avatar", AVATAR_MAX_BYTES, 20_000).await {
-        Ok(bytes) => bytes,
-        Err(error) => return failed(key, &old_note, now, format!("下载头像失败：{error}")),
-    };
+    let bytes =
+        match crate::fetch::download_bytes(ctx, url, "avatar", AVATAR_MAX_BYTES, 20_000).await {
+            Ok(bytes) => bytes,
+            Err(error) => return failed(key, &old_note, now, format!("下载头像失败：{error}")),
+        };
     let digest = sha256_hex(&bytes);
     let vision_key = format!("avatar:{digest}");
     let ttl = cfg.vision_ttl_hours as i64 * 3600;
@@ -397,17 +469,35 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
                 }
                 let _ = save_cache(ctx, &cache);
                 clear_failure(key);
-                return Ok(AvatarNote { note, cached: true, digest, warning: None });
+                return Ok(AvatarNote {
+                    note,
+                    cached: true,
+                    digest,
+                    warning: None,
+                });
             }
         }
     }
     if let Some(note) = vision_cache_get(ctx, &vision_key, ttl) {
         let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let mut cache = load_cache(ctx);
-        cache.entries.insert(key.to_string(), AvatarEntry { url: url.to_string(), digest: digest.clone(), note: note.clone(), checked_at: now });
+        cache.entries.insert(
+            key.to_string(),
+            AvatarEntry {
+                url: url.to_string(),
+                digest: digest.clone(),
+                note: note.clone(),
+                checked_at: now,
+            },
+        );
         let _ = save_cache(ctx, &cache);
         clear_failure(key);
-        return Ok(AvatarNote { note, cached: true, digest, warning: None });
+        return Ok(AvatarNote {
+            note,
+            cached: true,
+            digest,
+            warning: None,
+        });
     }
     let model = resolve_vision_model(ctx, cfg, model);
     if model.is_empty() {
@@ -416,7 +506,11 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
     if let Err(error) = consume_vision_budget(ctx, cfg, "avatar") {
         return failed(key, &old_note, now, error);
     }
-    let data_url = match tokio::task::spawn_blocking(move || image_data_url(&bytes, AVATAR_EDGE, "头像")).await {
+    let data_url = match tokio::task::spawn_blocking(move || {
+        image_data_url(&bytes, AVATAR_EDGE, "头像")
+    })
+    .await
+    {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return failed(key, &old_note, now, e),
         Err(e) => return failed(key, &old_note, now, format!("头像转码失败：{e}")),
@@ -428,9 +522,19 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
             {"type": "text", "text": "这张头像长什么样？"}
         ]}
     ]);
-    let params = json!({"model": model, "messages": messages, "thinking": "off", "max_tokens": 120});
-    let raw = match tokio::time::timeout(std::time::Duration::from_secs(25), crate::state::complete(ctx, params)).await {
-        Ok(Ok(value)) => value.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+    let params =
+        json!({"model": model, "messages": messages, "thinking": "off", "max_tokens": 120});
+    let raw = match tokio::time::timeout(
+        std::time::Duration::from_secs(25),
+        crate::state::complete(ctx, params),
+    )
+    .await
+    {
+        Ok(Ok(value)) => value
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
         Ok(Err(error)) => return failed(key, &old_note, now, format!("看头像失败：{error}")),
         Err(_) => return failed(key, &old_note, now, "看头像超时".into()),
     };
@@ -441,25 +545,48 @@ pub async fn avatar_note(ctx: &PluginContext, cfg: &OaiCfg, key: &str, url: &str
     {
         let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let mut cache = load_cache(ctx);
-        cache.entries.insert(key.to_string(), AvatarEntry {
-            url: url.to_string(), digest: digest.clone(), note: note.clone(), checked_at: now,
-        });
+        cache.entries.insert(
+            key.to_string(),
+            AvatarEntry {
+                url: url.to_string(),
+                digest: digest.clone(),
+                note: note.clone(),
+                checked_at: now,
+            },
+        );
         if let Err(error) = save_cache(ctx, &cache) {
             ctx.log("warn", &format!("保存头像描述失败：{error}"));
         }
     }
     vision_cache_put(ctx, &vision_key, &note);
     clear_failure(key);
-    Ok(AvatarNote { note, cached: false, digest, warning: None })
+    Ok(AvatarNote {
+        note,
+        cached: false,
+        digest,
+        warning: None,
+    })
 }
 
 /// oai 服务方法：ambient 或其它插件传入头像地址、缓存键与模型，换回一句话描述。
-pub async fn service_avatar(ctx: &PluginContext, cfg: &OaiCfg, params: Value) -> Result<Value, ProtoError> {
-    let url = params.get("url").and_then(Value::as_str).unwrap_or("").trim();
+pub async fn service_avatar(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    params: Value,
+) -> Result<Value, ProtoError> {
+    let url = params
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     if url.is_empty() {
         return Err(ProtoError::new("bad_params", "url required"));
     }
-    let key = params.get("key").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+    let key = params
+        .get("key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("url:{url}"));
     let requested = params.get("model").and_then(Value::as_str).unwrap_or("");
@@ -475,7 +602,6 @@ pub async fn service_avatar(ctx: &PluginContext, cfg: &OaiCfg, params: Value) ->
         }
     }
 }
-
 
 fn clean_vision_label(raw: &str) -> String {
     let line = raw
@@ -494,12 +620,26 @@ async fn host_auto_label(
     label: &str,
     force: bool,
 ) -> Result<(String, bool), String> {
-    let value = ctx.call_timeout("sticker_auto_label", json!({
-        "id": id, "digest": digest, "label": label, "force": force,
-    }), 8_000).await.map_err(|e| format!("写入表情标签失败：{}", e.message))?;
+    let value = ctx
+        .call_timeout(
+            "sticker_auto_label",
+            json!({
+                "id": id, "digest": digest, "label": label, "force": force,
+            }),
+            8_000,
+        )
+        .await
+        .map_err(|e| format!("写入表情标签失败：{}", e.message))?;
     let updated = value.get("sticker").cloned().unwrap_or(json!({}));
-    let changed = value.get("changed").and_then(Value::as_bool).unwrap_or(false);
-    let final_label = updated.get("label").and_then(Value::as_str).unwrap_or(label).to_string();
+    let changed = value
+        .get("changed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let final_label = updated
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or(label)
+        .to_string();
     Ok((final_label, changed))
 }
 
@@ -513,31 +653,53 @@ pub async fn vision_sticker(
 ) -> Result<Value, String> {
     let _vision_guard = acquire_vision_lock(ctx).await?;
     let entries = sticker_entries(ctx).await?;
-    let entry = entries.iter()
+    let entry = entries
+        .iter()
         .find(|e| e.get("id").and_then(Value::as_u64) == Some(id as u64))
         .cloned()
         .ok_or_else(|| format!("表情 #{id} 不存在"))?;
-    let digest = entry.get("digest").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let label_auto = entry.get("label_auto").and_then(Value::as_bool).unwrap_or(true);
-    let current_label = entry.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+    let digest = entry
+        .get("digest")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let label_auto = entry
+        .get("label_auto")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let current_label = entry
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let vision_at = entry.get("vision_at").and_then(Value::as_i64).unwrap_or(0);
     if !label_auto && !force {
-        return Ok(json!({"ok": true, "id": id, "skipped": "manual", "label": current_label, "cached": false}));
+        return Ok(
+            json!({"ok": true, "id": id, "skipped": "manual", "label": current_label, "cached": false}),
+        );
     }
     let now = chrono::Utc::now().timestamp();
     let ttl = cfg.vision_ttl_hours as i64 * 3600;
     if !force && vision_at > 0 && now - vision_at < ttl {
-        return Ok(json!({"ok": true, "id": id, "skipped": "fresh", "label": current_label, "cached": true}));
+        return Ok(
+            json!({"ok": true, "id": id, "skipped": "fresh", "label": current_label, "cached": true}),
+        );
     }
     let cache_key = if digest.is_empty() {
-        format!("sticker-file:{}", entry.get("file").and_then(Value::as_str).unwrap_or(""))
+        format!(
+            "sticker-file:{}",
+            entry.get("file").and_then(Value::as_str).unwrap_or("")
+        )
     } else {
         format!("sticker:{digest}")
     };
     if let Some(note) = vision_cache_get(ctx, &cache_key, ttl) {
         let (final_label, changed) = host_auto_label(ctx, id, &digest, &note, force).await?;
         clear_vision_failure(&cache_key);
-        return Ok(json!({"ok": true, "id": id, "cached": true, "label": final_label, "changed": changed}));
+        return Ok(
+            json!({"ok": true, "id": id, "cached": true, "label": final_label, "changed": changed}),
+        );
     }
     if let Some(recent) = recent_vision_failure(&cache_key) {
         return Err(format!("{recent}（稍后重试）"));
@@ -548,7 +710,10 @@ pub async fn vision_sticker(
     if let Err(error) = consume_vision_budget(ctx, cfg, "sticker") {
         return Err(error);
     }
-    let staged = match ctx.call_timeout("sticker_stage", json!({ "id": id }), 15_000).await {
+    let staged = match ctx
+        .call_timeout("sticker_stage", json!({ "id": id }), 15_000)
+        .await
+    {
         Ok(v) => v,
         Err(error) => {
             let message = format!("取表情原图失败：{}", error.message);
@@ -556,7 +721,11 @@ pub async fn vision_sticker(
             return Err(message);
         }
     };
-    let rel = staged.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+    let rel = staged
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if rel.is_empty() || !acumen_proto::safe_relative_path(&rel) {
         let message = "取表情原图失败：没有返回有效路径".to_string();
         note_vision_failure(&cache_key, &message);
@@ -572,15 +741,21 @@ pub async fn vision_sticker(
         }
     };
     let _ = std::fs::remove_file(&local);
-    let data_url = match tokio::task::spawn_blocking(move || image_data_url(&bytes, STICKER_EDGE, "表情")).await {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => { note_vision_failure(&cache_key, &error); return Err(error); }
-        Err(error) => {
-            let message = format!("表情转码失败：{error}");
-            note_vision_failure(&cache_key, &message);
-            return Err(message);
-        }
-    };
+    let data_url =
+        match tokio::task::spawn_blocking(move || image_data_url(&bytes, STICKER_EDGE, "表情"))
+            .await
+        {
+            Ok(Ok(value)) => value,
+            Ok(Err(error)) => {
+                note_vision_failure(&cache_key, &error);
+                return Err(error);
+            }
+            Err(error) => {
+                let message = format!("表情转码失败：{error}");
+                note_vision_failure(&cache_key, &message);
+                return Err(message);
+            }
+        };
     let model = resolve_vision_model(ctx, cfg, model);
     if model.is_empty() {
         let message = "未配置表情视觉模型".to_string();
@@ -595,8 +770,17 @@ pub async fn vision_sticker(
         ]}
     ]);
     let params = json!({"model": model, "messages": messages, "thinking": "off", "max_tokens": 48});
-    let raw = match tokio::time::timeout(std::time::Duration::from_secs(25), crate::state::complete(ctx, params)).await {
-        Ok(Ok(value)) => value.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+    let raw = match tokio::time::timeout(
+        std::time::Duration::from_secs(25),
+        crate::state::complete(ctx, params),
+    )
+    .await
+    {
+        Ok(Ok(value)) => value
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
         Ok(Err(error)) => {
             let message = format!("看表情失败：{error}");
             note_vision_failure(&cache_key, &message);
@@ -630,18 +814,29 @@ pub async fn vision_pending(
     force: bool,
 ) -> Result<Value, String> {
     if !cfg.vision_enabled {
-        return Ok(json!({"ok": true, "tagged": 0, "pending": 0, "skipped": "disabled", "results": []}));
+        return Ok(
+            json!({"ok": true, "tagged": 0, "pending": 0, "skipped": "disabled", "results": []}),
+        );
     }
     let entries = sticker_entries(ctx).await?;
-    let mut ids: Vec<u32> = entries.iter().filter_map(|entry| {
-        let auto = entry.get("label_auto").and_then(Value::as_bool).unwrap_or(true);
-        let watched = entry.get("vision_at").and_then(Value::as_i64).unwrap_or(0);
-        if (auto || force) && (watched == 0 || force) {
-            entry.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
-        } else {
-            None
-        }
-    }).collect();
+    let mut ids: Vec<u32> = entries
+        .iter()
+        .filter_map(|entry| {
+            let auto = entry
+                .get("label_auto")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let watched = entry.get("vision_at").and_then(Value::as_i64).unwrap_or(0);
+            if (auto || force) && (watched == 0 || force) {
+                entry
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u32::try_from(n).ok())
+            } else {
+                None
+            }
+        })
+        .collect();
     ids.sort_unstable();
     let total = ids.len();
     ids.truncate(limit.max(1).min(4));
@@ -651,7 +846,9 @@ pub async fn vision_pending(
     for id in ids {
         match vision_sticker(ctx, cfg, id, force, model).await {
             Ok(value) => {
-                if value.get("ok").and_then(Value::as_bool) == Some(true) && value.get("skipped").is_none() {
+                if value.get("ok").and_then(Value::as_bool) == Some(true)
+                    && value.get("skipped").is_none()
+                {
                     tagged += 1;
                 }
                 if value.get("changed").and_then(Value::as_bool) == Some(true) {
@@ -659,21 +856,35 @@ pub async fn vision_pending(
                 }
                 let stop = value.get("ok").and_then(Value::as_bool) == Some(false);
                 results.push(value);
-                if stop { break; }
+                if stop {
+                    break;
+                }
             }
             Err(error) => {
                 let quota = error.contains("额度") || error.contains("已关闭");
                 results.push(json!({"ok": false, "id": id, "warning": error}));
-                if quota { break; }
+                if quota {
+                    break;
+                }
             }
         }
     }
-    Ok(json!({"ok": true, "pending": total, "tagged": tagged, "changed": changed, "results": results}))
+    Ok(
+        json!({"ok": true, "pending": total, "tagged": tagged, "changed": changed, "results": results}),
+    )
 }
 
-pub async fn run_social_enrich_job(ctx: &PluginContext, job: &JobEnvelope) -> Result<Value, ProtoError> {
+pub async fn run_social_enrich_job(
+    ctx: &PluginContext,
+    job: &JobEnvelope,
+) -> Result<Value, ProtoError> {
     let cfg = OaiCfg::from_value(&ctx.config());
-    let limit = job.payload.get("limit").and_then(Value::as_u64).unwrap_or(3).clamp(1, 4) as usize;
+    let limit = job
+        .payload
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(3)
+        .clamp(1, 4) as usize;
     match vision_pending(ctx, &cfg, limit, "", false).await {
         Ok(value) => {
             if value.get("tagged").and_then(Value::as_u64).unwrap_or(0) > 0 {
@@ -686,7 +897,11 @@ pub async fn run_social_enrich_job(ctx: &PluginContext, job: &JobEnvelope) -> Re
 }
 
 /// oai 服务方法：给共享表情补视觉标签（单张或 pending 批量）。
-pub async fn service_vision(ctx: &PluginContext, cfg: &OaiCfg, params: Value) -> Result<Value, ProtoError> {
+pub async fn service_vision(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    params: Value,
+) -> Result<Value, ProtoError> {
     let pending_raw = params.get("pending");
     let pending = match pending_raw {
         Some(Value::Bool(true)) => 1usize,
@@ -694,16 +909,24 @@ pub async fn service_vision(ctx: &PluginContext, cfg: &OaiCfg, params: Value) ->
         _ => 0,
     };
     let model = params.get("model").and_then(Value::as_str).unwrap_or("");
-    let force = params.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let force = params
+        .get("force")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     if pending > 0 {
-        return vision_pending(ctx, cfg, pending, model, force).await
+        return vision_pending(ctx, cfg, pending, model, force)
+            .await
             .map_err(|e| ProtoError::new("vision_failed", e));
     }
     let raw_id = params.get("sticker_id").or_else(|| params.get("id"));
-    let id = raw_id.and_then(|v| {
-        v.as_u64().and_then(|n| u32::try_from(n).ok())
-            .or_else(|| v.as_str().and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok()))
-    }).ok_or_else(|| ProtoError::new("bad_params", "sticker id required"))?;
+    let id = raw_id
+        .and_then(|v| {
+            v.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| {
+                v.as_str()
+                    .and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok())
+            })
+        })
+        .ok_or_else(|| ProtoError::new("bad_params", "sticker id required"))?;
     match vision_sticker(ctx, cfg, id, force, model).await {
         Ok(value) => Ok(value),
         Err(error) => {
@@ -714,9 +937,15 @@ pub async fn service_vision(ctx: &PluginContext, cfg: &OaiCfg, params: Value) ->
 }
 
 pub async fn sticker_entries(ctx: &PluginContext) -> Result<Vec<Value>, String> {
-    let value = ctx.call_timeout("sticker_list", json!({}), 8_000).await
+    let value = ctx
+        .call_timeout("sticker_list", json!({}), 8_000)
+        .await
         .map_err(|e| format!("读取共享表情库失败：{}", e.message))?;
-    Ok(value.get("stickers").and_then(Value::as_array).cloned().unwrap_or_default())
+    Ok(value
+        .get("stickers")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default())
 }
 
 pub async fn sticker_brief(ctx: &PluginContext, limit: usize) -> String {
@@ -739,20 +968,37 @@ pub async fn sticker_brief(ctx: &PluginContext, limit: usize) -> String {
 }
 
 fn value_id(v: &Value) -> Option<u32> {
-    v.as_u64().and_then(|n| u32::try_from(n).ok())
-        .or_else(|| v.as_str().and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok()))
+    v.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| {
+        v.as_str()
+            .and_then(|s| s.trim().trim_start_matches('#').parse::<u32>().ok())
+    })
 }
 
 fn bigrams(text: &str) -> Vec<String> {
-    let chars: Vec<char> = text.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect();
+    let chars: Vec<char> = text
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
     if chars.len() < 2 {
-        return if chars.is_empty() { Vec::new() } else { vec![chars[0].to_string()] };
+        return if chars.is_empty() {
+            Vec::new()
+        } else {
+            vec![chars[0].to_string()]
+        };
     }
-    chars.windows(2).map(|w| w.iter().collect::<String>()).collect()
+    chars
+        .windows(2)
+        .map(|w| w.iter().collect::<String>())
+        .collect()
 }
 
 fn sticker_score(entry: &Value, keyword: &str) -> i32 {
-    let label = entry.get("label").and_then(Value::as_str).unwrap_or("").to_lowercase();
+    let label = entry
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
     let kw = keyword.trim().to_lowercase();
     if kw.is_empty() {
         return 0;
@@ -778,23 +1024,40 @@ fn pick_sticker_id(entries: &[Value], keyword: &str) -> Option<u32> {
             }
         }
     }
-    let scored: Vec<(i64, i32, u64, u32)> = entries.iter().filter_map(|entry| {
-        let id = value_id(entry.get("id")?)?;
-        let score = sticker_score(entry, kw);
-        if !kw.is_empty() && score <= 0 {
-            return None;
-        }
-        let last_used = entry.get("last_used").and_then(Value::as_i64).unwrap_or(0);
-        let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
-        Some((last_used, score, uses, id))
-    }).collect();
+    let scored: Vec<(i64, i32, u64, u32)> = entries
+        .iter()
+        .filter_map(|entry| {
+            let id = value_id(entry.get("id")?)?;
+            let score = sticker_score(entry, kw);
+            if !kw.is_empty() && score <= 0 {
+                return None;
+            }
+            let last_used = entry.get("last_used").and_then(Value::as_i64).unwrap_or(0);
+            let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
+            Some((last_used, score, uses, id))
+        })
+        .collect();
     if kw.is_empty() || scored.iter().any(|(_, score, _, _)| *score > 0) {
         // 同分先用得少的，再看上次使用时间，最后新编号优先
-        scored.into_iter().min_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)).then(b.3.cmp(&a.3))).map(|(_, _, _, id)| id)
+        scored
+            .into_iter()
+            .min_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then(a.2.cmp(&b.2))
+                    .then(a.0.cmp(&b.0))
+                    .then(b.3.cmp(&a.3))
+            })
+            .map(|(_, _, _, id)| id)
     } else {
         // 没有贴题的：退回最久没用过的一张，别让模型空等
-        entries.iter().filter_map(|e| value_id(&e["id"]).map(|id| (e.get("last_used").and_then(Value::as_i64).unwrap_or(0), id)))
-            .min_by_key(|(last_used, _)| *last_used).map(|(_, id)| id)
+        entries
+            .iter()
+            .filter_map(|e| {
+                value_id(&e["id"])
+                    .map(|id| (e.get("last_used").and_then(Value::as_i64).unwrap_or(0), id))
+            })
+            .min_by_key(|(last_used, _)| *last_used)
+            .map(|(_, id)| id)
     }
 }
 
@@ -803,20 +1066,32 @@ fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
 }
 
 fn job_channel(job: &JobEnvelope) -> String {
-    if !job.channel_id.is_empty() { job.channel_id.clone() } else { job.group_id.clone().unwrap_or_default() }
+    if !job.channel_id.is_empty() {
+        job.channel_id.clone()
+    } else {
+        job.group_id.clone().unwrap_or_default()
+    }
 }
 
 fn collect_image_urls(segments: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    let Some(items) = segments.as_array() else { return out };
+    let Some(items) = segments.as_array() else {
+        return out;
+    };
     for seg in items {
         let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-        if kind != "image" && kind != "mface" { continue; }
-        let Some(data) = seg.get("data") else { continue };
+        if kind != "image" && kind != "mface" {
+            continue;
+        }
+        let Some(data) = seg.get("data") else {
+            continue;
+        };
         for key in ["url", "src", "file"] {
             if let Some(url) = data.get(key).and_then(Value::as_str) {
                 let url = url.trim();
-                if (url.starts_with("http://") || url.starts_with("https://")) && !out.contains(&url.to_string()) {
+                if (url.starts_with("http://") || url.starts_with("https://"))
+                    && !out.contains(&url.to_string())
+                {
                     out.push(url.to_string());
                     break;
                 }
@@ -826,10 +1101,17 @@ fn collect_image_urls(segments: &Value) -> Vec<String> {
     out
 }
 
-pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, state: &mut crate::agent::ToolState) -> Result<String, String> {
+pub async fn sticker_tool(
+    ctx: &PluginContext,
+    job: &JobEnvelope,
+    args: &Value,
+    state: &mut crate::agent::ToolState,
+) -> Result<String, String> {
     let action = arg_str(args, "action");
     if action != "list" {
-        if state.stickers >= 20 { return Err("本轮表情操作次数已达上限（20）".into()); }
+        if state.stickers >= 20 {
+            return Err("本轮表情操作次数已达上限（20）".into());
+        }
         state.stickers += 1;
     }
     match action {
@@ -849,22 +1131,34 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
             let id = if let Some(raw) = args.get("id").filter(|v| !v.is_null()) {
                 value_id(raw).ok_or("表情编号无效")?
             } else {
-                let keyword = [arg_str(args, "keyword"), arg_str(args, "label"), arg_str(args, "query"), arg_str(args, "name")]
-                    .into_iter().find(|s| !s.is_empty()).unwrap_or("");
+                let keyword = [
+                    arg_str(args, "keyword"),
+                    arg_str(args, "label"),
+                    arg_str(args, "query"),
+                    arg_str(args, "name"),
+                ]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or("");
                 pick_sticker_id(&entries, keyword).ok_or("没有可发送的表情")?
             };
-            let exported = ctx.call_timeout("sticker_export", json!({"id": id}), 10_000).await
+            let exported = ctx
+                .call_timeout("sticker_export", json!({"id": id}), 10_000)
+                .await
                 .map_err(|e| format!("取出表情失败：{}", e.message))?;
             let params = json!({
                 "path": exported.get("path"), "name": exported.get("name"), "mime": exported.get("mime"),
                 "image": true, "sticker": true,
             });
-            let sent = ctx.call_timeout("send_file", params, 30_000).await
+            let sent = ctx
+                .call_timeout("send_file", params, 30_000)
+                .await
                 .map_err(|e| format!("发送表情失败：{}", e.message))?;
             Ok(json!({
                 "ok": true, "action": "send", "id": id,
                 "label": exported.get("label"), "ids": sent.get("message_ids"),
-            }).to_string())
+            })
+            .to_string())
         }
         "save" => {
             let index = args.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -879,22 +1173,38 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
                     return Err("save 需要 url，或 message_id 加 index（从 0 数）".into());
                 }
                 let channel = job_channel(job);
-                let message = ctx.message_get(&message_id, Some(&channel)).await
+                let message = ctx
+                    .message_get(&message_id, Some(&channel))
+                    .await
                     .map_err(|e| format!("读取原消息失败：{}", e.message))?;
-                source_text = message.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                source_text = message
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 let urls = collect_image_urls(message.get("segments").unwrap_or(&Value::Null));
                 if urls.is_empty() {
-                    return Err(format!("消息 {message_id} 里没有可收藏的图片或表情（商城表情需自带图片地址）"));
+                    return Err(format!(
+                        "消息 {message_id} 里没有可收藏的图片或表情（商城表情需自带图片地址）"
+                    ));
                 }
                 if index >= urls.len() {
-                    return Err(format!("index 超出范围：这条消息有 {} 张图，index 从 0 数", urls.len()));
+                    return Err(format!(
+                        "index 超出范围：这条消息有 {} 张图，index 从 0 数",
+                        urls.len()
+                    ));
                 }
                 url = urls[index].clone();
             }
             if !(url.starts_with("http://") || url.starts_with("https://")) {
                 return Err("图片地址必须是 http(s)".into());
             }
-            let tmp_rel = format!("social-tmp/{}-{}.bin", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0), std::process::id());
+            let tmp_rel = format!(
+                "social-tmp/{}-{}.bin",
+                chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
+                std::process::id()
+            );
             let tmp_dir = ctx.data_dir().join("social-tmp");
             std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("创建临时目录失败：{e}"))?;
             let downloaded = ctx.call_timeout("http_download", json!({
@@ -904,20 +1214,40 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
             }), 45_000).await.map_err(|e| format!("下载表情失败：{}", e.message))?;
             if downloaded.get("saved").and_then(Value::as_bool) != Some(true) {
                 let _ = std::fs::remove_file(ctx.data_dir().join(&tmp_rel));
-                let status = downloaded.get("status").and_then(Value::as_u64).unwrap_or(0);
+                let status = downloaded
+                    .get("status")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 return Err(format!("下载表情失败（HTTP {status} 或超过大小限制）"));
             }
-            let note = [arg_str(args, "note"), arg_str(args, "label")].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_string();
-            let label = if !note.is_empty() { note.clone() } else { source_text.chars().take(24).collect() };
-            let imported = ctx.call_timeout("sticker_import", json!({
-                "path": tmp_rel, "label": label, "max": 0, "source": "oai",
-                "group": job.group_id.clone().unwrap_or_default(), "from_user": job.user_id,
-                "replace_label": !note.is_empty(),
-            }), 15_000).await;
+            let note = [arg_str(args, "note"), arg_str(args, "label")]
+                .into_iter()
+                .find(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_string();
+            let label = if !note.is_empty() {
+                note.clone()
+            } else {
+                source_text.chars().take(24).collect()
+            };
+            let imported = ctx
+                .call_timeout(
+                    "sticker_import",
+                    json!({
+                        "path": tmp_rel, "label": label, "max": 0, "source": "oai",
+                        "group": job.group_id.clone().unwrap_or_default(), "from_user": job.user_id,
+                        "replace_label": !note.is_empty(),
+                    }),
+                    15_000,
+                )
+                .await;
             let _ = std::fs::remove_file(ctx.data_dir().join(&tmp_rel));
             let imported = imported.map_err(|e| format!("收藏表情失败：{}", e.message))?;
             let sticker = imported.get("sticker").cloned().unwrap_or(json!({}));
-            let sticker_id = sticker.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+            let sticker_id = sticker
+                .get("id")
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok());
             let mut final_label = sticker.get("label").cloned().unwrap_or(json!("表情"));
             let mut vision_value = Value::Null;
             if note.trim().is_empty() {
@@ -930,7 +1260,9 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
                             }
                             vision_value = value;
                         }
-                        Err(error) => ctx.log("debug", &format!("收藏表情后自动视觉标签暂不可用：{error}")),
+                        Err(error) => {
+                            ctx.log("debug", &format!("收藏表情后自动视觉标签暂不可用：{error}"))
+                        }
                     }
                 }
             }
@@ -938,16 +1270,29 @@ pub async fn sticker_tool(ctx: &PluginContext, job: &JobEnvelope, args: &Value, 
                 "ok": true, "action": "save", "id": sticker.get("id"),
                 "label": final_label, "duplicate": imported.get("duplicate"),
                 "message_id": message_id, "vision": vision_value,
-            }).to_string())
+            })
+            .to_string())
         }
         "note" => {
-            let id = args.get("id").and_then(value_id).ok_or("note 需要表情 id")?;
-            let label = [arg_str(args, "label"), arg_str(args, "note")].into_iter().find(|s| !s.is_empty())
+            let id = args
+                .get("id")
+                .and_then(value_id)
+                .ok_or("note 需要表情 id")?;
+            let label = [arg_str(args, "label"), arg_str(args, "note")]
+                .into_iter()
+                .find(|s| !s.is_empty())
                 .ok_or("note 需要新的 label（一句话说明它长什么样、什么场合发）")?;
-            let updated = ctx.call_timeout("sticker_update", json!({"id": id, "label": label}), 8_000).await
+            let updated = ctx
+                .call_timeout("sticker_update", json!({"id": id, "label": label}), 8_000)
+                .await
                 .map_err(|e| format!("修改表情标签失败：{}", e.message))?;
-            Ok(json!({"ok": true, "action": "note", "sticker": updated.get("sticker")}).to_string())
+            Ok(
+                json!({"ok": true, "action": "note", "sticker": updated.get("sticker")})
+                    .to_string(),
+            )
         }
-        other => Err(format!("不认识的 sticker 动作：{other}（支持 list/send/save/note）")),
+        other => Err(format!(
+            "不认识的 sticker 动作：{other}（支持 list/send/save/note）"
+        )),
     }
 }

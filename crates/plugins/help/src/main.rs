@@ -5,8 +5,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 const DESIGN_CSS: &str = concat!(
-    include_str!("../res/cards/tokens.css"), "\n",
-    include_str!("../res/cards/m3e.css"), "\n",
+    include_str!("../res/cards/tokens.css"),
+    "\n",
+    include_str!("../res/cards/m3e.css"),
+    "\n",
     include_str!("../res/cards/help.css")
 );
 const CARD_WIDTH: u32 = 640;
@@ -26,9 +28,19 @@ impl Config {
     fn from_value(v: &Value) -> Self {
         Self {
             enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-            private_only: v.get("private_only").and_then(Value::as_bool).unwrap_or(false),
-            image_enabled: v.get("image_enabled").and_then(Value::as_bool).unwrap_or(true),
-            image_scale: v.get("image_scale").and_then(Value::as_f64).unwrap_or(3.0).clamp(1.5, 4.0),
+            private_only: v
+                .get("private_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            image_enabled: v
+                .get("image_enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+            image_scale: v
+                .get("image_scale")
+                .and_then(Value::as_f64)
+                .unwrap_or(3.0)
+                .clamp(1.5, 4.0),
         }
     }
 }
@@ -39,29 +51,48 @@ fn beijing_now() -> chrono::DateTime<chrono::FixedOffset> {
 
 fn theme_class() -> &'static str {
     let hour = beijing_now().hour();
-    if (7..=18).contains(&hour) { "" } else { " dark" }
+    if (7..=18).contains(&hour) {
+        ""
+    } else {
+        " dark"
+    }
 }
 
-fn stamp() -> String { beijing_now().format("%Y-%m-%d %H:%M").to_string() }
+fn stamp() -> String {
+    beijing_now().format("%Y-%m-%d %H:%M").to_string()
+}
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-        .replace('"', "&quot;").replace('\'', "&#39;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 fn highlight(raw: &str, query: &str) -> String {
-    if query.is_empty() { return esc(raw); }
+    if query.is_empty() {
+        return esc(raw);
+    }
     let lower_raw = raw.to_lowercase();
     let lower_q = query.to_lowercase();
-    if lower_q.is_empty() { return esc(raw); }
+    if lower_q.is_empty() {
+        return esc(raw);
+    }
     let mut out = String::new();
     let mut cursor = 0usize;
     while cursor < raw.len() {
-        let Some(found) = lower_raw[cursor..].find(&lower_q) else { break };
+        let Some(found) = lower_raw[cursor..].find(&lower_q) else {
+            break;
+        };
         let start = cursor + found;
         let end = start + lower_q.len();
-        if !raw.is_char_boundary(start) || !raw.is_char_boundary(end) || end <= start { break; }
-        if start > cursor { out.push_str(&esc(&raw[cursor..start])); }
+        if !raw.is_char_boundary(start) || !raw.is_char_boundary(end) || end <= start {
+            break;
+        }
+        if start > cursor {
+            out.push_str(&esc(&raw[cursor..start]));
+        }
         out.push_str("<mark>");
         out.push_str(&esc(&raw[start..end]));
         out.push_str("</mark>");
@@ -71,7 +102,9 @@ fn highlight(raw: &str, query: &str) -> String {
     out
 }
 
-fn section_order() -> [&'static str; 7] { ["ai", "chat", "media", "group", "feed", "system", "data"] }
+fn section_order() -> [&'static str; 7] {
+    ["ai", "chat", "media", "group", "feed", "system", "data"]
+}
 
 fn section_title(section: &str) -> &'static str {
     match section {
@@ -94,18 +127,26 @@ fn grouped<'a>(features: &'a [Value]) -> Vec<(String, Vec<&'a Value>)> {
     let order = section_order();
     let mut map: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     for f in features {
-        map.entry(feature_section(f).to_string()).or_default().push(f);
+        map.entry(feature_section(f).to_string())
+            .or_default()
+            .push(f);
     }
     let mut out = Vec::new();
     for key in order {
-        if let Some(items) = map.remove(key) { out.push((key.to_string(), items)); }
+        if let Some(items) = map.remove(key) {
+            out.push((key.to_string(), items));
+        }
     }
-    for (key, items) in map { out.push((key, items)); }
+    for (key, items) in map {
+        out.push((key, items));
+    }
     out
 }
 
 fn brand_svg(class: &str) -> String {
-    format!(r#"<svg class="{class}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="74 20" stroke-linecap="round"/><circle cx="20" cy="20" r="5.2" fill="currentColor"/></svg>"#)
+    format!(
+        r#"<svg class="{class}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="74 20" stroke-linecap="round"/><circle cx="20" cy="20" r="5.2" fill="currentColor"/></svg>"#
+    )
 }
 
 struct CmdLine {
@@ -123,30 +164,68 @@ impl CmdLine {
 
 fn cmd_lines(prefix: &str, feature: &Value) -> Vec<CmdLine> {
     let mut out = Vec::new();
-    let Some(commands) = feature.get("commands").and_then(Value::as_array) else { return out };
+    let Some(commands) = feature.get("commands").and_then(Value::as_array) else {
+        return out;
+    };
     for cmd in commands {
         let name = cmd.get("name").and_then(Value::as_str).unwrap_or("");
         let args = cmd.get("args").and_then(Value::as_str).unwrap_or("");
         let note = cmd.get("note").and_then(Value::as_str).unwrap_or("");
-        let aliases: Vec<&str> = cmd.get("aliases").and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let aliases: Vec<&str> = cmd
+            .get("aliases")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let prefixed = cmd.get("prefix").and_then(Value::as_bool).unwrap_or(true);
-        let head = if prefixed { format!("{prefix}{name}") } else { name.to_string() };
-        let alias = if aliases.is_empty() { String::new() } else { format!("（{}）", aliases.join(" / ")) };
-        out.push(CmdLine { head, args: args.trim().to_string(), aliases: alias, note: note.to_string() });
+        let head = if prefixed {
+            format!("{prefix}{name}")
+        } else {
+            name.to_string()
+        };
+        let alias = if aliases.is_empty() {
+            String::new()
+        } else {
+            format!("（{}）", aliases.join(" / "))
+        };
+        out.push(CmdLine {
+            head,
+            args: args.trim().to_string(),
+            aliases: alias,
+            note: note.to_string(),
+        });
     }
     out
 }
 
 fn text_commands(prefix: &str, feature: &Value) -> Vec<String> {
-    cmd_lines(prefix, feature).into_iter().map(|c| {
-        format!("  {} {} {} — {}", c.head, c.args, c.aliases, c.note).trim_end().to_string()
-    }).collect()
+    cmd_lines(prefix, feature)
+        .into_iter()
+        .map(|c| {
+            format!("  {} {} {} — {}", c.head, c.args, c.aliases, c.note)
+                .trim_end()
+                .to_string()
+        })
+        .collect()
 }
 
-fn shell(kicker_en: &str, title: &str, subtitle: &str, body: &str, foot_right: &str, theme: &str) -> String {
-    let title_class = if title.chars().count() > 12 { " class=\"small\"" } else { "" };
-    let subtitle_html = if subtitle.is_empty() { String::new() } else { format!(r#"<p class="subtitle">{}</p>"#, esc(subtitle)) };
+fn shell(
+    kicker_en: &str,
+    title: &str,
+    subtitle: &str,
+    body: &str,
+    foot_right: &str,
+    theme: &str,
+) -> String {
+    let title_class = if title.chars().count() > 12 {
+        " class=\"small\""
+    } else {
+        ""
+    };
+    let subtitle_html = if subtitle.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="subtitle">{}</p>"#, esc(subtitle))
+    };
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>{css}</style></head>
 <body class="scheme-help md-text{theme}"><div class="shot"><div class="card">
@@ -156,14 +235,27 @@ fn shell(kicker_en: &str, title: &str, subtitle: &str, body: &str, foot_right: &
 {body}
 <div class="foot"><div class="foot-left">{small}<span><b>知微 Acumen</b> · 帮助</span></div><div class="foot-right">{foot_right}</div></div>
 </div></div></body></html>"#,
-        css = DESIGN_CSS, theme = theme, brand = brand_svg("brand-mark"), small = brand_svg("foot-mark"),
-        kicker_en = esc(kicker_en), stamp = stamp(), title = esc(title), title_class = title_class,
-        subtitle_html = subtitle_html, body = body, foot_right = esc(foot_right),
+        css = DESIGN_CSS,
+        theme = theme,
+        brand = brand_svg("brand-mark"),
+        small = brand_svg("foot-mark"),
+        kicker_en = esc(kicker_en),
+        stamp = stamp(),
+        title = esc(title),
+        title_class = title_class,
+        subtitle_html = subtitle_html,
+        body = body,
+        foot_right = esc(foot_right),
     )
 }
 
 fn empty_block(title: &str, detail_html: &str) -> String {
-    format!(r#"<div class="hempty">{0}<b>{1}</b><span>{2}</span></div>"#, brand_svg("mark"), esc(title), detail_html)
+    format!(
+        r#"<div class="hempty">{0}<b>{1}</b><span>{2}</span></div>"#,
+        brand_svg("mark"),
+        esc(title),
+        detail_html
+    )
 }
 
 fn overview_html(prefix: &str, features: &[Value], theme: &str) -> String {
@@ -173,9 +265,17 @@ fn overview_html(prefix: &str, features: &[Value], theme: &str) -> String {
     for (key, items) in &groups {
         let mut rows = String::new();
         for f in items {
-            let name = f.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
-            let tagline = f.get("tagline").and_then(Value::as_str)
-                .or_else(|| f.get("summary").and_then(Value::as_str)).unwrap_or("").trim();
+            let name = f
+                .get("display_name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            let tagline = f
+                .get("tagline")
+                .and_then(Value::as_str)
+                .or_else(|| f.get("summary").and_then(Value::as_str))
+                .unwrap_or("")
+                .trim();
             rows.push_str(&format!(
                 r#"<div class="dir-row"><span class="dir-item">{}</span><span class="dir-tag">{}</span></div>"#,
                 esc(name), esc(tagline),
@@ -187,16 +287,36 @@ fn overview_html(prefix: &str, features: &[Value], theme: &str) -> String {
         ));
     }
     let body = format!(r#"<div class="dirs">{dirs}</div>"#);
-    let subtitle = format!("已启用 {total} 项功能 · 按分区列出 · 发 {prefix}帮助 <功能|关键词> 看详情");
-    shell("HELP DIRECTORY", "功能总览", &subtitle, &body, &format!("{prefix}帮助 指令 · 看全部指令"), theme)
+    let subtitle =
+        format!("已启用 {total} 项功能 · 按分区列出 · 发 {prefix}帮助 <功能|关键词> 看详情");
+    shell(
+        "HELP DIRECTORY",
+        "功能总览",
+        &subtitle,
+        &body,
+        &format!("{prefix}帮助 指令 · 看全部指令"),
+        theme,
+    )
 }
 
 fn detail_html(prefix: &str, feature: &Value, theme: &str) -> String {
-    let name = feature.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
+    let name = feature
+        .get("display_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let id = feature.get("id").and_then(Value::as_str).unwrap_or("");
     let section = feature_section(feature);
-    let summary = feature.get("summary").and_then(Value::as_str).unwrap_or("").trim();
-    let help_text = feature.get("help_text").and_then(Value::as_str).unwrap_or("").trim();
+    let summary = feature
+        .get("summary")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let help_text = feature
+        .get("help_text")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let mut body = String::new();
     if !summary.is_empty() {
         body.push_str(&format!(r#"<div class="lead">{}</div>"#, esc(summary)));
@@ -211,8 +331,16 @@ fn detail_html(prefix: &str, feature: &Value, theme: &str) -> String {
             cmds.len(),
         ));
         for c in &cmds {
-            let args = if c.args.is_empty() { String::new() } else { format!(r#"<span class="cmd-args">{}</span>"#, esc(&c.args)) };
-            let alias = if c.aliases.is_empty() { String::new() } else { format!(r#"<span class="cmd-alias">别名 {}</span>"#, esc(&c.aliases)) };
+            let args = if c.args.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<span class="cmd-args">{}</span>"#, esc(&c.args))
+            };
+            let alias = if c.aliases.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<span class="cmd-alias">别名 {}</span>"#, esc(&c.aliases))
+            };
             body.push_str(&format!(
                 r#"<div class="cmd"><div class="cmd-head"><span class="cmd-code">{}</span>{args}{alias}</div><div class="cmd-note">{}</div></div>"#,
                 esc(&c.head), esc(&c.note),
@@ -223,21 +351,42 @@ fn detail_html(prefix: &str, feature: &Value, theme: &str) -> String {
     let mut chips = String::new();
     if let Some(panels) = feature.get("panels").and_then(Value::as_array) {
         for panel in panels {
-            if let Some(title) = panel.get("title").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
-                chips.push_str(&format!(r#"<span class="chip primary">面板 · {}</span>"#, esc(title.trim())));
+            if let Some(title) = panel
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                chips.push_str(&format!(
+                    r#"<span class="chip primary">面板 · {}</span>"#,
+                    esc(title.trim())
+                ));
             }
         }
     }
     if let Some(provides) = feature.get("provides").and_then(Value::as_array) {
         for item in provides.iter().filter_map(Value::as_str) {
-            chips.push_str(&format!(r#"<span class="chip outline">服务 · {}</span>"#, esc(item)));
+            chips.push_str(&format!(
+                r#"<span class="chip outline">服务 · {}</span>"#,
+                esc(item)
+            ));
         }
     }
     if !chips.is_empty() {
         body.push_str(&format!(r#"<div class="chips">{chips}</div>"#));
     }
-    let subtitle = if id.is_empty() { section_title(section).to_string() } else { format!("插件 {id} · {}", section_title(section)) };
-    shell("FEATURE GUIDE", name, &subtitle, &body, &format!("{prefix}帮助 <功能|关键词> 继续查"), theme)
+    let subtitle = if id.is_empty() {
+        section_title(section).to_string()
+    } else {
+        format!("插件 {id} · {}", section_title(section))
+    };
+    shell(
+        "FEATURE GUIDE",
+        name,
+        &subtitle,
+        &body,
+        &format!("{prefix}帮助 <功能|关键词> 继续查"),
+        theme,
+    )
 }
 
 fn command_index_html(prefix: &str, features: &[Value], theme: &str) -> String {
@@ -246,14 +395,28 @@ fn command_index_html(prefix: &str, features: &[Value], theme: &str) -> String {
     let mut group_count = 0usize;
     for f in features {
         let cmds = cmd_lines(prefix, f);
-        if cmds.is_empty() { continue; }
+        if cmds.is_empty() {
+            continue;
+        }
         group_count += 1;
         total += cmds.len();
-        let name = f.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
+        let name = f
+            .get("display_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         let mut rows = String::new();
         for c in &cmds {
-            let args = if c.args.is_empty() { String::from(" ") } else { esc(&c.args) };
-            let alias = if c.aliases.is_empty() { String::new() } else { format!(" {}", esc(&c.aliases)) };
+            let args = if c.args.is_empty() {
+                String::from(" ")
+            } else {
+                esc(&c.args)
+            };
+            let alias = if c.aliases.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", esc(&c.aliases))
+            };
             rows.push_str(&format!(
                 r#"<div class="idx-row"><div class="idx-cmd"><span class="idx-code">{}</span><span class="idx-args">{args}</span></div><div class="idx-note">{}{alias}</div></div>"#,
                 esc(&c.head), esc(&c.note),
@@ -266,9 +429,18 @@ fn command_index_html(prefix: &str, features: &[Value], theme: &str) -> String {
     }
     let body = if groups.is_empty() {
         empty_block("还没有可用指令", "启用插件后指令会自动出现在这里。")
-    } else { groups };
+    } else {
+        groups
+    };
     let subtitle = format!("共 {total} 条指令 · {group_count} 项功能 · 指令前缀 {prefix}");
-    shell("COMMANDS", "指令索引", &subtitle, &body, &format!("{prefix}帮助 <功能|关键词> 看详情"), theme)
+    shell(
+        "COMMANDS",
+        "指令索引",
+        &subtitle,
+        &body,
+        &format!("{prefix}帮助 <功能|关键词> 看详情"),
+        theme,
+    )
 }
 
 fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> String {
@@ -277,19 +449,39 @@ fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> St
     let mut count = 0usize;
     for f in features {
         let hay = f.to_string().to_lowercase();
-        if !hay.contains(&q) { continue; }
+        if !hay.contains(&q) {
+            continue;
+        }
         count += 1;
-        let name = f.get("display_name").and_then(Value::as_str).unwrap_or("").trim();
-        let tagline = f.get("tagline").and_then(Value::as_str).or_else(|| f.get("summary").and_then(Value::as_str)).unwrap_or("").trim();
-        let matching: Vec<CmdLine> = cmd_lines(prefix, f).into_iter().filter(|c| c.raw().contains(&q)).collect();
+        let name = f
+            .get("display_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let tagline = f
+            .get("tagline")
+            .and_then(Value::as_str)
+            .or_else(|| f.get("summary").and_then(Value::as_str))
+            .unwrap_or("")
+            .trim();
+        let matching: Vec<CmdLine> = cmd_lines(prefix, f)
+            .into_iter()
+            .filter(|c| c.raw().contains(&q))
+            .collect();
         let mut inner = String::new();
         if !matching.is_empty() {
             inner.push_str(r#"<div class="hit-matches">"#);
             for c in matching.iter().take(8) {
-                let args = if c.args.is_empty() { String::new() } else { format!(" {}", highlight(&c.args, query)) };
+                let args = if c.args.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", highlight(&c.args, query))
+                };
                 inner.push_str(&format!(
                     r#"<div class="hit-cmd"><code>{} {}</code><span>{}</span></div>"#,
-                    highlight(&c.head, query), args, highlight(&c.note, query),
+                    highlight(&c.head, query),
+                    args,
+                    highlight(&c.note, query),
                 ));
             }
             inner.push_str("</div>");
@@ -300,11 +492,30 @@ fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> St
         ));
     }
     let body = if count == 0 {
-        empty_block(&format!("没有找到「{query}」"), &format!("试试功能名、指令名或关键词；发 <code>{}</code> 看全部功能。", esc(&format!("{prefix}帮助"))))
-    } else { format!(r#"<div class="hits">{hits}</div>"#) };
+        empty_block(
+            &format!("没有找到「{query}」"),
+            &format!(
+                "试试功能名、指令名或关键词；发 <code>{}</code> 看全部功能。",
+                esc(&format!("{prefix}帮助"))
+            ),
+        )
+    } else {
+        format!(r#"<div class="hits">{hits}</div>"#)
+    };
     let title = format!("搜索「{query}」");
-    let subtitle = if count == 0 { format!("关键词「{query}」") } else { format!("找到 {count} 项功能 · 关键词「{query}」") };
-    shell("SEARCH", &title, &subtitle, &body, &format!("{prefix}帮助 指令 · 看全部指令"), theme)
+    let subtitle = if count == 0 {
+        format!("关键词「{query}」")
+    } else {
+        format!("找到 {count} 项功能 · 关键词「{query}」")
+    };
+    shell(
+        "SEARCH",
+        &title,
+        &subtitle,
+        &body,
+        &format!("{prefix}帮助 指令 · 看全部指令"),
+        theme,
+    )
 }
 
 fn overview_text(prefix: &str, features: &[Value]) -> String {
@@ -317,7 +528,9 @@ fn overview_text(prefix: &str, features: &[Value]) -> String {
             out.push_str(&format!("· {name} — {tagline}\n"));
         }
     }
-    out.push_str(&format!("\n发 {prefix}帮助 指令 看全部指令；发 {prefix}帮助 <功能名|关键词> 看详情与搜索。"));
+    out.push_str(&format!(
+        "\n发 {prefix}帮助 指令 看全部指令；发 {prefix}帮助 <功能名|关键词> 看详情与搜索。"
+    ));
     out
 }
 
@@ -325,7 +538,9 @@ fn command_index_text(prefix: &str, features: &[Value]) -> String {
     let mut out = String::from("指令索引\n");
     for f in features {
         let lines = text_commands(prefix, f);
-        if lines.is_empty() { continue; }
+        if lines.is_empty() {
+            continue;
+        }
         let name = f.get("display_name").and_then(Value::as_str).unwrap_or("");
         out.push_str(&format!("\n【{name}】\n"));
         out.push_str(&lines.join("\n"));
@@ -344,7 +559,9 @@ fn search_text(prefix: &str, features: &[Value], query: &str) -> String {
             let tagline = f.get("tagline").and_then(Value::as_str).unwrap_or("");
             out.push_str(&format!("· {name} — {tagline}\n"));
             for line in text_commands(prefix, f) {
-                if line.to_lowercase().contains(&q) { out.push_str(&format!("  {line}\n")); }
+                if line.to_lowercase().contains(&q) {
+                    out.push_str(&format!("  {line}\n"));
+                }
             }
         }
     }
@@ -356,12 +573,20 @@ fn search_text(prefix: &str, features: &[Value], query: &str) -> String {
 }
 
 fn detail_text(prefix: &str, feature: &Value) -> String {
-    let name = feature.get("display_name").and_then(Value::as_str).unwrap_or("");
+    let name = feature
+        .get("display_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let id = feature.get("id").and_then(Value::as_str).unwrap_or("");
     let summary = feature.get("summary").and_then(Value::as_str).unwrap_or("");
-    let help_text = feature.get("help_text").and_then(Value::as_str).unwrap_or("");
+    let help_text = feature
+        .get("help_text")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let mut out = format!("{name}（{id}）\n{summary}");
-    if !help_text.is_empty() { out.push_str(&format!("\n\n{help_text}")); }
+    if !help_text.is_empty() {
+        out.push_str(&format!("\n\n{help_text}"));
+    }
     let lines = text_commands(prefix, feature);
     if !lines.is_empty() {
         out.push_str("\n\n指令：\n");
@@ -369,7 +594,10 @@ fn detail_text(prefix: &str, feature: &Value) -> String {
     }
     if let Some(panels) = feature.get("panels").and_then(Value::as_array) {
         if !panels.is_empty() {
-            let names: Vec<&str> = panels.iter().filter_map(|p| p.get("title").and_then(Value::as_str)).collect();
+            let names: Vec<&str> = panels
+                .iter()
+                .filter_map(|p| p.get("title").and_then(Value::as_str))
+                .collect();
             out.push_str(&format!("\n面板：{}（可在控制台打开）", names.join("、")));
         }
     }
@@ -383,21 +611,52 @@ fn detail_text(prefix: &str, feature: &Value) -> String {
 }
 
 fn prune_help_files(dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries.flatten()
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
         .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
         .filter(|e| e.file_name().to_string_lossy().starts_with("help-"))
-        .filter_map(|e| e.metadata().ok().and_then(|m| m.modified().ok()).map(|t| (t, e.path())))
+        .filter_map(|e| {
+            e.metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| (t, e.path()))
+        })
         .collect();
     files.sort_by_key(|(t, _)| *t);
-    while files.len() > 40 { let (_, path) = files.remove(0); let _ = std::fs::remove_file(path); }
+    while files.len() > 40 {
+        let (_, path) = files.remove(0);
+        let _ = std::fs::remove_file(path);
+    }
 }
 
-async fn send_help_image(ctx: &PluginContext, html: &str, scale: f64, quote: Option<&str>) -> Result<(), String> {
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+async fn send_help_image(
+    ctx: &PluginContext,
+    html: &str,
+    scale: f64,
+    quote: Option<&str>,
+) -> Result<(), String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let rel = format!("out/help-{stamp}.png");
-    let shot = ctx.screenshot_html_full(html, CARD_WIDTH, 1, CARD_MAX_HEIGHT, scale, "png", 96, &rel, 30_000)
-        .await.map_err(|e| e.to_string())?;
+    let shot = ctx
+        .screenshot_html_full(
+            html,
+            CARD_WIDTH,
+            1,
+            CARD_MAX_HEIGHT,
+            scale,
+            "png",
+            96,
+            &rel,
+            30_000,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
     if shot.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());
     }
@@ -416,8 +675,12 @@ async fn send_help_image(ctx: &PluginContext, html: &str, scale: f64, quote: Opt
         std::fs::create_dir_all(parent).map_err(|e| format!("创建帮助目录失败：{e}"))?;
     }
     std::fs::write(&dest, &bytes).map_err(|e| format!("写入帮助卡片失败：{e}"))?;
-    if let Some(dir) = dest.parent() { prune_help_files(dir); }
-    ctx.send_image(&rel, "知微帮助.png", "image/png", None, quote).await.map_err(|e| e.to_string())?;
+    if let Some(dir) = dest.parent() {
+        prune_help_files(dir);
+    }
+    ctx.send_image(&rel, "知微帮助.png", "image/png", None, quote)
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -435,7 +698,9 @@ async fn send_text_fallback(ctx: &PluginContext, text: &str) {
         let mut end = (start + limit).min(chars.len());
         if end < chars.len() {
             if let Some(pos) = (start..end).rev().find(|i| chars[*i] == '\n') {
-                if pos > start + limit / 2 { end = pos + 1; }
+                if pos > start + limit / 2 {
+                    end = pos + 1;
+                }
             }
         }
         let chunk: String = chars[start..end].iter().collect();
@@ -454,10 +719,16 @@ impl Plugin for Help {
     }
 
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
-        let Some(cmd) = event.command.as_ref() else { return EventResult::default() };
-        if cmd.name != "帮助" && cmd.used != "help" { return EventResult::default(); }
+        let Some(cmd) = event.command.as_ref() else {
+            return EventResult::default();
+        };
+        if cmd.name != "帮助" && cmd.used != "help" {
+            return EventResult::default();
+        }
         let cfg = Config::from_value(&ctx.config());
-        if !cfg.enabled { return EventResult::default(); }
+        if !cfg.enabled {
+            return EventResult::default();
+        }
         if cfg.private_only && event.group_id.as_deref().is_some_and(|g| !g.is_empty()) {
             return EventResult::default();
         }
@@ -466,38 +737,91 @@ impl Plugin for Help {
             Ok(v) => v,
             Err(error) => {
                 let _ = ctx.send_text(&format!("帮助目录读取失败：{error}")).await;
-                return EventResult { action: EventAction::Consume, rewrite_text: None };
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
             }
         };
-        let prefixes = catalog.get("prefixes").and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
-        let prefix = cmd.prefix.clone().unwrap_or_else(|| prefixes.first().cloned().unwrap_or_else(|| "/".into()));
-        let features: Vec<Value> = catalog.get("features").and_then(Value::as_array).cloned().unwrap_or_default();
+        let prefixes = catalog
+            .get("prefixes")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let prefix = cmd
+            .prefix
+            .clone()
+            .unwrap_or_else(|| prefixes.first().cloned().unwrap_or_else(|| "/".into()));
+        let features: Vec<Value> = catalog
+            .get("features")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let theme = theme_class();
         let (html, text): (String, String) = if args.is_empty() {
-            (overview_html(&prefix, &features, theme), overview_text(&prefix, &features))
+            (
+                overview_html(&prefix, &features, theme),
+                overview_text(&prefix, &features),
+            )
         } else if args == "指令" || args == "命令" || args.eq_ignore_ascii_case("commands") {
-            (command_index_html(&prefix, &features, theme), command_index_text(&prefix, &features))
+            (
+                command_index_html(&prefix, &features, theme),
+                command_index_text(&prefix, &features),
+            )
         } else {
             let lower = args.to_lowercase();
             let matched = features.iter().find(|f| {
-                f.get("id").and_then(Value::as_str).is_some_and(|id| id.eq_ignore_ascii_case(&lower))
-                    || f.get("display_name").and_then(Value::as_str).is_some_and(|n| n.to_lowercase() == lower)
+                f.get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.eq_ignore_ascii_case(&lower))
+                    || f.get("display_name")
+                        .and_then(Value::as_str)
+                        .is_some_and(|n| n.to_lowercase() == lower)
             });
             match matched {
-                Some(feature) => (detail_html(&prefix, feature, theme), detail_text(&prefix, feature)),
-                None => (search_html(&prefix, &features, &args, theme), search_text(&prefix, &features, &args)),
+                Some(feature) => (
+                    detail_html(&prefix, feature, theme),
+                    detail_text(&prefix, feature),
+                ),
+                None => (
+                    search_html(&prefix, &features, &args, theme),
+                    search_text(&prefix, &features, &args),
+                ),
             }
         };
-        let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.as_str()) };
-        if cfg.image_enabled && ctx.has_permission("screenshot") && ctx.has_permission("send_file") {
+        let quote = if event.message_id.is_empty() {
+            None
+        } else {
+            Some(event.message_id.as_str())
+        };
+        if cfg.image_enabled && ctx.has_permission("screenshot") && ctx.has_permission("send_file")
+        {
             match send_help_image(ctx, &html, cfg.image_scale, quote).await {
-                Ok(()) => return EventResult { action: EventAction::Consume, rewrite_text: None },
-                Err(error) => ctx.log("warn", &format!("帮助卡片图未发出，回退文字：{}", error.chars().take(180).collect::<String>())),
+                Ok(()) => {
+                    return EventResult {
+                        action: EventAction::Consume,
+                        rewrite_text: None,
+                    };
+                }
+                Err(error) => ctx.log(
+                    "warn",
+                    &format!(
+                        "帮助卡片图未发出，回退文字：{}",
+                        error.chars().take(180).collect::<String>()
+                    ),
+                ),
             }
         }
         send_text_fallback(ctx, &text).await;
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 }
 
@@ -565,4 +889,3 @@ mod tests {
         assert!(empty.contains("hempty"));
     }
 }
-

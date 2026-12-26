@@ -1,6 +1,6 @@
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -72,7 +72,9 @@ fn extract_image_urls_from_content(content: &str) -> Vec<String> {
         let mut rest = content;
         while let Some(start) = rest.find(tag_name) {
             let after = &rest[start + tag_name.len()..];
-            let Some(end) = after.find('>') else { break; };
+            let Some(end) = after.find('>') else {
+                break;
+            };
             let tag = &after[..end];
             if let Some(text) = attr_value(tag, "src").or_else(|| attr_value(tag, "url")) {
                 let url = text.trim();
@@ -100,10 +102,11 @@ fn memory_record(message_id: &str, urls: &[String]) {
 }
 
 fn memory_lookup(message_id: &str) -> Option<Vec<String>> {
-    RECENT_MESSAGES
-        .lock()
-        .ok()
-        .and_then(|list| list.iter().find(|(id, _)| id == message_id).map(|(_, urls)| urls.clone()))
+    RECENT_MESSAGES.lock().ok().and_then(|list| {
+        list.iter()
+            .find(|(id, _)| id == message_id)
+            .map(|(_, urls)| urls.clone())
+    })
 }
 
 fn memory_clear() {
@@ -126,7 +129,12 @@ async fn load_array(ctx: &PluginContext, key: &str) -> Vec<Value> {
     }
 }
 
-async fn record_image_message(ctx: &PluginContext, event: &EventEnvelope, urls: &[String], limit: usize) {
+async fn record_image_message(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    urls: &[String],
+    limit: usize,
+) {
     if event.message_id.is_empty() || urls.is_empty() {
         return;
     }
@@ -171,11 +179,7 @@ async fn lookup_cached_image(ctx: &PluginContext, message_id: &str) -> Option<Ve
                 .collect()
         })
         .unwrap_or_default();
-    if urls.is_empty() {
-        None
-    } else {
-        Some(urls)
-    }
+    if urls.is_empty() { None } else { Some(urls) }
 }
 
 async fn save_recent(ctx: &PluginContext, event: &EventEnvelope, reply_id: &str, urls: &[String]) {
@@ -210,7 +214,10 @@ async fn send_text_reply(ctx: &PluginContext, event: &EventEnvelope, text: &str)
 async fn send_images_reply(ctx: &PluginContext, event: &EventEnvelope, urls: &[String]) {
     let mut content = String::new();
     if !event.message_id.is_empty() {
-        content.push_str(&format!("<quote id=\"{}\"/>", xml_escape(&event.message_id)));
+        content.push_str(&format!(
+            "<quote id=\"{}\"/>",
+            xml_escape(&event.message_id)
+        ));
     }
     content.push_str("✅ 图片提取成功：\n");
     for url in urls {
@@ -227,7 +234,12 @@ async fn send_images_reply(ctx: &PluginContext, event: &EventEnvelope, urls: &[S
 
 async fn handle_extract(ctx: &PluginContext, event: &EventEnvelope) {
     let Some(reply_id) = event.reply_to.clone().filter(|id| !id.is_empty()) else {
-        send_text_reply(ctx, event, "❌ 请引用你要保存的表情或图片，然后重发这条指令").await;
+        send_text_reply(
+            ctx,
+            event,
+            "❌ 请引用你要保存的表情或图片，然后重发这条指令",
+        )
+        .await;
         return;
     };
     let lookup = match memory_lookup(&reply_id) {
@@ -273,7 +285,11 @@ impl Plugin for Sticker {
         }
         let mut urls = extract_image_urls(&event.segments);
         if urls.is_empty() {
-            if let Some(content) = event.payload.pointer("/message/content").and_then(Value::as_str) {
+            if let Some(content) = event
+                .payload
+                .pointer("/message/content")
+                .and_then(Value::as_str)
+            {
                 urls = extract_image_urls_from_content(content);
             }
         }
@@ -291,7 +307,10 @@ impl Plugin for Sticker {
             return EventResult::default();
         }
         handle_extract(ctx, &event).await;
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_panel_view(
@@ -352,7 +371,10 @@ impl Plugin for Sticker {
             ctx.log("info", "sticker cleared cache via panel");
             return Ok(json!({ "ok": true, "cleared": ["image_cache", "saved_recent"] }));
         }
-        Err(ProtoError::new("unknown_action", format!("unknown action {action}")))
+        Err(ProtoError::new(
+            "unknown_action",
+            format!("unknown action {action}"),
+        ))
     }
 }
 

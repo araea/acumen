@@ -10,19 +10,26 @@ pub fn safe_relative_path(path: &str) -> bool {
     if path.chars().any(|c| c.is_control()) {
         return false;
     }
-    path.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+    path.split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
-        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
         && !id.starts_with('-')
 }
 
 impl Manifest {
     pub fn feature_ids(&self) -> Vec<String> {
-        if self.features.is_empty() { vec![self.id.clone()] } else { self.features.clone() }
+        if self.features.is_empty() {
+            vec![self.id.clone()]
+        } else {
+            self.features.clone()
+        }
     }
 
     pub fn requires_permission(&self, permission: &str) -> bool {
@@ -40,7 +47,10 @@ impl Manifest {
     fn validate_impl(&self, check_files: bool) -> Result<(), Vec<String>> {
         let mut e = Vec::new();
         if self.manifest_version != 1 {
-            e.push(format!("manifest_version must be 1, got {}", self.manifest_version));
+            e.push(format!(
+                "manifest_version must be 1, got {}",
+                self.manifest_version
+            ));
         }
         if !valid_id(&self.id) {
             e.push(format!("invalid package id: {}", self.id));
@@ -55,9 +65,15 @@ impl Manifest {
             || self.protocol.min < PROTOCOL_MIN
             || self.protocol.max > PROTOCOL_MAX
         {
-            e.push(format!("unsupported protocol range {}..{}", self.protocol.min, self.protocol.max));
+            e.push(format!(
+                "unsupported protocol range {}..{}",
+                self.protocol.min, self.protocol.max
+            ));
         }
-        if self.platform.os.is_empty() || self.platform.arch.is_empty() || self.platform.abi.is_empty() {
+        if self.platform.os.is_empty()
+            || self.platform.arch.is_empty()
+            || self.platform.abi.is_empty()
+        {
             e.push("platform os/arch/abi required".into());
         }
         for feature in self.feature_ids() {
@@ -75,7 +91,10 @@ impl Manifest {
             if f.key.trim().is_empty() || fields.insert(f.key.clone(), ()).is_some() {
                 e.push(format!("empty or duplicate config key: {}", f.key));
             }
-            if !matches!(f.kind.as_str(), "bool" | "int" | "float" | "string" | "secret" | "enum" | "list" | "table" | "text") {
+            if !matches!(
+                f.kind.as_str(),
+                "bool" | "int" | "float" | "string" | "secret" | "enum" | "list" | "table" | "text"
+            ) {
                 e.push(format!("unknown config kind {} for {}", f.kind, f.key));
             }
             if f.kind == "enum" && !f.choices.is_empty() {
@@ -104,7 +123,10 @@ impl Manifest {
             }
         }
         for s in &self.subscriptions {
-            if !matches!(s.hook.as_str(), "receive" | "pipeline" | "sent" | "connected" | "init") {
+            if !matches!(
+                s.hook.as_str(),
+                "receive" | "pipeline" | "sent" | "connected" | "init"
+            ) {
                 e.push(format!("unknown subscription hook: {}", s.hook));
             }
             if s.topics.is_empty() {
@@ -112,17 +134,28 @@ impl Manifest {
             }
             let f = &s.filter;
             for kind in &f.media_any {
-                if !matches!(kind.as_str(), "image" | "video" | "audio" | "file" | "forward") {
+                if !matches!(
+                    kind.as_str(),
+                    "image" | "video" | "audio" | "file" | "forward"
+                ) {
                     e.push(format!("unknown media kind in subscription filter: {kind}"));
                 }
             }
-            let check_list = |label: &str, items: &[String], max_items: usize, max_len: usize, e: &mut Vec<String>| {
+            let check_list = |label: &str,
+                              items: &[String],
+                              max_items: usize,
+                              max_len: usize,
+                              e: &mut Vec<String>| {
                 if items.len() > max_items {
-                    e.push(format!("subscription {label} has too many entries (max {max_items})"));
+                    e.push(format!(
+                        "subscription {label} has too many entries (max {max_items})"
+                    ));
                 }
                 for item in items {
                     if item.is_empty() || item.chars().count() > max_len {
-                        e.push(format!("subscription {label} entry empty or longer than {max_len} chars"));
+                        e.push(format!(
+                            "subscription {label} entry empty or longer than {max_len} chars"
+                        ));
                     }
                 }
             };
@@ -138,38 +171,48 @@ impl Manifest {
             }
         }
         if check_files {
-        let mut paths = BTreeMap::new();
-        if self.files.is_empty() {
-            e.push("package has no files".into());
-        }
-        for f in &self.files {
-            if !safe_relative_path(&f.path) {
-                e.push(format!("unsafe file path: {}", f.path));
+            let mut paths = BTreeMap::new();
+            if self.files.is_empty() {
+                e.push("package has no files".into());
             }
-            if paths.insert(f.path.clone(), ()).is_some() {
-                e.push(format!("duplicate file path: {}", f.path));
-            }
-            if f.sha256.len() != 64 || !f.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
-                e.push(format!("invalid sha256 for {}", f.path));
-            }
-        }
-        for p in &self.panels {
-            if let Some(path) = &p.resource {
-                if !self.files.iter().any(|f| &f.path == path) {
-                    e.push(format!("panel {} resource {} is not packaged", p.id, path));
+            for f in &self.files {
+                if !safe_relative_path(&f.path) {
+                    e.push(format!("unsafe file path: {}", f.path));
+                }
+                if paths.insert(f.path.clone(), ()).is_some() {
+                    e.push(format!("duplicate file path: {}", f.path));
+                }
+                if f.sha256.len() != 64 || !f.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
+                    e.push(format!("invalid sha256 for {}", f.path));
                 }
             }
-        }
-        if !safe_relative_path(&self.entry)
-            || !self.files.iter().any(|f| f.path == self.entry && (f.mode & 0o111) != 0)
-        {
-            e.push(format!("entry {} must be an executable file in manifest", self.entry));
-        }
+            for p in &self.panels {
+                if let Some(path) = &p.resource {
+                    if !self.files.iter().any(|f| &f.path == path) {
+                        e.push(format!("panel {} resource {} is not packaged", p.id, path));
+                    }
+                }
+            }
+            if !safe_relative_path(&self.entry)
+                || !self
+                    .files
+                    .iter()
+                    .any(|f| f.path == self.entry && (f.mode & 0o111) != 0)
+            {
+                e.push(format!(
+                    "entry {} must be an executable file in manifest",
+                    self.entry
+                ));
+            }
         }
         let valid_service = |name: &str| -> bool {
-            !name.is_empty() && name.len() <= 80
-                && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-')
-                && !name.starts_with('.') && !name.ends_with('.')
+            !name.is_empty()
+                && name.len() <= 80
+                && name.chars().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '_' || c == '-'
+                })
+                && !name.starts_with('.')
+                && !name.ends_with('.')
         };
         let mut services = BTreeMap::new();
         for name in &self.provides {
@@ -206,7 +249,10 @@ impl Manifest {
                     e.push(format!("panel action {}.{} needs method", p.id, a.id));
                 }
                 if a.dangerous && a.confirm.trim().is_empty() {
-                    e.push(format!("dangerous panel action {}.{} requires confirm text", p.id, a.id));
+                    e.push(format!(
+                        "dangerous panel action {}.{} requires confirm text",
+                        p.id, a.id
+                    ));
                 }
             }
         }

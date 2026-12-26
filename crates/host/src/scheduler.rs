@@ -3,8 +3,8 @@ use crate::db::SqlVal;
 use crate::event::InboundEvent;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub async fn run_scheduler(app: Arc<App>) {
@@ -52,7 +52,9 @@ pub async fn run_scheduler(app: Arc<App>) {
             {
                 let mut guard = running.lock().unwrap();
                 if guard.contains(&id) {
-                    app.log_line(&format!("schedule task {id} still running; skipped overlapping tick"));
+                    app.log_line(&format!(
+                        "schedule task {id} still running; skipped overlapping tick"
+                    ));
                     continue;
                 }
                 guard.insert(id.clone());
@@ -64,7 +66,13 @@ pub async fn run_scheduler(app: Arc<App>) {
             tokio::spawn(async move {
                 let index = app2.index();
                 let Some(entry) = index.features.get(&feature) else {
-                    let _ = app2.db.execute("UPDATE tasks SET active = 0, last_error = ? WHERE id = ?", &[SqlVal::Text("feature not installed".into()), SqlVal::Text(id2.clone())]);
+                    let _ = app2.db.execute(
+                        "UPDATE tasks SET active = 0, last_error = ? WHERE id = ?",
+                        &[
+                            SqlVal::Text("feature not installed".into()),
+                            SqlVal::Text(id2.clone()),
+                        ],
+                    );
                     running2.lock().unwrap().remove(&id2);
                     return;
                 };
@@ -77,8 +85,13 @@ pub async fn run_scheduler(app: Arc<App>) {
                     match app2.satori.lookup_connection(&login_id) {
                         Some(conn) => {
                             if !platform.is_empty() && conn.platform != platform {
-                                Err(format!("login {login_id} belongs to platform {}, not {platform}", conn.platform))
-                            } else if conn.online.load(Ordering::Relaxed) || conn.events_live.load(Ordering::Relaxed) {
+                                Err(format!(
+                                    "login {login_id} belongs to platform {}, not {platform}",
+                                    conn.platform
+                                ))
+                            } else if conn.online.load(Ordering::Relaxed)
+                                || conn.events_live.load(Ordering::Relaxed)
+                            {
                                 Ok(conn)
                             } else {
                                 Err(format!("login {login_id} is offline"))
@@ -87,7 +100,8 @@ pub async fn run_scheduler(app: Arc<App>) {
                         None => Err(format!("login {login_id} is not connected")),
                     }
                 } else if !platform.is_empty() {
-                    app2.satori.resolve_connection(&platform, &adapter, "")
+                    app2.satori
+                        .resolve_connection(&platform, &adapter, "")
                         .map_err(|(_, message)| message)
                 } else {
                     Err("task has no bound platform or login".to_string())
@@ -96,7 +110,9 @@ pub async fn run_scheduler(app: Arc<App>) {
                     Ok(conn) => conn,
                     Err(reason) => {
                         let finished = crate::util::now_secs();
-                        app2.log_line(&format!("schedule task {id2} for {feature} skipped: {reason}"));
+                        app2.log_line(&format!(
+                            "schedule task {id2} for {feature} skipped: {reason}"
+                        ));
                         let _ = app2.db.execute(
                             "UPDATE tasks SET last_run = ?, failures = failures + 1, last_error = ? WHERE id = ?",
                             &[SqlVal::Int(finished), SqlVal::Text(reason), SqlVal::Text(id2.clone())],
@@ -108,14 +124,38 @@ pub async fn run_scheduler(app: Arc<App>) {
                 let event = InboundEvent {
                     topic: "schedule.tick".into(),
                     event_id: format!("schedule:{id}:{prev_run}"),
-                    platform: conn.platform.clone(), adapter: conn.adapter.clone(), login_id: conn.login_id.clone(), self_id: conn.self_id.clone(),
-                    channel_id, group_id: payload2.get("__group_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
-                    user_id: "scheduler".into(), message_id: String::new(), text: String::new(),
-                    reply_to: None, segments: Value::Null, raw: payload2, timestamp: now,
-                    received_at: crate::util::now_ms(), is_self: false, actor: None,
-                    call_chain: vec![format!("task:{id}")], skip_features: Vec::new(),
+                    platform: conn.platform.clone(),
+                    adapter: conn.adapter.clone(),
+                    login_id: conn.login_id.clone(),
+                    self_id: conn.self_id.clone(),
+                    channel_id,
+                    group_id: payload2
+                        .get("__group_id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string),
+                    user_id: "scheduler".into(),
+                    message_id: String::new(),
+                    text: String::new(),
+                    reply_to: None,
+                    segments: Value::Null,
+                    raw: payload2,
+                    timestamp: now,
+                    received_at: crate::util::now_ms(),
+                    is_self: false,
+                    actor: None,
+                    call_chain: vec![format!("task:{id}")],
+                    skip_features: Vec::new(),
                 };
-                let result = app2.invoke_feature(&feature, "pipeline", &event, None, crate::pipeline::event_timeout_ms()).await;
+                let result = app2
+                    .invoke_feature(
+                        &feature,
+                        "pipeline",
+                        &event,
+                        None,
+                        crate::pipeline::event_timeout_ms(),
+                    )
+                    .await;
                 let finished = crate::util::now_secs();
                 match &result {
                     Ok(_) => {

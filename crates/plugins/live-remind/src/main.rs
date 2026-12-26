@@ -29,16 +29,30 @@ impl Plugin for LiveRemind {
             let cfg = config::Config::from_value(&ctx.config());
             let result = tick::run_tick(ctx, &cfg, false).await;
             ctx.log("info", &format!("live_remind tick: {result}"));
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
         EventResult::default()
     }
 
-    async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, params: Value) -> Result<Value, ProtoError> {
+    async fn on_panel_view(
+        &self,
+        ctx: &PluginContext,
+        panel: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
         panel::view(ctx, panel, params).await
     }
 
-    async fn on_panel_action(&self, ctx: &PluginContext, panel: &str, action: &str, params: Value) -> Result<Value, ProtoError> {
+    async fn on_panel_action(
+        &self,
+        ctx: &PluginContext,
+        panel: &str,
+        action: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
         panel::action(ctx, panel, action, params).await
     }
 }

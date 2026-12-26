@@ -5,9 +5,28 @@ use url::Url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Platform {
-    Bilibili, Douyin, Kuaishou, Xiaohongshu, Weibo, Xigua, Acfun,
-    Youtube, Tiktok, Instagram, Twitter, Facebook, Vimeo, Dailymotion,
-    Reddit, Bluesky, Twitch, Niconico, Streamable, Loom, Snapchat, Toutiao,
+    Bilibili,
+    Douyin,
+    Kuaishou,
+    Xiaohongshu,
+    Weibo,
+    Xigua,
+    Acfun,
+    Youtube,
+    Tiktok,
+    Instagram,
+    Twitter,
+    Facebook,
+    Vimeo,
+    Dailymotion,
+    Reddit,
+    Bluesky,
+    Twitch,
+    Niconico,
+    Streamable,
+    Loom,
+    Snapchat,
+    Toutiao,
 }
 
 macro_rules! platforms {
@@ -68,10 +87,16 @@ pub struct Route {
 
 impl Route {
     fn new(platform: Platform, id: &str) -> Option<Self> {
-        valid_id(id).then(|| Self { platform, key: Some(id.to_owned()) })
+        valid_id(id).then(|| Self {
+            platform,
+            key: Some(id.to_owned()),
+        })
     }
     fn short(platform: Platform, token: &str) -> Option<Self> {
-        valid_id(token).then_some(Self { platform, key: None })
+        valid_id(token).then_some(Self {
+            platform,
+            key: None,
+        })
     }
 }
 
@@ -97,7 +122,9 @@ pub fn is_short_host(host: &str) -> bool {
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 160
-        && id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
         && id != "."
         && id != ".."
 }
@@ -107,7 +134,9 @@ fn number(id: &str) -> bool {
 }
 
 fn video_id(id: &str) -> Option<(Option<String>, Option<u64>)> {
-    if !id.is_ascii() || id.len() < 3 { return None; }
+    if !id.is_ascii() || id.len() < 3 {
+        return None;
+    }
     let (prefix, rest) = id.split_at(2);
     if prefix.eq_ignore_ascii_case("bv") {
         let valid = rest.len() == 10 && rest.chars().all(|c| c.is_ascii_alphanumeric());
@@ -123,19 +152,28 @@ fn bangumi_id(id: &str) -> Option<(Option<u64>, Option<u64>)> {
     let lower = id.to_ascii_lowercase();
     if let Some(rest) = lower.strip_prefix("ep") {
         if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            return rest.parse::<u64>().ok().filter(|id| *id > 0).map(|ep| (Some(ep), None));
+            return rest
+                .parse::<u64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .map(|ep| (Some(ep), None));
         }
     }
     if let Some(rest) = lower.strip_prefix("ss") {
         if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            return rest.parse::<u64>().ok().filter(|id| *id > 0).map(|ss| (None, Some(ss)));
+            return rest
+                .parse::<u64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .map(|ss| (None, Some(ss)));
         }
     }
     None
 }
 
 fn page_of(url: &Url) -> u32 {
-    url.query_pairs().find(|(k, _)| k == "p")
+    url.query_pairs()
+        .find(|(k, _)| k == "p")
         .and_then(|(_, v)| v.parse::<u32>().ok())
         .filter(|p| *p > 0)
         .unwrap_or(1)
@@ -159,72 +197,152 @@ impl VideoRef {
         }
     }
     pub fn route_key(&self) -> String {
-        if let Some(ep) = self.ep { return format!("ep{ep}"); }
-        if let Some(season) = self.season { return format!("ss{season}"); }
-        let id = self.bvid.clone().unwrap_or_else(|| format!("av{}", self.aid.unwrap_or_default()));
+        if let Some(ep) = self.ep {
+            return format!("ep{ep}");
+        }
+        if let Some(season) = self.season {
+            return format!("ss{season}");
+        }
+        let id = self
+            .bvid
+            .clone()
+            .unwrap_or_else(|| format!("av{}", self.aid.unwrap_or_default()));
         format!("{id}.{}", self.page.max(1))
     }
 }
 
 pub fn reference(url: &Url) -> Option<VideoRef> {
     let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    if host != "bilibili.com" && !host.ends_with(".bilibili.com") { return None; }
+    if host != "bilibili.com" && !host.ends_with(".bilibili.com") {
+        return None;
+    }
     let page = page_of(url);
     let segments = url.path_segments()?.collect::<Vec<_>>();
-    if let Some(index) = segments.iter().position(|s| s.eq_ignore_ascii_case("video")) {
+    if let Some(index) = segments
+        .iter()
+        .position(|s| s.eq_ignore_ascii_case("video"))
+    {
         if let Some(id) = segments.get(index + 1) {
             if let Some((bvid, aid)) = video_id(id) {
-                return Some(VideoRef { bvid, aid, page, ep: None, season: None });
+                return Some(VideoRef {
+                    bvid,
+                    aid,
+                    page,
+                    ep: None,
+                    season: None,
+                });
             }
         }
     }
-    if let Some(index) = segments.iter().position(|s| s.eq_ignore_ascii_case("bangumi"))
-        && segments.get(index + 1).is_some_and(|s| s.eq_ignore_ascii_case("play"))
+    if let Some(index) = segments
+        .iter()
+        .position(|s| s.eq_ignore_ascii_case("bangumi"))
+        && segments
+            .get(index + 1)
+            .is_some_and(|s| s.eq_ignore_ascii_case("play"))
         && let Some(id) = segments.get(index + 2)
         && let Some((ep, season)) = bangumi_id(id)
     {
-        return Some(VideoRef { bvid: None, aid: None, page, ep, season });
+        return Some(VideoRef {
+            bvid: None,
+            aid: None,
+            page,
+            ep,
+            season,
+        });
     }
     let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v);
     if let Some(id) = query("bvid") {
         if let Some((bvid, aid)) = video_id(&id) {
-            return Some(VideoRef { bvid, aid, page, ep: None, season: None });
+            return Some(VideoRef {
+                bvid,
+                aid,
+                page,
+                ep: None,
+                season: None,
+            });
         }
     }
     if let Some(aid) = query("aid").and_then(|v| v.parse::<u64>().ok()) {
-        return Some(VideoRef { bvid: None, aid: Some(aid), page, ep: None, season: None });
+        return Some(VideoRef {
+            bvid: None,
+            aid: Some(aid),
+            page,
+            ep: None,
+            season: None,
+        });
     }
-    if let Some(ep) = query("ep_id").or_else(|| query("episode_id")).and_then(|v| v.parse::<u64>().ok()).filter(|id| *id > 0) {
-        return Some(VideoRef { bvid: None, aid: None, page, ep: Some(ep), season: None });
+    if let Some(ep) = query("ep_id")
+        .or_else(|| query("episode_id"))
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|id| *id > 0)
+    {
+        return Some(VideoRef {
+            bvid: None,
+            aid: None,
+            page,
+            ep: Some(ep),
+            season: None,
+        });
     }
-    if let Some(season) = query("season_id").and_then(|v| v.parse::<u64>().ok()).filter(|id| *id > 0) {
-        return Some(VideoRef { bvid: None, aid: None, page, ep: None, season: Some(season) });
+    if let Some(season) = query("season_id")
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|id| *id > 0)
+    {
+        return Some(VideoRef {
+            bvid: None,
+            aid: None,
+            page,
+            ep: None,
+            season: Some(season),
+        });
     }
     None
 }
 
 pub fn token_ref(token: &str, page: u32) -> Option<VideoRef> {
     if let Some((bvid, aid)) = video_id(token) {
-        return Some(VideoRef { bvid, aid, page, ep: None, season: None });
+        return Some(VideoRef {
+            bvid,
+            aid,
+            page,
+            ep: None,
+            season: None,
+        });
     }
     let (ep, season) = bangumi_id(token)?;
-    Some(VideoRef { bvid: None, aid: None, page, ep, season })
+    Some(VideoRef {
+        bvid: None,
+        aid: None,
+        page,
+        ep,
+        season,
+    })
 }
 
 pub fn weibo_video(id: &str) -> Option<Route> {
     let (tag, value) = id.split_once(':')?;
-    (number(tag) && valid_id(value)).then(|| Route { platform: Platform::Weibo, key: Some(id.to_owned()) })
+    (number(tag) && valid_id(value)).then(|| Route {
+        platform: Platform::Weibo,
+        key: Some(id.to_owned()),
+    })
 }
 
 fn youtube(id: &str) -> Option<Route> {
-    (id.len() == 11).then(|| Route::new(Platform::Youtube, id)).flatten()
+    (id.len() == 11)
+        .then(|| Route::new(Platform::Youtube, id))
+        .flatten()
 }
 
 pub fn route(url: &Url) -> Option<Route> {
     use Platform::*;
-    if !plain_http(url) { return None; }
+    if !plain_http(url) {
+        return None;
+    }
     let host = url.host_str()?.trim_end_matches('.');
-    let on = |domain: &str| host == domain || host.strip_suffix(domain).is_some_and(|p| p.ends_with('.'));
+    let on = |domain: &str| {
+        host == domain || host.strip_suffix(domain).is_some_and(|p| p.ends_with('.'))
+    };
     let parts = url.path().trim_matches('/').split('/').collect::<Vec<_>>();
     let path = parts.as_slice();
     let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v);
@@ -272,43 +390,121 @@ pub fn route(url: &Url) -> Option<Route> {
         return Route::short(platform, path.last()?);
     }
     match path {
-        ["video", id] | ["share", "video", id] if (on("douyin.com") || on("iesdouyin.com")) && number(id) => Route::new(Douyin, id),
-        ["short-video" | "f", id] | ["fw", "photo" | "long-video", id] if on("kuaishou.com") || on("kuaishou.cn") || on("chenzhongtech.com") => Route::new(Kuaishou, id),
-        ["explore", id] | ["discovery", "item", id] | ["user", "profile", _, id] if (on("xiaohongshu.com") || on("xhs.cn")) && id.bytes().all(|b| b.is_ascii_hexdigit()) => Route::new(Xiaohongshu, id),
+        ["video", id] | ["share", "video", id]
+            if (on("douyin.com") || on("iesdouyin.com")) && number(id) =>
+        {
+            Route::new(Douyin, id)
+        }
+        ["short-video" | "f", id] | ["fw", "photo" | "long-video", id]
+            if on("kuaishou.com") || on("kuaishou.cn") || on("chenzhongtech.com") =>
+        {
+            Route::new(Kuaishou, id)
+        }
+        ["explore", id] | ["discovery", "item", id] | ["user", "profile", _, id]
+            if (on("xiaohongshu.com") || on("xhs.cn"))
+                && id.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Route::new(Xiaohongshu, id)
+        }
         ["detail" | "status", id] if on("weibo.com") || on("weibo.cn") => Route::new(Weibo, id),
         ["tv", "show" | "v", id] if on("weibo.com") => weibo_video(id),
         ["show"] if host == "video.weibo.com" => weibo_video(&query("fid")?),
         [user, id] if on("weibo.com") && number(user) => Route::new(Weibo, id),
         [id] | ["video" | "i", id] if on("ixigua.com") && number(id) => Route::new(Xigua, id),
-        ["v", id] if on("acfun.cn") && id.strip_prefix("ac").is_some_and(number) => Route::new(Acfun, id),
-        ["v", id] if on("acfun.cn") && id.strip_prefix("ac").and_then(|i| i.split_once('_')).is_some_and(|(a, b)| number(a) && number(b)) => Route::new(Acfun, id),
+        ["v", id] if on("acfun.cn") && id.strip_prefix("ac").is_some_and(number) => {
+            Route::new(Acfun, id)
+        }
+        ["v", id]
+            if on("acfun.cn")
+                && id
+                    .strip_prefix("ac")
+                    .and_then(|i| i.split_once('_'))
+                    .is_some_and(|(a, b)| number(a) && number(b)) =>
+        {
+            Route::new(Acfun, id)
+        }
         ["watch"] if on("youtube.com") || on("youtube-nocookie.com") => youtube(&query("v")?),
-        ["shorts" | "embed" | "live" | "v", id] if on("youtube.com") || on("youtube-nocookie.com") => youtube(id),
+        ["shorts" | "embed" | "live" | "v", id]
+            if on("youtube.com") || on("youtube-nocookie.com") =>
+        {
+            youtube(id)
+        }
         [id] if host == "youtu.be" => youtube(id),
-        [user, "video", id] if on("tiktok.com") && user.starts_with('@') && number(id) => Route::new(Tiktok, id),
-        ["embed" | "v", id] | ["embed", "v2", id] | ["share", "video", id] if on("tiktok.com") && number(id) => Route::new(Tiktok, id),
+        [user, "video", id] if on("tiktok.com") && user.starts_with('@') && number(id) => {
+            Route::new(Tiktok, id)
+        }
+        ["embed" | "v", id] | ["embed", "v2", id] | ["share", "video", id]
+            if on("tiktok.com") && number(id) =>
+        {
+            Route::new(Tiktok, id)
+        }
         ["t", token] if on("tiktok.com") => Route::short(Tiktok, token),
-        ["reel" | "reels" | "p" | "tv", id] | [_, "reel" | "p", id] if on("instagram.com") => Route::new(Instagram, id),
-        ["i", "web", "status", id, ..] | [_, "status" | "statuses", id, ..] if (on("x.com") || on("twitter.com")) && number(id) => Route::new(Twitter, id),
-        ["watch" | "video.php"] if on("facebook.com") => Route::new(Facebook, &query("v").or_else(|| query("video_id"))?),
-        ["reel" | "videos", id] | [_, "videos", id] | [_, "videos", _, id] if on("facebook.com") && number(id) => Route::new(Facebook, id),
+        ["reel" | "reels" | "p" | "tv", id] | [_, "reel" | "p", id] if on("instagram.com") => {
+            Route::new(Instagram, id)
+        }
+        ["i", "web", "status", id, ..] | [_, "status" | "statuses", id, ..]
+            if (on("x.com") || on("twitter.com")) && number(id) =>
+        {
+            Route::new(Twitter, id)
+        }
+        ["watch" | "video.php"] if on("facebook.com") => {
+            Route::new(Facebook, &query("v").or_else(|| query("video_id"))?)
+        }
+        ["reel" | "videos", id] | [_, "videos", id] | [_, "videos", _, id]
+            if on("facebook.com") && number(id) =>
+        {
+            Route::new(Facebook, id)
+        }
         ["share", "v" | "r", token] if on("facebook.com") => Route::short(Facebook, token),
         [id] | ["video", id] | [id, _] if on("vimeo.com") && number(id) => Route::new(Vimeo, id),
-        ["video", id] | ["embed" | "crawler", "video", id] if on("dailymotion.com") => Route::new(Dailymotion, id.split('_').next()?),
+        ["video", id] | ["embed" | "crawler", "video", id] if on("dailymotion.com") => {
+            Route::new(Dailymotion, id.split('_').next()?)
+        }
         [id] if host == "dai.ly" => Route::new(Dailymotion, id),
-        ["r" | "user", _, "comments", id, ..] | ["comments", id, ..] if on("reddit.com") => Route::new(Reddit, id),
+        ["r" | "user", _, "comments", id, ..] | ["comments", id, ..] if on("reddit.com") => {
+            Route::new(Reddit, id)
+        }
         ["r" | "user", _, "s", token] if on("reddit.com") => Route::short(Reddit, token),
-        ["profile", actor, "post", id] if host == "bsky.app" && !actor.is_empty() && actor.len() <= 253 && valid_id(id) => Some(Route { platform: Bluesky, key: Some(format!("{actor}/{id}")) }),
+        ["profile", actor, "post", id]
+            if host == "bsky.app" && !actor.is_empty() && actor.len() <= 253 && valid_id(id) =>
+        {
+            Some(Route {
+                platform: Bluesky,
+                key: Some(format!("{actor}/{id}")),
+            })
+        }
         ["videos", id] if on("twitch.tv") && number(id) => Route::new(Twitch, id),
         ["clip", id] | [_, "clip", id] if on("twitch.tv") => Route::new(Twitch, id),
         ["embed"] if host == "clips.twitch.tv" => Route::new(Twitch, &query("clip")?),
         [id] if host == "clips.twitch.tv" => Route::new(Twitch, id),
         ["watch" | "shorts", id] if on("nicovideo.jp") => Route::new(Niconico, id),
-        [id] if host == "nico.ms" && id.strip_prefix("sm").is_some_and(number) => Route::short(Niconico, id),
-        [id] | ["e" | "s", id] if host == "streamable.com" && id.len() <= 12 && id.bytes().all(|b| b.is_ascii_alphanumeric())
-            && !matches!(*id, "login" | "signup" | "pricing" | "features" | "dashboard" | "privacy" | "terms" | "upload" | "about" | "blog") => Route::new(Streamable, id),
+        [id] if host == "nico.ms" && id.strip_prefix("sm").is_some_and(number) => {
+            Route::short(Niconico, id)
+        }
+        [id] | ["e" | "s", id]
+            if host == "streamable.com"
+                && id.len() <= 12
+                && id.bytes().all(|b| b.is_ascii_alphanumeric())
+                && !matches!(
+                    *id,
+                    "login"
+                        | "signup"
+                        | "pricing"
+                        | "features"
+                        | "dashboard"
+                        | "privacy"
+                        | "terms"
+                        | "upload"
+                        | "about"
+                        | "blog"
+                ) =>
+        {
+            Route::new(Streamable, id)
+        }
         ["share" | "embed", id] if on("loom.com") && id.len() == 32 => Route::new(Loom, id),
-        ["spotlight", id] | ["add", _, "spotlight", id] if on("snapchat.com") => Route::new(Snapchat, id),
+        ["spotlight", id] | ["add", _, "spotlight", id] if on("snapchat.com") => {
+            Route::new(Snapchat, id)
+        }
         _ => None,
     }
 }
@@ -330,7 +526,9 @@ pub fn normalize_video_link(raw: &str) -> Option<String> {
 
 /// B 站稿件页/番剧页/短链：webshot 见到就让路给视频解析。
 pub fn is_bilibili_video(raw: &str) -> bool {
-    Url::parse(raw).ok().and_then(|url| route(&url))
+    Url::parse(raw)
+        .ok()
+        .and_then(|url| route(&url))
         .is_some_and(|route| route.platform == Platform::Bilibili)
 }
 
@@ -340,16 +538,26 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
     let (host, path) = match platform {
         Platform::Bilibili => {
             let (video, page) = match id.rsplit_once('.') {
-                Some((video, page)) if page.bytes().all(|b| b.is_ascii_digit()) => (video, page.parse::<u32>().unwrap_or(1)),
+                Some((video, page)) if page.bytes().all(|b| b.is_ascii_digit()) => {
+                    (video, page.parse::<u32>().unwrap_or(1))
+                }
                 _ => (id, 1),
             };
             url.set_query(None);
-            if let Some(ep) = video.strip_prefix("ep").filter(|rest| rest.bytes().all(|b| b.is_ascii_digit())) {
+            if let Some(ep) = video
+                .strip_prefix("ep")
+                .filter(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+            {
                 ("www.bilibili.com", format!("/bangumi/play/ep{ep}"))
-            } else if let Some(season) = video.strip_prefix("ss").filter(|rest| rest.bytes().all(|b| b.is_ascii_digit())) {
+            } else if let Some(season) = video
+                .strip_prefix("ss")
+                .filter(|rest| rest.bytes().all(|b| b.is_ascii_digit()))
+            {
                 ("www.bilibili.com", format!("/bangumi/play/ss{season}"))
             } else {
-                if page > 1 { url.query_pairs_mut().append_pair("p", &page.to_string()); }
+                if page > 1 {
+                    url.query_pairs_mut().append_pair("p", &page.to_string());
+                }
                 ("www.bilibili.com", format!("/video/{video}"))
             }
         }
@@ -365,9 +573,11 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
         Platform::Toutiao => {
             url.set_query(None);
             ("www.toutiao.com", format!("/video/{id}/"))
-        },
+        }
         Platform::Acfun => ("www.acfun.cn", format!("/v/{id}")),
-        Platform::Tiktok if !url.path().starts_with("/@") => ("www.tiktok.com", format!("/embed/{id}")),
+        Platform::Tiktok if !url.path().starts_with("/@") => {
+            ("www.tiktok.com", format!("/embed/{id}"))
+        }
         Platform::Facebook if !url.path().trim_start_matches('/').starts_with("reel/") => {
             url.query_pairs_mut().clear().append_pair("v", id);
             ("www.facebook.com", "/watch/".to_owned())
@@ -376,7 +586,9 @@ pub fn normalize(platform: Platform, id: &str, url: &mut Url) -> bool {
         Platform::Snapchat => ("www.snapchat.com", format!("/spotlight/{id}")),
         _ => return true,
     };
-    if url.set_host(Some(host)).is_err() { return false; }
+    if url.set_host(Some(host)).is_err() {
+        return false;
+    }
     url.set_path(&path);
     true
 }
@@ -400,9 +612,8 @@ pub fn is_card_segment_type(kind: &str) -> bool {
     matches!(kind, "json" | "lightapp" | "ark" | "xml" | "miniapp")
 }
 
-static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"#).unwrap()
-});
+static URL_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+"#).unwrap());
 static BARE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)(?:^|[^A-Za-z0-9@._/:-])((?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?::\d+)?/[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+)"#).unwrap()
 });
@@ -421,7 +632,11 @@ pub fn unescape_xml(input: &str) -> String {
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'&' {
-            if let Some(end) = input[i..].find(';').map(|d| i + d).filter(|end| *end - i <= 12) {
+            if let Some(end) = input[i..]
+                .find(';')
+                .map(|d| i + d)
+                .filter(|end| *end - i <= 12)
+            {
                 let name = &input[i + 1..end];
                 let decoded = match name {
                     "amp" => Some('&'),
@@ -430,7 +645,9 @@ pub fn unescape_xml(input: &str) -> String {
                     "quot" => Some('"'),
                     "apos" => Some('\''),
                     _ if name.starts_with("#x") || name.starts_with("#X") => {
-                        u32::from_str_radix(&name[2..], 16).ok().and_then(char::from_u32)
+                        u32::from_str_radix(&name[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
                     }
                     _ if name.starts_with('#') => {
                         name[1..].parse::<u32>().ok().and_then(char::from_u32)
@@ -575,7 +792,8 @@ pub fn text_has_link(text: &str) -> bool {
         return false;
     }
     BARE_RE.captures_iter(text).any(|caps| {
-        caps.get(1).is_some_and(|matched| normalize_video_link(trim_url_tail(matched.as_str())).is_some())
+        caps.get(1)
+            .is_some_and(|matched| normalize_video_link(trim_url_tail(matched.as_str())).is_some())
     })
 }
 
@@ -585,8 +803,8 @@ fn key_rank(key: &str) -> Option<u8> {
         "qqdocurl" => Some(0),
         "jumpurl" | "jump_url" => Some(1),
         "webpageurl" | "webpage_url" => Some(2),
-        "url" | "url_list" | "urllist" | "contenturl" | "content_url" | "shareurl" | "share_url"
-        | "oldlink" | "link" | "targeturl" | "target_url" => Some(3),
+        "url" | "url_list" | "urllist" | "contenturl" | "content_url" | "shareurl"
+        | "share_url" | "oldlink" | "link" | "targeturl" | "target_url" => Some(3),
         _ => None,
     }
 }
@@ -595,8 +813,22 @@ fn is_media_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     matches!(
         key.as_str(),
-        "preview" | "tagicon" | "icon" | "sourcelogo" | "logo" | "avatar" | "cover" | "thumb"
-            | "thumbnail" | "photo" | "pic" | "image" | "img" | "head" | "headimg" | "qlogo"
+        "preview"
+            | "tagicon"
+            | "icon"
+            | "sourcelogo"
+            | "logo"
+            | "avatar"
+            | "cover"
+            | "thumb"
+            | "thumbnail"
+            | "photo"
+            | "pic"
+            | "image"
+            | "img"
+            | "head"
+            | "headimg"
+            | "qlogo"
     ) || key.ends_with("icon")
         || key.ends_with("avatar")
         || key.ends_with("preview")
@@ -609,7 +841,9 @@ fn percent_decode(input: &str) -> String {
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|s| u8::from_str_radix(s, 16).ok());
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok());
             if let Some(byte) = hex {
                 out.push(byte);
                 i += 3;
@@ -652,12 +886,22 @@ fn mqqapi_links(raw: &str) -> Vec<String> {
         let (_, value) = pair.split_once('=').unwrap_or(("", pair));
         let decoded_percent = percent_decode(value);
         for candidate in [value.to_string(), decoded_percent] {
-            let Some(decoded) = decode_base64ish(&candidate) else { continue };
+            let Some(decoded) = decode_base64ish(&candidate) else {
+                continue;
+            };
             out.extend(extract_urls_from_text(&decoded, 3));
-            let inner_query = decoded.split_once('?').map(|(_, q)| q).unwrap_or(decoded.as_str());
+            let inner_query = decoded
+                .split_once('?')
+                .map(|(_, q)| q)
+                .unwrap_or(decoded.as_str());
             for part in inner_query.split('&') {
-                let Some((k, v)) = part.split_once('=') else { continue };
-                if k.eq_ignore_ascii_case("oldlink") || k.eq_ignore_ascii_case("url") || k.eq_ignore_ascii_case("jumpurl") {
+                let Some((k, v)) = part.split_once('=') else {
+                    continue;
+                };
+                if k.eq_ignore_ascii_case("oldlink")
+                    || k.eq_ignore_ascii_case("url")
+                    || k.eq_ignore_ascii_case("jumpurl")
+                {
                     let link = percent_decode(v);
                     out.extend(extract_urls_from_text(&link, 3));
                 }
@@ -696,7 +940,14 @@ fn extract_urls_from_text(text: &str, score: u8) -> Vec<String> {
     out
 }
 
-fn collect_value_urls(value: &Value, key: Option<&str>, inherited_score: Option<u8>, depth: usize, seq: &mut usize, out: &mut Vec<(u8, usize, String)>) {
+fn collect_value_urls(
+    value: &Value,
+    key: Option<&str>,
+    inherited_score: Option<u8>,
+    depth: usize,
+    seq: &mut usize,
+    out: &mut Vec<(u8, usize, String)>,
+) {
     if depth > 12 || *seq > 4000 {
         return;
     }
@@ -820,13 +1071,20 @@ pub fn card_payload_urls(payload: &str) -> Vec<String> {
 /// 一条 Satori 消息段（卡片或链接）里的候选目的地址。
 pub fn segment_urls(seg: &Value) -> Vec<String> {
     let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-    let Some(data) = seg.get("data") else { return Vec::new() };
+    let Some(data) = seg.get("data") else {
+        return Vec::new();
+    };
     if kind == "link" || kind == "url" {
         let raw = match data {
             Value::String(text) => Some(text.as_str()),
-            other => other.get("url").and_then(Value::as_str).or_else(|| other.get("href").and_then(Value::as_str)),
+            other => other
+                .get("url")
+                .and_then(Value::as_str)
+                .or_else(|| other.get("href").and_then(Value::as_str)),
         };
-        return raw.map(|r| extract_urls_from_text(r, 1)).unwrap_or_default();
+        return raw
+            .map(|r| extract_urls_from_text(r, 1))
+            .unwrap_or_default();
     }
     if !is_card_segment_type(kind) {
         return Vec::new();
@@ -856,7 +1114,10 @@ pub fn segment_has_link(seg: &Value) -> bool {
 }
 
 pub fn is_wechat_article(url: &Url) -> bool {
-    url.host_str().is_some_and(|host| host.trim_end_matches('.').eq_ignore_ascii_case("mp.weixin.qq.com"))
+    url.host_str().is_some_and(|host| {
+        host.trim_end_matches('.')
+            .eq_ignore_ascii_case("mp.weixin.qq.com")
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -882,10 +1143,31 @@ pub fn is_tracking_param(key: &str) -> bool {
     key.starts_with("utm_")
         || matches!(
             key.as_str(),
-            "spm" | "scm" | "fbclid" | "gclid" | "msclkid" | "dclid" | "twclid" | "igshid"
-                | "mc_cid" | "mc_eid" | "email_hash" | "trk" | "cnl" | "share_source"
-                | "share_source_id" | "share_from" | "share_tag" | "share_token" | "share_medium"
-                | "bbid" | "ts" | "msource" | "ptlang" | "vd_source" | "spmid"
+            "spm"
+                | "scm"
+                | "fbclid"
+                | "gclid"
+                | "msclkid"
+                | "dclid"
+                | "twclid"
+                | "igshid"
+                | "mc_cid"
+                | "mc_eid"
+                | "email_hash"
+                | "trk"
+                | "cnl"
+                | "share_source"
+                | "share_source_id"
+                | "share_from"
+                | "share_tag"
+                | "share_token"
+                | "share_medium"
+                | "bbid"
+                | "ts"
+                | "msource"
+                | "ptlang"
+                | "vd_source"
+                | "spmid"
         )
 }
 
@@ -910,7 +1192,15 @@ pub fn canonical_url_key(raw: &str) -> String {
     if pairs.is_empty() {
         base.to_string()
     } else {
-        format!("{}?{}", base, pairs.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"))
+        format!(
+            "{}?{}",
+            base,
+            pairs
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        )
     }
 }
 
@@ -928,13 +1218,20 @@ mod tests {
             "https://www.bilibili.com/bangumi/play/ep323085",
         ];
         let mut seen = std::collections::HashSet::new();
-        let keys: Vec<_> = links.iter().filter_map(|raw| {
-            let url = Url::parse(raw).ok()?;
-            let route = route(&url)?;
-            if !config_platforms.contains(&route.platform.id()) { return None; }
-            if !seen.insert((route.platform, route.key.clone())) { return None; }
-            Some(route.key.unwrap_or_default())
-        }).collect();
+        let keys: Vec<_> = links
+            .iter()
+            .filter_map(|raw| {
+                let url = Url::parse(raw).ok()?;
+                let route = route(&url)?;
+                if !config_platforms.contains(&route.platform.id()) {
+                    return None;
+                }
+                if !seen.insert((route.platform, route.key.clone())) {
+                    return None;
+                }
+                Some(route.key.unwrap_or_default())
+            })
+            .collect();
         assert_eq!(keys, vec!["BV1GJ411x7h7.1", "ep323085"]);
     }
 
@@ -966,48 +1263,165 @@ mod tests {
     fn bilibili_normalises_short_tokens_to_canonical_pages() {
         let mut url = Url::parse("https://b23.tv/BV1GJ411x7h7?p=2").unwrap();
         assert!(normalize(Platform::Bilibili, "BV1GJ411x7h7.2", &mut url));
-        assert_eq!(url.as_str(), "https://www.bilibili.com/video/BV1GJ411x7h7?p=2");
+        assert_eq!(
+            url.as_str(),
+            "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"
+        );
         let mut url = Url::parse("https://b23.tv/ep323085").unwrap();
         assert!(normalize(Platform::Bilibili, "ep323085", &mut url));
-        assert_eq!(url.as_str(), "https://www.bilibili.com/bangumi/play/ep323085");
+        assert_eq!(
+            url.as_str(),
+            "https://www.bilibili.com/bangumi/play/ep323085"
+        );
         let mut url = Url::parse("https://m.toutiao.com/is/PoD5aqbVYMc/").unwrap();
-        assert!(normalize(Platform::Toutiao, "7697204038022136364", &mut url));
-        assert_eq!(url.as_str(), "https://www.toutiao.com/video/7697204038022136364/");
+        assert!(normalize(
+            Platform::Toutiao,
+            "7697204038022136364",
+            &mut url
+        ));
+        assert_eq!(
+            url.as_str(),
+            "https://www.toutiao.com/video/7697204038022136364/"
+        );
     }
 
     #[test]
     fn routes_major_platforms_and_rejects_homepages() {
         let cases = [
-            ("https://www.bilibili.com/video/BV1GJ411x7h7", Platform::Bilibili, Some("BV1GJ411x7h7.1")),
+            (
+                "https://www.bilibili.com/video/BV1GJ411x7h7",
+                Platform::Bilibili,
+                Some("BV1GJ411x7h7.1"),
+            ),
             ("https://b23.tv/6VRU27s", Platform::Bilibili, None),
             ("https://v.douyin.com/abc/", Platform::Douyin, None),
-            ("https://www.douyin.com/video/123456", Platform::Douyin, Some("123456")),
+            (
+                "https://www.douyin.com/video/123456",
+                Platform::Douyin,
+                Some("123456"),
+            ),
             ("https://v.kuaishou.com/xyz", Platform::Kuaishou, None),
-            ("https://www.kuaishou.com/short-video/3xabc", Platform::Kuaishou, Some("3xabc")),
-            ("https://www.xiaohongshu.com/explore/64a1b2c3d4", Platform::Xiaohongshu, Some("64a1b2c3d4")),
-            ("https://m.weibo.cn/detail/123456", Platform::Weibo, Some("123456")),
-            ("https://www.ixigua.com/12345/", Platform::Xigua, Some("12345")),
-            ("https://m.toutiao.com/is/PoD5aqbVYMc/", Platform::Toutiao, None),
-            ("https://www.toutiao.com/video/7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
-            ("https://m.toutiao.com/video/7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
-            ("https://m.toutiao.com/i7697204038022136364/", Platform::Toutiao, Some("7697204038022136364")),
-            ("https://adshare.toutiao.com/s/abc123", Platform::Toutiao, None),
-            ("https://www.acfun.cn/v/ac123_2", Platform::Acfun, Some("ac123_2")),
-            ("https://youtu.be/dQw4w9WgXcQ?t=1", Platform::Youtube, Some("dQw4w9WgXcQ")),
-            ("https://m.youtube.com/shorts/dQw4w9WgXcQ", Platform::Youtube, Some("dQw4w9WgXcQ")),
-            ("https://www.tiktok.com/@u/video/123", Platform::Tiktok, Some("123")),
-            ("https://www.instagram.com/reel/AbC123/", Platform::Instagram, Some("AbC123")),
-            ("https://x.com/abc/status/123", Platform::Twitter, Some("123")),
-            ("https://www.facebook.com/watch?v=123", Platform::Facebook, Some("123")),
+            (
+                "https://www.kuaishou.com/short-video/3xabc",
+                Platform::Kuaishou,
+                Some("3xabc"),
+            ),
+            (
+                "https://www.xiaohongshu.com/explore/64a1b2c3d4",
+                Platform::Xiaohongshu,
+                Some("64a1b2c3d4"),
+            ),
+            (
+                "https://m.weibo.cn/detail/123456",
+                Platform::Weibo,
+                Some("123456"),
+            ),
+            (
+                "https://www.ixigua.com/12345/",
+                Platform::Xigua,
+                Some("12345"),
+            ),
+            (
+                "https://m.toutiao.com/is/PoD5aqbVYMc/",
+                Platform::Toutiao,
+                None,
+            ),
+            (
+                "https://www.toutiao.com/video/7697204038022136364/",
+                Platform::Toutiao,
+                Some("7697204038022136364"),
+            ),
+            (
+                "https://m.toutiao.com/video/7697204038022136364/",
+                Platform::Toutiao,
+                Some("7697204038022136364"),
+            ),
+            (
+                "https://m.toutiao.com/i7697204038022136364/",
+                Platform::Toutiao,
+                Some("7697204038022136364"),
+            ),
+            (
+                "https://adshare.toutiao.com/s/abc123",
+                Platform::Toutiao,
+                None,
+            ),
+            (
+                "https://www.acfun.cn/v/ac123_2",
+                Platform::Acfun,
+                Some("ac123_2"),
+            ),
+            (
+                "https://youtu.be/dQw4w9WgXcQ?t=1",
+                Platform::Youtube,
+                Some("dQw4w9WgXcQ"),
+            ),
+            (
+                "https://m.youtube.com/shorts/dQw4w9WgXcQ",
+                Platform::Youtube,
+                Some("dQw4w9WgXcQ"),
+            ),
+            (
+                "https://www.tiktok.com/@u/video/123",
+                Platform::Tiktok,
+                Some("123"),
+            ),
+            (
+                "https://www.instagram.com/reel/AbC123/",
+                Platform::Instagram,
+                Some("AbC123"),
+            ),
+            (
+                "https://x.com/abc/status/123",
+                Platform::Twitter,
+                Some("123"),
+            ),
+            (
+                "https://www.facebook.com/watch?v=123",
+                Platform::Facebook,
+                Some("123"),
+            ),
             ("https://vimeo.com/123", Platform::Vimeo, Some("123")),
-            ("https://www.dailymotion.com/video/x123_abc", Platform::Dailymotion, Some("x123")),
-            ("https://www.reddit.com/r/t/comments/abc/xyz", Platform::Reddit, Some("abc")),
-            ("https://bsky.app/profile/alice.bsky.social/post/3abc", Platform::Bluesky, Some("alice.bsky.social/3abc")),
-            ("https://www.twitch.tv/videos/123", Platform::Twitch, Some("123")),
-            ("https://www.nicovideo.jp/watch/sm123", Platform::Niconico, Some("sm123")),
-            ("https://streamable.com/abcd", Platform::Streamable, Some("abcd")),
-            ("https://www.loom.com/share/0123456789abcdef0123456789abcdef", Platform::Loom, Some("0123456789abcdef0123456789abcdef")),
-            ("https://www.snapchat.com/spotlight/abc", Platform::Snapchat, Some("abc")),
+            (
+                "https://www.dailymotion.com/video/x123_abc",
+                Platform::Dailymotion,
+                Some("x123"),
+            ),
+            (
+                "https://www.reddit.com/r/t/comments/abc/xyz",
+                Platform::Reddit,
+                Some("abc"),
+            ),
+            (
+                "https://bsky.app/profile/alice.bsky.social/post/3abc",
+                Platform::Bluesky,
+                Some("alice.bsky.social/3abc"),
+            ),
+            (
+                "https://www.twitch.tv/videos/123",
+                Platform::Twitch,
+                Some("123"),
+            ),
+            (
+                "https://www.nicovideo.jp/watch/sm123",
+                Platform::Niconico,
+                Some("sm123"),
+            ),
+            (
+                "https://streamable.com/abcd",
+                Platform::Streamable,
+                Some("abcd"),
+            ),
+            (
+                "https://www.loom.com/share/0123456789abcdef0123456789abcdef",
+                Platform::Loom,
+                Some("0123456789abcdef0123456789abcdef"),
+            ),
+            (
+                "https://www.snapchat.com/spotlight/abc",
+                Platform::Snapchat,
+                Some("abc"),
+            ),
         ];
         for (raw, platform, key) in cases {
             let url = Url::parse(raw).unwrap();
@@ -1017,9 +1431,14 @@ mod tests {
             assert!(normalize_video_link(raw).is_some(), "{raw}");
         }
         for raw in [
-            "https://www.bilibili.com/", "https://www.youtube.com/", "https://x.com/abc",
-            "https://www.toutiao.com/", "https://www.toutiao.com/article/7671187880156578306/",
-            "https://space.bilibili.com/123", "https://example.org/", "http://127.0.0.1:80/x",
+            "https://www.bilibili.com/",
+            "https://www.youtube.com/",
+            "https://x.com/abc",
+            "https://www.toutiao.com/",
+            "https://www.toutiao.com/article/7671187880156578306/",
+            "https://space.bilibili.com/123",
+            "https://example.org/",
+            "http://127.0.0.1:80/x",
         ] {
             assert!(route(&Url::parse(raw).unwrap()).is_none(), "{raw}");
         }
@@ -1029,7 +1448,9 @@ mod tests {
     fn bare_video_links_and_bilibili_detection() {
         assert!(normalize_video_link("b23.tv/BV1GJ411x7h7").is_some());
         assert!(normalize_video_link("example.org/video/BV1GJ411x7h7").is_none());
-        assert!(is_bilibili_video("https://www.bilibili.com/video/BV1GJ411x7h7"));
+        assert!(is_bilibili_video(
+            "https://www.bilibili.com/video/BV1GJ411x7h7"
+        ));
         assert!(is_bilibili_video("https://b23.tv/abc"));
         assert!(!is_bilibili_video("https://www.bilibili.com/read/cv123"));
         assert!(!is_bilibili_video("https://youtu.be/dQw4w9WgXcQ"));
@@ -1037,30 +1458,60 @@ mod tests {
 
     #[test]
     fn xml_entity_unescape_and_card_payload_extraction() {
-        assert_eq!(unescape_xml("&quot;a&quot; &amp; &lt;b&gt; &#39;c&#x27;"), "\"a\" & <b> 'c'");
+        assert_eq!(
+            unescape_xml("&quot;a&quot; &amp; &lt;b&gt; &#39;c&#x27;"),
+            "\"a\" & <b> 'c'"
+        );
         // 生产实际卡片的形状：data 属性被 XML 转义，链接在 qqdocurl，预览图在其前面。
         let miniapp = "<satori-qq:json data=\"{&quot;ver&quot;:&quot;1.0.0.19&quot;,&quot;prompt&quot;:&quot;[QQ小程序]虚环永雏塔菲招募动画&quot;,&quot;app&quot;:&quot;com.tencent.miniapp_01&quot;,&quot;meta&quot;:{&quot;detail_1&quot;:{&quot;preview&quot;:&quot;https:\\/\\/qq.ugcimg.cn\\/v1\\/hugepreview.jpg&quot;,&quot;title&quot;:&quot;哔哩哔哩&quot;,&quot;qqdocurl&quot;:&quot;https:\\/\\/b23.tv\\/5auXAAj?share_medium=android&amp;share_source=qq&amp;bbid=ABC&amp;ts=1798085739221&quot;,&quot;url&quot;:&quot;m.q.qq.com\\/a\\/s\\/ed4f756dbd6d0cb6875efec3e2d82ae1&quot;}}}\"/>";
         let unescaped = unescape_xml(miniapp);
         assert!(unescaped.contains("\"qqdocurl\":\"https:\\/\\/b23.tv\\/5auXAAj"));
-        let seg = json_seg("json", unescaped.trim_start_matches("<satori-qq:json data=\"").trim_end_matches("\"/>"));
+        let seg = json_seg(
+            "json",
+            unescaped
+                .trim_start_matches("<satori-qq:json data=\"")
+                .trim_end_matches("\"/>"),
+        );
         let urls = segment_urls(&seg);
-        assert_eq!(urls.first().map(String::as_str), Some("https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=1798085739221"), "{urls:?}");
-        assert!(!urls.iter().any(|u| u.contains("ugcimg.cn")), "预览图不应算落地页: {urls:?}");
+        assert_eq!(
+            urls.first().map(String::as_str),
+            Some(
+                "https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=1798085739221"
+            ),
+            "{urls:?}"
+        );
+        assert!(
+            !urls.iter().any(|u| u.contains("ugcimg.cn")),
+            "预览图不应算落地页: {urls:?}"
+        );
         // 新闻分享卡：jumpUrl 指向作品页，预览图不算。
         let news = "<satori-qq:json data=\"{&quot;app&quot;:&quot;com.tencent.tuwen.lua&quot;,&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https:\\/\\/qq.ugcimg.cn\\/v1\\/mtla.jpg&quot;,&quot;jumpUrl&quot;:&quot;https:\\/\\/b23.tv\\/uC1h2gN&quot;,&quot;tag&quot;:&quot;哔哩哔哩&quot;,&quot;title&quot;:&quot;会说日语嘛&quot;}}}\"/>";
-        let news_seg = json_seg("json", unescape_xml(news).trim_start_matches("<satori-qq:json data=\"").trim_end_matches("\"/>"));
+        let news_seg = json_seg(
+            "json",
+            unescape_xml(news)
+                .trim_start_matches("<satori-qq:json data=\"")
+                .trim_end_matches("\"/>"),
+        );
         assert_eq!(segment_urls(&news_seg), vec!["https://b23.tv/uC1h2gN"]);
         // 旧版未反转义载荷也能兜底取到链接，不会把 &quot; 吞进 URL。
         let legacy = "{&quot;meta&quot;:{&quot;news&quot;:{&quot;preview&quot;:&quot;https://qq.ugcimg.cn/v1/a.jpg&quot;,&quot;jumpUrl&quot;:&quot;https://b23.tv/Legacy1&quot;}}}";
         assert_eq!(card_payload_urls(legacy), vec!["https://b23.tv/Legacy1"]);
         // 普通网页分享卡不被预览图干扰；mqqapi oldlink 能解出落地页。
         let web = r#"{"meta":{"news":{"preview":"https://img.example/a.png","jumpUrl":"https://example.org/article?id=7"}}}"#;
-        assert_eq!(card_payload_urls(web), vec!["https://example.org/article?id=7"]);
+        assert_eq!(
+            card_payload_urls(web),
+            vec!["https://example.org/article?id=7"]
+        );
         let schema = "mqqzone://detail?oldlink=https%3A%2F%2Fexample.org%2Fpost%3Fid%3D9";
         let encoded = base64::engine::general_purpose::STANDARD.encode(schema.as_bytes());
         let mqq = format!("mqqapi://qzoneschema/?schema={encoded}");
-        let urls = card_payload_urls(&format!("{{\"meta\":{{\"miniapp\":{{\"jumpUrl\":\"{mqq}\"}}}}}}"));
-        assert!(urls.iter().any(|u| u == "https://example.org/post?id=9"), "{urls:?}");
+        let urls = card_payload_urls(&format!(
+            "{{\"meta\":{{\"miniapp\":{{\"jumpUrl\":\"{mqq}\"}}}}}}"
+        ));
+        assert!(
+            urls.iter().any(|u| u == "https://example.org/post?id=9"),
+            "{urls:?}"
+        );
     }
 
     fn json_seg(kind: &str, data: &str) -> Value {
@@ -1071,10 +1522,14 @@ mod tests {
     fn shared_text_link_detection_and_classification() {
         assert!(text_has_link("看这个 https://example.org/x"));
         assert!(text_has_link("看 b23.tv/BV1GJ411x7h7"));
-        assert!(text_has_link("https://www.bilibili.com/video/BV1GJ411x7h7?p=2"));
+        assert!(text_has_link(
+            "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"
+        ));
         assert!(!text_has_link("没有链接的一句话"));
         assert!(!text_has_link("example.org/not-a-video"));
-        let urls = extract_http_urls("看 https://example.org/a?x=1&y=2，还有 https://example.org/a?x=1&y=2");
+        let urls = extract_http_urls(
+            "看 https://example.org/a?x=1&y=2，还有 https://example.org/a?x=1&y=2",
+        );
         assert_eq!(urls, vec!["https://example.org/a?x=1&y=2"]);
         let wechat = Url::parse("https://mp.weixin.qq.com/s/abc").unwrap();
         assert_eq!(classify(&wechat), LinkKind::WechatArticle);
@@ -1083,9 +1538,14 @@ mod tests {
         let page = Url::parse("https://example.org/x").unwrap();
         assert_eq!(classify(&page), LinkKind::Web);
         assert_eq!(
-            canonical_url_key("https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=123"),
+            canonical_url_key(
+                "https://b23.tv/5auXAAj?share_medium=android&share_source=qq&bbid=ABC&ts=123"
+            ),
             "https://b23.tv/5auXAAj"
         );
-        assert_eq!(canonical_url_key("https://example.org/p?b=2&a=1&utm_source=qq#top"), "https://example.org/p?a=1&b=2");
+        assert_eq!(
+            canonical_url_key("https://example.org/p?b=2&a=1&utm_source=qq#top"),
+            "https://example.org/p?a=1&b=2"
+        );
     }
 }

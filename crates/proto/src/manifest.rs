@@ -1,18 +1,42 @@
+use crate::manifest_types::{FileDecl, PanelDecl, ResourceDecl, SubscriptionDecl};
 use crate::semver::ProtocolRange;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use crate::manifest_types::{SubscriptionDecl, PanelDecl, ResourceDecl, FileDecl};
 
 pub const PACKAGE_MAGIC: &[u8; 8] = b"AC2PKG01";
 pub const PACKAGE_FORMAT: u32 = 1;
 pub const MAX_PACKAGE_UNPACKED: u64 = 256 * 1024 * 1024;
 
 pub const PERMISSIONS: &[&str] = &[
-    "send_message", "send_file", "recall_message", "group_action", "history_read", "history_write", "message_read", "kv", "schedule", "network", "matcher", "log", "resource", "broadcast", "service", "member_read", "notify", "screenshot", "satori_read", "command_proxy", "plugin_admin",
+    "send_message",
+    "send_file",
+    "recall_message",
+    "group_action",
+    "history_read",
+    "history_write",
+    "message_read",
+    "kv",
+    "schedule",
+    "network",
+    "matcher",
+    "log",
+    "resource",
+    "broadcast",
+    "service",
+    "member_read",
+    "notify",
+    "screenshot",
+    "satori_read",
+    "command_proxy",
+    "plugin_admin",
 ];
 
-fn default_true() -> bool { true }
-fn is_zero_epoch(v: &u32) -> bool { *v == 0 }
+fn default_true() -> bool {
+    true
+}
+fn is_zero_epoch(v: &u32) -> bool {
+    *v == 0
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
@@ -69,7 +93,16 @@ pub struct CommandDecl {
 
 impl Default for CommandDecl {
     fn default() -> Self {
-        Self { name: String::new(), aliases: vec![], args: String::new(), note: String::new(), scope: "any".into(), prefix: true, examples: Vec::new(), detail: String::new() }
+        Self {
+            name: String::new(),
+            aliases: vec![],
+            args: String::new(),
+            note: String::new(),
+            scope: "any".into(),
+            prefix: true,
+            examples: Vec::new(),
+            detail: String::new(),
+        }
     }
 }
 
@@ -86,7 +119,14 @@ pub struct PlatformReq {
 
 impl Default for PlatformReq {
     fn default() -> Self {
-        Self { os: "android".into(), arch: "aarch64".into(), abi: "termux".into(), min_api: 24, page_sizes: vec![4096, 16384], dynamic_libs: vec![] }
+        Self {
+            os: "android".into(),
+            arch: "aarch64".into(),
+            abi: "termux".into(),
+            min_api: 24,
+            page_sizes: vec![4096, 16384],
+            dynamic_libs: vec![],
+        }
     }
 }
 
@@ -102,7 +142,13 @@ pub struct Requirement {
 
 impl Default for Requirement {
     fn default() -> Self {
-        Self { id: String::new(), version: "*".into(), optional: false, fallback: String::new(), reason: String::new() }
+        Self {
+            id: String::new(),
+            version: "*".into(),
+            optional: false,
+            fallback: String::new(),
+            reason: String::new(),
+        }
     }
 }
 
@@ -141,16 +187,31 @@ pub struct ConfigField {
 impl Default for ConfigField {
     fn default() -> Self {
         Self {
-            key: String::new(), label: String::new(), kind: "string".into(), default: Value::Null,
-            description: String::new(), choices: vec![], min: None, max: None, required: false,
-            scope: String::new(), advanced: false, widget: String::new(), section: String::new(),
-            depends: Value::Null, placeholder: String::new(), unit: String::new(), choice_labels: Value::Null,
+            key: String::new(),
+            label: String::new(),
+            kind: "string".into(),
+            default: Value::Null,
+            description: String::new(),
+            choices: vec![],
+            min: None,
+            max: None,
+            required: false,
+            scope: String::new(),
+            advanced: false,
+            widget: String::new(),
+            section: String::new(),
+            depends: Value::Null,
+            placeholder: String::new(),
+            unit: String::new(),
+            choice_labels: Value::Null,
         }
     }
 }
 
 impl ConfigField {
-    pub fn is_secret(&self) -> bool { self.kind == "secret" }
+    pub fn is_secret(&self) -> bool {
+        self.kind == "secret"
+    }
 }
 
 #[cfg(test)]
@@ -159,11 +220,22 @@ mod optional_metadata_tests {
 
     #[test]
     fn optional_ui_metadata_omitted_when_default() {
-        let legacy_json = r#"{"key":"x","label":"X","kind":"bool","default":true,"description":"d"}"#;
+        let legacy_json =
+            r#"{"key":"x","label":"X","kind":"bool","default":true,"description":"d"}"#;
         let f: ConfigField = serde_json::from_str(legacy_json).unwrap();
         let ser = serde_json::to_value(&f).unwrap();
-        for k in ["widget", "section", "depends", "placeholder", "unit", "choice_labels"] {
-            assert!(ser.get(k).is_none(), "default field {k} must be skipped in canonical serialization");
+        for k in [
+            "widget",
+            "section",
+            "depends",
+            "placeholder",
+            "unit",
+            "choice_labels",
+        ] {
+            assert!(
+                ser.get(k).is_none(),
+                "default field {k} must be skipped in canonical serialization"
+            );
         }
         let cmd_json = r#"{"name":"a","note":"n","scope":"any","prefix":true}"#;
         let c: CommandDecl = serde_json::from_str(cmd_json).unwrap();

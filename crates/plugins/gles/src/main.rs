@@ -5,12 +5,12 @@ mod commands;
 mod config;
 mod directory;
 mod engine;
+mod merge_pdf;
 mod pack;
 mod panel;
 mod paper;
 mod paper_index;
 mod pdf;
-mod merge_pdf;
 mod report;
 mod site;
 mod state;
@@ -53,7 +53,10 @@ async fn schedule_watch(ctx: &PluginContext, cfg: &Config) -> Result<(), ProtoEr
         params["login_id"] = json!(login_id);
     }
     if let Err(error) = ctx.call_timeout("schedule_set", params, 8000).await {
-        ctx.log("error", &format!("gles schedule watch failed: {}", error.message));
+        ctx.log(
+            "error",
+            &format!("gles schedule watch failed: {}", error.message),
+        );
         return Err(error);
     }
     SCHEDULED_EVERY.store(every as i64, Ordering::Relaxed);
@@ -97,7 +100,10 @@ impl Plugin for Gles {
         if !cfg.enabled || cfg.all_targets().is_empty() || cfg.access_token.trim().is_empty() {
             let _ = ctx.schedule_cancel("watch").await;
         } else if let Err(error) = schedule_watch(ctx, &cfg).await {
-            ctx.log("warn", &format!("gles reschedule failed: {}", error.message));
+            ctx.log(
+                "warn",
+                &format!("gles reschedule failed: {}", error.message),
+            );
         }
     }
 
@@ -114,10 +120,16 @@ impl Plugin for Gles {
             let opts = json!({"op_key": "tick", "deadline_ms": 300_000, "max_attempts": 1});
             if let Err(error) = ctx.submit_job("tick", json!({}), opts).await {
                 if error.code != "overloaded" {
-                    ctx.log("warn", &format!("gles tick job submit failed: {}", error.message));
+                    ctx.log(
+                        "warn",
+                        &format!("gles tick job submit failed: {}", error.message),
+                    );
                 }
             }
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
         if event.topic != "message.created" {
             return EventResult::default();
@@ -127,7 +139,15 @@ impl Plugin for Gles {
         };
         let is_gles = matches!(
             command.name.as_str(),
-            "排序统计" | "排序汇总" | "排序状态" | "排序自检" | "排序绑定" | "排序认领" | "排序打印" | "排序合并" | "排序打包"
+            "排序统计"
+                | "排序汇总"
+                | "排序状态"
+                | "排序自检"
+                | "排序绑定"
+                | "排序认领"
+                | "排序打印"
+                | "排序合并"
+                | "排序打包"
         );
         if !is_gles {
             return EventResult::default();
@@ -153,7 +173,10 @@ impl Plugin for Gles {
                 target == session
             });
             if !allowed {
-                ctx.log("info", &format!("gles command ignored: session {session} not in routes"));
+                ctx.log(
+                    "info",
+                    &format!("gles command ignored: session {session} not in routes"),
+                );
                 return EventResult::default();
             }
         }
@@ -170,7 +193,11 @@ impl Plugin for Gles {
             "actor": event.actor,
             "platform": event.platform,
         });
-        let seed = if event.message_id.is_empty() { event.event_id.clone() } else { format!("{}:{}", event.message_id, event.event_id) };
+        let seed = if event.message_id.is_empty() {
+            event.event_id.clone()
+        } else {
+            format!("{}:{}", event.message_id, event.event_id)
+        };
         let opts = json!({
             "dedupe_key": format!("cmd:{}", util::md5_hex(seed.as_bytes())),
             "deadline_ms": 900_000,
@@ -178,9 +205,15 @@ impl Plugin for Gles {
             "priority": 5,
         });
         if let Err(error) = ctx.submit_job("command", payload, opts).await {
-            ctx.log("warn", &format!("gles command job submit failed: {}", error.message));
+            ctx.log(
+                "warn",
+                &format!("gles command job submit failed: {}", error.message),
+            );
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_job(&self, ctx: &PluginContext, job: JobEnvelope) -> Result<Value, ProtoError> {
@@ -197,11 +230,19 @@ impl Plugin for Gles {
             }
             "drain" => Ok(engine::run_drain_job(ctx).await),
             "command" => commands::run_command_job(ctx, &job.payload).await,
-            other => Err(ProtoError::new("unsupported", format!("unknown gles job kind {other}"))),
+            other => Err(ProtoError::new(
+                "unsupported",
+                format!("unknown gles job kind {other}"),
+            )),
         }
     }
 
-    async fn on_panel_view(&self, ctx: &PluginContext, panel: &str, _params: Value) -> Result<Value, ProtoError> {
+    async fn on_panel_view(
+        &self,
+        ctx: &PluginContext,
+        panel: &str,
+        _params: Value,
+    ) -> Result<Value, ProtoError> {
         if panel != "gles_console" && panel != "gles_panel" {
             return Ok(json!({}));
         }

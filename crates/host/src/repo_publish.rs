@@ -14,12 +14,16 @@ fn meta_bytes(meta: &Value) -> Result<Vec<u8>, String> {
 
 fn meta_ref(meta: &Value, _name: &str) -> Result<Value, String> {
     let bytes = meta_bytes(meta)?;
-    Ok(json!({"version": meta.pointer("/signed/version").and_then(Value::as_u64).unwrap_or(0), "length": bytes.len(), "hashes": {"sha256": sha256_hex(&bytes)}}))
+    Ok(
+        json!({"version": meta.pointer("/signed/version").and_then(Value::as_u64).unwrap_or(0), "length": bytes.len(), "hashes": {"sha256": sha256_hex(&bytes)}}),
+    )
 }
 
 fn max_version(meta_dir: &Path, kind: &str) -> u64 {
     let suffix = format!(".{kind}.json");
-    let Ok(entries) = std::fs::read_dir(meta_dir) else { return 0; };
+    let Ok(entries) = std::fs::read_dir(meta_dir) else {
+        return 0;
+    };
     let mut max = 0u64;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
@@ -42,15 +46,23 @@ pub fn repo_init(repo_dir: &Path) -> Result<Value, String> {
     ensure_dir(&meta).map_err(|e| e.to_string())?;
     ensure_dir(&repo_dir.join("targets")).map_err(|e| e.to_string())?;
     let trust_path = trust::key_dir().join("trust-root.json");
-    let trust_value: Value = serde_json::from_str(&std::fs::read_to_string(&trust_path).map_err(|e| format!("read {}: {e}", trust_path.display()))?)
-        .map_err(|e| format!("parse trust-root.json: {e}"))?;
-    let root_meta = trust_value.get("tuf").cloned().ok_or("trust-root.json missing tuf")?;
+    let trust_value: Value = serde_json::from_str(
+        &std::fs::read_to_string(&trust_path)
+            .map_err(|e| format!("read {}: {e}", trust_path.display()))?,
+    )
+    .map_err(|e| format!("parse trust-root.json: {e}"))?;
+    let root_meta = trust_value
+        .get("tuf")
+        .cloned()
+        .ok_or("trust-root.json missing tuf")?;
     if root_meta.pointer("/signed/_type").and_then(Value::as_str) != Some("root") {
         return Err("trust-root.json tuf is not signed root metadata".into());
     }
     write_meta(&meta.join("1.root.json"), &root_meta)?;
     if meta.join("1.targets.json").exists() {
-        return Ok(json!({"initialized": false, "root": 1, "targets": max_version(&meta, "targets"), "snapshot": max_version(&meta, "snapshot")}));
+        return Ok(
+            json!({"initialized": false, "root": 1, "targets": max_version(&meta, "targets"), "snapshot": max_version(&meta, "snapshot")}),
+        );
     }
     let targets_seed = trust::load_seed("targets")?;
     let targets_signed = json!({"_type": "targets", "spec_version": "1.0.31", "version": 1, "expires": expiry_from_now(365), "targets": {}});
@@ -73,34 +85,76 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
     }
     let meta_dir = repo_dir.join("metadata");
     let target_dir = repo_dir.join("targets");
-    let trust_text = std::fs::read_to_string(trust::key_dir().join("trust-root.json")).map_err(|e| e.to_string())?;
+    let trust_text = std::fs::read_to_string(trust::key_dir().join("trust-root.json"))
+        .map_err(|e| e.to_string())?;
     let bundle = trust::parse_bundle(&trust_text)?;
     let current_targets_version = max_version(&meta_dir, "targets").max(1);
-    let current_targets: Value = serde_json::from_slice(&std::fs::read(meta_dir.join(format!("{current_targets_version}.targets.json"))).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    let mut targets_signed = current_targets.get("signed").cloned().ok_or("targets metadata missing signed")?;
-    let mut target_map = targets_signed.get("targets").and_then(Value::as_object).cloned().unwrap_or_default();
+    let current_targets: Value = serde_json::from_slice(
+        &std::fs::read(meta_dir.join(format!("{current_targets_version}.targets.json")))
+            .map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut targets_signed = current_targets
+        .get("signed")
+        .cloned()
+        .ok_or("targets metadata missing signed")?;
+    let mut target_map = targets_signed
+        .get("targets")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let mut new_pkgs = Vec::new();
     for path in packages {
         let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
         let verified = pkg::verify_package_any_platform(&bytes, &bundle)?;
         let manifest = verified.manifest.clone();
         let sha = sha256_hex(&bytes);
-        let arch_tag = if manifest.platform.arch.is_empty() { "unknown" } else { manifest.platform.arch.as_str() };
-        let os_tag = if manifest.platform.os.is_empty() { "unknown" } else { manifest.platform.os.as_str() };
-        let abi_tag = if manifest.platform.abi.is_empty() { "native" } else { manifest.platform.abi.as_str() };
-        let epoch_tag = if manifest.version_epoch > 0 { format!("-e{}", manifest.version_epoch) } else { String::new() };
-        let filename = format!("{}-{}{}-{}-{}-{}.apkg", manifest.id, manifest.version, epoch_tag, os_tag, arch_tag, abi_tag);
+        let arch_tag = if manifest.platform.arch.is_empty() {
+            "unknown"
+        } else {
+            manifest.platform.arch.as_str()
+        };
+        let os_tag = if manifest.platform.os.is_empty() {
+            "unknown"
+        } else {
+            manifest.platform.os.as_str()
+        };
+        let abi_tag = if manifest.platform.abi.is_empty() {
+            "native"
+        } else {
+            manifest.platform.abi.as_str()
+        };
+        let epoch_tag = if manifest.version_epoch > 0 {
+            format!("-e{}", manifest.version_epoch)
+        } else {
+            String::new()
+        };
+        let filename = format!(
+            "{}-{}{}-{}-{}-{}.apkg",
+            manifest.id, manifest.version, epoch_tag, os_tag, arch_tag, abi_tag
+        );
         let platform_value = serde_json::to_value(&manifest.platform).unwrap_or(Value::Null);
         let protocol_value = json!({"min": manifest.protocol.min, "max": manifest.protocol.max});
         for (name, entry) in &target_map {
-            let same_platform = entry.pointer("/custom/platform").map(|p| p == &platform_value).unwrap_or(true);
+            let same_platform = entry
+                .pointer("/custom/platform")
+                .map(|p| p == &platform_value)
+                .unwrap_or(true);
             if entry.pointer("/custom/package_id").and_then(Value::as_str) == Some(&manifest.id)
-                && entry.pointer("/custom/version").and_then(Value::as_str) == Some(&manifest.version)
-                && entry.pointer("/custom/version_epoch").and_then(Value::as_u64).unwrap_or(0) == manifest.version_epoch as u64
-                && same_platform && name != &filename
+                && entry.pointer("/custom/version").and_then(Value::as_str)
+                    == Some(&manifest.version)
+                && entry
+                    .pointer("/custom/version_epoch")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    == manifest.version_epoch as u64
+                && same_platform
+                && name != &filename
             {
-                return Err(format!("{} {} for this platform already published with different content; bump version", manifest.id, manifest.version));
+                return Err(format!(
+                    "{} {} for this platform already published with different content; bump version",
+                    manifest.id, manifest.version
+                ));
             }
         }
         let dist = target_dir.join(format!("{sha}.{filename}"));
@@ -147,7 +201,10 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
     targets_signed["expires"] = json!(expiry_from_now(365));
     let targets_seed = trust::load_seed("targets")?;
     let targets_meta = trust::sign_metadata(targets_signed, "targets", &targets_seed)?;
-    write_meta(&meta_dir.join(format!("{targets_next}.targets.json")), &targets_meta)?;
+    write_meta(
+        &meta_dir.join(format!("{targets_next}.targets.json")),
+        &targets_meta,
+    )?;
     let snapshot_next = max_version(&meta_dir, "snapshot").max(1) + 1;
     let snapshot_seed = trust::load_seed("snapshot")?;
     let snapshot_signed = json!({
@@ -156,12 +213,17 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
         "meta": {"targets.json": meta_ref(&targets_meta, "targets")?}
     });
     let snapshot_meta = trust::sign_metadata(snapshot_signed, "snapshot", &snapshot_seed)?;
-    write_meta(&meta_dir.join(format!("{snapshot_next}.snapshot.json")), &snapshot_meta)?;
+    write_meta(
+        &meta_dir.join(format!("{snapshot_next}.snapshot.json")),
+        &snapshot_meta,
+    )?;
     let timestamp_seed = trust::load_seed("timestamp")?;
-    let timestamp_next = std::fs::read_to_string(meta_dir.join("timestamp.json")).ok()
+    let timestamp_next = std::fs::read_to_string(meta_dir.join("timestamp.json"))
+        .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| v.pointer("/signed/version").and_then(Value::as_u64))
-        .unwrap_or(0) + 1;
+        .unwrap_or(0)
+        + 1;
     let timestamp_signed = json!({
         "_type": "timestamp", "spec_version": "1.0.31", "version": timestamp_next,
         "expires": expiry_from_now(7),
@@ -178,14 +240,21 @@ pub fn repo_publish(repo_dir: &Path, packages: &[PathBuf], channel: &str) -> Res
 }
 
 fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
-    let mut entries: Vec<_> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().collect();
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .collect();
     entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let path = entry.path();
         if path.is_dir() {
             collect_files(root, &path, out)?;
         } else if path.is_file() {
-            let rel = path.strip_prefix(root).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|e| e.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
             if !safe_relative_path(&rel) {
                 return Err(format!("unsafe asset path {rel}"));
             }
@@ -203,34 +272,66 @@ pub fn assets_pack(src_dir: &Path, out_dir: &Path, version: &str) -> Result<Valu
     }
     let mut entries = Vec::new();
     for (path, bytes) in &files {
-        entries.push(crate::console::AssetEntry { path: path.clone(), sha256: sha256_hex(bytes), size: bytes.len() as u64 });
+        entries.push(crate::console::AssetEntry {
+            path: path.clone(),
+            sha256: sha256_hex(bytes),
+            size: bytes.len() as u64,
+        });
     }
     let seed = trust::load_seed("publisher")?;
     let public = crypto::public_from_seed(&seed)?;
     let key_id = crypto::key_id(&public);
-    let payload = format!("acumen2-console-v1\n{}", canonical_json(&json!({"version": version, "files": entries})));
+    let payload = format!(
+        "acumen2-console-v1\n{}",
+        canonical_json(&json!({"version": version, "files": entries}))
+    );
     let signature = crypto::sign_bytes(&seed, payload.as_bytes())?;
-    let bundle = crate::console::AssetBundle { version: version.to_string(), files: entries, key_id, signature };
+    let bundle = crate::console::AssetBundle {
+        version: version.to_string(),
+        files: entries,
+        key_id,
+        signature,
+    };
     ensure_dir(out_dir).map_err(|e| e.to_string())?;
     for (rel, bytes) in &files {
         atomic_write(&out_dir.join(rel), bytes, 0o644).map_err(|e| e.to_string())?;
     }
-    atomic_write(&out_dir.join("bundle.json"), serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?.as_bytes(), 0o644).map_err(|e| e.to_string())?;
-    Ok(json!({"version": version, "files": bundle.files.len(), "key_id": bundle.key_id, "out": out_dir}))
+    atomic_write(
+        &out_dir.join("bundle.json"),
+        serde_json::to_string_pretty(&bundle)
+            .map_err(|e| e.to_string())?
+            .as_bytes(),
+        0o644,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(
+        json!({"version": version, "files": bundle.files.len(), "key_id": bundle.key_id, "out": out_dir}),
+    )
 }
 
 pub fn assets_install(instance: &Instance, src_dir: &Path) -> Result<Value, String> {
     let trust = trust::load_trust(instance)?;
-    let text = std::fs::read_to_string(src_dir.join("bundle.json")).map_err(|e| format!("read bundle: {e}"))?;
-    let bundle: crate::console::AssetBundle = serde_json::from_str(&text).map_err(|e| format!("parse bundle: {e}"))?;
-    let publisher = trust.publishers.values().find(|p| crypto::key_id(&p.public) == bundle.key_id)
+    let text = std::fs::read_to_string(src_dir.join("bundle.json"))
+        .map_err(|e| format!("read bundle: {e}"))?;
+    let bundle: crate::console::AssetBundle =
+        serde_json::from_str(&text).map_err(|e| format!("parse bundle: {e}"))?;
+    let publisher = trust
+        .publishers
+        .values()
+        .find(|p| crypto::key_id(&p.public) == bundle.key_id)
         .ok_or("bundle signed by untrusted key")?;
-    let payload = format!("acumen2-console-v1\n{}", canonical_json(&json!({"version": bundle.version, "files": bundle.files})));
+    let payload = format!(
+        "acumen2-console-v1\n{}",
+        canonical_json(&json!({"version": bundle.version, "files": bundle.files}))
+    );
     crypto::verify_bytes(&publisher.public, payload.as_bytes(), &bundle.signature)?;
     let mut verified = Vec::new();
     for entry in &bundle.files {
-        if !safe_relative_path(&entry.path) { return Err(format!("unsafe asset path {}", entry.path)); }
-        let bytes = std::fs::read(src_dir.join(&entry.path)).map_err(|e| format!("read {}: {e}", entry.path))?;
+        if !safe_relative_path(&entry.path) {
+            return Err(format!("unsafe asset path {}", entry.path));
+        }
+        let bytes = std::fs::read(src_dir.join(&entry.path))
+            .map_err(|e| format!("read {}: {e}", entry.path))?;
         if bytes.len() as u64 != entry.size || sha256_hex(&bytes) != entry.sha256 {
             return Err(format!("asset digest mismatch: {}", entry.path));
         }
@@ -245,7 +346,8 @@ pub fn assets_install(instance: &Instance, src_dir: &Path) -> Result<Value, Stri
     for (rel, bytes) in &verified {
         atomic_write(&staging.join(rel), bytes, 0o644).map_err(|e| e.to_string())?;
     }
-    atomic_write(&staging.join("bundle.json"), text.as_bytes(), 0o644).map_err(|e| e.to_string())?;
+    atomic_write(&staging.join("bundle.json"), text.as_bytes(), 0o644)
+        .map_err(|e| e.to_string())?;
     let target = res_dir.join("console");
     let _ = std::fs::remove_dir_all(&old);
     if target.exists() {
@@ -253,5 +355,7 @@ pub fn assets_install(instance: &Instance, src_dir: &Path) -> Result<Value, Stri
     }
     std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&old);
-    Ok(json!({"installed": true, "version": bundle.version, "files": verified.len(), "dir": target}))
+    Ok(
+        json!({"installed": true, "version": bundle.version, "files": verified.len(), "dir": target}),
+    )
 }

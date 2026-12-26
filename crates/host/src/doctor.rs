@@ -1,18 +1,27 @@
 use crate::instance::Instance;
 use crate::pkg::InstalledState;
 use crate::util::{cmd_exists, tool_version};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::path::Path;
 
 pub fn android_api() -> Option<u32> {
     static CACHE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
     *CACHE.get_or_init(|| {
         if let Ok(raw) = crate::util::env_var("ACUMEN_API") {
-            if let Ok(v) = raw.trim().parse() { return Some(v); }
+            if let Ok(v) = raw.trim().parse() {
+                return Some(v);
+            }
         }
-        if !cfg!(target_os = "android") { return None; }
-        let out = std::process::Command::new("getprop").arg("ro.build.version.sdk").output().ok()?;
-        if !out.status.success() { return None; }
+        if !cfg!(target_os = "android") {
+            return None;
+        }
+        let out = std::process::Command::new("getprop")
+            .arg("ro.build.version.sdk")
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
         String::from_utf8_lossy(&out.stdout).trim().parse().ok()
     })
 }
@@ -22,13 +31,19 @@ pub fn page_size() -> u32 {
     *CACHE.get_or_init(|| {
         if let Ok(raw) = crate::util::env_var("ACUMEN_PAGE_SIZE") {
             if let Ok(v) = raw.trim().parse::<u32>() {
-                if v >= 4096 { return v; }
+                if v >= 4096 {
+                    return v;
+                }
             }
         }
         #[cfg(unix)]
-        { unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096) }
+        {
+            unsafe { libc::sysconf(libc::_SC_PAGESIZE) as u32 }.max(4096)
+        }
         #[cfg(not(unix))]
-        { 4096 }
+        {
+            4096
+        }
     })
 }
 
@@ -46,8 +61,15 @@ pub fn tools_report() -> Value {
     let mut out = serde_json::Map::new();
     for (name, args) in tools {
         let present = cmd_exists(name);
-        let version = if present { tool_version(name, args) } else { None };
-        out.insert(name.to_string(), json!({"present": present, "version": version}));
+        let version = if present {
+            tool_version(name, args)
+        } else {
+            None
+        };
+        out.insert(
+            name.to_string(),
+            json!({"present": present, "version": version}),
+        );
     }
     Value::Object(out)
 }
@@ -88,7 +110,10 @@ pub fn elf_report(path: &Path) -> Result<Value, String> {
         let p_filesz = u64le(&bytes, base + 32).unwrap_or(0) as usize;
         let p_align = u64le(&bytes, base + 48).unwrap_or(0);
         if p_type == 3 && p_filesz > 0 {
-            interp = String::from_utf8_lossy(&bytes[p_offset..(p_offset + p_filesz).min(bytes.len())]).trim_end_matches('\0').to_string();
+            interp =
+                String::from_utf8_lossy(&bytes[p_offset..(p_offset + p_filesz).min(bytes.len())])
+                    .trim_end_matches('\0')
+                    .to_string();
         }
         if p_type == 1 {
             aligns.push(p_align);
@@ -109,9 +134,15 @@ pub fn elf_report(path: &Path) -> Result<Value, String> {
         while pos + 16 <= end && pos + 16 <= bytes.len() {
             let tag = i64::from_le_bytes(bytes[pos..pos + 8].try_into().unwrap());
             let val = u64le(&bytes, pos + 8).unwrap_or(0);
-            if tag == 0 { break; }
-            if tag == 1 { needed_offsets.push(val as usize); }
-            if tag == 5 { strtab = Some(val as usize); }
+            if tag == 0 {
+                break;
+            }
+            if tag == 1 {
+                needed_offsets.push(val as usize);
+            }
+            if tag == 5 {
+                strtab = Some(val as usize);
+            }
             pos += 16;
         }
         if let Some(base) = strtab {
@@ -147,7 +178,8 @@ pub fn report(instance: &Instance) -> Value {
         };
         let mut missing_tools = Vec::new();
         for req in &pkg.manifest.requires {
-            if !req.optional && !state.packages.contains_key(&req.id)
+            if !req.optional
+                && !state.packages.contains_key(&req.id)
                 && state.package_for_feature(&req.id).is_none()
             {
                 missing_tools.push(req.id.clone());

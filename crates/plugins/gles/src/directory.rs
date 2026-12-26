@@ -49,7 +49,9 @@ async fn load_claims(ctx: &PluginContext) -> Claims {
 
 async fn save_claims(ctx: &PluginContext, claims: &Claims) -> Result<(), String> {
     let raw = serde_json::to_vec(claims).map_err(|e| e.to_string())?;
-    crate::util::write_atomic_private_async(claims_path(ctx), raw).await.map_err(|e| e.to_string())
+    crate::util::write_atomic_private_async(claims_path(ctx), raw)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 fn prune(claims: &mut Vec<Claim>) {
@@ -63,7 +65,10 @@ fn prune(claims: &mut Vec<Claim>) {
 }
 
 pub fn normalize_code(raw: &str) -> String {
-    raw.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect()
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
 }
 
 fn new_code(taken: &HashSet<String>) -> String {
@@ -72,7 +77,9 @@ fn new_code(taken: &HashSet<String>) -> String {
             ^ (std::process::id() as u64).wrapping_mul(0xBF58476D1CE4E5B9);
         let mut code = String::new();
         for _ in 0..6 {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let index = ((seed >> 33) as usize) % CODE_ALPHABET.len();
             code.push(CODE_ALPHABET[index] as char);
         }
@@ -101,14 +108,27 @@ pub async fn issue(ctx: &PluginContext, fresh: bool) -> Result<Value, String> {
     let mut state = load_claims(ctx).await;
     prune(&mut state.claims);
     if !fresh
-        && let Some(claim) = state.claims.iter().rev().find(|claim| claim.target.is_empty())
+        && let Some(claim) = state
+            .claims
+            .iter()
+            .rev()
+            .find(|claim| claim.target.is_empty())
     {
         return Ok(view(claim));
     }
-    let taken: HashSet<String> = state.claims.iter().map(|claim| claim.code.clone()).collect();
+    let taken: HashSet<String> = state
+        .claims
+        .iter()
+        .map(|claim| claim.code.clone())
+        .collect();
     let code = new_code(&taken);
     let created = now();
-    let claim = Claim { code, created, expires: created + CLAIM_TTL, ..Default::default() };
+    let claim = Claim {
+        code,
+        created,
+        expires: created + CLAIM_TTL,
+        ..Default::default()
+    };
     let payload = view(&claim);
     state.claims.push(claim);
     save_claims(ctx, &state).await?;
@@ -129,7 +149,13 @@ pub async fn list(ctx: &PluginContext) -> Value {
     })
 }
 
-pub async fn redeem(ctx: &PluginContext, raw_code: &str, target: &str, name: &str, who: &str) -> Result<Value, String> {
+pub async fn redeem(
+    ctx: &PluginContext,
+    raw_code: &str,
+    target: &str,
+    name: &str,
+    who: &str,
+) -> Result<Value, String> {
     let code = normalize_code(raw_code);
     if code.len() != 6 {
         return Err("认领码是 6 位，例如 7K3M9Q".into());
@@ -174,7 +200,10 @@ pub async fn cancel(ctx: &PluginContext, raw_code: &str) -> Value {
 
 pub fn usable(id: &str) -> bool {
     let id = id.trim();
-    let id = id.strip_prefix("group:").or_else(|| id.strip_prefix("user:")).unwrap_or(id);
+    let id = id
+        .strip_prefix("group:")
+        .or_else(|| id.strip_prefix("user:"))
+        .unwrap_or(id);
     if id.is_empty() || id.len() > 128 {
         return false;
     }
@@ -184,12 +213,21 @@ pub fn usable(id: &str) -> bool {
         || lower.contains("officialaccounts")
         || matches!(
             lower.as_str(),
-            "filehelper" | "weixin" | "fmessage" | "medianote" | "newsapp" | "notifymessage" | "qqmail" | "qqsafe" | "weibo"
+            "filehelper"
+                | "weixin"
+                | "fmessage"
+                | "medianote"
+                | "newsapp"
+                | "notifymessage"
+                | "qqmail"
+                | "qqsafe"
+                | "weibo"
         )
     {
         return false;
     }
-    id.bytes().all(|b| b.is_ascii_alphanumeric() || b"@_-.".contains(&b))
+    id.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"@_-.".contains(&b))
 }
 
 pub fn target_ok(target: &str) -> bool {
@@ -197,7 +235,11 @@ pub fn target_ok(target: &str) -> bool {
 }
 
 fn kind_of(id: &str) -> &'static str {
-    if id.ends_with("@chatroom") { "group" } else { "user" }
+    if id.ends_with("@chatroom") {
+        "group"
+    } else {
+        "user"
+    }
 }
 
 pub fn claim_text(claim: &Value) -> String {
@@ -205,8 +247,14 @@ pub fn claim_text(claim: &Value) -> String {
     let id = claim.get("target").and_then(Value::as_str).unwrap_or("");
     let kind = claim.get("kind").and_then(Value::as_str).unwrap_or("user");
     let what = if kind == "group" { "群" } else { "好友" };
-    let title = if name.is_empty() { id.to_string() } else { format!("{what}「{name}」") };
-    format!("已认领这个会话：{title}\nID：{id}\n回控制台「推给谁 · 找接收人」里点「添加为接收人」即可；15 分钟内有效。")
+    let title = if name.is_empty() {
+        id.to_string()
+    } else {
+        format!("{what}「{name}」")
+    };
+    format!(
+        "已认领这个会话：{title}\nID：{id}\n回控制台「推给谁 · 找接收人」里点「添加为接收人」即可；15 分钟内有效。"
+    )
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -222,14 +270,30 @@ pub struct Candidate {
 }
 
 fn text(value: &Value, key: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string()
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
 }
 
 fn first_text(value: &Value, keys: &[&str]) -> String {
-    keys.iter().map(|key| text(value, key)).find(|text| !text.is_empty()).unwrap_or_default()
+    keys.iter()
+        .map(|key| text(value, key))
+        .find(|text| !text.is_empty())
+        .unwrap_or_default()
 }
 
-fn note(out: &mut Vec<Candidate>, seen: &mut HashSet<String>, id: &str, name: &str, nick: &str, source: &'static str, at: Option<i64>) {
+fn note(
+    out: &mut Vec<Candidate>,
+    seen: &mut HashSet<String>,
+    id: &str,
+    name: &str,
+    nick: &str,
+    source: &'static str,
+    at: Option<i64>,
+) {
     let id = id.trim();
     if !usable(id) {
         return;
@@ -254,7 +318,14 @@ fn note(out: &mut Vec<Candidate>, seen: &mut HashSet<String>, id: &str, name: &s
         }
         return;
     }
-    out.push(Candidate { id: id.to_string(), name, nick, kind: kind_of(id), source, at });
+    out.push(Candidate {
+        id: id.to_string(),
+        name,
+        nick,
+        kind: kind_of(id),
+        source,
+        at,
+    });
 }
 
 fn candidate_score(item: &Candidate, query: &str) -> (u8, usize, i64) {
@@ -264,12 +335,27 @@ fn candidate_score(item: &Candidate, query: &str) -> (u8, usize, i64) {
     let id = item.id.to_lowercase();
     let exact = name == q || nick == q || id == q;
     let prefix = name.starts_with(&q) || nick.starts_with(&q) || id.starts_with(&q);
-    let match_rank = if exact { 0 } else if prefix { 1 } else if name.contains(&q) || nick.contains(&q) { 2 } else if id.contains(&q) { 3 } else { 9 };
+    let match_rank = if exact {
+        0
+    } else if prefix {
+        1
+    } else if name.contains(&q) || nick.contains(&q) {
+        2
+    } else if id.contains(&q) {
+        3
+    } else {
+        9
+    };
     (match_rank, name.chars().count(), -(item.at.unwrap_or(0)))
 }
 
 fn parse_contact(value: &Value, out: &mut Vec<Candidate>, seen: &mut HashSet<String>) {
-    for item in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+    for item in value
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let user = item.get("user").unwrap_or(item);
         let id = text(user, "id");
         if id.is_empty() {
@@ -284,7 +370,12 @@ fn parse_contact(value: &Value, out: &mut Vec<Candidate>, seen: &mut HashSet<Str
 fn parse_conversations(value: &Value) -> Vec<Candidate> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for item in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+    for item in value
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let id = text(item, "id");
         if id.is_empty() {
             continue;
@@ -293,8 +384,19 @@ fn parse_conversations(value: &Value) -> Vec<Candidate> {
         if kind != 0 && kind != 1 {
             continue;
         }
-        let updated = item.get("updated_at").and_then(Value::as_i64).map(|ms| ms / 1000);
-        note(&mut out, &mut seen, &id, &text(item, "name"), "", "最近会话", updated);
+        let updated = item
+            .get("updated_at")
+            .and_then(Value::as_i64)
+            .map(|ms| ms / 1000);
+        note(
+            &mut out,
+            &mut seen,
+            &id,
+            &text(item, "name"),
+            "",
+            "最近会话",
+            updated,
+        );
     }
     out.sort_by_key(|item| std::cmp::Reverse(item.at.unwrap_or(0)));
     out
@@ -309,7 +411,12 @@ async fn directory_call(ctx: &PluginContext, action: &str, extra: Value) -> Resu
             obj.insert(key.clone(), value.clone());
         }
     }
-    match tokio::time::timeout(Duration::from_secs(10), ctx.call_timeout("directory_query", params, 10_000)).await {
+    match tokio::time::timeout(
+        Duration::from_secs(10),
+        ctx.call_timeout("directory_query", params, 10_000),
+    )
+    .await
+    {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(format!("微信接口失败：{}", error.message)),
         Err(_) => Err("微信 10 秒没有回应".into()),
@@ -357,7 +464,12 @@ pub async fn members(ctx: &PluginContext, group: &str, query: &str) -> Result<Va
             extra["next"] = json!(next);
         }
         let value = directory_call(ctx, "members", extra).await?;
-        for item in value.get("data").and_then(Value::as_array).into_iter().flatten() {
+        for item in value
+            .get("data")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let user = item.get("user").unwrap_or(item);
             let id = text(user, "id");
             if id.is_empty() {
@@ -367,7 +479,11 @@ pub async fn members(ctx: &PluginContext, group: &str, query: &str) -> Result<Va
             let nick = first_text(item, &["nick"]);
             note(&mut items, &mut seen, &id, &name, &nick, "群成员", None);
         }
-        cursor = value.get("next").and_then(Value::as_str).filter(|next| !next.is_empty()).map(str::to_string);
+        cursor = value
+            .get("next")
+            .and_then(Value::as_str)
+            .filter(|next| !next.is_empty())
+            .map(str::to_string);
         match &cursor {
             None => break,
             Some(next) if !cursors.insert(next.clone()) => break,
@@ -379,9 +495,18 @@ pub async fn members(ctx: &PluginContext, group: &str, query: &str) -> Result<Va
     }
     let needle = query.trim().to_lowercase();
     if !needle.is_empty() {
-        items.retain(|item| format!("{} {} {}", item.name, item.nick, item.id).to_lowercase().contains(&needle));
+        items.retain(|item| {
+            format!("{} {} {}", item.name, item.nick, item.id)
+                .to_lowercase()
+                .contains(&needle)
+        });
     }
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    items.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
     Ok(json!({"items": items, "group": group}))
 }
 
@@ -408,8 +533,22 @@ mod tests {
 
     #[test]
     fn exact_names_beat_longer_substrings() {
-        let exact = Candidate { id: "wxid_a".into(), name: "王师傅".into(), nick: String::new(), kind: "user", source: "好友", at: None };
-        let partial = Candidate { id: "wxid_b".into(), name: "王师傅的同事".into(), nick: String::new(), kind: "user", source: "好友", at: None };
+        let exact = Candidate {
+            id: "wxid_a".into(),
+            name: "王师傅".into(),
+            nick: String::new(),
+            kind: "user",
+            source: "好友",
+            at: None,
+        };
+        let partial = Candidate {
+            id: "wxid_b".into(),
+            name: "王师傅的同事".into(),
+            nick: String::new(),
+            kind: "user",
+            source: "好友",
+            at: None,
+        };
         assert!(candidate_score(&exact, "王师傅") < candidate_score(&partial, "王师傅"));
     }
 }

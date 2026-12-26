@@ -54,13 +54,24 @@ pub async fn resolve_wechat_login(ctx: &PluginContext) -> Result<Option<String>,
     let mut live: Vec<(String, String)> = Vec::new();
     for item in list {
         let platform = item.get("platform").and_then(Value::as_str).unwrap_or("");
-        let online = item.get("events_live").and_then(Value::as_bool).unwrap_or(false)
+        let online = item
+            .get("events_live")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
             || item.get("online").and_then(Value::as_bool).unwrap_or(false);
         if platform != "wechat" || !online {
             continue;
         }
-        let login_id = item.get("login_id").and_then(Value::as_str).unwrap_or("").to_string();
-        let adapter = item.get("adapter").and_then(Value::as_str).unwrap_or("").to_string();
+        let login_id = item
+            .get("login_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let adapter = item
+            .get("adapter")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if !login_id.is_empty() {
             live.push((login_id, adapter));
         }
@@ -68,7 +79,10 @@ pub async fn resolve_wechat_login(ctx: &PluginContext) -> Result<Option<String>,
     if live.is_empty() {
         return Ok(None);
     }
-    let preferred: Vec<_> = live.iter().filter(|(_, adapter)| adapter.contains("wx")).collect();
+    let preferred: Vec<_> = live
+        .iter()
+        .filter(|(_, adapter)| adapter.contains("wx"))
+        .collect();
     if preferred.len() == 1 {
         return Ok(Some(preferred[0].0.clone()));
     }
@@ -103,7 +117,11 @@ pub struct Route {
 impl Route {
     pub async fn resolve(ctx: &PluginContext, target: &str) -> Result<Self, String> {
         let login_id = resolve_wechat_login(ctx).await?;
-        Ok(Self { ctx: ctx.clone(), target: target.to_string(), login_id })
+        Ok(Self {
+            ctx: ctx.clone(),
+            target: target.to_string(),
+            login_id,
+        })
     }
 
     async fn call_send(&self, mut params: serde_json::Map<String, Value>, op_id: &str) -> Sent {
@@ -131,7 +149,11 @@ impl Route {
         let total = batches.len();
         let mut last = Sent::Accepted;
         for (index, batch) in batches.into_iter().enumerate() {
-            let batch_op = if total == 1 { op_id.to_string() } else { format!("{op_id}:{index}") };
+            let batch_op = if total == 1 {
+                op_id.to_string()
+            } else {
+                format!("{op_id}:{index}")
+            };
             let mut params = serde_json::Map::new();
             if batch.len() == 1 {
                 params.insert("text".into(), json!(clip_text(&batch[0], 19_000)));
@@ -145,7 +167,8 @@ impl Route {
                         )
                     })
                     .collect::<String>();
-                let content = format!("<message forward title=\"GLES 排序看板\">{entries}</message>");
+                let content =
+                    format!("<message forward title=\"GLES 排序看板\">{entries}</message>");
                 params.insert("text".into(), json!("排序看板"));
                 params.insert("content".into(), json!(content));
             }
@@ -176,8 +199,16 @@ impl Route {
         }
         let total = chunks.len();
         for (index, chunk) in chunks.into_iter().enumerate() {
-            let body = if total > 1 { format!("（{}/{total}）\n{chunk}", index + 1) } else { chunk };
-            let page_op = if total == 1 { op_id.to_string() } else { format!("{op_id}:{index}") };
+            let body = if total > 1 {
+                format!("（{}/{total}）\n{chunk}", index + 1)
+            } else {
+                chunk
+            };
+            let page_op = if total == 1 {
+                op_id.to_string()
+            } else {
+                format!("{op_id}:{index}")
+            };
             match self.send(&[body], &page_op).await {
                 Sent::Accepted => {}
                 other => return other,
@@ -196,7 +227,12 @@ impl Route {
     ) -> Sent {
         let data_dir = self.ctx.data_dir();
         let ext = if image { "jpg" } else { "pdf" };
-        let rel = format!("out/send/{}-{}.{}", md5_hex(op_id.as_bytes()), md5_hex(bytes), ext);
+        let rel = format!(
+            "out/send/{}-{}.{}",
+            md5_hex(op_id.as_bytes()),
+            md5_hex(bytes),
+            ext
+        );
         let path = data_dir.join(&rel);
         if let Err(error) = crate::util::write_atomic_private(&path, bytes) {
             let _ = error;
@@ -226,11 +262,13 @@ impl Route {
     }
 
     pub async fn send_image(&self, bytes: &[u8], name: &str, op_id: &str) -> Sent {
-        self.send_document(bytes, name, "image/jpeg", true, op_id).await
+        self.send_document(bytes, name, "image/jpeg", true, op_id)
+            .await
     }
 
     pub async fn send_file(&self, bytes: &[u8], name: &str, op_id: &str) -> Sent {
-        self.send_document(bytes, name, "application/pdf", false, op_id).await
+        self.send_document(bytes, name, "application/pdf", false, op_id)
+            .await
     }
 }
 

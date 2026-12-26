@@ -2,7 +2,7 @@ use crate::config::HostConfig;
 use crate::event::InboundEvent;
 use crate::instance::Instance;
 use crate::pkg::InstalledState;
-use acumen_proto::{validate_config, Manifest, SubscriptionDecl};
+use acumen_proto::{Manifest, SubscriptionDecl, validate_config};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -52,7 +52,6 @@ pub struct EventFacts {
     group_id: Option<String>,
 }
 
-
 /// QQ 小程序/分享卡把落地地址放在 JSON/XML 载荷里；与 video_parse/webshot 共用同一份
 /// 提取判据（实体反转义、递归取 qqdocurl/jumpUrl/mqqapi oldlink、排除预览图）。
 fn segment_card_has_link(seg: &Value) -> bool {
@@ -82,7 +81,9 @@ impl EventFacts {
                 match kind {
                     "link" | "url" => has_link = true,
                     kind if acumen_video_links::is_card_segment_type(kind) => {
-                        if segment_card_has_link(seg) { has_link = true; }
+                        if segment_card_has_link(seg) {
+                            has_link = true;
+                        }
                     }
                     "image" => media_mask |= 1,
                     "video" => media_mask |= 2,
@@ -92,12 +93,19 @@ impl EventFacts {
                         media_mask |= 16;
                         // 原生合并转发只带资源 id/父消息 id；标记为潜在链接，交给 video_parse
                         // 异步展开后取片（普通聊天内容由其他订阅处理，不在这里阻塞）。
-                        if seg.pointer("/data/id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()) {
+                        if seg
+                            .pointer("/data/id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| !id.is_empty())
+                        {
                             has_link = true;
                         }
                     }
                     "at" => {
-                        let id = seg.pointer("/data/id").and_then(Value::as_str).unwrap_or("");
+                        let id = seg
+                            .pointer("/data/id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
                         if !id.is_empty() && id == event.self_id {
                             mentions_self = true;
                         }
@@ -186,7 +194,10 @@ struct TopicIndex {
 
 impl TopicIndex {
     fn finish(&mut self) {
-        let key = |r: &Arc<CompiledRoute>| { let (p, k, f, o) = r.sort_key(); (p, k, f.to_string(), o) };
+        let key = |r: &Arc<CompiledRoute>| {
+            let (p, k, f, o) = r.sort_key();
+            (p, k, f.to_string(), o)
+        };
         self.direct.sort_by_key(key);
         for list in self.command_owner.values_mut() {
             list.sort_by_key(key);
@@ -226,11 +237,18 @@ pub fn toml_to_json(value: &toml::Value) -> Value {
     match value {
         toml::Value::String(s) => Value::String(s.clone()),
         toml::Value::Integer(i) => Value::Number((*i).into()),
-        toml::Value::Float(f) => serde_json::Number::from_f64(*f).map(Value::Number).unwrap_or(Value::Null),
+        toml::Value::Float(f) => serde_json::Number::from_f64(*f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
         toml::Value::Boolean(b) => Value::Bool(*b),
         toml::Value::Datetime(d) => Value::String(d.to_string()),
         toml::Value::Array(items) => Value::Array(items.iter().map(toml_to_json).collect()),
-        toml::Value::Table(table) => Value::Object(table.iter().map(|(k, v)| (k.clone(), toml_to_json(v))).collect()),
+        toml::Value::Table(table) => Value::Object(
+            table
+                .iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
+        ),
     }
 }
 
@@ -270,22 +288,37 @@ impl Index {
                 if enabled {
                     enabled_features.push(feature.clone());
                 }
-                features.insert(feature.clone(), FeatureEntry {
-                    feature: feature.clone(),
-                    package_id: pkg.id.clone(),
-                    version: pkg.version.clone(),
-                    manifest: manifest.clone(),
-                    dir: dir.clone(),
-                    enabled,
-                    config: report.config.clone(),
-                    config_errors: report.errors.iter().map(|e| format!("{}: {}", e.key, e.message)).collect(),
-                });
+                features.insert(
+                    feature.clone(),
+                    FeatureEntry {
+                        feature: feature.clone(),
+                        package_id: pkg.id.clone(),
+                        version: pkg.version.clone(),
+                        manifest: manifest.clone(),
+                        dir: dir.clone(),
+                        enabled,
+                        config: report.config.clone(),
+                        config_errors: report
+                            .errors
+                            .iter()
+                            .map(|e| format!("{}: {}", e.key, e.message))
+                            .collect(),
+                    },
+                );
             }
-            let owner = enabled_features.first().cloned().or_else(|| feature_ids.first().cloned());
-            let Some(owner) = owner else { continue; };
+            let owner = enabled_features
+                .first()
+                .cloned()
+                .or_else(|| feature_ids.first().cloned());
+            let Some(owner) = owner else {
+                continue;
+            };
             let owner_enabled = enabled_features.iter().any(|f| f == &owner);
             for decl in &manifest.commands {
-                let route = CommandRoute { feature: owner.clone(), decl: decl.clone() };
+                let route = CommandRoute {
+                    feature: owner.clone(),
+                    decl: decl.clone(),
+                };
                 let mut names: Vec<String> = vec![decl.name.to_lowercase()];
                 names.extend(decl.aliases.iter().map(|a| a.to_lowercase()));
                 for key in names {
@@ -307,7 +340,13 @@ impl Index {
                         init_features.push(owner.clone());
                     }
                 }
-                let compiled = compile_route(&owner, manifest.rank, route_order, decl, &mut needs_keywords);
+                let compiled = compile_route(
+                    &owner,
+                    manifest.rank,
+                    route_order,
+                    decl,
+                    &mut needs_keywords,
+                );
                 route_order += 1;
                 let compiled = Arc::new(compiled);
                 let hook = hooks.entry(decl.hook.clone()).or_default();
@@ -337,12 +376,19 @@ impl Index {
             }
         }
         non_prefixed.sort_by(|a, b| {
-            b.0.chars().count().cmp(&a.0.chars().count()).then(b.0.len().cmp(&a.0.len())).then(a.0.cmp(&b.0))
+            b.0.chars()
+                .count()
+                .cmp(&a.0.chars().count())
+                .then(b.0.len().cmp(&a.0.len()))
+                .then(a.0.cmp(&b.0))
         });
         let mut non_prefixed_by_first: HashMap<char, Vec<(String, CommandRoute)>> = HashMap::new();
         for (key, route) in &non_prefixed {
             if let Some(first) = key.chars().next() {
-                non_prefixed_by_first.entry(first).or_default().push((key.clone(), route.clone()));
+                non_prefixed_by_first
+                    .entry(first)
+                    .or_default()
+                    .push((key.clone(), route.clone()));
             }
         }
         init_features.sort();
@@ -374,10 +420,21 @@ impl Index {
                 prefix.len()
             } else {
                 // 中文输入法常把半角感叹号打成全角；命令行前缀也接受同形的全角写法。
-                let wide: String = prefix.chars().map(|c| if ('!'..='~').contains(&c) {
-                    char::from_u32(c as u32 + 0xFEE0).unwrap_or(c)
-                } else { c }).collect();
-                if wide != *prefix && trimmed.starts_with(wide.as_str()) { wide.len() } else { continue; }
+                let wide: String = prefix
+                    .chars()
+                    .map(|c| {
+                        if ('!'..='~').contains(&c) {
+                            char::from_u32(c as u32 + 0xFEE0).unwrap_or(c)
+                        } else {
+                            c
+                        }
+                    })
+                    .collect();
+                if wide != *prefix && trimmed.starts_with(wide.as_str()) {
+                    wide.len()
+                } else {
+                    continue;
+                }
             };
             let rest = trimmed[matched_len..].trim_start();
             if rest.len() == trimmed.len() {
@@ -400,8 +457,12 @@ impl Index {
             return None;
         }
         let lowered = trimmed.to_lowercase();
-        let Some(first) = lowered.chars().next() else { return None; };
-        let Some(bucket) = self.non_prefixed_by_first.get(&first) else { return None; };
+        let Some(first) = lowered.chars().next() else {
+            return None;
+        };
+        let Some(bucket) = self.non_prefixed_by_first.get(&first) else {
+            return None;
+        };
         for (key, route) in bucket {
             if lowered.starts_with(key.as_str()) {
                 let rest = &lowered[key.len()..];
@@ -429,7 +490,9 @@ impl Index {
         if trimmed.starts_with('@') {
             let mut tail = trimmed.trim_start_matches('@').trim_start();
             for _ in 0..6 {
-                if tail.is_empty() { break; }
+                if tail.is_empty() {
+                    break;
+                }
                 if let Some(found) = self.parse_command_once(tail) {
                     return Some(found);
                 }
@@ -442,7 +505,13 @@ impl Index {
         None
     }
 
-    fn route_matches(&self, route: &CompiledRoute, facts: &EventFacts, command: Option<&CommandMatch>, lane: Option<&Value>) -> bool {
+    fn route_matches(
+        &self,
+        route: &CompiledRoute,
+        facts: &EventFacts,
+        command: Option<&CommandMatch>,
+        lane: Option<&Value>,
+    ) -> bool {
         let cond = &route.cond;
         if cond.groups_only && !facts.is_group {
             return false;
@@ -478,10 +547,16 @@ impl Index {
         }
         if let Some(key) = &cond.config_groups_key {
             if facts.is_group {
-                let allowed = lane.and_then(|lane| lane.get(key)).and_then(Value::as_array).map(|items| {
-                    let group = facts.group_id.as_deref().unwrap_or("");
-                    items.iter().filter_map(Value::as_str).any(|entry| entry == "*" || entry == group || entry == facts.channel_id)
-                }).unwrap_or(false);
+                let allowed = lane
+                    .and_then(|lane| lane.get(key))
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        let group = facts.group_id.as_deref().unwrap_or("");
+                        items.iter().filter_map(Value::as_str).any(|entry| {
+                            entry == "*" || entry == group || entry == facts.channel_id
+                        })
+                    })
+                    .unwrap_or(false);
                 if !allowed {
                     return false;
                 }
@@ -489,10 +564,19 @@ impl Index {
         }
         if !cond.keywords_any.is_empty() || !cond.exclude_keywords.is_empty() {
             if let Some(lower) = &facts.lower_text {
-                if !cond.keywords_any.is_empty() && !cond.keywords_any.iter().any(|kw| lower.contains(kw.as_str())) {
+                if !cond.keywords_any.is_empty()
+                    && !cond
+                        .keywords_any
+                        .iter()
+                        .any(|kw| lower.contains(kw.as_str()))
+                {
                     return false;
                 }
-                if cond.exclude_keywords.iter().any(|kw| lower.contains(kw.as_str())) {
+                if cond
+                    .exclude_keywords
+                    .iter()
+                    .any(|kw| lower.contains(kw.as_str()))
+                {
                     return false;
                 }
             } else {
@@ -507,8 +591,16 @@ impl Index {
         true
     }
 
-    fn collect_topic<'a>(&'a self, hook: &str, topic: &str, command: Option<&CommandMatch>, out: &mut Vec<&'a Arc<CompiledRoute>>) -> bool {
-        let Some(hook_index) = self.hooks.get(hook) else { return false; };
+    fn collect_topic<'a>(
+        &'a self,
+        hook: &str,
+        topic: &str,
+        command: Option<&CommandMatch>,
+        out: &mut Vec<&'a Arc<CompiledRoute>>,
+    ) -> bool {
+        let Some(hook_index) = self.hooks.get(hook) else {
+            return false;
+        };
         let mut found = false;
         if let Some(idx) = hook_index.exact.get(topic) {
             found = true;
@@ -537,7 +629,13 @@ impl Index {
         found
     }
 
-    fn select(&self, hook: &str, facts: &EventFacts, command: Option<&CommandMatch>, event: &InboundEvent) -> Vec<Candidate> {
+    fn select(
+        &self,
+        hook: &str,
+        facts: &EventFacts,
+        command: Option<&CommandMatch>,
+        event: &InboundEvent,
+    ) -> Vec<Candidate> {
         let mut routes: Vec<&Arc<CompiledRoute>> = Vec::new();
         if !self.collect_topic(hook, &event.topic, command, &mut routes) {
             return Vec::new();
@@ -548,9 +646,9 @@ impl Index {
             // command_only 路由只可能在 command_owner 桶里，collect_topic 已按归属挑选；
             // direct 策略里不会出现 command_only（attach_route 已分流）。
             let lane = if route.cond.config_groups_key.is_some() {
-                *lane_cache.entry(route.feature.as_str()).or_insert_with(|| {
-                    self.features.get(&route.feature).map(|entry| &entry.config)
-                })
+                *lane_cache
+                    .entry(route.feature.as_str())
+                    .or_insert_with(|| self.features.get(&route.feature).map(|entry| &entry.config))
             } else {
                 None
             };
@@ -571,19 +669,38 @@ impl Index {
                 }
             }
         }
-        let mut ordered: Vec<(&str, (i32, u8, usize), bool)> = matched.into_iter()
-            .map(|(feature, (key, sync))| (feature, key, sync)).collect();
+        let mut ordered: Vec<(&str, (i32, u8, usize), bool)> = matched
+            .into_iter()
+            .map(|(feature, (key, sync))| (feature, key, sync))
+            .collect();
         ordered.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(b.0)));
-        ordered.into_iter().map(|(feature, _, sync)| Candidate { feature: feature.to_string(), observe: !sync }).collect()
+        ordered
+            .into_iter()
+            .map(|(feature, _, sync)| Candidate {
+                feature: feature.to_string(),
+                observe: !sync,
+            })
+            .collect()
     }
 
     /// 路由：返回按优先级、rank、功能名排序的候选，同一功能去重；同步命中优先于观察命中。
-    pub fn candidates(&self, hook: &str, event: &InboundEvent, command: Option<&CommandMatch>) -> Vec<Candidate> {
+    pub fn candidates(
+        &self,
+        hook: &str,
+        event: &InboundEvent,
+        command: Option<&CommandMatch>,
+    ) -> Vec<Candidate> {
         let facts = EventFacts::from_event(event, self);
         self.select(hook, &facts, command, event)
     }
 
-    pub fn candidates_with(&self, hook: &str, facts: &EventFacts, event: &InboundEvent, command: Option<&CommandMatch>) -> Vec<Candidate> {
+    pub fn candidates_with(
+        &self,
+        hook: &str,
+        facts: &EventFacts,
+        event: &InboundEvent,
+        command: Option<&CommandMatch>,
+    ) -> Vec<Candidate> {
         self.select(hook, facts, command, event)
     }
 
@@ -617,18 +734,37 @@ impl Index {
     }
 
     pub fn summary(&self) -> Value {
-        let hooks: serde_json::Map<String, Value> = self.hooks.iter().map(|(hook, idx)| {
-            let direct: usize = idx.exact.values().map(|t| t.direct.len()).sum::<usize>()
-                + idx.wildcards.iter().map(|(_, t)| t.direct.len()).sum::<usize>();
-            let command: usize = idx.exact.values().map(|t| t.command_owner.values().map(Vec::len).sum::<usize>()).sum::<usize>()
-                + idx.wildcards.iter().map(|(_, t)| t.command_owner.values().map(Vec::len).sum::<usize>()).sum::<usize>();
-            (hook.clone(), json!({
-                "topics": idx.exact.len(),
-                "wildcards": idx.wildcards.len(),
-                "direct_routes": direct,
-                "command_routes": command,
-            }))
-        }).collect();
+        let hooks: serde_json::Map<String, Value> = self
+            .hooks
+            .iter()
+            .map(|(hook, idx)| {
+                let direct: usize = idx.exact.values().map(|t| t.direct.len()).sum::<usize>()
+                    + idx
+                        .wildcards
+                        .iter()
+                        .map(|(_, t)| t.direct.len())
+                        .sum::<usize>();
+                let command: usize = idx
+                    .exact
+                    .values()
+                    .map(|t| t.command_owner.values().map(Vec::len).sum::<usize>())
+                    .sum::<usize>()
+                    + idx
+                        .wildcards
+                        .iter()
+                        .map(|(_, t)| t.command_owner.values().map(Vec::len).sum::<usize>())
+                        .sum::<usize>();
+                (
+                    hook.clone(),
+                    json!({
+                        "topics": idx.exact.len(),
+                        "wildcards": idx.wildcards.len(),
+                        "direct_routes": direct,
+                        "command_routes": command,
+                    }),
+                )
+            })
+            .collect();
         json!({
             "generation": self.generation,
             "prefix_commands": self.commands.len(),
@@ -640,26 +776,43 @@ impl Index {
     }
 
     pub fn enabled_features(&self) -> Vec<FeatureEntry> {
-        self.features.values().filter(|f| f.enabled).cloned().collect()
+        self.features
+            .values()
+            .filter(|f| f.enabled)
+            .cloned()
+            .collect()
     }
 }
 
 fn attach_route(idx: &mut TopicIndex, route: Arc<CompiledRoute>) {
     if route.command_only {
-        idx.command_owner.entry(route.feature.clone()).or_default().push(route);
+        idx.command_owner
+            .entry(route.feature.clone())
+            .or_default()
+            .push(route);
     } else {
         idx.direct.push(route);
     }
 }
 
-fn compile_route(feature: &str, rank: u8, order: usize, decl: &SubscriptionDecl, needs_keywords: &mut bool) -> CompiledRoute {
+fn compile_route(
+    feature: &str,
+    rank: u8,
+    order: usize,
+    decl: &SubscriptionDecl,
+    needs_keywords: &mut bool,
+) -> CompiledRoute {
     let f = &decl.filter;
     let mut media_mask = 0u8;
     for kind in &f.media_any {
         media_mask |= media_bit(kind);
     }
     let keywords_any: Vec<String> = f.keywords_any.iter().map(|k| k.to_lowercase()).collect();
-    let exclude_keywords: Vec<String> = f.exclude_keywords.iter().map(|k| k.to_lowercase()).collect();
+    let exclude_keywords: Vec<String> = f
+        .exclude_keywords
+        .iter()
+        .map(|k| k.to_lowercase())
+        .collect();
     if !keywords_any.is_empty() || !exclude_keywords.is_empty() {
         *needs_keywords = true;
     }
@@ -700,14 +853,35 @@ mod tests {
     fn card_segments_with_hidden_urls_count_as_links() {
         let mini = r#"{"app":"com.tencent.miniapp_01","meta":{"detail_1":{"qqdocurl":"https:\/\/b23.tv\/6VRU27s?share_source=qq"}}}"#;
         assert!(segment_card_has_link(&card("json", mini)));
-        assert!(segment_card_has_link(&card("lightapp", r#"{"meta":{"detail":{"jumpUrl":"https://www.bilibili.com/video/BV1GJ411x7h7"}}}"#)));
-        assert!(segment_card_has_link(&json!({"type":"ark","data":{"content":"<msg url=\"https://b23.tv/abc\"/>"}})));
-        assert!(segment_card_has_link(&json!({"type":"xml","data":{"xml":"<msg><url>https://youtu.be/dQw4w9WgXcQ</url></msg>"}})));
-        assert!(!segment_card_has_link(&card("json", r#"{"meta":{"detail_1":{"title":"没有链接的卡片"}}}"#)));
-        assert!(segment_card_has_link(&card("miniapp", r#"{"meta":{"detail_1":{"qqdocurl":"https:\/\/b23.tv\/abc"}}}"#)));
-        assert!(segment_card_has_link(&json!({"type":"json","data":{"data":"{\"meta\":{\"detail_1\":{\"qqdocurl\":\"https://b23.tv/escaped\"}}}"}})));
-        assert!(segment_card_has_link(&json!({"type":"json","data":{"meta":{"news":{"jumpUrl":"https://example.org/post"}}}})));
-        assert!(!segment_card_has_link(&json!({"type":"text","data":{"text":"https://b23.tv/abc"}})));
-        assert!(!segment_card_has_link(&json!({"type":"at","data":{"id":"123"}})));
+        assert!(segment_card_has_link(&card(
+            "lightapp",
+            r#"{"meta":{"detail":{"jumpUrl":"https://www.bilibili.com/video/BV1GJ411x7h7"}}}"#
+        )));
+        assert!(segment_card_has_link(
+            &json!({"type":"ark","data":{"content":"<msg url=\"https://b23.tv/abc\"/>"}})
+        ));
+        assert!(segment_card_has_link(
+            &json!({"type":"xml","data":{"xml":"<msg><url>https://youtu.be/dQw4w9WgXcQ</url></msg>"}})
+        ));
+        assert!(!segment_card_has_link(&card(
+            "json",
+            r#"{"meta":{"detail_1":{"title":"没有链接的卡片"}}}"#
+        )));
+        assert!(segment_card_has_link(&card(
+            "miniapp",
+            r#"{"meta":{"detail_1":{"qqdocurl":"https:\/\/b23.tv\/abc"}}}"#
+        )));
+        assert!(segment_card_has_link(
+            &json!({"type":"json","data":{"data":"{\"meta\":{\"detail_1\":{\"qqdocurl\":\"https://b23.tv/escaped\"}}}"}})
+        ));
+        assert!(segment_card_has_link(
+            &json!({"type":"json","data":{"meta":{"news":{"jumpUrl":"https://example.org/post"}}}})
+        ));
+        assert!(!segment_card_has_link(
+            &json!({"type":"text","data":{"text":"https://b23.tv/abc"}})
+        ));
+        assert!(!segment_card_has_link(
+            &json!({"type":"at","data":{"id":"123"}})
+        ));
     }
 }

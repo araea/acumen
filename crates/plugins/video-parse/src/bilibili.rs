@@ -26,8 +26,13 @@ pub(crate) const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebK
 pub(crate) const REFERER: &str = "https://www.bilibili.com";
 
 fn api_base() -> String {
-    std::env::var("ACUMEN_BILI_API_BASE").or_else(|_| std::env::var("ACUMEN2_BILI_API_BASE")).ok().filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "https://api.bilibili.com".to_string()).trim_end_matches('/').to_string()
+    std::env::var("ACUMEN_BILI_API_BASE")
+        .or_else(|_| std::env::var("ACUMEN2_BILI_API_BASE"))
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "https://api.bilibili.com".to_string())
+        .trim_end_matches('/')
+        .to_string()
 }
 
 // 链接解析在框架层的 `links` 里：webshot 也要判断一条链接该不该让给视频解析。
@@ -54,8 +59,7 @@ struct CachedVideo {
     video: Video,
 }
 
-static INFO_CACHE: LazyLock<Mutex<HashMap<String, CachedVideo>>> =
-    LazyLock::new(Mutex::default);
+static INFO_CACHE: LazyLock<Mutex<HashMap<String, CachedVideo>>> = LazyLock::new(Mutex::default);
 
 fn info_cache_key(reference: &VideoRef) -> String {
     format!(
@@ -64,7 +68,10 @@ fn info_cache_key(reference: &VideoRef) -> String {
         reference.aid.map(|id| id.to_string()).unwrap_or_default(),
         reference.page.max(1),
         reference.ep.map(|id| id.to_string()).unwrap_or_default(),
-        reference.season.map(|id| id.to_string()).unwrap_or_default(),
+        reference
+            .season
+            .map(|id| id.to_string())
+            .unwrap_or_default(),
     )
 }
 
@@ -125,7 +132,13 @@ async fn fetch_info(
     if query.is_empty() {
         return Err(anyhow!("认不出稿件号"));
     }
-    let data: ViewData = get_json(network, &format!("{}/x/web-interface/view?{query}", api_base()), cookie, timeout).await?;
+    let data: ViewData = get_json(
+        network,
+        &format!("{}/x/web-interface/view?{query}", api_base()),
+        cookie,
+        timeout,
+    )
+    .await?;
     if data.is_upower_exclusive
         || data.is_upower_preview
         || data.is_chargeable_season
@@ -619,11 +632,7 @@ fn select_dash(
         .iter()
         .filter(|item| !item.base().trim().is_empty())
         .collect::<Vec<_>>();
-    audios.sort_by(|a, b| {
-        b.bandwidth
-            .cmp(&a.bandwidth)
-            .then_with(|| b.id.cmp(&a.id))
-    });
+    audios.sort_by(|a, b| b.bandwidth.cmp(&a.bandwidth).then_with(|| b.id.cmp(&a.id)));
 
     let estimate = |item: &DashItem| -> Option<u64> {
         duration.map(|seconds| item.bandwidth.saturating_mul(seconds).div_ceil(8))
@@ -704,7 +713,10 @@ fn select_dash(
             choices.push(DashChoice {
                 quality,
                 video: dash_urls(video_item),
-                audio: audios.first().map(|item| dash_urls(item)).unwrap_or_default(),
+                audio: audios
+                    .first()
+                    .map(|item| dash_urls(item))
+                    .unwrap_or_default(),
             });
         }
     }
@@ -734,12 +746,15 @@ async fn play(
     let url = if let Some(ep) = video.ep {
         format!(
             "{}/pgc/player/web/playurl?ep_id={ep}&cid={}&qn={quality}&fnval={fnval}&fourk=1",
-            api_base(), video.cid
+            api_base(),
+            video.cid
         )
     } else {
         format!(
             "{}/x/player/playurl?bvid={}&cid={}&qn={quality}&fnval={fnval}&fourk=1",
-            api_base(), video.bvid, video.cid
+            api_base(),
+            video.bvid,
+            video.cid
         )
     };
     let data: PlayData = get_json(network, &url, cookie, timeout).await?;
@@ -889,7 +904,9 @@ async fn effective_cookie(network: Network, cookie: &str, timeout: Duration) -> 
     static ANON_COOKIE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
     ANON_COOKIE
         .get_or_init(|| async {
-            fetch_anon_cookie(network, timeout).await.unwrap_or_default()
+            fetch_anon_cookie(network, timeout)
+                .await
+                .unwrap_or_default()
         })
         .await
         .clone()

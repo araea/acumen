@@ -48,12 +48,8 @@ pub fn a4_portrait(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
-    let media = inherited(doc, page_id, b"MediaBox")
-        .as_ref()
-        .and_then(rect);
-    let crop = inherited(doc, page_id, b"CropBox")
-        .as_ref()
-        .and_then(rect);
+    let media = inherited(doc, page_id, b"MediaBox").as_ref().and_then(rect);
+    let crop = inherited(doc, page_id, b"CropBox").as_ref().and_then(rect);
     let crop_differs = match (media, crop) {
         (Some(media), Some(crop)) => media != crop,
         (None, Some(_)) => true,
@@ -86,18 +82,15 @@ fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
     }
 
     // 不放大：原标签已经是 100×70，只做 0.2% 的微小取整以精确贴合格位。
-    let scale = (LABEL_W / shown_w)
-        .min(LABEL_H / shown_h)
-        .clamp(0.001, 1.0);
+    let scale = (LABEL_W / shown_w).min(LABEL_H / shown_h).clamp(0.001, 1.0);
     let (a, b, c, d, e, f) = placement(rotation, scale, box_);
 
     let old = doc
         .get_page_content(page_id)
         .map_err(|error| anyhow!("PDF 页面内容读取失败：{error}"))?;
     let mut content = Vec::with_capacity(old.len() + 160);
-    content.extend_from_slice(
-        format!("q\n{a:.5} {b:.5} {c:.5} {d:.5} {e:.5} {f:.5} cm\n").as_bytes(),
-    );
+    content
+        .extend_from_slice(format!("q\n{a:.5} {b:.5} {c:.5} {d:.5} {e:.5} {f:.5} cm\n").as_bytes());
     // 原页显式声明了与 MediaBox 不同的 CropBox 时，裁到可见区域，
     // 避免裁剪框外的内容被变换后打印到 A4 相邻格位。
     if crop_differs {
@@ -116,53 +109,38 @@ fn transform_page(doc: &mut Document, page_id: ObjectId) -> Result<bool> {
     page.set("Contents", Object::Reference(stream_id));
     page.set("MediaBox", a4_box());
     page.set("CropBox", a4_box());
-    for key in [b"Rotate".as_slice(), b"Annots", b"TrimBox", b"BleedBox", b"ArtBox"] {
+    for key in [
+        b"Rotate".as_slice(),
+        b"Annots",
+        b"TrimBox",
+        b"BleedBox",
+        b"ArtBox",
+    ] {
         page.remove(key);
     }
     Ok(true)
 }
 
 /// 把原页用户坐标映射成 A4 左上格的显示坐标；旋转矩阵与 PDF /Rotate 顺时针一致。
-fn placement(rotation: i32, scale: f32, (llx, lly, urx, ury): (f32, f32, f32, f32)) -> (f32, f32, f32, f32, f32, f32) {
+fn placement(
+    rotation: i32,
+    scale: f32,
+    (llx, lly, urx, ury): (f32, f32, f32, f32),
+) -> (f32, f32, f32, f32, f32, f32) {
     let tx = LABEL_X;
     let ty = LABEL_Y;
     match rotation {
-        90 => (
-            0.0,
-            -scale,
-            scale,
-            0.0,
-            tx - scale * lly,
-            ty + scale * urx,
-        ),
-        180 => (
-            -scale,
-            0.0,
-            0.0,
-            -scale,
-            tx + scale * urx,
-            ty + scale * ury,
-        ),
-        270 => (
-            0.0,
-            scale,
-            -scale,
-            0.0,
-            tx + scale * ury,
-            ty - scale * llx,
-        ),
-        _ => (
-            scale,
-            0.0,
-            0.0,
-            scale,
-            tx - scale * llx,
-            ty - scale * lly,
-        ),
+        90 => (0.0, -scale, scale, 0.0, tx - scale * lly, ty + scale * urx),
+        180 => (-scale, 0.0, 0.0, -scale, tx + scale * urx, ty + scale * ury),
+        270 => (0.0, scale, -scale, 0.0, tx + scale * ury, ty - scale * llx),
+        _ => (scale, 0.0, 0.0, scale, tx - scale * llx, ty - scale * lly),
     }
 }
 
-fn intersect(left: (f32, f32, f32, f32), right: (f32, f32, f32, f32)) -> Option<(f32, f32, f32, f32)> {
+fn intersect(
+    left: (f32, f32, f32, f32),
+    right: (f32, f32, f32, f32),
+) -> Option<(f32, f32, f32, f32)> {
     let llx = left.0.max(right.0);
     let lly = left.1.max(right.1);
     let urx = left.2.min(right.2);
@@ -312,7 +290,10 @@ mod tests {
             let max_y = ys.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             assert!((min_x - LABEL_X).abs() < 0.05, "rotation {rotation} x");
             assert!((min_y - LABEL_Y).abs() < 0.05, "rotation {rotation} y");
-            assert!(max_x <= LABEL_X + LABEL_W + 0.05, "rotation {rotation} right");
+            assert!(
+                max_x <= LABEL_X + LABEL_W + 0.05,
+                "rotation {rotation} right"
+            );
             assert!(max_y <= LABEL_Y + LABEL_H + 0.05, "rotation {rotation} top");
         }
     }

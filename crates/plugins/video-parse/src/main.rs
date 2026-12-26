@@ -10,8 +10,8 @@ mod egress;
 mod extract;
 mod kuaishou;
 mod state;
-mod toutiao;
 mod tls;
+mod toutiao;
 mod ytdlp;
 
 use acumen_proto::{Manifest, ProtoError};
@@ -82,31 +82,63 @@ impl Default for Config {
 impl Config {
     fn from_value(v: &Value) -> Self {
         let mut cfg = Config::default();
-        if let Some(b) = v.get("enabled").and_then(Value::as_bool) { cfg.enabled = b; }
-        if let Some(n) = v.get("max_size_mb").and_then(Value::as_u64) { cfg.max_size_mb = n.clamp(1, 2048); }
-        if let Some(n) = v.get("prefer_quality").and_then(Value::as_u64) { cfg.prefer_quality = n.min(2160) as u32; }
-        if let Some(s) = v.get("send").and_then(Value::as_str) { cfg.send = s.to_string(); }
-        if let Some(n) = v.get("max_videos_per_message").and_then(Value::as_u64) { cfg.max_videos_per_message = (n as usize).min(MAX_LINKS); }
-        if let Some(n) = v.get("interval_min_seconds").and_then(Value::as_u64) { cfg.interval_min_seconds = n.min(MAX_INTERVAL_SECONDS); }
-        if let Some(n) = v.get("interval_max_seconds").and_then(Value::as_u64) { cfg.interval_max_seconds = n.min(MAX_INTERVAL_SECONDS); }
-        if let Some(n) = v.get("timeout_seconds").and_then(Value::as_u64) { cfg.timeout_seconds = n.clamp(30, 1800); }
-        if let Some(n) = v.get("max_duration_seconds").and_then(Value::as_u64) { cfg.max_duration_seconds = n.min(86400); }
-        if let Some(b) = v.get("allow_fake_ip_dns").and_then(Value::as_bool) { cfg.allow_fake_ip_dns = b; }
-        if let Some(s) = v.get("cookie").and_then(Value::as_str) { cfg.cookie = s.to_string(); }
+        if let Some(b) = v.get("enabled").and_then(Value::as_bool) {
+            cfg.enabled = b;
+        }
+        if let Some(n) = v.get("max_size_mb").and_then(Value::as_u64) {
+            cfg.max_size_mb = n.clamp(1, 2048);
+        }
+        if let Some(n) = v.get("prefer_quality").and_then(Value::as_u64) {
+            cfg.prefer_quality = n.min(2160) as u32;
+        }
+        if let Some(s) = v.get("send").and_then(Value::as_str) {
+            cfg.send = s.to_string();
+        }
+        if let Some(n) = v.get("max_videos_per_message").and_then(Value::as_u64) {
+            cfg.max_videos_per_message = (n as usize).min(MAX_LINKS);
+        }
+        if let Some(n) = v.get("interval_min_seconds").and_then(Value::as_u64) {
+            cfg.interval_min_seconds = n.min(MAX_INTERVAL_SECONDS);
+        }
+        if let Some(n) = v.get("interval_max_seconds").and_then(Value::as_u64) {
+            cfg.interval_max_seconds = n.min(MAX_INTERVAL_SECONDS);
+        }
+        if let Some(n) = v.get("timeout_seconds").and_then(Value::as_u64) {
+            cfg.timeout_seconds = n.clamp(30, 1800);
+        }
+        if let Some(n) = v.get("max_duration_seconds").and_then(Value::as_u64) {
+            cfg.max_duration_seconds = n.min(86400);
+        }
+        if let Some(b) = v.get("allow_fake_ip_dns").and_then(Value::as_bool) {
+            cfg.allow_fake_ip_dns = b;
+        }
+        if let Some(s) = v.get("cookie").and_then(Value::as_str) {
+            cfg.cookie = s.to_string();
+        }
         if let Some(arr) = v.get("platforms").and_then(Value::as_array) {
-            cfg.platforms = arr.iter().filter_map(Value::as_str).map(str::to_string).collect();
+            cfg.platforms = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
         }
         cfg
     }
 
     fn claims(&self, raw: &str) -> bool {
-        if !self.enabled { return false; }
-        let parsed = Url::parse(raw).ok().or_else(|| {
-            links::normalize_video_link(raw).and_then(|u| Url::parse(&u).ok())
-        });
-        parsed.and_then(|url| links::route(&url)).is_some_and(|route| {
-            self.platforms.iter().any(|id| Platform::from_config(id) == Some(route.platform))
-        })
+        if !self.enabled {
+            return false;
+        }
+        let parsed = Url::parse(raw)
+            .ok()
+            .or_else(|| links::normalize_video_link(raw).and_then(|u| Url::parse(&u).ok()));
+        parsed
+            .and_then(|url| links::route(&url))
+            .is_some_and(|route| {
+                self.platforms
+                    .iter()
+                    .any(|id| Platform::from_config(id) == Some(route.platform))
+            })
     }
 
     fn network(&self) -> egress::Network {
@@ -122,7 +154,11 @@ impl Config {
     }
 
     fn video_limit(&self) -> usize {
-        if self.max_videos_per_message == 0 { MAX_LINKS } else { self.max_videos_per_message.min(MAX_LINKS) }
+        if self.max_videos_per_message == 0 {
+            MAX_LINKS
+        } else {
+            self.max_videos_per_message.min(MAX_LINKS)
+        }
     }
 }
 
@@ -137,9 +173,16 @@ fn candidates_from_links(
     enforce_platforms: bool,
 ) -> Vec<Candidate> {
     let enabled: HashSet<Platform> = if enforce_platforms {
-        config.platforms.iter().filter_map(|id| Platform::from_config(id)).collect()
+        config
+            .platforms
+            .iter()
+            .filter_map(|id| Platform::from_config(id))
+            .collect()
     } else {
-        Platform::IDS.iter().filter_map(|id| Platform::from_config(id)).collect()
+        Platform::IDS
+            .iter()
+            .filter_map(|id| Platform::from_config(id))
+            .collect()
     };
     let mut seen = HashSet::new();
     links_in
@@ -147,10 +190,17 @@ fn candidates_from_links(
         .filter_map(|raw| {
             let mut url = Url::parse(&raw).ok()?;
             let route = links::route(&url)?;
-            if !enabled.contains(&route.platform) { return None; }
+            if !enabled.contains(&route.platform) {
+                return None;
+            }
             url.set_fragment(None);
-            let dedupe_key = route.key.clone().unwrap_or_else(|| links::canonical_url_key(url.as_str()));
-            if !seen.insert((route.platform, dedupe_key)) { return None; }
+            let dedupe_key = route
+                .key
+                .clone()
+                .unwrap_or_else(|| links::canonical_url_key(url.as_str()));
+            if !seen.insert((route.platform, dedupe_key)) {
+                return None;
+            }
             Some(Candidate { route, url })
         })
         .take(MAX_RAW_CANDIDATES)
@@ -161,9 +211,14 @@ fn task_interval_seconds(config: &Config) -> u64 {
     let a = config.interval_min_seconds.min(MAX_INTERVAL_SECONDS);
     let b = config.interval_max_seconds.min(MAX_INTERVAL_SECONDS);
     let (lo, hi) = (a.min(b), a.max(b));
-    if hi <= lo { return lo; }
+    if hi <= lo {
+        return lo;
+    }
     let span = hi - lo + 1;
-    let r = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) as u64;
+    let r = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0) as u64;
     lo + r % span
 }
 
@@ -209,9 +264,21 @@ async fn collect_forward_links(ctx: &PluginContext, source: Value, out: &mut Vec
         if depth > 2 || budget == 0 {
             break;
         }
-        let id = current.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        let message_id = current.get("message_id").and_then(Value::as_str).unwrap_or("").to_string();
-        let channel = current.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let id = current
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let message_id = current
+            .get("message_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let channel = current
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if id.is_empty() && message_id.is_empty() {
             continue;
         }
@@ -225,11 +292,18 @@ async fn collect_forward_links(ctx: &PluginContext, source: Value, out: &mut Vec
         let value = match ctx.call_timeout("forward_read", params, 15_000).await {
             Ok(value) => value,
             Err(error) => {
-                ctx.log("debug", &format!("合并转发展开失败：{}", short_message(&error.to_string())));
+                ctx.log(
+                    "debug",
+                    &format!("合并转发展开失败：{}", short_message(&error.to_string())),
+                );
                 continue;
             }
         };
-        let nodes = value.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let nodes = value
+            .get("nodes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         for node in nodes {
             if budget == 0 {
                 break;
@@ -264,16 +338,29 @@ fn remember_landing(input: &Url, landing: &Url) {
     let key = short_cache_key(input);
     let mut cache = SHORT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     cache.retain(|_, entry| entry.at.elapsed() < SHORT_CACHE_TTL);
-    if cache.len() >= SHORT_CACHE_MAX && !cache.contains_key(&key)
+    if cache.len() >= SHORT_CACHE_MAX
+        && !cache.contains_key(&key)
         && let Some(stale) = cache.keys().next().cloned()
     {
         cache.remove(&stale);
     }
-    cache.insert(key, CachedLanding { at: Instant::now(), url: landing.clone() });
+    cache.insert(
+        key,
+        CachedLanding {
+            at: Instant::now(),
+            url: landing.clone(),
+        },
+    );
 }
 
 fn env_base(key: &str) -> Option<String> {
-    std::env::var(key).ok().or_else(|| key.strip_prefix("ACUMEN_").and_then(|s| std::env::var(format!("ACUMEN2_{s}")).ok())).filter(|s| !s.trim().is_empty())
+    std::env::var(key)
+        .ok()
+        .or_else(|| {
+            key.strip_prefix("ACUMEN_")
+                .and_then(|s| std::env::var(format!("ACUMEN2_{s}")).ok())
+        })
+        .filter(|s| !s.trim().is_empty())
 }
 
 fn override_origin(url: &Url, base: &str) -> Option<Url> {
@@ -319,7 +406,10 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
             Platform::Toutiao => env_base("ACUMEN_TOUTIAO_BASE"),
             _ => None,
         };
-        let fetch_url = base.as_deref().and_then(|b| override_origin(&original, b)).unwrap_or_else(|| original.clone());
+        let fetch_url = base
+            .as_deref()
+            .and_then(|b| override_origin(&original, b))
+            .unwrap_or_else(|| original.clone());
         let cached = cached_landing(&original);
         let mut was_cached = cached.is_some();
         let (landing_raw, warmed) = if let Some(landing) = cached {
@@ -336,7 +426,10 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
                         let landing = response.url().clone();
                         (landing, Some(response))
                     }
-                    _ => (egress::landing_url(network, &fetch_url, ua, API_TIMEOUT).await?, None),
+                    _ => (
+                        egress::landing_url(network, &fetch_url, ua, API_TIMEOUT).await?,
+                        None,
+                    ),
                 }
             }
         };
@@ -358,10 +451,19 @@ async fn resolve(network: egress::Network, candidate: Candidate) -> AnyResult<Re
     if !links::normalize(platform, &id, &mut url) {
         bail!("作品地址归一化失败");
     }
-    Ok(Resolved { platform, id, url, page })
+    Ok(Resolved {
+        platform,
+        id,
+        url,
+        page,
+    })
 }
 
-enum SendMode { File, Bubble, Both }
+enum SendMode {
+    File,
+    Bubble,
+    Both,
+}
 
 impl SendMode {
     fn parse(value: &str) -> Self {
@@ -379,8 +481,13 @@ pub(crate) struct Variant {
 }
 
 pub(crate) enum VariantBody {
-    Direct { mirrors: Vec<Vec<String>> },
-    Dash { video: Vec<String>, audio: Vec<String> },
+    Direct {
+        mirrors: Vec<Vec<String>>,
+    },
+    Dash {
+        video: Vec<String>,
+        audio: Vec<String>,
+    },
 }
 
 struct Source {
@@ -406,7 +513,15 @@ fn check_duration(duration: Option<u64>, limit: u64) -> AnyResult<()> {
 }
 
 async fn bili_source(video: &bilibili::Video, config: &Config, cap: u64) -> AnyResult<Source> {
-    let variants = bilibili::plan(config.network(), video, config.prefer_quality, cap, &config.cookie, API_TIMEOUT).await?;
+    let variants = bilibili::plan(
+        config.network(),
+        video,
+        config.prefer_quality,
+        cap,
+        &config.cookie,
+        API_TIMEOUT,
+    )
+    .await?;
     Ok(Source {
         title: video.title.clone(),
         duration: video.duration,
@@ -417,9 +532,18 @@ async fn bili_source(video: &bilibili::Video, config: &Config, cap: u64) -> AnyR
 }
 
 fn fallback_eligible(error: &str) -> bool {
-    !["付费", "充电", "大会员", "试看", "DRM", "时长上限", "大小上限", "最小"]
-        .iter()
-        .any(|needle| error.contains(needle))
+    ![
+        "付费",
+        "充电",
+        "大会员",
+        "试看",
+        "DRM",
+        "时长上限",
+        "大小上限",
+        "最小",
+    ]
+    .iter()
+    .any(|needle| error.contains(needle))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -432,11 +556,20 @@ async fn fetch(
     cap: u64,
     skip_duration: bool,
 ) -> AnyResult<Artifact> {
-    let Resolved { platform, id, mut url, page } = resolved;
+    let Resolved {
+        platform,
+        id,
+        mut url,
+        page,
+    } = resolved;
     if cap == 0 {
         bail!("实现端不允许上传视频");
     }
-    let limit = if skip_duration { 0 } else { config.max_duration_seconds };
+    let limit = if skip_duration {
+        0
+    } else {
+        config.max_duration_seconds
+    };
     let network = config.network();
     let native = match platform {
         Platform::Bilibili => match bili {
@@ -468,20 +601,44 @@ async fn fetch(
                     return Err(error);
                 }
                 let msg = format!("{error:#}");
-                ctx.log("info", &format!("B 站原生接口未成（{}），回退 yt-dlp", short_message(&msg)));
+                ctx.log(
+                    "info",
+                    &format!("B 站原生接口未成（{}），回退 yt-dlp", short_message(&msg)),
+                );
             }
             Err(error) if platform == Platform::Douyin => {
-                ctx.log("debug", &format!("抖音原生取片失败，尝试 yt-dlp：{}", short_message(&format!("{error:#}"))));
+                ctx.log(
+                    "debug",
+                    &format!(
+                        "抖音原生取片失败，尝试 yt-dlp：{}",
+                        short_message(&format!("{error:#}"))
+                    ),
+                );
                 url = Url::parse(&format!("https://www.douyin.com/video/{id}"))?;
             }
             Err(error) if platform == Platform::Toutiao => {
-                ctx.log("debug", &format!("今日头条原生取片失败，尝试 yt-dlp：{}", short_message(&format!("{error:#}"))));
+                ctx.log(
+                    "debug",
+                    &format!(
+                        "今日头条原生取片失败，尝试 yt-dlp：{}",
+                        short_message(&format!("{error:#}"))
+                    ),
+                );
                 url = Url::parse(&format!("https://www.toutiao.com/video/{id}/"))?;
             }
             Err(error) => return Err(error),
         }
     }
-    ytdlp::fetch(network, platform, &url, dir, cap, config.prefer_quality, limit).await
+    ytdlp::fetch(
+        network,
+        platform,
+        &url,
+        dir,
+        cap,
+        config.prefer_quality,
+        limit,
+    )
+    .await
 }
 
 struct Scratch(PathBuf);
@@ -489,8 +646,14 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn in_dir(dir: &Path) -> AnyResult<Self> {
         let seq = SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed);
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let path = dir.join(format!("job-{:032x}", (nanos as u128) ^ ((seq as u128) << 64) ^ ((std::process::id() as u128) << 32)));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = dir.join(format!(
+            "job-{:032x}",
+            (nanos as u128) ^ ((seq as u128) << 64) ^ ((std::process::id() as u128) << 32)
+        ));
         std::fs::create_dir_all(&path)?;
         #[cfg(unix)]
         {
@@ -510,7 +673,10 @@ impl Drop for Scratch {
 fn page_state(html: &str, marker: &str) -> Option<Value> {
     let (_, rest) = html.split_once(marker)?;
     let json = rest.trim_start().strip_prefix('=')?.trim_start();
-    serde_json::Deserializer::from_str(json).into_iter().next()?.ok()
+    serde_json::Deserializer::from_str(json)
+        .into_iter()
+        .next()?
+        .ok()
 }
 
 async fn download_source(
@@ -533,14 +699,20 @@ async fn download_source(
                     }
                 }
             }
-            VariantBody::Dash { video, audio } => download_dash(network, video, audio, dir, cap, source).await,
+            VariantBody::Dash { video, audio } => {
+                download_dash(network, video, audio, dir, cap, source).await
+            }
         };
         match result {
             Ok((path, size)) => {
                 return Ok(Artifact {
                     path,
                     size,
-                    title: if source.title.trim().is_empty() { id.to_owned() } else { source.title.clone() },
+                    title: if source.title.trim().is_empty() {
+                        id.to_owned()
+                    } else {
+                        source.title.clone()
+                    },
                     note: variant.note.clone(),
                 });
             }
@@ -572,7 +744,11 @@ async fn download_direct(
     Err(failure)
 }
 
-async fn request_cdn(network: egress::Network, raw: &str, source: &Source) -> AnyResult<reqwest::Response> {
+async fn request_cdn(
+    network: egress::Network,
+    raw: &str,
+    source: &Source,
+) -> AnyResult<reqwest::Response> {
     let url = Url::parse(raw).map_err(|_| anyhow!("CDN 地址无效"))?;
     if !egress::public_shape(&url) {
         bail!("CDN 地址不受支持");
@@ -585,7 +761,10 @@ async fn request_cdn(network: egress::Network, raw: &str, source: &Source) -> An
     if let Some(referer) = source.referer {
         request = request.header(reqwest::header::REFERER, referer);
     }
-    let response = request.send().await.map_err(|error| anyhow!("CDN 请求失败：{}", error.without_url()))?;
+    let response = request
+        .send()
+        .await
+        .map_err(|error| anyhow!("CDN 请求失败：{}", error.without_url()))?;
     let status = response.status();
     if !status.is_success() {
         bail!("CDN 返回 HTTP {status}");
@@ -604,10 +783,17 @@ async fn download_segments(
     let mut total = 0u64;
     for raw in urls {
         let mut response = request_cdn(network, raw, source).await?;
-        if response.content_length().is_some_and(|length| length > cap - total) {
+        if response
+            .content_length()
+            .is_some_and(|length| length > cap - total)
+        {
             bail!("视频超过大小上限");
         }
-        while let Some(chunk) = response.chunk().await.map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))?
+        {
             total = total.saturating_add(chunk.len() as u64);
             if total > cap {
                 bail!("视频超过大小上限");
@@ -630,7 +816,10 @@ struct ByteBudget {
 
 impl ByteBudget {
     fn new(cap: u64) -> Self {
-        Self { used: AtomicU64::new(0), cap }
+        Self {
+            used: AtomicU64::new(0),
+            cap,
+        }
     }
     fn reserve(&self, bytes: u64) -> AnyResult<()> {
         let mut used = self.used.load(Ordering::Relaxed);
@@ -639,7 +828,10 @@ impl ByteBudget {
                 .checked_add(bytes)
                 .filter(|next| *next <= self.cap)
                 .ok_or_else(|| anyhow!("视频超过大小上限"))?;
-            match self.used.compare_exchange_weak(used, next, Ordering::Relaxed, Ordering::Relaxed) {
+            match self
+                .used
+                .compare_exchange_weak(used, next, Ordering::Relaxed, Ordering::Relaxed)
+            {
                 Ok(_) => return Ok(()),
                 Err(actual) => used = actual,
             }
@@ -667,12 +859,19 @@ async fn download_track(
         let mut reserved = 0u64;
         let result = async {
             let mut response = request_cdn(network, raw, source).await?;
-            if response.content_length().is_some_and(|length| length > budget.cap) {
+            if response
+                .content_length()
+                .is_some_and(|length| length > budget.cap)
+            {
                 bail!("视频超过大小上限");
             }
             let mut file = tokio::fs::File::create(path).await?;
             let mut total = 0u64;
-            while let Some(chunk) = response.chunk().await.map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))? {
+            while let Some(chunk) = response
+                .chunk()
+                .await
+                .map_err(|error| anyhow!("CDN 读取失败：{}", error.without_url()))?
+            {
                 let len = chunk.len() as u64;
                 budget.reserve(len)?;
                 reserved = reserved.saturating_add(len);
@@ -722,8 +921,17 @@ async fn download_dash(
         }
     )?;
     let output = dir.join("merged.mp4");
-    merge_dash(&video_path, has_audio.then_some(audio_path.as_path()), &output, dir).await?;
-    let size = tokio::fs::metadata(&output).await.map_err(|_| anyhow!("没有可上传的 MP4（DASH 合流失败）"))?.len();
+    merge_dash(
+        &video_path,
+        has_audio.then_some(audio_path.as_path()),
+        &output,
+        dir,
+    )
+    .await?;
+    let size = tokio::fs::metadata(&output)
+        .await
+        .map_err(|_| anyhow!("没有可上传的 MP4（DASH 合流失败）"))?
+        .len();
     if size == 0 || size > cap {
         bail!("成品为空或超过大小上限");
     }
@@ -737,10 +945,23 @@ async fn download_dash(
     Ok((output, size))
 }
 
-async fn merge_dash(video: &Path, audio: Option<&Path>, output: &Path, dir: &Path) -> AnyResult<()> {
+async fn merge_dash(
+    video: &Path,
+    audio: Option<&Path>,
+    output: &Path,
+    dir: &Path,
+) -> AnyResult<()> {
     let mut command = Command::new(ytdlp::ffmpeg_program());
     command
-        .args(["-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file", "-i"])
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            "file",
+            "-i",
+        ])
         .arg(video);
     if let Some(audio) = audio {
         command.arg("-i").arg(audio);
@@ -760,7 +981,14 @@ async fn merge_dash(video: &Path, audio: Option<&Path>, output: &Path, dir: &Pat
         .env_clear()
         .env("HOME", dir)
         .env("TMPDIR", dir);
-    for name in ["PATH", "PREFIX", "LD_LIBRARY_PATH", "LD_PRELOAD", "LANG", "LC_ALL"] {
+    for name in [
+        "PATH",
+        "PREFIX",
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "LANG",
+        "LC_ALL",
+    ] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }
@@ -771,7 +999,11 @@ async fn merge_dash(video: &Path, audio: Option<&Path>, output: &Path, dir: &Pat
         .map_err(|e| anyhow!("无法运行 FFmpeg：{e}"))?;
     if !output_result.status.success() {
         let stderr = String::from_utf8_lossy(&output_result.stderr);
-        let hint = if stderr.to_ascii_lowercase().contains("not found") { "（请确认已安装 FFmpeg）" } else { "" };
+        let hint = if stderr.to_ascii_lowercase().contains("not found") {
+            "（请确认已安装 FFmpeg）"
+        } else {
+            ""
+        };
         bail!("DASH 合流失败{hint}");
     }
     Ok(())
@@ -786,18 +1018,38 @@ async fn has_mp4_header(path: &Path) -> AnyResult<bool> {
 fn sanitize_title(title: &str) -> String {
     let clean: String = title
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\n' | '\r' | '\t') { '_' } else { c })
+        .map(|c| {
+            if matches!(
+                c,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\n' | '\r' | '\t'
+            ) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let trimmed = clean.trim().trim_matches('.').trim();
     let name: String = trimmed.chars().take(60).collect();
-    if name.is_empty() { "media".into() } else { name }
+    if name.is_empty() {
+        "media".into()
+    } else {
+        name
+    }
 }
 
 fn short_message(text: &str) -> String {
     text.chars().take(180).collect()
 }
 
-async fn send_leg(ctx: &PluginContext, rel: &str, name: &str, mime: &str, as_video: bool, op_id: &str) -> Result<(), String> {
+async fn send_leg(
+    ctx: &PluginContext,
+    rel: &str,
+    name: &str,
+    mime: &str,
+    as_video: bool,
+    op_id: &str,
+) -> Result<(), String> {
     let mut params = json!({ "path": rel, "name": name, "mime": mime, "op_id": op_id });
     if as_video {
         params["video"] = json!(true);
@@ -808,13 +1060,23 @@ async fn send_leg(ctx: &PluginContext, rel: &str, name: &str, mime: &str, as_vid
         .map_err(|error| format!("{error}"))?;
     let status = value.get("status").and_then(Value::as_str).unwrap_or("");
     if status == "failed" {
-        Err(value.get("detail").and_then(Value::as_str).unwrap_or("发送失败").to_string())
+        Err(value
+            .get("detail")
+            .and_then(Value::as_str)
+            .unwrap_or("发送失败")
+            .to_string())
     } else {
         Ok(())
     }
 }
 
-async fn send(ctx: &PluginContext, data_dir: &Path, config: &Config, artifact: &Artifact, op_base: &str) -> Result<(), String> {
+async fn send(
+    ctx: &PluginContext,
+    data_dir: &Path,
+    config: &Config,
+    artifact: &Artifact,
+    op_base: &str,
+) -> Result<(), String> {
     let rel = artifact
         .path
         .strip_prefix(data_dir)
@@ -828,16 +1090,31 @@ async fn send(ctx: &PluginContext, data_dir: &Path, config: &Config, artifact: &
         match send_leg(ctx, &rel, &name, "video/mp4", true, &format!("{op_base}:v")).await {
             Ok(()) => sent = true,
             Err(error) => {
-                ctx.log("warn", &format!("视频气泡没发出去：{}", short_message(&error)));
+                ctx.log(
+                    "warn",
+                    &format!("视频气泡没发出去：{}", short_message(&error)),
+                );
                 failure = Some(error);
             }
         }
     }
     if matches!(mode, SendMode::File | SendMode::Both) {
-        match send_leg(ctx, &rel, &name, "video/mp4", false, &format!("{op_base}:f")).await {
+        match send_leg(
+            ctx,
+            &rel,
+            &name,
+            "video/mp4",
+            false,
+            &format!("{op_base}:f"),
+        )
+        .await
+        {
             Ok(()) => sent = true,
             Err(error) => {
-                ctx.log("warn", &format!("视频文件没发出去：{}", short_message(&error)));
+                ctx.log(
+                    "warn",
+                    &format!("视频文件没发出去：{}", short_message(&error)),
+                );
                 failure = Some(error);
             }
         }
@@ -880,13 +1157,19 @@ async fn take_one(
     let _queued = queue_permit()?;
     let work = async {
         let network = config.network();
-        let resolved = resolve(network, candidate).await.map_err(|e| format!("{e:#}"))?;
+        let resolved = resolve(network, candidate)
+            .await
+            .map_err(|e| format!("{e:#}"))?;
         let bili = if resolved.platform == Platform::Bilibili {
-            let reference = links::reference(&resolved.url).ok_or_else(|| "链接没落到稿件页".to_string())?;
+            let reference =
+                links::reference(&resolved.url).ok_or_else(|| "链接没落到稿件页".to_string())?;
             match bilibili::info(network, &reference, &config.cookie, API_TIMEOUT).await {
                 Ok(video) => {
-                    if !skip_duration && config.max_duration_seconds > 0
-                        && video.duration.is_some_and(|d| d > config.max_duration_seconds)
+                    if !skip_duration
+                        && config.max_duration_seconds > 0
+                        && video
+                            .duration
+                            .is_some_and(|d| d > config.max_duration_seconds)
                     {
                         return Err("超过视频时长上限".into());
                     }
@@ -897,7 +1180,10 @@ async fn take_one(
                     if !fallback_eligible(&msg) {
                         return Err(msg);
                     }
-                    ctx.log("debug", &format!("B 站稿件信息接口未成：{}", short_message(&msg)));
+                    ctx.log(
+                        "debug",
+                        &format!("B 站稿件信息接口未成：{}", short_message(&msg)),
+                    );
                     None
                 }
             }
@@ -907,10 +1193,14 @@ async fn take_one(
         let key = if resolved.platform == Platform::Bilibili {
             bili.as_ref()
                 .map(|b| format!("bilibili:{}:{}", b.bvid, b.cid))
-                .unwrap_or_else(|| format!(
-                    "bilibili:{}",
-                    links::route(&resolved.url).and_then(|r| r.key).unwrap_or_else(|| resolved.id.clone())
-                ))
+                .unwrap_or_else(|| {
+                    format!(
+                        "bilibili:{}",
+                        links::route(&resolved.url)
+                            .and_then(|r| r.key)
+                            .unwrap_or_else(|| resolved.id.clone())
+                    )
+                })
         } else {
             format!("{}:{}", resolved.platform.id(), resolved.id)
         };
@@ -928,16 +1218,32 @@ async fn take_one(
             None
         };
         let _gate = gate_permit().await?;
-        let scratch = Scratch::in_dir(&ctx.data_dir().join("jobs")).map_err(|e| format!("{e:#}"))?;
+        let scratch =
+            Scratch::in_dir(&ctx.data_dir().join("jobs")).map_err(|e| format!("{e:#}"))?;
         let cap = config.cap();
-        let artifact = fetch(ctx, resolved, bili.as_ref(), config, &scratch.0, cap, skip_duration)
-            .await
-            .map_err(|e| format!("{e:#}"))?;
+        let artifact = fetch(
+            ctx,
+            resolved,
+            bili.as_ref(),
+            config,
+            &scratch.0,
+            cap,
+            skip_duration,
+        )
+        .await
+        .map_err(|e| format!("{e:#}"))?;
         send(ctx, &ctx.data_dir(), config, &artifact, op_base).await?;
         if let Some(lease) = lease {
             lease.complete().await;
         }
-        ctx.log("info", &format!("已取片：{key}（{} · {:.1} MiB）", artifact.note, artifact.size as f64 / 1_048_576.0));
+        ctx.log(
+            "info",
+            &format!(
+                "已取片：{key}（{} · {:.1} MiB）",
+                artifact.note,
+                artifact.size as f64 / 1_048_576.0
+            ),
+        );
         Ok(TakeOutcome::Delivered)
     };
     match time::timeout(budget, work).await {
@@ -971,7 +1277,9 @@ async fn process_links(
     let mut delay_before_next = false;
     let mut index = 0usize;
     while attempted < limit {
-        let Some(candidate) = remaining.next() else { break; };
+        let Some(candidate) = remaining.next() else {
+            break;
+        };
         if delay_before_next {
             let wait = task_interval_seconds(config);
             if wait > 0 {
@@ -981,7 +1289,20 @@ async fn process_links(
         let platform = candidate.route.platform.id();
         let op = format!("{op_base}:{index}");
         index += 1;
-        match take_one(ctx, config, target, requester, candidate, &mut seen, use_lease, skip_duration, &op, config.budget()).await {
+        match take_one(
+            ctx,
+            config,
+            target,
+            requester,
+            candidate,
+            &mut seen,
+            use_lease,
+            skip_duration,
+            &op,
+            config.budget(),
+        )
+        .await
+        {
             Ok(TakeOutcome::Delivered) => {
                 attempted += 1;
                 delivered += 1;
@@ -992,7 +1313,10 @@ async fn process_links(
                 attempted += 1;
                 failed += 1;
                 delay_before_next = true;
-                ctx.log("warn", &format!("{platform} 取片失败：{}", short_message(&error)));
+                ctx.log(
+                    "warn",
+                    &format!("{platform} 取片失败：{}", short_message(&error)),
+                );
             }
         }
     }
@@ -1000,13 +1324,25 @@ async fn process_links(
 }
 
 async fn reply_hint(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
-    let quote = if event.message_id.is_empty() { None } else { Some(event.message_id.as_str()) };
-    let _ = ctx.call_timeout("send_message", json!({ "text": text, "reply_to": quote }), 25_000).await;
+    let quote = if event.message_id.is_empty() {
+        None
+    } else {
+        Some(event.message_id.as_str())
+    };
+    let _ = ctx
+        .call_timeout(
+            "send_message",
+            json!({ "text": text, "reply_to": quote }),
+            25_000,
+        )
+        .await;
 }
 
 fn job_deadline_ms(config: &Config, count: usize) -> u64 {
     let per = config.budget().as_millis() as u64;
-    let total = per.saturating_mul(count.max(1) as u64).saturating_add(60_000);
+    let total = per
+        .saturating_mul(count.max(1) as u64)
+        .saturating_add(60_000);
     total.clamp(90_000, 1_800_000)
 }
 
@@ -1026,9 +1362,16 @@ impl Plugin for VideoParse {
         if !cfg.enabled {
             return EventResult::default();
         }
-        let is_manual = event.command.as_ref().is_some_and(|c| matches!(c.name.as_str(), "取片" | "视频解析" | "解析视频"));
+        let is_manual = event
+            .command
+            .as_ref()
+            .is_some_and(|c| matches!(c.name.as_str(), "取片" | "视频解析" | "解析视频"));
         if !is_manual {
-            if event.command.as_ref().is_some_and(|c| matches!(c.name.as_str(), "截图" | "webshot")) {
+            if event
+                .command
+                .as_ref()
+                .is_some_and(|c| matches!(c.name.as_str(), "截图" | "webshot"))
+            {
                 return EventResult::default();
             }
             let links = extract::message_links(&event.text, &event.segments);
@@ -1041,30 +1384,52 @@ impl Plugin for VideoParse {
             if !has_links {
                 payload["forward"] = forward.unwrap_or(Value::Null);
             }
-            match ctx.submit_job("take", payload, json!({
-                "max_attempts": 1,
-                "deadline_ms": job_deadline_ms(&cfg, cfg.video_limit()),
-                "dedupe_key": format!("evt:{}", event.event_id),
-            })).await {
+            match ctx
+                .submit_job(
+                    "take",
+                    payload,
+                    json!({
+                        "max_attempts": 1,
+                        "deadline_ms": job_deadline_ms(&cfg, cfg.video_limit()),
+                        "dedupe_key": format!("evt:{}", event.event_id),
+                    }),
+                )
+                .await
+            {
                 Ok(_) => {}
-                Err(error) => ctx.log("warn", &format!("取片任务入队失败：{}", short_message(&error.to_string()))),
+                Err(error) => ctx.log(
+                    "warn",
+                    &format!("取片任务入队失败：{}", short_message(&error.to_string())),
+                ),
             }
             return EventResult::default();
         }
         let mut links = Vec::new();
-        let args = event.command.as_ref().map(|c| c.args.clone()).unwrap_or_default();
-        for url in extract::find_video_urls(&args) { links.push(url); }
+        let args = event
+            .command
+            .as_ref()
+            .map(|c| c.args.clone())
+            .unwrap_or_default();
+        for url in extract::find_video_urls(&args) {
+            links.push(url);
+        }
         if links.is_empty() {
-            for url in extract::find_video_urls(&event.text) { links.push(url); }
+            for url in extract::find_video_urls(&event.text) {
+                links.push(url);
+            }
         }
         let mut forward: Option<Value> = None;
         if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
             if let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await {
                 if let Some(text) = value.get("text").and_then(Value::as_str) {
-                    for url in extract::find_video_urls(text) { links.push(url); }
+                    for url in extract::find_video_urls(text) {
+                        links.push(url);
+                    }
                 }
                 if let Some(segments) = value.get("segments") {
-                    for url in extract::message_links("", segments) { links.push(url); }
+                    for url in extract::message_links("", segments) {
+                        links.push(url);
+                    }
                     if forward.is_none() {
                         forward = forward_descriptor(segments, reply, &event.channel_id);
                     }
@@ -1076,38 +1441,76 @@ impl Plugin for VideoParse {
         }
         links.sort();
         links.dedup();
-        links.retain(|raw| Url::parse(raw).ok().and_then(|u| links::route(&u)).is_some());
+        links.retain(|raw| {
+            Url::parse(raw)
+                .ok()
+                .and_then(|u| links::route(&u))
+                .is_some()
+        });
         if links.is_empty() && forward.is_none() {
             reply_hint(ctx, &event, "用法：取片 <视频作品链接>\n也可以引用一条包含视频链接的消息；当前链接不在支持的作品页/分享短链范围。").await;
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
         let mut payload = json!({ "links": links, "manual": true, "skip_duration": false });
-        if payload["links"].as_array().is_none_or(|items| items.is_empty()) {
+        if payload["links"]
+            .as_array()
+            .is_none_or(|items| items.is_empty())
+        {
             payload["forward"] = forward.unwrap_or(Value::Null);
         } else if let Some(forward) = forward {
             payload["forward"] = forward;
         }
-        match ctx.submit_job("take", payload, json!({
-            "max_attempts": 1,
-            "deadline_ms": job_deadline_ms(&cfg, 1),
-            "dedupe_key": format!("evt:{}:manual", event.event_id),
-        })).await {
+        match ctx
+            .submit_job(
+                "take",
+                payload,
+                json!({
+                    "max_attempts": 1,
+                    "deadline_ms": job_deadline_ms(&cfg, 1),
+                    "dedupe_key": format!("evt:{}:manual", event.event_id),
+                }),
+            )
+            .await
+        {
             Ok(_) => {}
-            Err(error) => ctx.log("warn", &format!("手动取片任务入队失败：{}", short_message(&error.to_string()))),
+            Err(error) => ctx.log(
+                "warn",
+                &format!(
+                    "手动取片任务入队失败：{}",
+                    short_message(&error.to_string())
+                ),
+            ),
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_job(&self, ctx: &PluginContext, job: JobEnvelope) -> Result<Value, ProtoError> {
         if job.kind != "take" {
-            return Err(ProtoError::new("bad_params", format!("unknown video_parse job kind {}", job.kind)));
+            return Err(ProtoError::new(
+                "bad_params",
+                format!("unknown video_parse job kind {}", job.kind),
+            ));
         }
         let cfg = Config::from_value(&ctx.config());
         if !cfg.enabled {
             return Ok(json!({ "ok": true, "delivered": 0, "failed": 0, "disabled": true }));
         }
-        let mut links: Vec<String> = job.payload.get("links").and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        let mut links: Vec<String> = job
+            .payload
+            .get("links")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         if let Some(forward) = job.payload.get("forward").filter(|v| v.is_object()) {
             let mut forwarded = Vec::new();
@@ -1123,27 +1526,60 @@ impl Plugin for VideoParse {
         if links.is_empty() {
             return Ok(json!({ "ok": true, "delivered": 0, "failed": 0 }));
         }
-        let manual = job.payload.get("manual").and_then(Value::as_bool).unwrap_or(false);
-        let skip_duration = job.payload.get("skip_duration").and_then(Value::as_bool).unwrap_or(false);
+        let manual = job
+            .payload
+            .get("manual")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let skip_duration = job
+            .payload
+            .get("skip_duration")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let target = match job.group_id.as_deref().filter(|g| !g.is_empty()) {
             Some(group) => format!("g:{group}"),
             None => format!("u:{}", job.user_id),
         };
         let (delivered, failed) = process_links(
-            ctx, &cfg, Some(&target), &job.user_id, links, !manual, true, skip_duration, &job.id,
-        ).await;
+            ctx,
+            &cfg,
+            Some(&target),
+            &job.user_id,
+            links,
+            !manual,
+            true,
+            skip_duration,
+            &job.id,
+        )
+        .await;
         Ok(json!({ "ok": true, "delivered": delivered, "failed": failed }))
     }
 
-    async fn on_service(&self, ctx: &PluginContext, service: &str, method: &str, params: Value) -> Result<Value, ProtoError> {
+    async fn on_service(
+        &self,
+        ctx: &PluginContext,
+        service: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
         if service != "video_parse" {
-            return Err(ProtoError::new("unsupported", format!("unknown service {service}")));
+            return Err(ProtoError::new(
+                "unsupported",
+                format!("unknown service {service}"),
+            ));
         }
         match method {
             "claims" => {
                 let cfg = Config::from_value(&ctx.config());
-                let urls: Vec<String> = params.get("urls").and_then(Value::as_array)
-                    .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                let urls: Vec<String> = params
+                    .get("urls")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_string)
+                            .collect()
+                    })
                     .unwrap_or_default();
                 let claims: Vec<bool> = urls.iter().map(|url| cfg.claims(url)).collect();
                 Ok(json!({ "ok": true, "claims": claims }))
@@ -1153,30 +1589,61 @@ impl Plugin for VideoParse {
                 if !cfg.enabled {
                     return Err(ProtoError::new("video_failed", "视频解析未启用"));
                 }
-                let url = if let Some(url) = params.get("url").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                let url = if let Some(url) = params
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
                     url.trim().to_string()
-                } else if let Some(bvid) = params.get("bvid").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                } else if let Some(bvid) = params
+                    .get("bvid")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                {
                     format!("https://www.bilibili.com/video/{}", bvid.trim())
                 } else {
                     return Err(ProtoError::new("bad_params", "url or bvid required"));
                 };
-                let parsed = Url::parse(&url).map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
-                let route = links::route(&parsed).ok_or_else(|| ProtoError::new("bad_params", "unsupported video url"))?;
+                let parsed = Url::parse(&url)
+                    .map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
+                let route = links::route(&parsed)
+                    .ok_or_else(|| ProtoError::new("bad_params", "unsupported video url"))?;
                 let mut url = parsed;
                 url.set_fragment(None);
                 let candidate = Candidate { route, url };
-                let skip_duration = params.get("skip_duration_limit").and_then(Value::as_bool).unwrap_or(false);
+                let skip_duration = params
+                    .get("skip_duration_limit")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let requester = params.get("user_id").and_then(Value::as_str).unwrap_or("");
                 let op_base = format!("svc-{}", SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed));
                 let budget = cfg.budget().min(Duration::from_secs(150));
                 let mut seen = HashSet::new();
-                match take_one(ctx, &cfg, None, requester, candidate, &mut seen, false, skip_duration, &op_base, budget).await {
+                match take_one(
+                    ctx,
+                    &cfg,
+                    None,
+                    requester,
+                    candidate,
+                    &mut seen,
+                    false,
+                    skip_duration,
+                    &op_base,
+                    budget,
+                )
+                .await
+                {
                     Ok(TakeOutcome::Delivered) => Ok(json!({ "ok": true, "delivered": true })),
-                    Ok(TakeOutcome::Duplicate) => Ok(json!({ "ok": true, "delivered": false, "duplicate": true })),
+                    Ok(TakeOutcome::Duplicate) => {
+                        Ok(json!({ "ok": true, "delivered": false, "duplicate": true }))
+                    }
                     Err(error) => Err(ProtoError::new("video_failed", error)),
                 }
             }
-            other => Err(ProtoError::new("unsupported", format!("video_parse.{other} not supported"))),
+            other => Err(ProtoError::new(
+                "unsupported",
+                format!("video_parse.{other} not supported"),
+            )),
         }
     }
 }
@@ -1279,7 +1746,8 @@ mod tests {
         assert_eq!(candidates[1].route.key.as_deref(), Some("ep323085"));
         let yt = candidates_from_links(["https://youtu.be/dQw4w9WgXcQ".to_string()], &config, true);
         assert!(yt.is_empty());
-        let manual = candidates_from_links(["https://youtu.be/dQw4w9WgXcQ".to_string()], &config, false);
+        let manual =
+            candidates_from_links(["https://youtu.be/dQw4w9WgXcQ".to_string()], &config, false);
         assert_eq!(manual.len(), 1);
     }
 }

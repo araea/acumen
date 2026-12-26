@@ -10,23 +10,49 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 fn session_target(payload: &Value) -> String {
-    if let Some(group) = payload.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(group) = payload
+        .get("group_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         return group.to_string();
     }
-    if let Some(user) = payload.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(user) = payload
+        .get("user_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         return user.to_string();
     }
-    payload.get("channel_id").and_then(Value::as_str).unwrap_or("").to_string()
+    payload
+        .get("channel_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn reply_target(payload: &Value) -> String {
-    if let Some(group) = payload.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(group) = payload
+        .get("group_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         return format!("group:{group}");
     }
-    if let Some(user) = payload.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+    if let Some(user) = payload
+        .get("user_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
         return format!("user:{user}");
     }
-    format!("user:{}", payload.get("channel_id").and_then(Value::as_str).unwrap_or(""))
+    format!(
+        "user:{}",
+        payload
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    )
 }
 
 fn cmd_seed(payload: &Value) -> String {
@@ -34,7 +60,12 @@ fn cmd_seed(payload: &Value) -> String {
         .get("message_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .or_else(|| payload.get("event_id").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            payload
+                .get("event_id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
         .map(str::to_string)
         .unwrap_or_else(|| format!("{}", now_ms()))
 }
@@ -54,18 +85,29 @@ fn route_for_session(cfg: &Config, payload: &Value) -> Subscription {
     let session = session_target(payload);
     let identity = |target: &str| {
         let target = target.trim();
-        target.strip_prefix("group:").or_else(|| target.strip_prefix("user:")).unwrap_or(target).to_string()
+        target
+            .strip_prefix("group:")
+            .or_else(|| target.strip_prefix("user:"))
+            .unwrap_or(target)
+            .to_string()
     };
     cfg.routes()
         .into_iter()
         .find(|route| route.target == session || identity(&route.target) == session)
-        .unwrap_or_else(|| Subscription { target: session, ..Default::default() })
+        .unwrap_or_else(|| Subscription {
+            target: session,
+            ..Default::default()
+        })
 }
 
 pub async fn run_command_job(ctx: &PluginContext, payload: &Value) -> Result<Value, ProtoError> {
     let cfg = Config::from_value(&ctx.config());
     let name = payload.get("name").and_then(Value::as_str).unwrap_or("");
-    let args = payload.get("args").and_then(Value::as_str).unwrap_or("").trim();
+    let args = payload
+        .get("args")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let seed = cmd_seed(payload);
     let op_base = format!("gles:cmd:{}", md5_hex(seed.as_bytes()));
     if let Err(error) = crate::state::ensure_state(&ctx.data_dir(), &cfg, &cfg.all_routes()).await {
@@ -74,9 +116,13 @@ pub async fn run_command_job(ctx: &PluginContext, payload: &Value) -> Result<Val
     let route = route_for_session(&cfg, payload);
     let result = match name {
         "排序绑定" | "排序认领" => run_bind(ctx, payload, args).await,
-        "排序统计" | "排序汇总" => run_summary(ctx, &cfg, &route, payload, args, &op_base).await,
+        "排序统计" | "排序汇总" => {
+            run_summary(ctx, &cfg, &route, payload, args, &op_base).await
+        }
         "排序状态" | "排序自检" => run_status(ctx, &cfg, payload, &op_base).await,
-        "排序打印" | "排序合并" | "排序打包" => run_print(ctx, &cfg, &route, payload, args, &op_base).await,
+        "排序打印" | "排序合并" | "排序打包" => {
+            run_print(ctx, &cfg, &route, payload, args, &op_base).await
+        }
         _ => return Ok(json!({"ok": true, "ignored": true})),
     };
     match result {
@@ -98,10 +144,16 @@ async fn run_bind(ctx: &PluginContext, payload: &Value, args: &str) -> Result<Va
             .and_then(|a| a.first())
             .and_then(Value::as_str)
             .unwrap_or("!");
-        format!("用法：先在本机控制台「推给谁 · 找接收人 · 微信认领」生成一枚六位码，\n再在要推送的群里发：{prefix}排序绑定 ABC123")
+        format!(
+            "用法：先在本机控制台「推给谁 · 找接收人 · 微信认领」生成一枚六位码，\n再在要推送的群里发：{prefix}排序绑定 ABC123"
+        )
     } else {
         let target = session_target(payload);
-        let who = payload.get("actor").and_then(|a| a.get("user_id")).and_then(Value::as_str).unwrap_or("");
+        let who = payload
+            .get("actor")
+            .and_then(|a| a.get("user_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         match crate::directory::redeem(ctx, code, &target, "", who).await {
             Ok(claim) => crate::directory::claim_text(&claim),
             Err(error) => error,
@@ -140,10 +192,14 @@ async fn run_summary(
     }
     let mut params: Vec<(&str, String)> = vec![("view", view.to_string())];
     params.extend(route.summary_query());
-    let summary: crate::site::Summary = match crate::site::read(ctx, cfg, "api/summary", &params).await {
+    let summary: crate::site::Summary = match crate::site::read(ctx, cfg, "api/summary", &params)
+        .await
+    {
         Ok(summary) => summary,
         Err(error) => {
-            let text = format!("排序站点暂不可用（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看站点自检。");
+            let text = format!(
+                "排序站点暂不可用（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看站点自检。"
+            );
             reply_text(ctx, payload, &text, &format!("{op_base}:err")).await;
             return Ok(json!({"ok": false, "command": "summary", "error": error.to_string()}));
         }
@@ -153,7 +209,12 @@ async fn run_summary(
         && let Some(card_data) = summary.card.as_ref()
     {
         let page = crate::card::html(card_data, crate::card::resolve_theme(&cfg.summary_theme));
-        match tokio::time::timeout(Duration::from_secs(20), crate::card::capture(ctx, &page, cfg.summary_scale)).await {
+        match tokio::time::timeout(
+            Duration::from_secs(20),
+            crate::card::capture(ctx, &page, cfg.summary_scale),
+        )
+        .await
+        {
             Ok(Ok(image)) => {
                 let suffix = if route.summary_scope().is_empty() {
                     String::new()
@@ -162,17 +223,30 @@ async fn run_summary(
                 };
                 let name = format!(
                     "排序统计-{}-{}{suffix}.jpg",
-                    if card_data.date.is_empty() { "今日" } else { &card_data.date },
-                    if card_data.label.is_empty() { view } else { &card_data.label }
+                    if card_data.date.is_empty() {
+                        "今日"
+                    } else {
+                        &card_data.date
+                    },
+                    if card_data.label.is_empty() {
+                        view
+                    } else {
+                        &card_data.label
+                    }
                 );
                 match Route::resolve(ctx, &reply_target(payload)).await {
-                    Ok(sender) => match sender.send_image(&image, &name, &format!("{op_base}:img")).await {
+                    Ok(sender) => match sender
+                        .send_image(&image, &name, &format!("{op_base}:img"))
+                        .await
+                    {
                         Sent::Accepted | Sent::Uncertain => {
                             return Ok(json!({"ok": true, "command": "summary", "image": true}));
                         }
                         Sent::Retry => eprintln!("[gles] warn: 排序统计卡片未被接受，改发文字"),
                     },
-                    Err(error) => eprintln!("[gles] warn: 排序统计卡片发不出去（{error}），改发文字"),
+                    Err(error) => {
+                        eprintln!("[gles] warn: 排序统计卡片发不出去（{error}），改发文字")
+                    }
                 }
             }
             Ok(Err(error)) => eprintln!("[gles] warn: 排序统计出图失败，改发文字：{error}"),
@@ -188,7 +262,12 @@ async fn run_summary(
     Ok(json!({"ok": true, "command": "summary"}))
 }
 
-async fn run_status(ctx: &PluginContext, cfg: &Config, payload: &Value, op_base: &str) -> Result<Value, String> {
+async fn run_status(
+    ctx: &PluginContext,
+    cfg: &Config,
+    payload: &Value,
+    op_base: &str,
+) -> Result<Value, String> {
     let text = match crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[]).await {
         Ok(status) => crate::status::status_text(&status),
         Err(error) => format!("排序站点状态读取失败（{error}）。请核对站点地址与只读令牌。"),
@@ -255,19 +334,33 @@ fn parse_print_arg(arg: &str) -> PrintArg {
         }
         let lower = token.to_ascii_lowercase();
         let next_scope = match lower.as_str() {
-            "未打印" | "待打印" | "未打" | "unprinted" | "pending" => Some(PrintScope::Unprinted),
-            "新" | "新单" | "未打包" | "未合并" | "增量" | "new" | "unpacked" => Some(PrintScope::New),
-            "全部" | "所有" | "含已打印" | "包括已打印" | "all" => Some(PrintScope::All),
-            "补打" | "重打" | "已打印" | "已打" | "printed" | "reprint" => Some(PrintScope::Printed),
+            "未打印" | "待打印" | "未打" | "unprinted" | "pending" => {
+                Some(PrintScope::Unprinted)
+            }
+            "新" | "新单" | "未打包" | "未合并" | "增量" | "new" | "unpacked" => {
+                Some(PrintScope::New)
+            }
+            "全部" | "所有" | "含已打印" | "包括已打印" | "all" => {
+                Some(PrintScope::All)
+            }
+            "补打" | "重打" | "已打印" | "已打" | "printed" | "reprint" => {
+                Some(PrintScope::Printed)
+            }
             "上次" | "上一包" | "最近" | "最近一包" | "last" => Some(PrintScope::Last),
-            "状态" | "概览" | "概况" | "清单" | "status" | "list" => Some(PrintScope::Status),
+            "状态" | "概览" | "概况" | "清单" | "status" | "list" => {
+                Some(PrintScope::Status)
+            }
             _ => None,
         };
         if let Some(next) = next_scope {
             if let Some(prev) = scope
                 && prev != next
             {
-                return PrintArg::Error(format!("范围「{}」和「{}」只能选一个。", prev.label(), next.label()));
+                return PrintArg::Error(format!(
+                    "范围「{}」和「{}」只能选一个。",
+                    prev.label(),
+                    next.label()
+                ));
             }
             scope = Some(next);
             continue;
@@ -320,24 +413,55 @@ fn print_help_text(prefix: &str, route: &Subscription) -> String {
     text
 }
 
-async fn print_status_text(ctx: &PluginContext, c: &Config, route: &Subscription, t: i64) -> Result<String, String> {
-    let states = plan_pending_states(ctx, c, route, false, t).await.map_err(|e| e.to_string())?;
-    let boards = states.iter().filter(|state| !is_delivery_item(&state.item)).count();
+async fn print_status_text(
+    ctx: &PluginContext,
+    c: &Config,
+    route: &Subscription,
+    t: i64,
+) -> Result<String, String> {
+    let states = plan_pending_states(ctx, c, route, false, t)
+        .await
+        .map_err(|e| e.to_string())?;
+    let boards = states
+        .iter()
+        .filter(|state| !is_delivery_item(&state.item))
+        .count();
     let deliveries = states.len().saturating_sub(boards);
     let unprinted = states.iter().filter(|state| !state.printed).count();
-    let fresh = states.iter().filter(|state| !state.printed && !state.packed).count();
+    let fresh = states
+        .iter()
+        .filter(|state| !state.printed && !state.packed)
+        .count();
     let printed = states.iter().filter(|state| state.printed).count();
     let packed_unprinted = unprinted.saturating_sub(fresh);
-    let preferred = peek(&route.key(), |s| s.pending_pack.name.clone()).await.unwrap_or_default();
+    let preferred = peek(&route.key(), |s| s.pending_pack.name.clone())
+        .await
+        .unwrap_or_default();
     let latest = crate::pack::latest_pack_for_route(route, &preferred).await;
     let mut lines = vec![
-        format!("待出库 {} 份：排序单 {} · 配送单 {}", states.len(), boards, deliveries),
-        format!("未打印 {}（未合包 {} · 已合包 {}）· 已打印待出库 {}", unprinted, fresh, packed_unprinted, printed),
+        format!(
+            "待出库 {} 份：排序单 {} · 配送单 {}",
+            states.len(),
+            boards,
+            deliveries
+        ),
+        format!(
+            "未打印 {}（未合包 {} · 已合包 {}）· 已打印待出库 {}",
+            unprinted, fresh, packed_unprinted, printed
+        ),
     ];
     match latest {
         Some((name, pack)) => {
-            let size = tokio::fs::metadata(pack_dir().join(&name)).await.map(|meta| meta.len() / 1024).unwrap_or(0);
-            lines.push(format!("最近打印包：{name}（{} 份 · {} 页 · {} KB）", pack.items.len(), pack.pages, size));
+            let size = tokio::fs::metadata(pack_dir().join(&name))
+                .await
+                .map(|meta| meta.len() / 1024)
+                .unwrap_or(0);
+            lines.push(format!(
+                "最近打印包：{name}（{} 份 · {} 页 · {} KB）",
+                pack.items.len(),
+                pack.pages,
+                size
+            ));
         }
         None => lines.push("最近打印包：还没有".into()),
     }
@@ -348,19 +472,30 @@ async fn print_status_text(ctx: &PluginContext, c: &Config, route: &Subscription
     Ok(lines.join("\n"))
 }
 
-fn empty_scope_text(scope: PrintScope, kind: Option<&'static str>, packed_unprinted: usize, printed: usize) -> String {
+fn empty_scope_text(
+    scope: PrintScope,
+    kind: Option<&'static str>,
+    packed_unprinted: usize,
+    printed: usize,
+) -> String {
     let what = match kind {
         Some("board") => "排序单",
         Some("delivery") => "配送单",
         _ => "纸单",
     };
     match scope {
-        PrintScope::Unprinted => format!("当前没有待出库且未打印的{what}。可发「排序打印 状态」看分布；已打印的可发「排序打印 全部」。"),
+        PrintScope::Unprinted => format!(
+            "当前没有待出库且未打印的{what}。可发「排序打印 状态」看分布；已打印的可发「排序打印 全部」。"
+        ),
         PrintScope::New if packed_unprinted > 0 => format!(
             "当前没有尚未合包的待出库{what}；另有 {packed_unprinted} 份待出库且未打印的{what}已在之前的打印包里。\n可发「排序打印 未打印」重新合并，或「排序打印 上次」重发最近一包。"
         ),
-        PrintScope::New if printed > 0 => format!("当前没有尚未合包的待出库{what}；{printed} 份待出库{what}已打印。\n要补打可发「排序打印 补打」或「排序打印 全部」。"),
-        PrintScope::New => format!("没有尚未合入打印包的待出库{what}。已有打印包可用「排序打印 上次」重发。"),
+        PrintScope::New if printed > 0 => format!(
+            "当前没有尚未合包的待出库{what}；{printed} 份待出库{what}已打印。\n要补打可发「排序打印 补打」或「排序打印 全部」。"
+        ),
+        PrintScope::New => {
+            format!("没有尚未合入打印包的待出库{what}。已有打印包可用「排序打印 上次」重发。")
+        }
         PrintScope::All => format!("当前没有待出库{what}。"),
         PrintScope::Printed => format!("当前没有「已打印但还没出库」的待出库{what}。"),
         PrintScope::Last | PrintScope::Status => "当前没有可用的打印包。".into(),
@@ -370,10 +505,18 @@ fn empty_scope_text(scope: PrintScope, kind: Option<&'static str>, packed_unprin
 fn pack_command_text(pack: &crate::pack::BuiltPack, copies: u32, scope_label: &str) -> String {
     let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     for item in &pack.items {
-        let label = if item.part.trim().is_empty() { item.kind.as_str() } else { item.part.as_str() };
+        let label = if item.part.trim().is_empty() {
+            item.kind.as_str()
+        } else {
+            item.part.as_str()
+        };
         *counts.entry(label).or_default() += 1;
     }
-    let parts = counts.iter().map(|(part, count)| format!("{part} {count} 份")).collect::<Vec<_>>().join("、");
+    let parts = counts
+        .iter()
+        .map(|(part, count)| format!("{part} {count} 份"))
+        .collect::<Vec<_>>()
+        .join("、");
     format!(
         "已按「{scope_label}」合并 {} 份待出库纸单（{} 页 · {} · {} KB）。\n包含：{}\n已发到本会话，点开只按一次「开始打印」。",
         pack.items.len(),
@@ -402,7 +545,13 @@ async fn run_print(
     let query = match parse_print_arg(arg) {
         PrintArg::Query(query) => query,
         PrintArg::Help => {
-            reply_text(ctx, payload, &print_help_text(prefix, route), &format!("{op_base}:help")).await;
+            reply_text(
+                ctx,
+                payload,
+                &print_help_text(prefix, route),
+                &format!("{op_base}:help"),
+            )
+            .await;
             return Ok(json!({"ok": true, "command": "print", "help": true}));
         }
         PrintArg::Error(message) => {
@@ -424,16 +573,26 @@ async fn run_print(
         match print_status_text(ctx, c, route, t).await {
             Ok(text) => reply_text(ctx, payload, &text, &format!("{op_base}:status")).await,
             Err(error) => {
-                let text = format!("待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。");
+                let text = format!(
+                    "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+                );
                 reply_text(ctx, payload, &text, &format!("{op_base}:status")).await;
             }
         }
         return Ok(json!({"ok": true, "command": "print", "scope": "status"}));
     }
     if query.scope == PrintScope::Last {
-        let preferred = peek(&key, |s| s.pending_pack.name.clone()).await.unwrap_or_default();
+        let preferred = peek(&key, |s| s.pending_pack.name.clone())
+            .await
+            .unwrap_or_default();
         let Some((name, pack)) = crate::pack::latest_pack_for_route(route, &preferred).await else {
-            reply_text(ctx, payload, "还没有可重发的打印包。可发「排序打印」按当前未打印待出库单新合并一份。", &format!("{op_base}:last")).await;
+            reply_text(
+                ctx,
+                payload,
+                "还没有可重发的打印包。可发「排序打印」按当前未打印待出库单新合并一份。",
+                &format!("{op_base}:last"),
+            )
+            .await;
             return Ok(json!({"ok": true, "command": "print", "scope": "last"}));
         };
         let file = pack_dir().join(&name);
@@ -445,9 +604,15 @@ async fn run_print(
                 return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
             }
         };
-        let sent = sender.send_file(&bytes, &name, &format!("{op_base}:lastfile")).await;
+        let sent = sender
+            .send_file(&bytes, &name, &format!("{op_base}:lastfile"))
+            .await;
         let text = match sent {
-            Sent::Accepted | Sent::Uncertain => format!("已重发最近的打印包：{name}（{} 份 · {} 页）。没有重新合并，内容与上次一致。", pack.items.len(), pack.pages),
+            Sent::Accepted | Sent::Uncertain => format!(
+                "已重发最近的打印包：{name}（{} 份 · {} 页）。没有重新合并，内容与上次一致。",
+                pack.items.len(),
+                pack.pages
+            ),
             Sent::Retry => format!("最近打印包未能发送。\n文件：{name}"),
         };
         reply_text(ctx, payload, &text, &format!("{op_base}:lastok")).await;
@@ -456,7 +621,9 @@ async fn run_print(
     let states = match plan_pending_states(ctx, c, route, false, t).await {
         Ok(states) => states,
         Err(error) => {
-            let text = format!("待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。");
+            let text = format!(
+                "待出库清单读取失败（{error}）。请核对站点地址、只读令牌与采集状态；发「排序状态」可看自检。"
+            );
             reply_text(ctx, payload, &text, &format!("{op_base}:status")).await;
             return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
         }
@@ -466,11 +633,23 @@ async fn run_print(
         Some("board") => !is_delivery_item(item),
         _ => true,
     };
-    let packed_unprinted = states.iter().filter(|state| !state.printed && state.packed && kind_ok(&state.item)).count();
-    let printed = states.iter().filter(|state| state.printed && kind_ok(&state.item)).count();
+    let packed_unprinted = states
+        .iter()
+        .filter(|state| !state.printed && state.packed && kind_ok(&state.item))
+        .count();
+    let printed = states
+        .iter()
+        .filter(|state| state.printed && kind_ok(&state.item))
+        .count();
     let mut items = filter_planned(states, query.scope.mode());
     if let Some(kind) = query.kind {
-        items.retain(|item| if kind == "delivery" { is_delivery_item(item) } else { !is_delivery_item(item) });
+        items.retain(|item| {
+            if kind == "delivery" {
+                is_delivery_item(item)
+            } else {
+                !is_delivery_item(item)
+            }
+        });
     }
     if items.is_empty() {
         let text = empty_scope_text(query.scope, query.kind, packed_unprinted, printed);
@@ -499,9 +678,15 @@ async fn run_print(
                 Err(error) => eprintln!("[gles] warn: 单份纸单门号水印生成失败，先发原版：{error}"),
             }
         }
-        let sent = sender.send_file(&bytes, &item.name, &format!("{op_base}:singlefile")).await;
+        let sent = sender
+            .send_file(&bytes, &item.name, &format!("{op_base}:singlefile"))
+            .await;
         let text = match sent {
-            Sent::Accepted | Sent::Uncertain => format!("已按「{}」发送 1 份纸单（单份不合并）：\n{}", query.scope.label(), item.name),
+            Sent::Accepted | Sent::Uncertain => format!(
+                "已按「{}」发送 1 份纸单（单份不合并）：\n{}",
+                query.scope.label(),
+                item.name
+            ),
             Sent::Retry => format!("纸单发送失败，文件仍在手机 App：\n{}", item.name),
         };
         reply_text(ctx, payload, &text, &format!("{op_base}:singledone")).await;
@@ -516,7 +701,9 @@ async fn run_print(
         }
     };
     let print_state = read_print_state().await;
-    let pack = match crate::pack::build_pack(ctx, c, &root, &items, blobs, t, print_state.as_ref()).await {
+    let pack = match crate::pack::build_pack(ctx, c, &root, &items, blobs, t, print_state.as_ref())
+        .await
+    {
         Ok(pack) => pack,
         Err(error) => {
             let text = format!("合并打印包失败（{error}）。原版纸单不受影响，可稍后重试。");
@@ -533,11 +720,20 @@ async fn run_print(
             return Ok(json!({"ok": false, "command": "print", "error": error.to_string()}));
         }
     };
-    let sent = sender.send_file(&bytes, &pack.name, &format!("{op_base}:pack:{}", md5_hex(pack.name.as_bytes()))).await;
+    let sent = sender
+        .send_file(
+            &bytes,
+            &pack.name,
+            &format!("{op_base}:pack:{}", md5_hex(pack.name.as_bytes())),
+        )
+        .await;
     let accepted = matches!(sent, Sent::Accepted | Sent::Uncertain);
     let mut summary = pack_command_text(&pack, c.copies(), query.scope.label());
     if sent == Sent::Retry {
-        summary = format!("打印包已生成在手机 App，但微信发送失败。可发「排序打印 上次」重发。\n文件：{}", pack.name);
+        summary = format!(
+            "打印包已生成在手机 App，但微信发送失败。可发「排序打印 上次」重发。\n文件：{}",
+            pack.name
+        );
     }
     let data_dir = ctx.data_dir();
     let _ = update_if(&data_dir, &key, |s| {
@@ -571,13 +767,55 @@ mod tests {
 
     #[test]
     fn print_command_parses_scopes_types_and_rejects_conflicts() {
-        assert_eq!(query(""), PrintQuery { scope: PrintScope::New, kind: None });
-        assert_eq!(query("新 配送单"), PrintQuery { scope: PrintScope::New, kind: Some("delivery") });
-        assert_eq!(query("全部 排序"), PrintQuery { scope: PrintScope::All, kind: Some("board") });
-        assert_eq!(query("未打印"), PrintQuery { scope: PrintScope::Unprinted, kind: None });
-        assert_eq!(query("补打"), PrintQuery { scope: PrintScope::Printed, kind: None });
-        assert_eq!(query("last"), PrintQuery { scope: PrintScope::Last, kind: None });
-        assert_eq!(query("状态"), PrintQuery { scope: PrintScope::Status, kind: None });
+        assert_eq!(
+            query(""),
+            PrintQuery {
+                scope: PrintScope::New,
+                kind: None
+            }
+        );
+        assert_eq!(
+            query("新 配送单"),
+            PrintQuery {
+                scope: PrintScope::New,
+                kind: Some("delivery")
+            }
+        );
+        assert_eq!(
+            query("全部 排序"),
+            PrintQuery {
+                scope: PrintScope::All,
+                kind: Some("board")
+            }
+        );
+        assert_eq!(
+            query("未打印"),
+            PrintQuery {
+                scope: PrintScope::Unprinted,
+                kind: None
+            }
+        );
+        assert_eq!(
+            query("补打"),
+            PrintQuery {
+                scope: PrintScope::Printed,
+                kind: None
+            }
+        );
+        assert_eq!(
+            query("last"),
+            PrintQuery {
+                scope: PrintScope::Last,
+                kind: None
+            }
+        );
+        assert_eq!(
+            query("状态"),
+            PrintQuery {
+                scope: PrintScope::Status,
+                kind: None
+            }
+        );
         assert_eq!(parse_print_arg("帮助"), PrintArg::Help);
         assert!(matches!(parse_print_arg("未打印 全部"), PrintArg::Error(_)));
         assert!(matches!(parse_print_arg("排序 配送"), PrintArg::Error(_)));

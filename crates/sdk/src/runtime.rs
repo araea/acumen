@@ -1,10 +1,10 @@
+use crate::Plugin;
 use crate::host::{HostClient, PluginContext};
 use crate::types::EventEnvelope;
-use crate::Plugin;
 use acumen_proto::{
-    decode_frame, Frame, Manifest, ProtoError, MAX_FRAME_BYTES, PROTOCOL_MAX, PROTOCOL_MIN,
+    Frame, MAX_FRAME_BYTES, Manifest, PROTOCOL_MAX, PROTOCOL_MIN, ProtoError, decode_frame,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock as StdRwLock};
@@ -25,13 +25,19 @@ pub fn run<P: Plugin>(plugin: P) {
 
 pub async fn read_frame<R: AsyncReadExt + Unpin>(reader: &mut R) -> Result<Frame, String> {
     let mut head = [0u8; 4];
-    reader.read_exact(&mut head).await.map_err(|e| format!("read head: {e}"))?;
+    reader
+        .read_exact(&mut head)
+        .await
+        .map_err(|e| format!("read head: {e}"))?;
     let len = u32::from_be_bytes(head) as usize;
     if len > MAX_FRAME_BYTES {
         return Err(format!("frame too large: {len}"));
     }
     let mut body = vec![0u8; len];
-    reader.read_exact(&mut body).await.map_err(|e| format!("read body: {e}"))?;
+    reader
+        .read_exact(&mut body)
+        .await
+        .map_err(|e| format!("read body: {e}"))?;
     decode_frame(&body).map_err(|e| e.to_string())
 }
 
@@ -41,26 +47,81 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
     manifest.validate_declaration().map_err(|e| e.join("; "))?;
     let mut input = tokio::io::stdin();
     let hello = read_frame(&mut input).await?;
-    let (protocol, host_protocol_max, plugin_id, plugin_version, generation, permissions, config, instance) = match hello {
-        Frame::Hello { protocol, host_protocol_max, plugin_id, plugin_version, generation, permissions, config, instance, .. } => {
-            (protocol, if host_protocol_max == 0 { protocol } else { host_protocol_max }, plugin_id, plugin_version, generation, permissions, config, instance)
-        }
+    let (
+        protocol,
+        host_protocol_max,
+        plugin_id,
+        plugin_version,
+        generation,
+        permissions,
+        config,
+        instance,
+    ) = match hello {
+        Frame::Hello {
+            protocol,
+            host_protocol_max,
+            plugin_id,
+            plugin_version,
+            generation,
+            permissions,
+            config,
+            instance,
+            ..
+        } => (
+            protocol,
+            if host_protocol_max == 0 {
+                protocol
+            } else {
+                host_protocol_max
+            },
+            plugin_id,
+            plugin_version,
+            generation,
+            permissions,
+            config,
+            instance,
+        ),
         other => return Err(format!("expected hello, got {other:?}")),
     };
-    if protocol < PROTOCOL_MIN || protocol > PROTOCOL_MAX || host_protocol_max < manifest.protocol.min || manifest.protocol.max < PROTOCOL_MIN {
-        return Err(format!("unsupported protocol host={protocol} host_max={host_protocol_max} plugin={}..{}", manifest.protocol.min, manifest.protocol.max));
+    if protocol < PROTOCOL_MIN
+        || protocol > PROTOCOL_MAX
+        || host_protocol_max < manifest.protocol.min
+        || manifest.protocol.max < PROTOCOL_MIN
+    {
+        return Err(format!(
+            "unsupported protocol host={protocol} host_max={host_protocol_max} plugin={}..{}",
+            manifest.protocol.min, manifest.protocol.max
+        ));
     }
     let negotiated_protocol = manifest.protocol.max.min(host_protocol_max).max(protocol);
     if plugin_id != manifest.id {
-        return Err(format!("hello plugin id {plugin_id} does not match manifest id {}", manifest.id));
+        return Err(format!(
+            "hello plugin id {plugin_id} does not match manifest id {}",
+            manifest.id
+        ));
     }
-    if plugin_version != manifest.version && acumen_proto::Semver::parse(&plugin_version) != acumen_proto::Semver::parse(&manifest.version) {
-        return Err(format!("hello version {plugin_version} does not match manifest {}", manifest.version));
+    if plugin_version != manifest.version
+        && acumen_proto::Semver::parse(&plugin_version)
+            != acumen_proto::Semver::parse(&manifest.version)
+    {
+        return Err(format!(
+            "hello version {plugin_version} does not match manifest {}",
+            manifest.version
+        ));
     }
     let report = acumen_proto::validate_config(&manifest.config, &config);
     let config_ok = report.ok;
-    let config_error = if report.ok { None } else {
-        Some(report.errors.iter().map(|e| format!("{}: {}", e.key, e.message)).collect::<Vec<_>>().join("; "))
+    let config_error = if report.ok {
+        None
+    } else {
+        Some(
+            report
+                .errors
+                .iter()
+                .map(|e| format!("{}: {}", e.key, e.message))
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
     };
     let config_value = report.config.clone();
     let manifest = Arc::new(manifest);
@@ -79,9 +140,17 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
     });
     let config_lock = Arc::new(StdRwLock::new(config_value));
     let base_ctx = PluginContext::new(
-        client.clone(), manifest.clone(), config_lock.clone(),
-        manifest.feature_ids().first().cloned().unwrap_or_else(|| manifest.id.clone()),
-        generation, permissions, instance,
+        client.clone(),
+        manifest.clone(),
+        config_lock.clone(),
+        manifest
+            .feature_ids()
+            .first()
+            .cloned()
+            .unwrap_or_else(|| manifest.id.clone()),
+        generation,
+        permissions,
+        instance,
     );
     let mut commands = Vec::new();
     for cmd in &manifest.commands {
@@ -112,13 +181,22 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
             Err(_) => break,
         };
         match frame {
-            Frame::Request { id, method, params, deadline_ms } => {
+            Frame::Request {
+                id,
+                method,
+                params,
+                deadline_ms,
+            } => {
                 if method == "shutdown" {
-                    let _ = client.send_frame(&Frame::response_ok(id, json!({"ok": true}))).await;
+                    let _ = client
+                        .send_frame(&Frame::response_ok(id, json!({"ok": true})))
+                        .await;
                     break;
                 }
                 if method == "ping" {
-                    let _ = client.send_frame(&Frame::response_ok(id, json!({"pong": true}))).await;
+                    let _ = client
+                        .send_frame(&Frame::response_ok(id, json!({"pong": true})))
+                        .await;
                     continue;
                 }
                 let flag = Arc::new(AtomicBool::new(false));
@@ -136,7 +214,8 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
                 ctx = ctx.for_request(token);
                 ctx.set_cancel(flag);
                 tokio::spawn(async move {
-                    let result = handle_request(plugin.as_ref(), &ctx, &method, params, deadline_ms).await;
+                    let result =
+                        handle_request(plugin.as_ref(), &ctx, &method, params, deadline_ms).await;
                     inflight2.lock().unwrap().remove(&id);
                     let response = match result {
                         Ok(value) => Frame::response_ok(id, value),
@@ -145,7 +224,12 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
                     let _ = client2.send_frame(&response).await;
                 });
             }
-            Frame::Response { id, ok, result, error } => {
+            Frame::Response {
+                id,
+                ok,
+                result,
+                error,
+            } => {
                 let value = if ok {
                     Ok(result.unwrap_or(Value::Null))
                 } else {
@@ -161,11 +245,19 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
             }
             Frame::Event { event, mut data } => {
                 let plugin = plugin.clone();
-                let token = data.get("__acumen_token").and_then(Value::as_str).unwrap_or("").to_string();
+                let token = data
+                    .get("__acumen_token")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
                 if let Some(obj) = data.as_object_mut() {
                     obj.remove("__acumen_token");
                 }
-                let ctx = if token.is_empty() { base_ctx.clone() } else { base_ctx.for_request(token) };
+                let ctx = if token.is_empty() {
+                    base_ctx.clone()
+                } else {
+                    base_ctx.for_request(token)
+                };
                 tokio::spawn(async move {
                     plugin.as_ref().on_notify(&ctx, &event, data).await;
                 });
@@ -199,7 +291,11 @@ async fn handle_request<P: Plugin>(
             let raw = params.get("event").cloned().unwrap_or(params);
             let event: EventEnvelope = serde_json::from_value(raw)
                 .map_err(|e| ProtoError::new("bad_params", e.to_string()))?;
-            let limit = if deadline_ms == 0 { 30_000 } else { deadline_ms };
+            let limit = if deadline_ms == 0 {
+                30_000
+            } else {
+                deadline_ms
+            };
             let result = tokio::time::timeout(
                 std::time::Duration::from_millis(limit),
                 plugin.on_event(ctx, event),
@@ -213,7 +309,11 @@ async fn handle_request<P: Plugin>(
             let raw = params.get("job").cloned().unwrap_or(params);
             let job: crate::types::JobEnvelope = serde_json::from_value(raw)
                 .map_err(|e| ProtoError::new("bad_params", e.to_string()))?;
-            let limit = if deadline_ms == 0 { 120_000 } else { deadline_ms };
+            let limit = if deadline_ms == 0 {
+                120_000
+            } else {
+                deadline_ms
+            };
             let result = tokio::time::timeout(
                 std::time::Duration::from_millis(limit),
                 plugin.on_job(ctx, job),
@@ -250,6 +350,9 @@ async fn handle_request<P: Plugin>(
             let inner = params.get("params").cloned().unwrap_or_else(|| json!({}));
             plugin.on_service(ctx, service, method, inner).await
         }
-        other => Err(ProtoError::new("unknown_method", format!("unknown method {other}"))),
+        other => Err(ProtoError::new(
+            "unknown_method",
+            format!("unknown method {other}"),
+        )),
     }
 }

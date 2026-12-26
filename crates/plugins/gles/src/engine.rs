@@ -53,12 +53,23 @@ pub async fn tick(ctx: &PluginContext, c: &Config, force: bool) -> Result<TickRe
 
 async fn tick_locked(ctx: &PluginContext, c: &Config, force: bool) -> Result<TickReport, String> {
     if !c.enabled {
-        return Ok(TickReport { events: 0, handoffs: 0, targets: 0, errors: Vec::new(), not_modified: false });
+        return Ok(TickReport {
+            events: 0,
+            handoffs: 0,
+            targets: 0,
+            errors: Vec::new(),
+            not_modified: false,
+        });
     }
     let data_dir = ctx.data_dir();
     let all_routes = c.all_routes();
-    ensure_state(&data_dir, c, &all_routes).await.map_err(|e| e.to_string())?;
-    for route in all_routes.iter().filter(|route| !route.enabled || !route.print_pack) {
+    ensure_state(&data_dir, c, &all_routes)
+        .await
+        .map_err(|e| e.to_string())?;
+    for route in all_routes
+        .iter()
+        .filter(|route| !route.enabled || !route.print_pack)
+    {
         let key = route.key();
         if let Ok(()) = update_if(&data_dir, &key, |s| {
             let changed = s.pending_pack.clear();
@@ -67,11 +78,22 @@ async fn tick_locked(ctx: &PluginContext, c: &Config, force: bool) -> Result<Tic
         .await
         {}
     }
-    let routes: Vec<Subscription> = all_routes.into_iter().filter(|route| route.enabled).collect();
+    let routes: Vec<Subscription> = all_routes
+        .into_iter()
+        .filter(|route| route.enabled)
+        .collect();
     if routes.is_empty() {
-        return Ok(TickReport { events: 0, handoffs: 0, targets: 0, errors: Vec::new(), not_modified: false });
+        return Ok(TickReport {
+            events: 0,
+            handoffs: 0,
+            targets: 0,
+            errors: Vec::new(),
+            not_modified: false,
+        });
     }
-    let report = tick_inner(ctx, c, &routes, force).await.map_err(|e| e.to_string())?;
+    let report = tick_inner(ctx, c, &routes, force)
+        .await
+        .map_err(|e| e.to_string())?;
     if (c.pdf_attachments || c.print_pack)
         && crate::pack::has_due_work(c, &routes).await
         && Config::from_value(&ctx.config()) == *c
@@ -92,7 +114,12 @@ fn route_pack_enabled(c: &Config, route: &Subscription) -> bool {
     c.print_pack && route.print_pack
 }
 
-async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], force_requested: bool) -> anyhow::Result<TickReport> {
+async fn tick_inner(
+    ctx: &PluginContext,
+    c: &Config,
+    routes: &[Subscription],
+    force_requested: bool,
+) -> anyhow::Result<TickReport> {
     let data_dir = ctx.data_dir();
     maybe_cleanup(c).await;
     let keys: Vec<String> = routes.iter().map(Subscription::key).collect();
@@ -102,11 +129,19 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
     }
     let inbox = crate::site::read_inbox(ctx, c, routes, force).await?;
     if Config::from_value(&ctx.config()) != *c {
-        return Ok(TickReport { events: 0, handoffs: 0, targets: routes.len(), errors: Vec::new(), not_modified: inbox.not_modified });
+        return Ok(TickReport {
+            events: 0,
+            handoffs: 0,
+            targets: routes.len(),
+            errors: Vec::new(),
+            not_modified: inbox.not_modified,
+        });
     }
     if force && !inbox.not_modified {
         for key in &keys {
-            if let Ok(()) = update_if(&data_dir, key, |s| ((), std::mem::take(&mut s.retry))).await {}
+            if let Ok(()) = update_if(&data_dir, key, |s| ((), std::mem::take(&mut s.retry))).await
+            {
+            }
         }
     }
     let t_start = now();
@@ -144,7 +179,17 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                 let (view, previous) = h.request();
                 let fallback = (h.has_orders == Some(true)).then_some(h.text.as_str());
                 let op_seed = format!("shift:{}:{}", h.boundary, route.target);
-                let outcome = crate::report::deliver(ctx, c, route, view, previous, fallback, &mut handoff_cache, &op_seed).await;
+                let outcome = crate::report::deliver(
+                    ctx,
+                    c,
+                    route,
+                    view,
+                    previous,
+                    fallback,
+                    &mut handoff_cache,
+                    &op_seed,
+                )
+                .await;
                 match &outcome {
                     crate::report::Outcome::Empty => {
                         update(&data_dir, key, |s| s.handoff = h.boundary).await?;
@@ -172,7 +217,10 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
             let gap = c.report_gap_minutes.max(0) * 60;
             for (slot_key, _) in crate::report::due_period_slots(&c.period_times, t_start) {
                 let mark = peek(key, |s| s.reports.get(&slot_key).cloned()).await?;
-                if mark.as_ref().is_some_and(|mark| mark.completed_at() > 0 || mark.next > t_start) {
+                if mark
+                    .as_ref()
+                    .is_some_and(|mark| mark.completed_at() > 0 || mark.next > t_start)
+                {
                     continue;
                 }
                 let last = peek(key, |s| s.last_report_at).await?;
@@ -180,11 +228,26 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                     continue;
                 }
                 let op_seed = format!("{slot_key}:{}", route.target);
-                let outcome = crate::report::deliver(ctx, c, route, "周期", true, None, &mut period_cache, &op_seed).await;
+                let outcome = crate::report::deliver(
+                    ctx,
+                    c,
+                    route,
+                    "周期",
+                    true,
+                    None,
+                    &mut period_cache,
+                    &op_seed,
+                )
+                .await;
                 match &outcome {
-                    crate::report::Outcome::Empty | crate::report::Outcome::Accepted | crate::report::Outcome::Uncertain(_) => {
+                    crate::report::Outcome::Empty
+                    | crate::report::Outcome::Accepted
+                    | crate::report::Outcome::Uncertain(_) => {
                         let skipped = outcome == crate::report::Outcome::Empty;
-                        update(&data_dir, key, |s| s.finish_period(slot_key.clone(), t_start, skipped)).await?;
+                        update(&data_dir, key, |s| {
+                            s.finish_period(slot_key.clone(), t_start, skipped)
+                        })
+                        .await?;
                         if !skipped {
                             handoffs_sent += 1;
                         }
@@ -195,7 +258,14 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                     crate::report::Outcome::Retry(message) => {
                         update(&data_dir, key, |s| {
                             let tries = mark.as_ref().map_or(0, |mark| mark.tries) + 1;
-                            s.reports.insert(slot_key.clone(), ReportMark { next: t_start + 60, tries, ..Default::default() });
+                            s.reports.insert(
+                                slot_key.clone(),
+                                ReportMark {
+                                    next: t_start + 60,
+                                    tries,
+                                    ..Default::default()
+                                },
+                            );
                         })
                         .await?;
                         errors.push(message.clone());
@@ -205,7 +275,8 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
             }
         }
         let t = now();
-        if !c.reminders_enabled || !route.reminders || !route.shift.active(t) || inbox.not_modified {
+        if !c.reminders_enabled || !route.reminders || !route.shift.active(t) || inbox.not_modified
+        {
             continue;
         }
         if c.pdf_attachments && !peek(key, |s| s.seeded).await? {
@@ -233,7 +304,10 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
             let labels = update(&data_dir, key, |s| {
                 let mut labels = Vec::new();
                 for p in &inbox.pending {
-                    if p.created < s.since || !route.shift.accepts(p.created, t) || !route.matches(&p.kind, &p.meta) {
+                    if p.created < s.since
+                        || !route.shift.accepts(p.created, t)
+                        || !route.matches(&p.kind, &p.meta)
+                    {
                         continue;
                     }
                     s.waiting.entry(p.key.clone()).or_insert_with(|| {
@@ -251,10 +325,12 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
             let waiting_before = s.waiting.len();
             let mut observed = false;
             for e in &inbox.events {
-                observed |= remember_meta(&mut s.observed_suppliers, &mut s.observed_parts, &e.meta);
+                observed |=
+                    remember_meta(&mut s.observed_suppliers, &mut s.observed_parts, &e.meta);
             }
             for p in &inbox.pending {
-                observed |= remember_meta(&mut s.observed_suppliers, &mut s.observed_parts, &p.meta);
+                observed |=
+                    remember_meta(&mut s.observed_suppliers, &mut s.observed_parts, &p.meta);
             }
             s.seen.retain(|_, seen| seen.created >= t - 86400);
             s.waiting.retain(|_, at| *at >= t - 86400);
@@ -264,7 +340,10 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
             let mut oldest = t;
             let mut touched = false;
             for e in &inbox.events {
-                if e.created < s.since.max(t - 86400) || !e.ready || !route.shift.accepts(e.created, t) {
+                if e.created < s.since.max(t - 86400)
+                    || !e.ready
+                    || !route.shift.accepts(e.created, t)
+                {
                     continue;
                 }
                 if !route.matches(&e.kind, &e.meta) {
@@ -275,7 +354,14 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                 }
                 let prev = s.seen.get(&e.key).cloned();
                 if prev.as_ref().is_some_and(|seen| seen.rev != e.rev) {
-                    s.seen.insert(e.key.clone(), Seen { created: e.created, digest: e.digest.clone(), rev: e.rev });
+                    s.seen.insert(
+                        e.key.clone(),
+                        Seen {
+                            created: e.created,
+                            digest: e.digest.clone(),
+                            rev: e.rev,
+                        },
+                    );
                     touched = true;
                     continue;
                 }
@@ -293,7 +379,14 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                 parts.extend(e.sequences.iter().cloned());
                 before.push((e.key.clone(), prev, e.created));
                 events.push(e.clone());
-                s.seen.insert(e.key.clone(), Seen { created: e.created, digest: e.digest.clone(), rev: e.rev });
+                s.seen.insert(
+                    e.key.clone(),
+                    Seen {
+                        created: e.created,
+                        digest: e.digest.clone(),
+                        rev: e.rev,
+                    },
+                );
                 if c.pdf_attachments {
                     s.want.insert(e.key.clone(), e.created);
                 }
@@ -335,7 +428,8 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
                 continue;
             }
         };
-        let outcome = send_order_batch(ctx, c, route, &sender, &events, &parts, &mut image_cache).await;
+        let outcome =
+            send_order_batch(ctx, c, route, &sender, &events, &parts, &mut image_cache).await;
         match outcome {
             Sent::Accepted => {
                 events_sent += events.len();
@@ -388,15 +482,25 @@ async fn tick_inner(ctx: &PluginContext, c: &Config, routes: &[Subscription], fo
 
     if c.phone_notifications && !fresh.is_empty() {
         let text = new_order_summary(&fresh);
-        if let Err(error) = ctx.notify("acumen-gles-orders", "知微 · 有单子了", &text).await {
+        if let Err(error) = ctx
+            .notify("acumen-gles-orders", "知微 · 有单子了", &text)
+            .await
+        {
             eprintln!("[gles] warn: 新单手机通知失败：{error}");
         }
     }
     if c.phone_notifications && !awaiting.is_empty() {
-        let unique: Vec<String> = awaiting.into_iter().filter(|label| !label.trim().is_empty()).collect::<HashSet<_>>().into_iter().collect();
+        let unique: Vec<String> = awaiting
+            .into_iter()
+            .filter(|label| !label.trim().is_empty())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
         let text = awaiting_summary(&unique);
         if !text.is_empty()
-            && let Err(error) = ctx.notify("acumen-gles-orders", "知微 · 有单子了", &text).await
+            && let Err(error) = ctx
+                .notify("acumen-gles-orders", "知微 · 有单子了", &text)
+                .await
         {
             eprintln!("[gles] warn: 新单手机通知失败：{error}");
         }
@@ -421,7 +525,11 @@ struct BatchImage {
 }
 
 fn order_view(e: &Event) -> crate::card::OrderView {
-    let supplier = if e.meta.suppliers.is_empty() { e.meta.supplier.clone() } else { e.meta.suppliers.join("、") };
+    let supplier = if e.meta.suppliers.is_empty() {
+        e.meta.supplier.clone()
+    } else {
+        e.meta.suppliers.join("、")
+    };
     crate::card::OrderView {
         kind: e.kind.clone(),
         seq: e.meta.seq,
@@ -465,8 +573,15 @@ async fn send_order_batch(
     let base_op = push_op_id(&route.target, events);
     let mut image_result: Option<Sent> = None;
     if format.image() && !events.is_empty() {
-        let theme = crate::card::resolve_theme(if route.theme.is_empty() { &c.summary_theme } else { &route.theme });
-        let keys: Vec<(String, String)> = events.iter().map(|e| (e.key.clone(), e.digest.clone())).collect();
+        let theme = crate::card::resolve_theme(if route.theme.is_empty() {
+            &c.summary_theme
+        } else {
+            &route.theme
+        });
+        let keys: Vec<(String, String)> = events
+            .iter()
+            .map(|e| (e.key.clone(), e.digest.clone()))
+            .collect();
         let capture = async {
             if let Some(image) = cache.as_ref()
                 && image.theme == theme
@@ -496,7 +611,8 @@ async fn send_order_batch(
                 )
                 .await
                 {
-                    Ok(Ok(value)) => match serde_json::from_value::<crate::card::GuideBatch>(value) {
+                    Ok(Ok(value)) => match serde_json::from_value::<crate::card::GuideBatch>(value)
+                    {
                         Ok(batch) => {
                             for entry in batch.entries {
                                 if !entry.id.is_empty() {
@@ -526,7 +642,11 @@ async fn send_order_batch(
                 .collect();
             let page = crate::card::new_orders_html(&orders, theme);
             let bytes = crate::card::capture(ctx, &page, c.summary_scale).await?;
-            *cache = Some(BatchImage { events: keys, theme, bytes: bytes.clone() });
+            *cache = Some(BatchImage {
+                events: keys,
+                theme,
+                bytes: bytes.clone(),
+            });
             Ok::<_, anyhow::Error>(bytes)
         };
         let stamp = events
@@ -539,7 +659,13 @@ async fn send_order_batch(
                 if !route.shift.active(now()) {
                     return Sent::Retry;
                 }
-                let sent = sender.send_image(&image, &format!("新单-{stamp}.jpg"), &format!("{base_op}:img")).await;
+                let sent = sender
+                    .send_image(
+                        &image,
+                        &format!("新单-{stamp}.jpg"),
+                        &format!("{base_op}:img"),
+                    )
+                    .await;
                 match sent {
                     Sent::Accepted => {
                         if !format.text() {
@@ -554,13 +680,20 @@ async fn send_order_batch(
                     }
                 }
             }
-            Ok(Err(error)) => eprintln!("[gles] warn: {} 新单出图失败，改发文字：{error}", route.label()),
+            Ok(Err(error)) => eprintln!(
+                "[gles] warn: {} 新单出图失败，改发文字：{error}",
+                route.label()
+            ),
             Err(_) => eprintln!("[gles] warn: {} 新单出图超时，改发文字", route.label()),
         }
     }
     let image_accepted = image_result == Some(Sent::Accepted);
     if !route.shift.active(now()) {
-        return if image_accepted { Sent::Accepted } else { Sent::Retry };
+        return if image_accepted {
+            Sent::Accepted
+        } else {
+            Sent::Retry
+        };
     }
     let mut messages = Vec::new();
     for chunk in sequence_chunks(parts, 2800) {
@@ -573,11 +706,17 @@ async fn send_order_batch(
     match sender.send(&messages, &format!("{base_op}:txt")).await {
         Sent::Accepted => Sent::Accepted,
         Sent::Uncertain if image_accepted => {
-            eprintln!("[gles] warn: {} 新单文字回执不明确，但图片已送达", route.label());
+            eprintln!(
+                "[gles] warn: {} 新单文字回执不明确，但图片已送达",
+                route.label()
+            );
             Sent::Accepted
         }
         Sent::Retry if image_accepted => {
-            eprintln!("[gles] warn: {} 新单文字未被接受，但图片已送达", route.label());
+            eprintln!(
+                "[gles] warn: {} 新单文字未被接受，但图片已送达",
+                route.label()
+            );
             Sent::Accepted
         }
         other => other,

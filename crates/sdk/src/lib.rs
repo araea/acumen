@@ -26,7 +26,10 @@ pub trait Plugin: Send + Sync + 'static {
 
     /// 后台任务（宿主已明确接收并持久化）；返回 { "ok": true, "result": ... } 或错误。
     async fn on_job(&self, _ctx: &PluginContext, _job: JobEnvelope) -> Result<Value, ProtoError> {
-        Err(ProtoError::new("unsupported", "background jobs not supported"))
+        Err(ProtoError::new(
+            "unsupported",
+            "background jobs not supported",
+        ))
     }
 
     async fn on_panel_action(
@@ -36,7 +39,10 @@ pub trait Plugin: Send + Sync + 'static {
         _action: &str,
         _params: Value,
     ) -> Result<Value, ProtoError> {
-        Err(ProtoError::new("unsupported", "panel actions not supported"))
+        Err(ProtoError::new(
+            "unsupported",
+            "panel actions not supported",
+        ))
     }
 
     async fn on_panel_view(
@@ -55,6 +61,9 @@ pub trait Plugin: Send + Sync + 'static {
         method: &str,
         _params: Value,
     ) -> Result<Value, ProtoError> {
-        Err(ProtoError::new("unsupported", format!("service {service}.{method} not supported")))
+        Err(ProtoError::new(
+            "unsupported",
+            format!("service {service}.{method} not supported"),
+        ))
     }
 }

@@ -19,11 +19,17 @@ impl Plugin for Echo {
         let args = cmd.args.trim();
         if !args.is_empty() {
             match ctx.send_text(args).await {
-                Ok(receipt) => ctx.log("info", &format!("echo sent {}", receipt.message_ids.join(","))),
+                Ok(receipt) => ctx.log(
+                    "info",
+                    &format!("echo sent {}", receipt.message_ids.join(",")),
+                ),
                 Err(error) => ctx.log("error", &format!("echo send failed: {error}")),
             }
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 }
 

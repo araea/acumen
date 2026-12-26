@@ -19,10 +19,18 @@ pub struct ProtoError {
 
 impl ProtoError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into(), retryable: false }
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+            retryable: false,
+        }
     }
     pub fn retryable(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into(), retryable: true }
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+            retryable: true,
+        }
     }
 }
 
@@ -92,10 +100,20 @@ pub enum Frame {
 
 impl Frame {
     pub fn response_ok(id: u64, result: serde_json::Value) -> Self {
-        Frame::Response { id, ok: true, result: Some(result), error: None }
+        Frame::Response {
+            id,
+            ok: true,
+            result: Some(result),
+            error: None,
+        }
     }
     pub fn response_err(id: u64, error: ProtoError) -> Self {
-        Frame::Response { id, ok: false, result: None, error: Some(error) }
+        Frame::Response {
+            id,
+            ok: false,
+            result: None,
+            error: Some(error),
+        }
     }
 }
 
@@ -117,7 +135,9 @@ impl std::fmt::Display for CodecError {
 }
 impl std::error::Error for CodecError {}
 impl From<std::io::Error> for CodecError {
-    fn from(value: std::io::Error) -> Self { CodecError::Io(value) }
+    fn from(value: std::io::Error) -> Self {
+        CodecError::Io(value)
+    }
 }
 
 pub fn encode_frame(frame: &Frame) -> Result<Vec<u8>, CodecError> {
@@ -173,6 +193,9 @@ mod tests {
         let mut buf = Vec::new();
         buf.extend_from_slice(&(too_big.len() as u32).to_be_bytes());
         buf.extend_from_slice(&too_big);
-        assert!(matches!(read_frame_blocking(&mut &buf[..]), Err(CodecError::TooLarge(_))));
+        assert!(matches!(
+            read_frame_blocking(&mut &buf[..]),
+            Err(CodecError::TooLarge(_))
+        ));
     }
 }

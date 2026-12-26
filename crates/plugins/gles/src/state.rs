@@ -79,7 +79,13 @@ pub struct PendingPack {
 
 impl PendingPack {
     pub fn clear(&mut self) -> bool {
-        let changed = !self.name.is_empty() || !self.sent.is_empty() || self.dirty || self.due != 0 || self.next != 0 || self.tries != 0 || self.wave != 0;
+        let changed = !self.name.is_empty()
+            || !self.sent.is_empty()
+            || self.dirty
+            || self.due != 0
+            || self.next != 0
+            || self.tries != 0
+            || self.wave != 0;
         *self = Self::default();
         changed
     }
@@ -103,7 +109,11 @@ impl PendingPack {
     }
 
     pub fn settle_cleared(&mut self) -> bool {
-        let changed = self.dirty || self.due != 0 || self.next != 0 || self.tries != 0 || (!self.name.is_empty() && self.name != self.sent);
+        let changed = self.dirty
+            || self.due != 0
+            || self.next != 0
+            || self.tries != 0
+            || (!self.name.is_empty() && self.name != self.sent);
         self.dirty = false;
         self.due = 0;
         self.next = 0;
@@ -174,7 +184,8 @@ impl Delivery {
             mark.sent_at = at;
             self.last_report_at = at;
         }
-        self.reports.retain(|_, m| m.completed_at().max(m.next) >= at - 30 * 86400);
+        self.reports
+            .retain(|_, m| m.completed_at().max(m.next) >= at - 30 * 86400);
     }
 
     pub fn fresh(target: &str, site: &str) -> Self {
@@ -216,7 +227,10 @@ impl Registry {
             Err(e) => return Err(e.into()),
         };
         if registry.site != c.site_url {
-            registry = Self { site: c.site_url.clone(), ..Default::default() };
+            registry = Self {
+                site: c.site_url.clone(),
+                ..Default::default()
+            };
         }
         registry.site = c.site_url.clone();
         let routes = c.all_routes();
@@ -232,7 +246,10 @@ impl Registry {
         let mut existing_packs = crate::paper_index::packs(&root).await.unwrap_or_default();
         let mut gone = Vec::new();
         for name in existing_packs.keys() {
-            if !tokio::fs::metadata(crate::paper::pack_dir().join(name)).await.is_ok_and(|meta| meta.is_file()) {
+            if !tokio::fs::metadata(crate::paper::pack_dir().join(name))
+                .await
+                .is_ok_and(|meta| meta.is_file())
+            {
                 gone.push(name.clone());
             }
         }
@@ -263,7 +280,10 @@ impl Registry {
             if !state.packed_deliveries.is_empty() {
                 let legacy = std::mem::take(&mut state.packed_deliveries);
                 for (id, at) in legacy {
-                    state.packed_items.entry(id).or_insert(PackedMark { at, ..Default::default() });
+                    state.packed_items.entry(id).or_insert(PackedMark {
+                        at,
+                        ..Default::default()
+                    });
                 }
             }
             if existed {
@@ -271,7 +291,9 @@ impl Registry {
             } else {
                 state.packed_items.clear();
             }
-            state.packed_items.retain(|_, mark| mark.at >= now() - PDF_KEEP);
+            state
+                .packed_items
+                .retain(|_, mark| mark.at >= now() - PDF_KEEP);
             if existed
                 && route.enabled
                 && c.print_pack
@@ -280,7 +302,9 @@ impl Registry {
                 && !state.pending_pack.dirty
                 && !state.pending_pack.needs_send()
             {
-                state.pending_pack.schedule(now(), c.print_pack_delay.max(0));
+                state
+                    .pending_pack
+                    .schedule(now(), c.print_pack_delay.max(0));
             }
             next.insert(key, state);
         }
@@ -301,7 +325,8 @@ impl Registry {
     }
 
     pub async fn save(&self, data_dir: &std::path::Path) -> Result<()> {
-        crate::util::write_atomic_private_async(Self::path(data_dir), serde_json::to_vec(self)?).await
+        crate::util::write_atomic_private_async(Self::path(data_dir), serde_json::to_vec(self)?)
+            .await
     }
 }
 
@@ -330,7 +355,11 @@ where
         .map(|(key, value)| {
             let seen = match value {
                 Any::Seen(seen) => seen,
-                Any::Legacy((created, _)) => Seen { created, digest: String::new(), rev: 0 },
+                Any::Legacy((created, _)) => Seen {
+                    created,
+                    digest: String::new(),
+                    rev: 0,
+                },
             };
             (key, seen)
         })
@@ -415,10 +444,17 @@ pub const PDF_BACKOFF: [i64; 8] = [30, 60, 180, 600, 1200, 3600, 21600, 21600];
 
 static STATE: Mutex<Option<Registry>> = Mutex::const_new(None);
 
-pub async fn ensure_state(data_dir: &std::path::Path, c: &Config, routes: &[Subscription]) -> Result<()> {
+pub async fn ensure_state(
+    data_dir: &std::path::Path,
+    c: &Config,
+    routes: &[Subscription],
+) -> Result<()> {
     let mut seen = HashSet::with_capacity(routes.len());
     for route in routes {
-        anyhow::ensure!(crate::directory::target_ok(&route.target), "微信会话 ID 无效");
+        anyhow::ensure!(
+            crate::directory::target_ok(&route.target),
+            "微信会话 ID 无效"
+        );
         anyhow::ensure!(seen.insert(&route.target), "同一微信会话不能重复加入推送组");
     }
     let mut state = STATE.lock().await;
@@ -431,7 +467,10 @@ pub async fn ensure_state(data_dir: &std::path::Path, c: &Config, routes: &[Subs
                     .get(&r.key())
                     .is_none_or(|s| s.paused == r.enabled || s.shift != r.shift)
             })
-            || registry.routes.keys().any(|key| !routes.iter().any(|r| &r.key() == key))
+            || registry
+                .routes
+                .keys()
+                .any(|key| !routes.iter().any(|r| &r.key() == key))
     });
     if stale {
         *state = Some(Registry::load(data_dir, c).await?);
@@ -440,22 +479,36 @@ pub async fn ensure_state(data_dir: &std::path::Path, c: &Config, routes: &[Subs
     Ok(())
 }
 
-pub async fn update<T>(data_dir: &std::path::Path, key: &str, f: impl FnOnce(&mut Delivery) -> T) -> Result<T> {
+pub async fn update<T>(
+    data_dir: &std::path::Path,
+    key: &str,
+    f: impl FnOnce(&mut Delivery) -> T,
+) -> Result<T> {
     let mut state = STATE.lock().await;
     let registry = state.as_mut().ok_or_else(|| anyhow!("GLES 状态未就绪"))?;
     let out = {
-        let route = registry.routes.get_mut(key).ok_or_else(|| anyhow!("GLES 订阅状态缺失"))?;
+        let route = registry
+            .routes
+            .get_mut(key)
+            .ok_or_else(|| anyhow!("GLES 订阅状态缺失"))?;
         f(route)
     };
     registry.save(data_dir).await?;
     Ok(out)
 }
 
-pub async fn update_if<T>(data_dir: &std::path::Path, key: &str, f: impl FnOnce(&mut Delivery) -> (T, bool)) -> Result<T> {
+pub async fn update_if<T>(
+    data_dir: &std::path::Path,
+    key: &str,
+    f: impl FnOnce(&mut Delivery) -> (T, bool),
+) -> Result<T> {
     let mut state = STATE.lock().await;
     let registry = state.as_mut().ok_or_else(|| anyhow!("GLES 状态未就绪"))?;
     let (out, changed) = {
-        let route = registry.routes.get_mut(key).ok_or_else(|| anyhow!("GLES 订阅状态缺失"))?;
+        let route = registry
+            .routes
+            .get_mut(key)
+            .ok_or_else(|| anyhow!("GLES 订阅状态缺失"))?;
         f(route)
     };
     if changed {
@@ -480,7 +533,10 @@ pub async fn read_print_state() -> Option<PrintState> {
     (state.version == 1).then_some(state)
 }
 
-fn pack_entry_matches_route(route: &Subscription, item: &crate::paper_index::PackItemEntry) -> bool {
+fn pack_entry_matches_route(
+    route: &Subscription,
+    item: &crate::paper_index::PackItemEntry,
+) -> bool {
     let meta = crate::config::Meta {
         supplier: item.supplier.clone(),
         suppliers: item.suppliers.clone(),
@@ -499,7 +555,10 @@ pub fn packed_marks_from_packs(
     route: &Subscription,
     packs: &BTreeMap<String, crate::paper_index::PackEntry>,
 ) -> BTreeMap<String, PackedMark> {
-    let unsent = state.pending_pack.needs_send().then(|| state.pending_pack.name.clone());
+    let unsent = state
+        .pending_pack
+        .needs_send()
+        .then(|| state.pending_pack.name.clone());
     let mut marks: BTreeMap<String, PackedMark> = BTreeMap::new();
     for (name, pack) in packs {
         if unsent.as_deref() == Some(name.as_str()) {
@@ -580,20 +639,54 @@ mod tests {
     #[test]
     fn packed_ledger_rebuilds_from_live_packs_and_drops_bogus_marks() {
         let mut state = Delivery::default();
-        state.packed_items.insert("101".into(), PackedMark { at: 100, name: "旧名字".into(), mtime: 1, ..Default::default() });
-        state.packed_items.insert("102".into(), PackedMark { at: 100, name: "已被误记的单份".into(), mtime: 1, ..Default::default() });
-        state.packed_items.insert("legacy".into(), PackedMark { at: 90, ..Default::default() });
+        state.packed_items.insert(
+            "101".into(),
+            PackedMark {
+                at: 100,
+                name: "旧名字".into(),
+                mtime: 1,
+                ..Default::default()
+            },
+        );
+        state.packed_items.insert(
+            "102".into(),
+            PackedMark {
+                at: 100,
+                name: "已被误记的单份".into(),
+                mtime: 1,
+                ..Default::default()
+            },
+        );
+        state.packed_items.insert(
+            "legacy".into(),
+            PackedMark {
+                at: 90,
+                ..Default::default()
+            },
+        );
         state.pending_pack.name = "unsent.pdf".into();
         state.pending_pack.sent = "sent.pdf".into();
         let item = |id: &str, mtime: i64| PackItemEntry {
-            id: id.into(), name: format!("物产-门下装饰板-第1序-看板{id}-出库单PDO{id}.pdf"), kind: "board".into(),
-            supplier: "物产".into(), suppliers: vec!["物产".into()], part: "门下装饰板".into(),
-            board: format!("RLN{id}"), outbound: format!("PDO{id}"), mtime, size: 1234, ..Default::default()
+            id: id.into(),
+            name: format!("物产-门下装饰板-第1序-看板{id}-出库单PDO{id}.pdf"),
+            kind: "board".into(),
+            supplier: "物产".into(),
+            suppliers: vec!["物产".into()],
+            part: "门下装饰板".into(),
+            board: format!("RLN{id}"),
+            outbound: format!("PDO{id}"),
+            mtime,
+            size: 1234,
+            ..Default::default()
         };
         let mut packs = BTreeMap::new();
-        let mut sent = PackEntry::default(); sent.at = 200; sent.items = vec![item("101", 777)];
+        let mut sent = PackEntry::default();
+        sent.at = 200;
+        sent.items = vec![item("101", 777)];
         packs.insert("sent.pdf".into(), sent);
-        let mut unsent = PackEntry::default(); unsent.at = 210; unsent.items = vec![item("103", 888)];
+        let mut unsent = PackEntry::default();
+        unsent.at = 210;
+        unsent.items = vec![item("103", 888)];
         packs.insert("unsent.pdf".into(), unsent);
         let route = Subscription::default();
         let marks = packed_marks_from_packs(&state, &route, &packs);

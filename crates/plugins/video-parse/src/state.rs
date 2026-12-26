@@ -53,11 +53,16 @@ pub(super) struct State {
 static IN_FLIGHT: LazyLock<Mutex<HashSet<Key>>> = LazyLock::new(Mutex::default);
 
 pub(super) fn load_state(path: &Path) -> State {
-    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 fn save_state(path: &Path, state: &State) {
-    let Some(dir) = path.parent() else { return; };
+    let Some(dir) = path.parent() else {
+        return;
+    };
     let _ = std::fs::create_dir_all(dir);
     if let Ok(text) = serde_json::to_string_pretty(state) {
         let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
@@ -74,7 +79,12 @@ pub(super) struct Lease {
 }
 
 impl Lease {
-    pub async fn claim(state_path: &Path, target: &str, requester: &str, video: &str) -> Option<Self> {
+    pub async fn claim(
+        state_path: &Path,
+        target: &str,
+        requester: &str,
+        video: &str,
+    ) -> Option<Self> {
         let key = Key {
             target_id: target.to_owned(),
             video: video.to_owned(),
@@ -88,10 +98,7 @@ impl Lease {
         }
         let now = chrono::Utc::now().timestamp();
         let state = load_state(state_path);
-        let recent = state
-            .takes
-            .iter()
-            .any(|t| t.blocks(&key, requester, now));
+        let recent = state.takes.iter().any(|t| t.blocks(&key, requester, now));
         if recent {
             IN_FLIGHT
                 .lock()
@@ -137,7 +144,10 @@ mod tests {
 
     #[test]
     fn same_person_repeats_for_ten_minutes_others_coalesce_briefly() {
-        let key = Key { target_id: "g:1".into(), video: "bilibili:BV1:2".into() };
+        let key = Key {
+            target_id: "g:1".into(),
+            video: "bilibili:BV1:2".into(),
+        };
         let now = 1_000;
         let same = Taken {
             target_id: "g:1".into(),
@@ -147,22 +157,35 @@ mod tests {
         };
         assert!(same.blocks(&key, "alice", now));
         assert!(!same.blocks(&key, "bot", now));
-        let just_now = Taken { created_ts: now - CROSS_REQUESTER_WINDOW_SECONDS, ..same.clone() };
+        let just_now = Taken {
+            created_ts: now - CROSS_REQUESTER_WINDOW_SECONDS,
+            ..same.clone()
+        };
         assert!(just_now.blocks(&key, "bot", now));
-        let other_user_old = Taken { created_ts: now - CROSS_REQUESTER_WINDOW_SECONDS - 1, ..same.clone() };
+        let other_user_old = Taken {
+            created_ts: now - CROSS_REQUESTER_WINDOW_SECONDS - 1,
+            ..same.clone()
+        };
         assert!(!other_user_old.blocks(&key, "bot", now));
         assert!(other_user_old.blocks(&key, "alice", now));
-        let other_target = Taken { target_id: "g:2".into(), ..same.clone() };
+        let other_target = Taken {
+            target_id: "g:2".into(),
+            ..same.clone()
+        };
         assert!(!other_target.blocks(&key, "alice", now));
-        let old = Taken { created_ts: now - REPEAT_WINDOW_SECONDS - 1, ..same.clone() };
+        let old = Taken {
+            created_ts: now - REPEAT_WINDOW_SECONDS - 1,
+            ..same.clone()
+        };
         assert!(!old.blocks(&key, "alice", now));
         let legacy: Taken = serde_json::from_str(
             r#"{"target_id":"g:1","requester":"old","video":"bilibili:BV1:2","created_ts":999}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert!(legacy.blocks(&key, "old", now));
-        let legacy_bvid: Taken = serde_json::from_str(
-            r#"{"target_id":"g:1","bvid":"bilibili:BV1:2","created_ts":999}"#,
-        ).unwrap();
+        let legacy_bvid: Taken =
+            serde_json::from_str(r#"{"target_id":"g:1","bvid":"bilibili:BV1:2","created_ts":999}"#)
+                .unwrap();
         assert!(legacy_bvid.blocks(&key, "old", now));
     }
 }

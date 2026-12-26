@@ -1,8 +1,8 @@
 //! 智能体房间的文件工具：只在 data/oai/workspace 内读写，拒绝绝对路径、.. 与符号链接。
 use acumen_sdk::PluginContext;
+use regex::RegexBuilder;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
-use regex::RegexBuilder;
 use std::time::Duration;
 
 const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
@@ -77,16 +77,24 @@ fn workspace_root(ctx: &PluginContext) -> Result<PathBuf, String> {
 
 fn resolve_inside(root: &Path, raw: &str) -> Result<PathBuf, String> {
     let raw = raw.trim();
-    if raw.len() > 240 || raw.contains('\0') { return Err("路径不合法".into()); }
-    if raw.is_empty() { return Ok(root.to_path_buf()); }
+    if raw.len() > 240 || raw.contains('\0') {
+        return Err("路径不合法".into());
+    }
+    if raw.is_empty() {
+        return Ok(root.to_path_buf());
+    }
     let path = Path::new(raw);
-    if path.is_absolute() { return Err("只能使用工作区内的相对路径".into()); }
+    if path.is_absolute() {
+        return Err("只能使用工作区内的相对路径".into());
+    }
     let mut out = root.to_path_buf();
     for comp in path.components() {
         match comp {
             Component::Normal(seg) => {
                 let text = seg.to_str().ok_or("路径包含无法识别的字符")?;
-                if text == "." || text == ".." { return Err("路径不能走出工作区".into()); }
+                if text == "." || text == ".." {
+                    return Err("路径不能走出工作区".into());
+                }
                 out.push(seg);
             }
             Component::CurDir => {}
@@ -98,7 +106,9 @@ fn resolve_inside(root: &Path, raw: &str) -> Result<PathBuf, String> {
         if let Component::Normal(seg) = comp {
             cur.push(seg);
             match std::fs::symlink_metadata(&cur) {
-                Ok(meta) if meta.file_type().is_symlink() => return Err("工作区内不允许符号链接".into()),
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err("工作区内不允许符号链接".into());
+                }
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
                 Err(error) => return Err(format!("检查路径失败：{error}")),
@@ -108,17 +118,25 @@ fn resolve_inside(root: &Path, raw: &str) -> Result<PathBuf, String> {
     let mut probe = out.clone();
     loop {
         if let Ok(canon) = std::fs::canonicalize(&probe) {
-            if !canon.starts_with(root) { return Err("路径越出工作区".into()); }
+            if !canon.starts_with(root) {
+                return Err("路径越出工作区".into());
+            }
             break;
         }
-        let Some(parent) = probe.parent() else { break; };
-        if !parent.starts_with(root) { break; }
+        let Some(parent) = probe.parent() else {
+            break;
+        };
+        if !parent.starts_with(root) {
+            break;
+        }
         probe = parent.to_path_buf();
     }
     Ok(out)
 }
 fn clip(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars { return text.to_string(); }
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
     let mut out: String = text.chars().take(max_chars).collect();
     out.push_str("\n...（已截断，内容太长）");
     out
@@ -128,24 +146,47 @@ fn list(root: &Path, args: &Value) -> Result<String, String> {
     let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
     let dir = resolve_inside(root, raw)?;
     let meta = std::fs::symlink_metadata(&dir).map_err(|e| format!("目录不存在：{e}"))?;
-    if !meta.is_dir() { return Err("这不是目录".into()); }
+    if !meta.is_dir() {
+        return Err("这不是目录".into());
+    }
     let mut rows: Vec<(bool, String, u64)> = Vec::new();
-    for entry in std::fs::read_dir(&dir).map_err(|e| format!("列目录失败：{e}"))?.flatten() {
+    for entry in std::fs::read_dir(&dir)
+        .map_err(|e| format!("列目录失败：{e}"))?
+        .flatten()
+    {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') { continue; }
-        let Ok(kind) = entry.file_type() else { continue; };
-        if kind.is_symlink() { continue; }
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
         rows.push((!kind.is_dir(), name, size));
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let total = rows.len();
     rows.truncate(200);
-    if rows.is_empty() { return Ok(format!("目录 {} 是空的", if raw.is_empty() { "." } else { raw })); }
-    let mut out = format!("目录 {}（{} 项）：\n", if raw.is_empty() { "." } else { raw }, total);
+    if rows.is_empty() {
+        return Ok(format!(
+            "目录 {} 是空的",
+            if raw.is_empty() { "." } else { raw }
+        ));
+    }
+    let mut out = format!(
+        "目录 {}（{} 项）：\n",
+        if raw.is_empty() { "." } else { raw },
+        total
+    );
     for (is_file, name, size) in rows {
-        if is_file { out.push_str(&format!("- {} （{} 字节）\n", name, size)); }
-        else { out.push_str(&format!("- {}/\n", name)); }
+        if is_file {
+            out.push_str(&format!("- {} （{} 字节）\n", name, size));
+        } else {
+            out.push_str(&format!("- {}/\n", name));
+        }
     }
     Ok(clip(&out, MAX_OUTPUT_CHARS))
 }
@@ -154,19 +195,53 @@ fn read(root: &Path, args: &Value) -> Result<String, String> {
     let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
     let path = resolve_inside(root, raw)?;
     let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("文件不存在：{e}"))?;
-    if !meta.is_file() { return Err("这不是普通文件".into()); }
-    if meta.len() > MAX_READ_BYTES { return Err("文件超过 2 MB，不能整份读取".into()); }
+    if !meta.is_file() {
+        return Err("这不是普通文件".into());
+    }
+    if meta.len() > MAX_READ_BYTES {
+        return Err("文件超过 2 MB，不能整份读取".into());
+    }
     let bytes = std::fs::read(&path).map_err(|e| format!("读文件失败：{e}"))?;
     let head = &bytes[..bytes.len().min(4096)];
-    if head.contains(&0) { return Err("这是二进制文件，不能按文本读取".into()); }
+    if head.contains(&0) {
+        return Err("这是二进制文件，不能按文本读取".into());
+    }
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let total = lines.len();
-    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200).clamp(1, 400) as usize;
-    let picked: Vec<&str> = lines.iter().skip(offset.saturating_sub(1)).take(limit).copied().collect();
-    if picked.is_empty() && total > 0 { return Ok(format!("文件 {} 共 {} 行，没有第 {} 行起的内容", raw, total, offset)); }
-    let mut out = format!("文件 {}（共 {} 行，第 {} 行起{}）：\n", raw, total, offset, if total > offset.saturating_sub(1) + limit { format!("，显示 {} 行", picked.len()) } else { String::new() });
+    let offset = args
+        .get("offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(1)
+        .max(1) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(200)
+        .clamp(1, 400) as usize;
+    let picked: Vec<&str> = lines
+        .iter()
+        .skip(offset.saturating_sub(1))
+        .take(limit)
+        .copied()
+        .collect();
+    if picked.is_empty() && total > 0 {
+        return Ok(format!(
+            "文件 {} 共 {} 行，没有第 {} 行起的内容",
+            raw, total, offset
+        ));
+    }
+    let mut out = format!(
+        "文件 {}（共 {} 行，第 {} 行起{}）：\n",
+        raw,
+        total,
+        offset,
+        if total > offset.saturating_sub(1) + limit {
+            format!("，显示 {} 行", picked.len())
+        } else {
+            String::new()
+        }
+    );
     out.push_str(&picked.join("\n"));
     Ok(clip(&out, MAX_OUTPUT_CHARS))
 }
@@ -174,16 +249,23 @@ fn read(root: &Path, args: &Value) -> Result<String, String> {
 fn write(root: &Path, args: &Value) -> Result<String, String> {
     let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
     let content = args.get("content").and_then(Value::as_str).unwrap_or("");
-    if raw.trim().is_empty() { return Err("要写入的文件路径不能为空".into()); }
-    if content.len() > MAX_WRITE_BYTES { return Err(format!("内容超过 {} KB 上限", MAX_WRITE_BYTES / 1024)); }
+    if raw.trim().is_empty() {
+        return Err("要写入的文件路径不能为空".into());
+    }
+    if content.len() > MAX_WRITE_BYTES {
+        return Err(format!("内容超过 {} KB 上限", MAX_WRITE_BYTES / 1024));
+    }
     let path = resolve_inside(root, raw)?;
-    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) { return Err("目标是一个目录".into()); }
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+        return Err("目标是一个目录".into());
+    }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
     }
     let path = resolve_inside(root, raw)?;
     std::fs::write(&path, content.as_bytes()).map_err(|e| format!("写文件失败：{e}"))?;
-    #[cfg(unix)] {
+    #[cfg(unix)]
+    {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
@@ -191,24 +273,92 @@ fn write(root: &Path, args: &Value) -> Result<String, String> {
 }
 
 const TERMINAL_APPLETS: &[&str] = &[
-    "ls","cat","head","tail","grep","egrep","fgrep","find","wc","sort","uniq","cut","tr","sed",
-    "mkdir","rmdir","rm","cp","mv","touch","chmod","ln","readlink","realpath","pwd","env","date",
-    "sleep","seq","stat","du","diff","cmp","sha256sum","md5sum","base64","tar","gzip","gunzip",
-    "tee","xargs","printf","whoami","id","uname","truncate","mktemp","expr","basename","dirname",
-    "fold","nl","rev","od","hexdump","cksum","comm","join","paste","split","tac","timeout","yes","true","false",
+    "ls",
+    "cat",
+    "head",
+    "tail",
+    "grep",
+    "egrep",
+    "fgrep",
+    "find",
+    "wc",
+    "sort",
+    "uniq",
+    "cut",
+    "tr",
+    "sed",
+    "mkdir",
+    "rmdir",
+    "rm",
+    "cp",
+    "mv",
+    "touch",
+    "chmod",
+    "ln",
+    "readlink",
+    "realpath",
+    "pwd",
+    "env",
+    "date",
+    "sleep",
+    "seq",
+    "stat",
+    "du",
+    "diff",
+    "cmp",
+    "sha256sum",
+    "md5sum",
+    "base64",
+    "tar",
+    "gzip",
+    "gunzip",
+    "tee",
+    "xargs",
+    "printf",
+    "whoami",
+    "id",
+    "uname",
+    "truncate",
+    "mktemp",
+    "expr",
+    "basename",
+    "dirname",
+    "fold",
+    "nl",
+    "rev",
+    "od",
+    "hexdump",
+    "cksum",
+    "comm",
+    "join",
+    "paste",
+    "split",
+    "tac",
+    "timeout",
+    "yes",
+    "true",
+    "false",
 ];
 
 fn find_proot() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("ACUMEN_PROOT_BIN").or_else(|_| std::env::var("ACUMEN2_PROOT_BIN")) {
+    if let Ok(raw) =
+        std::env::var("ACUMEN_PROOT_BIN").or_else(|_| std::env::var("ACUMEN2_PROOT_BIN"))
+    {
         let p = PathBuf::from(raw);
-        if p.is_file() { return Some(p); }
+        if p.is_file() {
+            return Some(p);
+        }
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
         let p = PathBuf::from(prefix).join("bin/proot");
-        if p.is_file() { return Some(p); }
+        if p.is_file() {
+            return Some(p);
+        }
     }
     let fallback = PathBuf::from("/data/data/com.termux/files/usr/bin/proot");
-    if fallback.is_file() { return Some(fallback); }
+    if fallback.is_file() {
+        return Some(fallback);
+    }
     None
 }
 
@@ -224,13 +374,16 @@ fn ensure_sandbox(ctx: &PluginContext) -> Result<(PathBuf, PathBuf), String> {
         let need_copy = toybox.metadata().map(|m| m.len() < 100_000).unwrap_or(true);
         if need_copy {
             let system = PathBuf::from("/system/bin/toybox");
-            let bytes = std::fs::read(&system).map_err(|e| format!("读取 /system/bin/toybox 失败：{e}"))?;
+            let bytes =
+                std::fs::read(&system).map_err(|e| format!("读取 /system/bin/toybox 失败：{e}"))?;
             std::fs::write(&toybox, bytes).map_err(|e| format!("复制 toybox 失败：{e}"))?;
             let _ = std::fs::set_permissions(&toybox, std::fs::Permissions::from_mode(0o755));
         }
         for applet in TERMINAL_APPLETS {
             let path = root.join("bin").join(applet);
-            if path.exists() { continue; }
+            if path.exists() {
+                continue;
+            }
             let body = format!("#!/system/bin/sh\nexec /bin/toybox {} \"$@\"\n", applet);
             std::fs::write(&path, body).map_err(|e| format!("创建沙箱命令 {applet} 失败：{e}"))?;
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
@@ -250,8 +403,11 @@ fn clean_tmp(root: &Path) {
     if let Ok(entries) = std::fs::read_dir(&tmp) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() { let _ = std::fs::remove_dir_all(path); }
-            else { let _ = std::fs::remove_file(path); }
+            if path.is_dir() {
+                let _ = std::fs::remove_dir_all(path);
+            } else {
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 }
@@ -261,25 +417,53 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
     if raw_cfg.get("terminal_enabled").and_then(Value::as_bool) == Some(false) {
         return Err("终端沙箱已关闭（配置 terminal_enabled）".into());
     }
-    let cfg_timeout = raw_cfg.get("terminal_timeout_seconds").and_then(Value::as_u64).unwrap_or(10).clamp(3, 300);
-    let timeout_secs = args.get("timeout_seconds").and_then(Value::as_u64).map(|v| v.clamp(1, 300)).unwrap_or(cfg_timeout);
-    let command = args.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    if command.is_empty() { return Err("command 不能为空".into()); }
-    if command.chars().count() > 4000 { return Err("command 超过 4000 字".into()); }
+    let cfg_timeout = raw_cfg
+        .get("terminal_timeout_seconds")
+        .and_then(Value::as_u64)
+        .unwrap_or(10)
+        .clamp(3, 300);
+    let timeout_secs = args
+        .get("timeout_seconds")
+        .and_then(Value::as_u64)
+        .map(|v| v.clamp(1, 300))
+        .unwrap_or(cfg_timeout);
+    let command = args
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if command.is_empty() {
+        return Err("command 不能为空".into());
+    }
+    if command.chars().count() > 4000 {
+        return Err("command 超过 4000 字".into());
+    }
     let proot = find_proot().ok_or("宿主机缺少 proot，终端沙箱不可用（拒绝无沙箱执行）")?;
     let (root, workspace) = ensure_sandbox(ctx)?;
     clean_tmp(&root);
     let mut cmd = tokio::process::Command::new(&proot);
-    cmd.arg("-r").arg(&root)
-        .arg("-b").arg("/system:/system")
-        .arg("-b").arg("/apex:/apex")
-        .arg("-b").arg(format!("{}:/work", workspace.display()))
-        .arg("-b").arg(format!("{}:/tmp", root.join("tmp").display()))
-        .arg("-b").arg("/dev/null:/dev/null")
-        .arg("-b").arg("/dev/zero:/dev/zero")
-        .arg("-b").arg("/dev/urandom:/dev/urandom")
-        .arg("-w").arg("/work")
-        .arg("/system/bin/sh").arg("-c").arg(&command)
+    cmd.arg("-r")
+        .arg(&root)
+        .arg("-b")
+        .arg("/system:/system")
+        .arg("-b")
+        .arg("/apex:/apex")
+        .arg("-b")
+        .arg(format!("{}:/work", workspace.display()))
+        .arg("-b")
+        .arg(format!("{}:/tmp", root.join("tmp").display()))
+        .arg("-b")
+        .arg("/dev/null:/dev/null")
+        .arg("-b")
+        .arg("/dev/zero:/dev/zero")
+        .arg("-b")
+        .arg("/dev/urandom:/dev/urandom")
+        .arg("-w")
+        .arg("/work")
+        .arg("/system/bin/sh")
+        .arg("-c")
+        .arg(&command)
         .env_clear()
         .env("PATH", "/bin")
         .env("HOME", "/work")
@@ -296,14 +480,22 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
         Err(_) => return Err(format!("终端命令超过 {timeout_secs} 秒，已终止")),
     };
     let clean = |bytes: &[u8]| -> String {
-        String::from_utf8_lossy(bytes).lines()
-            .filter(|line| !line.contains("/linkerconfig/ld.config.txt") && !line.starts_with("WARNING: linker:") && !line.starts_with("linker: Warning:"))
-            .collect::<Vec<_>>().join("\n")
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .filter(|line| {
+                !line.contains("/linkerconfig/ld.config.txt")
+                    && !line.starts_with("WARNING: linker:")
+                    && !line.starts_with("linker: Warning:")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     let mut text = clean(&output.stdout);
     let err = clean(&output.stderr);
     if !err.trim().is_empty() {
-        if !text.is_empty() { text.push('\n'); }
+        if !text.is_empty() {
+            text.push('\n');
+        }
         text.push_str("[stderr]\n");
         text.push_str(&err);
     }
@@ -315,43 +507,74 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
     Ok(report)
 }
 
-
 fn edit_file(root: &Path, args: &Value) -> Result<String, String> {
     let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
-    if raw.trim().is_empty() { return Err("path 不能为空".into()); }
+    if raw.trim().is_empty() {
+        return Err("path 不能为空".into());
+    }
     let path = resolve_inside(root, raw)?;
     let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("文件不存在：{e}"))?;
-    if !meta.is_file() { return Err("这不是普通文件".into()); }
-    if meta.len() > MAX_READ_BYTES { return Err("文件超过 2 MB".into()); }
+    if !meta.is_file() {
+        return Err("这不是普通文件".into());
+    }
+    if meta.len() > MAX_READ_BYTES {
+        return Err("文件超过 2 MB".into());
+    }
     let text = std::fs::read_to_string(&path).map_err(|e| format!("文件不是 UTF-8 文本：{e}"))?;
     let mut edits: Vec<(String, String, bool)> = Vec::new();
     if let Some(arr) = args.get("edits").and_then(Value::as_array) {
         for e in arr {
             let old = e.get("old").and_then(Value::as_str).unwrap_or("");
             let new = e.get("new").and_then(Value::as_str).unwrap_or("");
-            if old.is_empty() { return Err("edits 里的 old 不能为空".into()); }
-            let replace_all = e.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
+            if old.is_empty() {
+                return Err("edits 里的 old 不能为空".into());
+            }
+            let replace_all = e
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
             edits.push((old.to_string(), new.to_string(), replace_all));
         }
     } else if let Some(old) = args.get("old").and_then(Value::as_str) {
         let new = args.get("new").and_then(Value::as_str).unwrap_or("");
-        if old.is_empty() { return Err("old 不能为空".into()); }
-        edits.push((old.to_string(), new.to_string(), args.get("replace_all").and_then(Value::as_bool).unwrap_or(false)));
+        if old.is_empty() {
+            return Err("old 不能为空".into());
+        }
+        edits.push((
+            old.to_string(),
+            new.to_string(),
+            args.get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ));
     }
-    if edits.is_empty() { return Err("没有要替换的内容（edits 或 old/new）".into()); }
+    if edits.is_empty() {
+        return Err("没有要替换的内容（edits 或 old/new）".into());
+    }
     // 同一批 edits 都对着原文件匹配，区间不能重叠。
     let mut ranges: Vec<(usize, usize, String)> = Vec::new();
     for (old, new, all) in edits {
         let positions: Vec<usize> = text.match_indices(&old).map(|(i, _)| i).collect();
         if positions.is_empty() {
             // 宽容：退一步匹配去掉行尾空白的形式
-            return Err(format!("找不到要替换的原文（前 40 字）：{}", old.chars().take(40).collect::<String>()));
+            return Err(format!(
+                "找不到要替换的原文（前 40 字）：{}",
+                old.chars().take(40).collect::<String>()
+            ));
         }
-        if positions.len() > 1 && !all { return Err(format!("原文出现 {} 次，需要唯一匹配（或加 replace_all=true）：{}", positions.len(), old.chars().take(40).collect::<String>())); }
+        if positions.len() > 1 && !all {
+            return Err(format!(
+                "原文出现 {} 次，需要唯一匹配（或加 replace_all=true）：{}",
+                positions.len(),
+                old.chars().take(40).collect::<String>()
+            ));
+        }
         let picked: Vec<usize> = if all { positions } else { vec![positions[0]] };
         for pos in picked {
             let end = pos + old.len();
-            if ranges.iter().any(|(a, b, _)| pos < *b && *a < end) { return Err("edits 之间有重叠，请合并成一处".into()); }
+            if ranges.iter().any(|(a, b, _)| pos < *b && *a < end) {
+                return Err("edits 之间有重叠，请合并成一处".into());
+            }
             ranges.push((pos, end, new.clone()));
         }
     }
@@ -365,24 +588,47 @@ fn edit_file(root: &Path, args: &Value) -> Result<String, String> {
     }
     out.push_str(&text[cursor..]);
     std::fs::write(&path, out.as_bytes()).map_err(|e| format!("写文件失败：{e}"))?;
-    Ok(format!("已修改 {}：{} 处替换，{} 字节", raw, ranges.len(), out.len()))
+    Ok(format!(
+        "已修改 {}：{} 处替换，{} 字节",
+        raw,
+        ranges.len(),
+        out.len()
+    ))
 }
 
 fn glob_match(pattern: &str, text: &str) -> bool {
     fn rec(p: &[u8], t: &[u8]) -> bool {
-        if p.is_empty() { return t.is_empty(); }
+        if p.is_empty() {
+            return t.is_empty();
+        }
         if p.len() >= 2 && p[0] == b'*' && p[1] == b'*' {
-            let rest = if p.len() >= 3 && p[2] == b'/' { &p[3..] } else { &p[2..] };
-            if rec(rest, t) { return true; }
-            for i in 0..t.len() { if rec(rest, &t[i + 1..]) { return true; } }
+            let rest = if p.len() >= 3 && p[2] == b'/' {
+                &p[3..]
+            } else {
+                &p[2..]
+            };
+            if rec(rest, t) {
+                return true;
+            }
+            for i in 0..t.len() {
+                if rec(rest, &t[i + 1..]) {
+                    return true;
+                }
+            }
             return false;
         }
         match p[0] {
             b'*' => {
-                if rec(&p[1..], t) { return true; }
+                if rec(&p[1..], t) {
+                    return true;
+                }
                 for i in 0..t.len() {
-                    if t[i] == b'/' { break; }
-                    if rec(&p[1..], &t[i + 1..]) { return true; }
+                    if t[i] == b'/' {
+                        break;
+                    }
+                    if rec(&p[1..], &t[i + 1..]) {
+                        return true;
+                    }
                 }
                 false
             }
@@ -394,15 +640,25 @@ fn glob_match(pattern: &str, text: &str) -> bool {
 }
 
 fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
-    if out.len() >= 5000 || depth > 12 { return; }
-    let Ok(entries) = std::fs::read_dir(dir) else { return; };
+    if out.len() >= 5000 || depth > 12 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut list: Vec<_> = entries.flatten().collect();
     list.sort_by_key(|e| e.file_name());
     for entry in list {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || matches!(name.as_str(), "target" | "node_modules") { continue; }
-        let Ok(kind) = entry.file_type() else { continue; };
-        if kind.is_symlink() { continue; }
+        if name.starts_with('.') || matches!(name.as_str(), "target" | "node_modules") {
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            continue;
+        }
         let path = entry.path();
         if kind.is_dir() {
             walk_files(root, &path, out, depth + 1);
@@ -415,79 +671,164 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: 
 }
 
 fn glob_files(root: &Path, args: &Value) -> Result<String, String> {
-    let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("").trim();
-    if pattern.is_empty() { return Err("pattern 不能为空".into()); }
+    let pattern = args
+        .get("pattern")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if pattern.is_empty() {
+        return Err("pattern 不能为空".into());
+    }
     let base_raw = args.get("path").and_then(Value::as_str).unwrap_or("");
     let base = resolve_inside(root, base_raw)?;
     let meta = std::fs::symlink_metadata(&base).map_err(|e| format!("目录不存在：{e}"))?;
-    if !meta.is_dir() { return Err("path 不是目录".into()); }
+    if !meta.is_dir() {
+        return Err("path 不是目录".into());
+    }
     let mut files = Vec::new();
     walk_files(&base, &base, &mut files, 0);
-    let mut matched: Vec<String> = files.into_iter().filter(|(rel, _)| {
-        glob_match(pattern, rel) || glob_match(&format!("**/{}", pattern.trim_start_matches("**/")), rel)
-    }).map(|(rel, _)| rel).collect();
+    let mut matched: Vec<String> = files
+        .into_iter()
+        .filter(|(rel, _)| {
+            glob_match(pattern, rel)
+                || glob_match(&format!("**/{}", pattern.trim_start_matches("**/")), rel)
+        })
+        .map(|(rel, _)| rel)
+        .collect();
     matched.sort();
     matched.dedup();
     let total = matched.len();
     matched.truncate(400);
-    if matched.is_empty() { return Ok(format!("没有匹配 {pattern} 的文件")); }
+    if matched.is_empty() {
+        return Ok(format!("没有匹配 {pattern} 的文件"));
+    }
     let mut out = format!("匹配 {} 个文件（显示 {} 个）：\n", total, matched.len());
-    for f in matched { out.push_str(&f); out.push('\n'); }
+    for f in matched {
+        out.push_str(&f);
+        out.push('\n');
+    }
     Ok(clip(&out, MAX_OUTPUT_CHARS))
 }
 
 fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
     let pattern_raw = args.get("pattern").and_then(Value::as_str).unwrap_or("");
-    if pattern_raw.is_empty() { return Err("pattern 不能为空".into()); }
-    let literal = args.get("literal").and_then(Value::as_bool).unwrap_or(false);
-    let ignore_case = args.get("ignore_case").and_then(Value::as_bool).unwrap_or(false);
-    let pat = if literal { regex::escape(pattern_raw) } else { pattern_raw.to_string() };
-    let re = RegexBuilder::new(&pat).case_insensitive(ignore_case).size_limit(256 * 1024).build().map_err(|e| format!("正则不合法：{e}"))?;
+    if pattern_raw.is_empty() {
+        return Err("pattern 不能为空".into());
+    }
+    let literal = args
+        .get("literal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let ignore_case = args
+        .get("ignore_case")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pat = if literal {
+        regex::escape(pattern_raw)
+    } else {
+        pattern_raw.to_string()
+    };
+    let re = RegexBuilder::new(&pat)
+        .case_insensitive(ignore_case)
+        .size_limit(256 * 1024)
+        .build()
+        .map_err(|e| format!("正则不合法：{e}"))?;
     let path_arg = args.get("path").and_then(Value::as_str).unwrap_or("");
     let base = resolve_inside(root, path_arg)?;
     let meta = std::fs::symlink_metadata(&base).map_err(|e| format!("路径不存在：{e}"))?;
-    let glob_pat = args.get("glob").and_then(Value::as_str).filter(|s| !s.trim().is_empty());
-    let context = args.get("context").and_then(Value::as_u64).unwrap_or(0).min(10) as usize;
-    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(400).clamp(1, 400) as usize;
+    let glob_pat = args
+        .get("glob")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty());
+    let context = args
+        .get("context")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(10) as usize;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(400)
+        .clamp(1, 400) as usize;
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
-    if meta.is_dir() { walk_files(root, &base, &mut targets, 0); }
-    else if meta.is_file() {
-        let rel = base.strip_prefix(root).ok().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|| path_arg.to_string());
+    if meta.is_dir() {
+        walk_files(root, &base, &mut targets, 0);
+    } else if meta.is_file() {
+        let rel = base
+            .strip_prefix(root)
+            .ok()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| path_arg.to_string());
         targets.push((rel, base.clone()));
     }
     if let Some(g) = glob_pat {
-        targets.retain(|(rel, _)| glob_match(g, rel) || glob_match(g, rel.rsplit('/').next().unwrap_or(rel)));
+        targets.retain(|(rel, _)| {
+            glob_match(g, rel) || glob_match(g, rel.rsplit('/').next().unwrap_or(rel))
+        });
     }
     let mut matched = 0usize;
     let mut files_hit = 0usize;
     let mut out: Vec<String> = Vec::new();
-    let mut printed_until: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut printed_until: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
     for (rel, path) in targets {
-        if matched >= limit { break; }
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue; };
-        if meta.len() > 1_500_000 { continue; }
-        let Ok(bytes) = std::fs::read(&path) else { continue; };
-        if bytes[..bytes.len().min(2048)].contains(&0) { continue; }
+        if matched >= limit {
+            break;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.len() > 1_500_000 {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        if bytes[..bytes.len().min(2048)].contains(&0) {
+            continue;
+        }
         let text = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = text.lines().collect();
         let mut file_hit = false;
         for (idx, line) in lines.iter().enumerate() {
-            if !re.is_match(line) { continue; }
-            matched += 1; file_hit = true;
-            if out.len() >= 400 { break; }
-            let from = idx.saturating_sub(context).max(printed_until.get(&rel).copied().unwrap_or(0));
+            if !re.is_match(line) {
+                continue;
+            }
+            matched += 1;
+            file_hit = true;
+            if out.len() >= 400 {
+                break;
+            }
+            let from = idx
+                .saturating_sub(context)
+                .max(printed_until.get(&rel).copied().unwrap_or(0));
             let to = (idx + context).min(lines.len().saturating_sub(1));
             for j in from..=to {
                 let mark = if j == idx { ':' } else { '-' };
                 out.push(format!("{rel}:{}{mark} {}", j + 1, clip(lines[j], 400)));
             }
             printed_until.insert(rel.clone(), to + 1);
-            if matched >= limit { break; }
+            if matched >= limit {
+                break;
+            }
         }
-        if file_hit { files_hit += 1; }
+        if file_hit {
+            files_hit += 1;
+        }
     }
-    if matched == 0 { return Ok(format!("没有找到匹配：{pattern_raw}")); }
-    let mut report = format!("共匹配 {} 处，{} 个文件{}：\n", matched, files_hit, if matched >= limit { "（已达上限）" } else { "" });
+    if matched == 0 {
+        return Ok(format!("没有找到匹配：{pattern_raw}"));
+    }
+    let mut report = format!(
+        "共匹配 {} 处，{} 个文件{}：\n",
+        matched,
+        files_hit,
+        if matched >= limit {
+            "（已达上限）"
+        } else {
+            ""
+        }
+    );
     report.push_str(&out.join("\n"));
     Ok(clip(&report, MAX_OUTPUT_CHARS))
 }
@@ -496,7 +837,9 @@ pub fn workspace_path(ctx: &PluginContext, raw: &str) -> Result<PathBuf, String>
     let root = workspace_root(ctx)?;
     let path = resolve_inside(&root, raw)?;
     let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("文件不存在：{e}"))?;
-    if !meta.is_file() { return Err("不是普通文件".into()); }
+    if !meta.is_file() {
+        return Err("不是普通文件".into());
+    }
     Ok(path)
 }
 

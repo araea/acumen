@@ -1,6 +1,6 @@
 use acumen_proto::Manifest;
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 
@@ -48,7 +48,9 @@ fn parse_at_tags(content: &str) -> Vec<(String, String)> {
     let mut rest = content;
     while let Some(start) = rest.find("<at") {
         let after = &rest[start + 3..];
-        let Some(end) = after.find('>') else { break; };
+        let Some(end) = after.find('>') else {
+            break;
+        };
         let tag = &after[..end];
         let id = attr_value(tag, "id")
             .or_else(|| attr_value(tag, "qq"))
@@ -78,14 +80,22 @@ fn mention_list(event: &EventEnvelope) -> Vec<(String, String)> {
             if id.is_empty() || id.eq_ignore_ascii_case("all") {
                 continue;
             }
-            let name = data.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+            let name = data
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             if !out.iter().any(|(_, seen)| seen == &id) {
                 out.push((name, id));
             }
         }
     }
     if out.is_empty() {
-        if let Some(content) = event.payload.pointer("/message/content").and_then(Value::as_str) {
+        if let Some(content) = event
+            .payload
+            .pointer("/message/content")
+            .and_then(Value::as_str)
+        {
             for (name, id) in parse_at_tags(content) {
                 if !out.iter().any(|(_, seen)| seen == &id) {
                     out.push((name, id));
@@ -159,7 +169,10 @@ fn record_lookup(event: &EventEnvelope) {
 }
 
 fn group_available(event: &EventEnvelope) -> bool {
-    event.group_id.as_deref().is_some_and(|group| !group.is_empty())
+    event
+        .group_id
+        .as_deref()
+        .is_some_and(|group| !group.is_empty())
 }
 
 fn build_reply(event: &EventEnvelope) -> String {
@@ -211,8 +224,16 @@ fn build_reply(event: &EventEnvelope) -> String {
         };
         items.push((label, id));
     }
-    let platform = if event.platform.is_empty() { "unknown" } else { &event.platform };
-    let adapter = if event.adapter.is_empty() { "unknown" } else { &event.adapter };
+    let platform = if event.platform.is_empty() {
+        "unknown"
+    } else {
+        &event.platform
+    };
+    let adapter = if event.adapter.is_empty() {
+        "unknown"
+    } else {
+        &event.adapter
+    };
     format!(
         "{platform} · {adapter} · {}\n{}",
         if in_group { "群聊" } else { "私聊" },
@@ -242,10 +263,16 @@ impl Plugin for ChannelInfo {
         record_lookup(&event);
         let reply = build_reply(&event);
         match ctx.send_text(&reply).await {
-            Ok(receipt) => ctx.log("info", &format!("channel_info sent {}", receipt.message_ids.join(","))),
+            Ok(receipt) => ctx.log(
+                "info",
+                &format!("channel_info sent {}", receipt.message_ids.join(",")),
+            ),
             Err(error) => ctx.log("error", &format!("channel_info send failed: {error}")),
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_panel_view(

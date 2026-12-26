@@ -48,7 +48,12 @@ pub(crate) fn merge(inputs: Vec<Vec<u8>>, copies: u32) -> Result<Merged> {
 /// 逐个读入、逐个释放，避免整批源文件与复制后的对象同时占两份内存。
 #[cfg(test)]
 pub(crate) fn merge_with_copies(inputs: Vec<(Vec<u8>, u32)>) -> Result<Merged> {
-    merge_pack(inputs.into_iter().map(|(bytes, copies)| (bytes, copies, None)).collect())
+    merge_pack(
+        inputs
+            .into_iter()
+            .map(|(bytes, copies)| (bytes, copies, None))
+            .collect(),
+    )
 }
 
 /// 单份 PDF 输出门号水印副本：原文件与缓存不变，页数不变。
@@ -113,14 +118,24 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
         };
         let mut overlay_streams: HashMap<ObjectId, ObjectId> = HashMap::new();
         for (page_id, content) in overlays {
-            let stream_id = target.add_object(Object::Stream(Stream::new(Dictionary::new(), content)));
+            let stream_id =
+                target.add_object(Object::Stream(Stream::new(Dictionary::new(), content)));
             overlay_streams.insert(page_id, stream_id);
         }
         // 同一份纸单重复的那几份共用一个 memo：字体、图片与内容流只复制一次，
         // 打印包不会因为份数增加而成倍变大。
         let mut memo: HashMap<ObjectId, ObjectId> = HashMap::new();
         for _ in 0..copies {
-            append_pages(&doc, &pages, &mut target, &mut kids, &mut memo, pages_id, index, &overlay_streams)?;
+            append_pages(
+                &doc,
+                &pages,
+                &mut target,
+                &mut kids,
+                &mut memo,
+                pages_id,
+                index,
+                &overlay_streams,
+            )?;
         }
     }
 
@@ -138,7 +153,9 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
     let mut viewer = Dictionary::new();
     viewer.set("PrintScaling", Object::Name(b"AppDefault".to_vec()));
     catalog.set("ViewerPreferences", Object::Dictionary(viewer));
-    target.objects.insert(catalog_id, Object::Dictionary(catalog));
+    target
+        .objects
+        .insert(catalog_id, Object::Dictionary(catalog));
     target.trailer.set("Root", Object::Reference(catalog_id));
 
     let mut bytes = Vec::new();
@@ -154,8 +171,7 @@ pub(crate) fn merge_pack(inputs: Vec<(Vec<u8>, u32, Option<String>)>) -> Result<
         "打印包写出不完整"
     );
     // 独立再解析一遍，确认页数没有在复制中丢失。
-    let check = Document::load_mem(&bytes)
-        .map_err(|error| anyhow!("打印包校验失败：{error}"))?;
+    let check = Document::load_mem(&bytes).map_err(|error| anyhow!("打印包校验失败：{error}"))?;
     let count = check.get_pages().len();
     ensure!(
         count == total_pages,
@@ -543,7 +559,9 @@ mod tests {
     fn large_pack_supports_thousands_of_pages_without_blowing_up() {
         let one = sample("批量页", false);
         let mut inputs = Vec::new();
-        for _ in 0..400 { inputs.push((one.clone(), 5)); }
+        for _ in 0..400 {
+            inputs.push((one.clone(), 5));
+        }
         let started = std::time::Instant::now();
         let merged = merge_with_copies(inputs).expect("2000 页批量包应能合并");
         assert_eq!(merged.pages, MAX_PAGES);
@@ -551,7 +569,9 @@ mod tests {
         assert_eq!(doc.get_pages().len(), MAX_PAGES);
         assert!(started.elapsed().as_secs() < 30, "大包合并不应卡死");
         let mut too_many = Vec::new();
-        for _ in 0..401 { too_many.push((one.clone(), 5)); }
+        for _ in 0..401 {
+            too_many.push((one.clone(), 5));
+        }
         let error = merge_with_copies(too_many).expect_err("超过页数上限应拒绝");
         assert!(error.to_string().contains("超过"));
     }
@@ -564,7 +584,9 @@ mod tests {
             Dictionary::new(),
             b"BT /F1 12 Tf 40 780 Td (plain) Tj ET".to_vec(),
         ));
-        let summary_bytes: Vec<u8> = b"BT /F1 12 Tf 40 700 Td (".iter().copied()
+        let summary_bytes: Vec<u8> = b"BT /F1 12 Tf 40 700 Td ("
+            .iter()
+            .copied()
             .chain([0x96, 0xf6, 0x4e, 0xf6, 0x6c, 0x47, 0x60, 0x3b])
             .chain(b") Tj ET".iter().copied())
             .collect();
@@ -581,11 +603,14 @@ mod tests {
             "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
             "Contents" => summary,
         });
-        doc.objects.insert(pages_id, Object::Dictionary(lopdf::dictionary! {
-            "Type" => "Pages",
-            "Kids" => vec![first.into(), second.into()],
-            "Count" => 2,
-        }));
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(lopdf::dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![first.into(), second.into()],
+                "Count" => 2,
+            }),
+        );
         let catalog_id = doc.add_object(lopdf::dictionary! {
             "Type" => "Catalog",
             "Pages" => pages_id,
@@ -593,14 +618,15 @@ mod tests {
         doc.trailer.set("Root", catalog_id);
         let mut bytes = Vec::new();
         doc.save_to(&mut bytes).unwrap();
-        let merged = merge_pack(vec![(bytes, 2, Some("11号门".to_string()))])
-            .expect("带门号水印合并成功");
+        let merged =
+            merge_pack(vec![(bytes, 2, Some("11号门".to_string()))]).expect("带门号水印合并成功");
         assert_eq!(merged.pages, 4);
         let out = Document::load_mem(&merged.bytes).expect("输出可解析");
         let pages = out.get_pages();
-        let content = |number: u32| String::from_utf8_lossy(
-            &out.get_page_content(*pages.get(&number).unwrap()).unwrap()
-        ).to_string();
+        let content = |number: u32| {
+            String::from_utf8_lossy(&out.get_page_content(*pages.get(&number).unwrap()).unwrap())
+                .to_string()
+        };
         assert!(!content(1).contains("0.55 g"));
         assert!(content(2).starts_with("q\n0.55 g\n"));
         assert!(!content(3).contains("0.55 g"));

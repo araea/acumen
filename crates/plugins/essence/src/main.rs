@@ -1,6 +1,6 @@
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, ParsedCommand, Plugin, PluginContext};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROMPT_QUOTE: &str = "引用一条要处理的消息，再发「加精」或「取消加精」。";
@@ -106,7 +106,10 @@ async fn add_essence(
     }
     ctx.log(
         "info",
-        &format!("essence added group={group_id} message={message_id} by={}", event.user_id),
+        &format!(
+            "essence added group={group_id} message={message_id} by={}",
+            event.user_id
+        ),
     );
     "已设为精华。".to_string()
 }
@@ -139,7 +142,10 @@ async fn remove_essence(
     }
     ctx.log(
         "info",
-        &format!("essence removed group={group_id} message={message_id} by={}", event.user_id),
+        &format!(
+            "essence removed group={group_id} message={message_id} by={}",
+            event.user_id
+        ),
     );
     "已移出精华。".to_string()
 }
@@ -156,7 +162,10 @@ async fn list_essences(ctx: &PluginContext, group_id: &str) -> String {
     }
     let mut lines = vec![format!("本群精华消息（{} 条）：", entries.len())];
     for (index, entry) in entries.iter().enumerate() {
-        let message_id = entry.get("message_id").and_then(Value::as_str).unwrap_or("");
+        let message_id = entry
+            .get("message_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let operator = entry
             .get("operator_name")
             .and_then(Value::as_str)
@@ -164,7 +173,10 @@ async fn list_essences(ctx: &PluginContext, group_id: &str) -> String {
             .or_else(|| entry.get("operator_id").and_then(Value::as_str))
             .unwrap_or("");
         let added_at = entry.get("added_at").and_then(Value::as_i64).unwrap_or(0);
-        lines.push(format!("{}. {message_id} · 操作人 {operator} · {added_at}", index + 1));
+        lines.push(format!(
+            "{}. {message_id} · 操作人 {operator} · {added_at}",
+            index + 1
+        ));
     }
     lines.join("\n")
 }
@@ -225,7 +237,10 @@ impl Plugin for Essence {
         if let Err(error) = ctx.send_text(&reply).await {
             ctx.log("error", &format!("essence send failed: {error}"));
         }
-        EventResult { action: EventAction::Consume, rewrite_text: None }
+        EventResult {
+            action: EventAction::Consume,
+            rewrite_text: None,
+        }
     }
 
     async fn on_panel_view(
@@ -275,7 +290,10 @@ impl Plugin for Essence {
             ctx.log("info", "essence cleared all entries via panel");
             return Ok(json!({ "ok": true, "cleared": "essences" }));
         }
-        Err(ProtoError::new("unknown_action", format!("unknown action {action}")))
+        Err(ProtoError::new(
+            "unknown_action",
+            format!("unknown action {action}"),
+        ))
     }
 }
 

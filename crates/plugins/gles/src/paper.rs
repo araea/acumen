@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicI64, Ordering};
 pub fn download_root() -> PathBuf {
     std::env::var_os("ACUMEN_DOWNLOAD_DIR")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("EXTERNAL_STORAGE").map(|value| PathBuf::from(value).join("Download")))
+        .or_else(|| {
+            std::env::var_os("EXTERNAL_STORAGE").map(|value| PathBuf::from(value).join("Download"))
+        })
         .unwrap_or_else(|| PathBuf::from("/storage/emulated/0/Download"))
 }
 
@@ -29,7 +31,10 @@ pub fn beijing_day(created: i64) -> (String, String) {
     let at = chrono::DateTime::from_timestamp(created, 0)
         .unwrap_or_else(|| chrono::DateTime::from_timestamp(0, 0).expect("epoch"))
         .with_timezone(&beijing());
-    (at.format("%Y-%m").to_string(), at.format("%Y%m%d").to_string())
+    (
+        at.format("%Y-%m").to_string(),
+        at.format("%Y%m%d").to_string(),
+    )
 }
 
 pub fn file_component(value: &str) -> String {
@@ -80,7 +85,13 @@ pub fn floor_char_boundary(text: &str, limit: usize) -> usize {
     index
 }
 
-pub fn paper_rel_path(kind: &str, pdf: &Pdf, meta: &Meta, created: i64, ordinal: Option<usize>) -> String {
+pub fn paper_rel_path(
+    kind: &str,
+    pdf: &Pdf,
+    meta: &Meta,
+    created: i64,
+    ordinal: Option<usize>,
+) -> String {
     let (month, _) = beijing_day(created);
     let mut stem = paper_stem(kind, pdf, meta);
     if let Some(ordinal) = ordinal {
@@ -94,7 +105,10 @@ pub fn paper_stem(kind: &str, pdf: &Pdf, meta: &Meta) -> String {
     let site = pdf.name.trim();
     let site = site
         .get(..site.len().saturating_sub(4))
-        .filter(|_| site.get(site.len().saturating_sub(4)..).is_some_and(|suffix| suffix.eq_ignore_ascii_case(".pdf")))
+        .filter(|_| {
+            site.get(site.len().saturating_sub(4)..)
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".pdf"))
+        })
         .filter(|stem| !stem.trim().is_empty());
     match site {
         Some(stem) => file_component(stem),
@@ -159,7 +173,12 @@ pub fn paper_summary(kind: &str, sequences: &[String]) -> String {
     let mut lines: Vec<&str> = Vec::new();
     for line in tail.lines().map(str::trim).filter(|line| !line.is_empty()) {
         if delivery {
-            if line.starts_with("物料 ") || line.starts_with("合计") || line.starts_with("批次") || line.starts_with("原库位") || line.contains("库位 ") {
+            if line.starts_with("物料 ")
+                || line.starts_with("合计")
+                || line.starts_with("批次")
+                || line.starts_with("原库位")
+                || line.contains("库位 ")
+            {
                 lines.push(line);
             }
         } else if line.contains("种零件") || line.contains("种物料") {
@@ -197,7 +216,11 @@ pub async fn pdf_is_complete(path: &Path) -> bool {
         return false;
     }
     let tail_len = metadata.len().min(4096) as usize;
-    if file.seek(std::io::SeekFrom::End(-(tail_len as i64))).await.is_err() {
+    if file
+        .seek(std::io::SeekFrom::End(-(tail_len as i64)))
+        .await
+        .is_err()
+    {
         return false;
     }
     let mut tail = vec![0u8; tail_len];
@@ -209,7 +232,10 @@ pub async fn pdf_is_complete(path: &Path) -> bool {
 
 pub async fn write_paper_file(path: &Path, bytes: &[u8]) -> Result<()> {
     ensure!(bytes.starts_with(b"%PDF-"), "站点返回的不是 PDF");
-    ensure!(bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"), "站点返回的 PDF 不完整");
+    ensure!(
+        bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"),
+        "站点返回的 PDF 不完整"
+    );
     let path = path.to_path_buf();
     let bytes = bytes.to_vec();
     tokio::task::spawn_blocking(move || write_atomic_public(&path, &bytes))
@@ -327,7 +353,8 @@ pub async fn read_workbench(ctx: &PluginContext, c: &Config) -> Result<WorkRepor
         &[("format", "workbench".into()), ("wb", "2".into())],
     )
     .await?;
-    let envelope: WorkEnvelope = serde_json::from_value(value).map_err(|error| anyhow!("排序站点响应不可读：{error}"))?;
+    let envelope: WorkEnvelope =
+        serde_json::from_value(value).map_err(|error| anyhow!("排序站点响应不可读：{error}"))?;
     Ok(envelope.report)
 }
 
@@ -499,7 +526,9 @@ pub async fn plan_pending_states(
     let root = paper_root();
     let print_state = read_print_state().await;
     let index = crate::paper_index::entries(&root).await.unwrap_or_default();
-    let packed = peek(&route.key(), |s| s.packed_items.clone()).await.unwrap_or_default();
+    let packed = peek(&route.key(), |s| s.packed_items.clone())
+        .await
+        .unwrap_or_default();
     let plan = PlanContext {
         t,
         apply_shift,
@@ -524,7 +553,11 @@ pub fn filter_planned(states: Vec<PlannedItem>, mode: SelectMode) -> Vec<PackIte
         .collect()
 }
 
-pub async fn paper_version(root: &Path, rel: &str, entry: Option<&crate::paper_index::Entry>) -> Option<(i64, u64)> {
+pub async fn paper_version(
+    root: &Path,
+    rel: &str,
+    entry: Option<&crate::paper_index::Entry>,
+) -> Option<(i64, u64)> {
     if let Ok(metadata) = tokio::fs::metadata(root.join(rel)).await
         && metadata.is_file()
     {
@@ -536,7 +569,9 @@ pub async fn paper_version(root: &Path, rel: &str, entry: Option<&crate::paper_i
             .unwrap_or(0);
         return Some((mtime, metadata.len()));
     }
-    entry.filter(|entry| entry.mtime > 0 && entry.size > 0).map(|entry| (entry.mtime, entry.size))
+    entry
+        .filter(|entry| entry.mtime > 0 && entry.size > 0)
+        .map(|entry| (entry.mtime, entry.size))
 }
 
 pub fn packed_mark_covers(mark: &PackedMark, item: &PackItem, version: Option<(i64, u64)>) -> bool {
@@ -558,8 +593,19 @@ pub fn packed_mark_covers(mark: &PackedMark, item: &PackItem, version: Option<(i
     true
 }
 
-pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, plan: &PlanContext<'_>) -> Result<Vec<PlannedItem>> {
-    let PlanContext { t, apply_shift, print_state, index, root, packed } = *plan;
+pub async fn collect_pending_items(
+    report: &WorkReport,
+    route: &Subscription,
+    plan: &PlanContext<'_>,
+) -> Result<Vec<PlannedItem>> {
+    let PlanContext {
+        t,
+        apply_shift,
+        print_state,
+        index,
+        root,
+        packed,
+    } = *plan;
     let mut items = Vec::new();
     let mut used: HashSet<String> = HashSet::new();
     for order in &report.orders {
@@ -567,8 +613,16 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
             continue;
         }
         let suppliers = work_suppliers(&order.head, &order.pdf_sources);
-        let part = if order.part.trim().is_empty() { order.head.part.trim().to_string() } else { order.part.trim().to_string() };
-        let created = if order.head.created > 0 { order.head.created } else { t };
+        let part = if order.part.trim().is_empty() {
+            order.head.part.trim().to_string()
+        } else {
+            order.part.trim().to_string()
+        };
+        let created = if order.head.created > 0 {
+            order.head.created
+        } else {
+            t
+        };
         let meta = Meta {
             supplier: suppliers.first().cloned().unwrap_or_default(),
             suppliers: suppliers.clone(),
@@ -591,8 +645,16 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
             }
             let supplier = source_supplier_name(source, &suppliers);
             let seq = order.supplier_seqs.get(&supplier).copied().or(meta.seq);
-            let board = if source.board.trim().is_empty() { order.head.board.clone() } else { source.board.clone() };
-            let outbound = if source.outbound.trim().is_empty() { order.head.outbound.clone() } else { source.outbound.clone() };
+            let board = if source.board.trim().is_empty() {
+                order.head.board.clone()
+            } else {
+                source.board.clone()
+            };
+            let outbound = if source.outbound.trim().is_empty() {
+                order.head.outbound.clone()
+            } else {
+                source.outbound.clone()
+            };
             let source_meta = Meta {
                 supplier: supplier.clone(),
                 suppliers: suppliers.clone(),
@@ -603,7 +665,11 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
                 direction: order.direction.clone(),
                 ..Default::default()
             };
-            let pdf = Pdf { id: source.id.clone(), name: source.name.clone(), outbound: outbound.clone() };
+            let pdf = Pdf {
+                id: source.id.clone(),
+                name: source.name.clone(),
+                outbound: outbound.clone(),
+            };
             let rel = paper_rel_path("board", &pdf, &source_meta, created, None);
             let name = paper_name(&rel).to_string();
             let entry = index.get(&name);
@@ -634,8 +700,14 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
             };
             let printed = paper_is_printed(root, print_state, &item.name, &item.path, entry).await;
             let version = paper_version(root, &item.path, entry).await;
-            let packed = packed.get(&item.id).is_some_and(|mark| packed_mark_covers(mark, &item, version));
-            items.push(PlannedItem { item, printed, packed });
+            let packed = packed
+                .get(&item.id)
+                .is_some_and(|mark| packed_mark_covers(mark, &item, version));
+            items.push(PlannedItem {
+                item,
+                printed,
+                packed,
+            });
         }
     }
     for delivery in &report.deliveries {
@@ -643,8 +715,16 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
             continue;
         }
         let suppliers = work_suppliers(&delivery.head, &delivery.pdf_sources);
-        let part = if delivery.part.trim().is_empty() { delivery.head.part.trim().to_string() } else { delivery.part.trim().to_string() };
-        let created = if delivery.head.created > 0 { delivery.head.created } else { t };
+        let part = if delivery.part.trim().is_empty() {
+            delivery.head.part.trim().to_string()
+        } else {
+            delivery.part.trim().to_string()
+        };
+        let created = if delivery.head.created > 0 {
+            delivery.head.created
+        } else {
+            t
+        };
         let meta = Meta {
             supplier: suppliers.first().cloned().unwrap_or_default(),
             suppliers: suppliers.clone(),
@@ -664,8 +744,16 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
                 continue;
             }
             let supplier = source_supplier_name(source, &suppliers);
-            let board = if source.board.trim().is_empty() { delivery.head.board.clone() } else { source.board.clone() };
-            let outbound = if source.outbound.trim().is_empty() { delivery.head.outbound.clone() } else { source.outbound.clone() };
+            let board = if source.board.trim().is_empty() {
+                delivery.head.board.clone()
+            } else {
+                source.board.clone()
+            };
+            let outbound = if source.outbound.trim().is_empty() {
+                delivery.head.outbound.clone()
+            } else {
+                source.outbound.clone()
+            };
             let source_meta = Meta {
                 supplier: supplier.clone(),
                 suppliers: suppliers.clone(),
@@ -674,7 +762,11 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
                 outbound: outbound.clone(),
                 ..Default::default()
             };
-            let pdf = Pdf { id: source.id.clone(), name: source.name.clone(), outbound: outbound.clone() };
+            let pdf = Pdf {
+                id: source.id.clone(),
+                name: source.name.clone(),
+                outbound: outbound.clone(),
+            };
             let rel = paper_rel_path("delivery", &pdf, &source_meta, created, None);
             let name = paper_name(&rel).to_string();
             let entry = index.get(&name);
@@ -702,8 +794,14 @@ pub async fn collect_pending_items(report: &WorkReport, route: &Subscription, pl
             };
             let printed = paper_is_printed(root, print_state, &item.name, &item.path, entry).await;
             let version = paper_version(root, &item.path, entry).await;
-            let packed = packed.get(&item.id).is_some_and(|mark| packed_mark_covers(mark, &item, version));
-            items.push(PlannedItem { item, printed, packed });
+            let packed = packed
+                .get(&item.id)
+                .is_some_and(|mark| packed_mark_covers(mark, &item, version));
+            items.push(PlannedItem {
+                item,
+                printed,
+                packed,
+            });
         }
     }
     items.sort_by(|left, right| {
@@ -737,13 +835,17 @@ pub async fn load_pack_sources_split(
         let path = root.join(&item.path);
         let fetched: Result<(Vec<u8>, u64, i64)> = async {
             let bytes = if pdf_is_complete(&path).await {
-                tokio::fs::read(&path).await.map_err(|error| anyhow!("纸单读不回来（{}）：{error}", path.display()))?
+                tokio::fs::read(&path)
+                    .await
+                    .map_err(|error| anyhow!("纸单读不回来（{}）：{error}", path.display()))?
             } else {
                 let mut bytes = crate::site::fetch_pdf(ctx, c, &item.id).await?;
                 if kind_matches("delivery", &item.kind) {
                     match crate::pdf::a4_portrait(&bytes) {
                         Ok(a4) => bytes = a4,
-                        Err(error) => eprintln!("[gles] warn: 看板件配送单转 A4 失败，先发原版：{error}"),
+                        Err(error) => {
+                            eprintln!("[gles] warn: 看板件配送单转 A4 失败，先发原版：{error}")
+                        }
                     }
                 }
                 write_paper_file_if_changed(&path, &bytes).await?;
@@ -751,8 +853,13 @@ pub async fn load_pack_sources_split(
             };
             total = total.saturating_add(bytes.len() as u64);
             ensure!(total <= 128 * 1024 * 1024, "这一批纸单总量太大，无法合并");
-            let metadata = tokio::fs::metadata(&path).await.map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
-            ensure!(metadata.len() == bytes.len() as u64, "纸单在读取时发生变化，请稍后重试");
+            let metadata = tokio::fs::metadata(&path)
+                .await
+                .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
+            ensure!(
+                metadata.len() == bytes.len() as u64,
+                "纸单在读取时发生变化，请稍后重试"
+            );
             Ok((bytes, metadata.len(), paper_mtime_ms(&metadata)))
         }
         .await;
@@ -801,7 +908,12 @@ pub async fn load_pack_sources_split(
     Ok((blobs, loaded, failed))
 }
 
-pub async fn load_pack_sources(ctx: &PluginContext, c: &Config, root: &Path, items: &mut [PackItem]) -> Result<Vec<Vec<u8>>> {
+pub async fn load_pack_sources(
+    ctx: &PluginContext,
+    c: &Config,
+    root: &Path,
+    items: &mut [PackItem],
+) -> Result<Vec<Vec<u8>>> {
     let (blobs, loaded, _) = load_pack_sources_split(ctx, c, root, items, false).await?;
     for (dst, src) in items.iter_mut().zip(loaded) {
         *dst = src;
@@ -810,7 +922,10 @@ pub async fn load_pack_sources(ctx: &PluginContext, c: &Config, root: &Path, ite
 }
 
 pub fn is_delivery_item(item: &PackItem) -> bool {
-    kind_matches("delivery", &item.kind) || item.name.contains("看板件配送单") || item.name.starts_with("配送单-") || item.path.contains("看板件配送单")
+    kind_matches("delivery", &item.kind)
+        || item.name.contains("看板件配送单")
+        || item.name.starts_with("配送单-")
+        || item.path.contains("看板件配送单")
 }
 
 pub fn item_copies(item: &PackItem, copies: u32) -> u32 {
@@ -866,13 +981,21 @@ pub fn sequence_chunks(parts: &[String], limit: usize) -> Vec<String> {
     if chunks.len() > 1 {
         let n = chunks.len();
         let sorting = blocks.iter().filter(|b| b.starts_with('第')).count();
-        let deliveries = blocks.iter().filter(|b| b.starts_with("看板件配送单")).count();
+        let deliveries = blocks
+            .iter()
+            .filter(|b| b.starts_with("看板件配送单"))
+            .count();
         let tail = if deliveries == 0 {
             format!("共 {sorting} 序")
         } else if sorting == 0 {
             format!("共 {deliveries} 张配送单")
         } else {
-            format!("共 {} 段（{} 序 · {} 张配送单）", blocks.len(), sorting, deliveries)
+            format!(
+                "共 {} 段（{} 序 · {} 张配送单）",
+                blocks.len(),
+                sorting,
+                deliveries
+            )
         };
         chunks[0] = format!("第 1/{n} 条\n{}", chunks[0]);
         if let Some(last) = chunks.last_mut() {
@@ -887,7 +1010,10 @@ pub fn awaiting_summary(labels: &[String]) -> String {
     match labels {
         [] => String::new(),
         [one] => format!("{one} · 明细待齐，地址到齐后整单推送"),
-        [first, ..] => format!("{first} 等 {} 张 · 明细待齐，地址到齐后整单推送", labels.len()),
+        [first, ..] => format!(
+            "{first} 等 {} 张 · 明细待齐，地址到齐后整单推送",
+            labels.len()
+        ),
     }
 }
 
@@ -895,7 +1021,11 @@ pub fn order_type(block: &str) -> Option<String> {
     let head = block.lines().next()?.trim();
     if let Some(rest) = head.strip_prefix("看板件配送单｜") {
         let supplier = rest.split('·').next()?.trim();
-        return Some(if supplier.is_empty() { "看板件配送单".into() } else { format!("{supplier} · 配送单") });
+        return Some(if supplier.is_empty() {
+            "看板件配送单".into()
+        } else {
+            format!("{supplier} · 配送单")
+        });
     }
     let body = head.strip_prefix('第')?;
     let body = body.split_once('｜').map_or(body, |(_, rest)| rest);
@@ -932,7 +1062,11 @@ pub fn new_order_summary(blocks: &[String]) -> String {
 pub fn remember_meta(suppliers: &mut Vec<String>, parts: &mut Vec<String>, meta: &Meta) -> bool {
     let mut changed = false;
     let names: &[String] = if meta.suppliers.is_empty() {
-        if meta.supplier.trim().is_empty() { &[] } else { std::slice::from_ref(&meta.supplier) }
+        if meta.supplier.trim().is_empty() {
+            &[]
+        } else {
+            std::slice::from_ref(&meta.supplier)
+        }
     } else {
         &meta.suppliers
     };
@@ -965,7 +1099,12 @@ pub fn event_papers(e: &Event) -> Vec<EventPaper> {
             name = paper_name(&rel).to_string();
         }
         used.insert(name.clone());
-        out.push(EventPaper { pdf: pdf.clone(), name, rel, summary: summary.clone() });
+        out.push(EventPaper {
+            pdf: pdf.clone(),
+            name,
+            rel,
+            summary: summary.clone(),
+        });
     }
     out
 }
@@ -992,7 +1131,11 @@ pub fn pending_for(e: &Event, pdf: &Pdf, name: String, rel: String, summary: Str
         part: e.meta.part.clone(),
         seq: e.meta.seq,
         board: e.meta.board.clone(),
-        outbound: if pdf.outbound.trim().is_empty() { e.meta.outbound.clone() } else { pdf.outbound.clone() },
+        outbound: if pdf.outbound.trim().is_empty() {
+            e.meta.outbound.clone()
+        } else {
+            pdf.outbound.clone()
+        },
         direction: e.meta.direction.clone(),
         summary,
         event: e.key.clone(),
@@ -1070,7 +1213,13 @@ pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
             continue;
         }
         let delivery_event = e.kind.eq_ignore_ascii_case("delivery");
-        for EventPaper { pdf, name, rel, summary } in event_papers(e) {
+        for EventPaper {
+            pdf,
+            name,
+            rel,
+            summary,
+        } in event_papers(e)
+        {
             let candidate = pending_for(e, &pdf, name, rel, summary);
             let stored = state.files.get(&candidate.name).cloned();
             let done = state.pdf_done.contains_key(&pdf.id);
@@ -1079,9 +1228,10 @@ pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
             if delivery_event && done {
                 continue;
             }
-            let current = stored
-                .as_ref()
-                .is_some_and(|file| file.sent_at > 0 && (delivery_event || e.digest.is_empty() || file.digest == e.digest));
+            let current = stored.as_ref().is_some_and(|file| {
+                file.sent_at > 0
+                    && (delivery_event || e.digest.is_empty() || file.digest == e.digest)
+            });
             if current {
                 if !done {
                     state.pdf_done.insert(pdf.id.clone(), t);
@@ -1101,7 +1251,13 @@ pub fn watch_pdfs(state: &mut Delivery, events: &[Event], t: i64) -> bool {
                     changed |= meta_changed;
                     continue;
                 }
-                state.pdfs.insert(pdf.id.clone(), PendingPdf { send: false, ..candidate });
+                state.pdfs.insert(
+                    pdf.id.clone(),
+                    PendingPdf {
+                        send: false,
+                        ..candidate
+                    },
+                );
                 changed = true;
                 continue;
             }
@@ -1132,7 +1288,11 @@ pub async fn ensure_paper_file(
     let rel = if pending.path.is_empty() {
         paper_rel_path(
             &pending.kind,
-            &Pdf { id: id.to_string(), name: String::new(), outbound: pending.outbound.clone() },
+            &Pdf {
+                id: id.to_string(),
+                name: String::new(),
+                outbound: pending.outbound.clone(),
+            },
             &Meta {
                 supplier: pending.supplier.clone(),
                 suppliers: pending.suppliers.clone(),
@@ -1150,12 +1310,16 @@ pub async fn ensure_paper_file(
         pending.path.clone()
     };
     let target = paper_root().join(&rel);
-    let stale = existing.is_some_and(|file| !pending.digest.is_empty() && !file.digest.is_empty() && file.digest != pending.digest);
+    let stale = existing.is_some_and(|file| {
+        !pending.digest.is_empty() && !file.digest.is_empty() && file.digest != pending.digest
+    });
     if !stale && pdf_is_complete(&target).await {
         return stored_pdf(&target, &rel, id, pending).await;
     }
     let mut bytes = crate::site::fetch_pdf(ctx, c, id).await?;
-    let delivery = pending.kind.eq_ignore_ascii_case("delivery") || pending.kind == "配送单" || pending.name.starts_with("配送单-");
+    let delivery = pending.kind.eq_ignore_ascii_case("delivery")
+        || pending.kind == "配送单"
+        || pending.name.starts_with("配送单-");
     if delivery {
         match crate::pdf::a4_portrait(&bytes) {
             Ok(a4) => bytes = a4,
@@ -1167,7 +1331,9 @@ pub async fn ensure_paper_file(
 }
 
 async fn stored_pdf(path: &Path, rel: &str, id: &str, pending: &PendingPdf) -> Result<StoredPdf> {
-    let metadata = tokio::fs::metadata(path).await.map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
+    let metadata = tokio::fs::metadata(path)
+        .await
+        .map_err(|error| anyhow!("纸单落盘后读不到：{error}"))?;
     let mtime_ms = paper_mtime_ms(&metadata);
     Ok(StoredPdf {
         path: rel.to_string(),
@@ -1185,10 +1351,20 @@ fn pdf_op_id(target: &str, id: &str, pending: &PendingPdf) -> String {
     format!("gles:pdf:{}", md5_hex(seed.as_bytes()))
 }
 
-async fn note_pdf_failure(data_dir: &std::path::Path, key: &str, id: &str, tries: u32, route: &Subscription, message: &str) -> Result<()> {
+async fn note_pdf_failure(
+    data_dir: &std::path::Path,
+    key: &str,
+    id: &str,
+    tries: u32,
+    route: &Subscription,
+    message: &str,
+) -> Result<()> {
     let tries = tries.saturating_add(1);
     let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-    eprintln!("[gles] warn: {} 纸单 PDF {message}，{delay} 秒后再试", route.label());
+    eprintln!(
+        "[gles] warn: {} 纸单 PDF {message}，{delay} 秒后再试",
+        route.label()
+    );
     update(data_dir, key, |s| {
         if let Some(p) = s.pdfs.get_mut(id) {
             p.tries = tries;
@@ -1204,7 +1380,12 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
     let key = route.key();
     let due = peek(&key, |s| {
         let t = now();
-        let mut due: Vec<(i64, String)> = s.pdfs.iter().filter(|(_, p)| p.next <= t).map(|(id, p)| (p.created, id.clone())).collect();
+        let mut due: Vec<(i64, String)> = s
+            .pdfs
+            .iter()
+            .filter(|(_, p)| p.next <= t)
+            .map(|(id, p)| (p.created, id.clone()))
+            .collect();
         due.sort();
         due.truncate(PDF_BATCH);
         due.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
@@ -1230,7 +1411,15 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
         let stored = match ensure_paper_file(ctx, c, &id, &pending, existing.as_ref()).await {
             Ok(stored) => stored,
             Err(error) => {
-                note_pdf_failure(&data_dir, &key, &id, pending.tries, route, &format!("暂不可用（{error}）")).await?;
+                note_pdf_failure(
+                    &data_dir,
+                    &key,
+                    &id,
+                    pending.tries,
+                    route,
+                    &format!("暂不可用（{error}）"),
+                )
+                .await?;
                 done += 1;
                 continue;
             }
@@ -1280,7 +1469,15 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
                     }
                 }
                 Err(error) => {
-                    note_pdf_failure(&data_dir, &key, &id, pending.tries, route, &format!("文件读不回来（{error}）")).await?;
+                    note_pdf_failure(
+                        &data_dir,
+                        &key,
+                        &id,
+                        pending.tries,
+                        route,
+                        &format!("文件读不回来（{error}）"),
+                    )
+                    .await?;
                     done += 1;
                     continue;
                 }
@@ -1306,12 +1503,26 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
                 update(&data_dir, &key, |s| {
                     s.pdfs.remove(&id);
                     s.pdf_done.insert(id.clone(), t);
-                    s.files.insert(pending.name.clone(), StoredPdf { sent_at: t, ..stored.clone() });
+                    s.files.insert(
+                        pending.name.clone(),
+                        StoredPdf {
+                            sent_at: t,
+                            ..stored.clone()
+                        },
+                    );
                 })
                 .await?;
             }
             Err(message) => {
-                note_pdf_failure(&data_dir, &key, &id, pending.tries, route, &message.to_string()).await?;
+                note_pdf_failure(
+                    &data_dir,
+                    &key,
+                    &id,
+                    pending.tries,
+                    route,
+                    &message.to_string(),
+                )
+                .await?;
             }
         }
         done += 1;
@@ -1341,7 +1552,11 @@ pub async fn maybe_cleanup(c: &Config) {
         return;
     }
     let last = LAST_CLEAN.load(Ordering::Relaxed);
-    if t - last < CLEAN_EVERY || LAST_CLEAN.compare_exchange(last, t, Ordering::SeqCst, Ordering::Relaxed).is_err() {
+    if t - last < CLEAN_EVERY
+        || LAST_CLEAN
+            .compare_exchange(last, t, Ordering::SeqCst, Ordering::Relaxed)
+            .is_err()
+    {
         return;
     }
     if let Err(error) = cleanup_paper_files(c).await {
@@ -1371,7 +1586,10 @@ pub async fn cleanup_paper_files(c: &Config) -> Result<usize> {
             continue;
         };
         if metadata.is_dir() {
-            if path.file_name().is_some_and(|name| name.to_string_lossy() == "打印包") {
+            if path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy() == "打印包")
+            {
                 continue;
             }
             dirs.push(path);
@@ -1392,7 +1610,9 @@ pub async fn cleanup_paper_files(c: &Config) -> Result<usize> {
             };
             if metadata.is_file() && name.contains(".tmp-") {
                 if let Ok(modified) = metadata.modified()
-                    && modified.duration_since(std::time::UNIX_EPOCH).is_ok_and(|time| (time.as_millis() as i64) < now - 86_400_000)
+                    && modified
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .is_ok_and(|time| (time.as_millis() as i64) < now - 86_400_000)
                 {
                     let _ = tokio::fs::remove_file(&path).await;
                 }
@@ -1407,7 +1627,10 @@ pub async fn cleanup_paper_files(c: &Config) -> Result<usize> {
         }
     }
     if deleted > 0 {
-        eprintln!("[gles] info: 清理已打印纸单 {deleted} 份（保留 {} 天）", c.pdf_keep_days);
+        eprintln!(
+            "[gles] info: 清理已打印纸单 {deleted} 份（保留 {} 天）",
+            c.pdf_keep_days
+        );
     }
     if let Err(error) = crate::paper_index::prune(&root).await {
         eprintln!("[gles] warn: 纸单索引清理失败：{error}");
@@ -1439,7 +1662,9 @@ async fn cleanup_pack_files(root: &Path, state: &PrintState, oldest: i64, grace:
         }
         if name.contains(".tmp-") {
             if let Ok(modified) = metadata.modified()
-                && modified.duration_since(std::time::UNIX_EPOCH).is_ok_and(|time| (time.as_millis() as i64) < now_ms() - 86_400_000)
+                && modified
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .is_ok_and(|time| (time.as_millis() as i64) < now_ms() - 86_400_000)
             {
                 let _ = tokio::fs::remove_file(&path).await;
             }
@@ -1448,12 +1673,18 @@ async fn cleanup_pack_files(root: &Path, state: &PrintState, oldest: i64, grace:
         if path.extension().is_none_or(|ext| ext != "pdf") {
             continue;
         }
-        if state.packs.get(&name).is_some_and(|mark| mark.pinned_until > now_ms()) {
+        if state
+            .packs
+            .get(&name)
+            .is_some_and(|mark| mark.pinned_until > now_ms())
+        {
             continue;
         }
         let Some(pack) = manifests.get(&name) else {
             if let Ok(modified) = metadata.modified()
-                && modified.duration_since(std::time::UNIX_EPOCH).is_ok_and(|time| (time.as_millis() as i64) < oldest)
+                && modified
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .is_ok_and(|time| (time.as_millis() as i64) < oldest)
             {
                 let _ = tokio::fs::remove_file(&path).await;
                 deleted += 1;
@@ -1475,7 +1706,11 @@ async fn cleanup_pack_files(root: &Path, state: &PrintState, oldest: i64, grace:
                 all_printed = false;
                 break;
             };
-            if mark.mtime != item.mtime || mark.size != item.size || mark.printed_at <= 0 || mark.manual_unprinted {
+            if mark.mtime != item.mtime
+                || mark.size != item.size
+                || mark.printed_at <= 0
+                || mark.manual_unprinted
+            {
                 all_printed = false;
                 break;
             }
@@ -1527,7 +1762,10 @@ async fn maybe_delete_paper(path: &Path, state: &PrintState, oldest: i64, grace:
     if mtime_ms > oldest {
         return 0;
     }
-    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
     let Some(mark) = state.files.get(name) else {
         return 0;
     };
@@ -1557,22 +1795,82 @@ mod tests {
 
     #[test]
     fn paper_names_use_site_name_and_fallback_fields() {
-        let pdf = Pdf { id: "18437373".into(), name: "美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf".into(), outbound: "PDO1261210009573".into() };
-        let meta = Meta { supplier: "美辰".into(), suppliers: vec!["美辰".into()], part: "雾灯".into(), seq: Some(12), board: "RLN261210662376".into(), outbound: "PDO1261210009573".into(), ..Default::default() };
-        assert_eq!(paper_rel_path("board", &pdf, &meta, 1796894843, None), "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf");
-        assert_eq!(paper_rel_path("board", &pdf, &meta, 1796894843, Some(2)), "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573-2.pdf");
-        let legacy = Pdf { name: String::new(), ..pdf };
-        assert_eq!(paper_rel_path("board", &legacy, &meta, 1796894843, None), "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf");
-        let delivery = Pdf { id: "18400001".into(), name: "物产-看板件配送单-6608181454BD7-RLN261208607188.pdf".into(), outbound: "PDO1261208000000".into() };
-        let meta2 = Meta { supplier: "物产".into(), suppliers: vec!["物产".into()], part: "6608181454BD7".into(), board: "RLN261208607188".into(), ..Default::default() };
-        assert_eq!(paper_rel_path("delivery", &delivery, &meta2, 1796812000, None), "2026-12/物产-看板件配送单-6608181454BD7-RLN261208607188.pdf");
-        assert_eq!(paper_rel_path("delivery", &Pdf { name: String::new(), ..delivery }, &meta2, 1796812000, None), "2026-12/物产-看板件配送单-6608181454BD7-看板RLN261208607188-PDO1261208000000.pdf");
+        let pdf = Pdf {
+            id: "18437373".into(),
+            name: "美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf".into(),
+            outbound: "PDO1261210009573".into(),
+        };
+        let meta = Meta {
+            supplier: "美辰".into(),
+            suppliers: vec!["美辰".into()],
+            part: "雾灯".into(),
+            seq: Some(12),
+            board: "RLN261210662376".into(),
+            outbound: "PDO1261210009573".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            paper_rel_path("board", &pdf, &meta, 1796894843, None),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf"
+        );
+        assert_eq!(
+            paper_rel_path("board", &pdf, &meta, 1796894843, Some(2)),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573-2.pdf"
+        );
+        let legacy = Pdf {
+            name: String::new(),
+            ..pdf
+        };
+        assert_eq!(
+            paper_rel_path("board", &legacy, &meta, 1796894843, None),
+            "2026-12/美辰-雾灯-第12序-看板RLN261210662376-出库单PDO1261210009573.pdf"
+        );
+        let delivery = Pdf {
+            id: "18400001".into(),
+            name: "物产-看板件配送单-6608181454BD7-RLN261208607188.pdf".into(),
+            outbound: "PDO1261208000000".into(),
+        };
+        let meta2 = Meta {
+            supplier: "物产".into(),
+            suppliers: vec!["物产".into()],
+            part: "6608181454BD7".into(),
+            board: "RLN261208607188".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            paper_rel_path("delivery", &delivery, &meta2, 1796812000, None),
+            "2026-12/物产-看板件配送单-6608181454BD7-RLN261208607188.pdf"
+        );
+        assert_eq!(
+            paper_rel_path(
+                "delivery",
+                &Pdf {
+                    name: String::new(),
+                    ..delivery
+                },
+                &meta2,
+                1796812000,
+                None
+            ),
+            "2026-12/物产-看板件配送单-6608181454BD7-看板RLN261208607188-PDO1261208000000.pdf"
+        );
     }
 
     #[test]
     fn names_stay_within_fs_budget_and_keep_tail() {
-        let pdf = Pdf { id: "7".into(), name: String::new(), outbound: "PDO1 / PDO2 \"x\"".into() };
-        let meta = Meta { supplier: "某供应商".into(), suppliers: vec!["某供应商".into()], part: "很长很长的部位名称".repeat(12), seq: Some(3), board: "RLN261210000001".into(), ..Default::default() };
+        let pdf = Pdf {
+            id: "7".into(),
+            name: String::new(),
+            outbound: "PDO1 / PDO2 \"x\"".into(),
+        };
+        let meta = Meta {
+            supplier: "某供应商".into(),
+            suppliers: vec!["某供应商".into()],
+            part: "很长很长的部位名称".repeat(12),
+            seq: Some(3),
+            board: "RLN261210000001".into(),
+            ..Default::default()
+        };
         let rel = paper_rel_path("board", &pdf, &meta, 1796894843, None);
         let name = paper_name(&rel);
         assert!(!name.contains('/') && !name.contains('\\') && !name.contains('"'));
@@ -1583,9 +1881,15 @@ mod tests {
     #[test]
     fn summary_and_phone_text_helpers() {
         let brief = vec!["第 12 序｜美辰 · 雾灯\n看板 RLN1 · 12-10 17:27 出单\n\n8 种零件 · 48 EA · 48 个地址 · 库位 1P06\n地址与明细见随附纸单".to_string()];
-        assert_eq!(paper_summary("board", &brief), "8 种零件 · 48 EA · 48 个地址 · 库位 1P06");
+        assert_eq!(
+            paper_summary("board", &brief),
+            "8 种零件 · 48 EA · 48 个地址 · 库位 1P06"
+        );
         let delivery = vec!["看板件配送单｜物产 · 需发货\n配送编号 D1 · 看板 RLN1\n\n物料 6608181454BD7｜574452\n物料 6608181454SE9｜2\n批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12\n\n出单 12-08".to_string()];
-        assert_eq!(paper_summary("delivery", &delivery), "物料 6608181454BD7｜574452 · 物料 6608181454SE9｜2 · 批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12");
+        assert_eq!(
+            paper_summary("delivery", &delivery),
+            "物料 6608181454BD7｜574452 · 物料 6608181454SE9｜2 · 批次 260727 · 原库位 Y01-01-01 → 目标库位 FR12"
+        );
         let blocks = vec![
             "第 1 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9493J16｜1 个需求位".to_string(),
             "第 2 序｜美辰 · 雾灯 · 自然日 12-07 · 6 种物料\n\n9494J16｜1 个需求位".to_string(),
@@ -1594,16 +1898,29 @@ mod tests {
         assert_eq!(order_type(&blocks[0]).as_deref(), Some("美辰 · 雾灯"));
         assert_eq!(new_order_summary(&blocks), "美辰 · 雾灯 等 2 类 · 3 单");
         assert_eq!(new_order_summary(&blocks[..1]), "美辰 · 雾灯 · 1 单");
-        assert_eq!(awaiting_summary(&["第 3 序｜美辰 · 雾灯".into()]), "第 3 序｜美辰 · 雾灯 · 明细待齐，地址到齐后整单推送");
+        assert_eq!(
+            awaiting_summary(&["第 3 序｜美辰 · 雾灯".into()]),
+            "第 3 序｜美辰 · 雾灯 · 明细待齐，地址到齐后整单推送"
+        );
         let fog = "第 12 序｜美辰 · 雾灯".to_string();
         let fender = "第 1 序｜物产 · 前轮眉前段".to_string();
         let trim = "第 1 序｜乔路铭 · 门下装饰板".to_string();
-        assert_eq!(sequence_chunks(&[fog.clone(), fender.clone(), fender.clone(), trim.clone()], 2800), [format!("{fog}\n\n{fender}\n\n{trim}")]);
+        assert_eq!(
+            sequence_chunks(
+                &[fog.clone(), fender.clone(), fender.clone(), trim.clone()],
+                2800
+            ),
+            [format!("{fog}\n\n{fender}\n\n{trim}")]
+        );
     }
 
     #[test]
     fn push_rules_for_new_digest_and_rev() {
-        let seen = |created, digest: &str, rev| Seen { created, digest: digest.into(), rev };
+        let seen = |created, digest: &str, rev| Seen {
+            created,
+            digest: digest.into(),
+            rev,
+        };
         assert!(should_push(None, "a", 2));
         assert!(!should_push(Some(&seen(900, "a", 2)), "a", 2));
         assert!(should_push(Some(&seen(900, "a", 2)), "b", 2));

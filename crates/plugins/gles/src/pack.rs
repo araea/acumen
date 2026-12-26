@@ -31,7 +31,11 @@ pub fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
         key.push('|');
         key.push_str(&item.id);
         key.push('|');
-        key.push_str(if is_delivery_item(item) { "delivery" } else { "board" });
+        key.push_str(if is_delivery_item(item) {
+            "delivery"
+        } else {
+            "board"
+        });
         key.push('|');
         key.push_str(&item_copies(item, copies).to_string());
         key.push('\n');
@@ -42,7 +46,11 @@ pub fn pack_name(created: i64, items: &[PackItem], copies: u32) -> String {
     } else {
         String::new()
     };
-    format!("知微打印包-{stamp}-{}份{tag}-{}.pdf", items.len(), &hash[..8.min(hash.len())])
+    format!(
+        "知微打印包-{stamp}-{}份{tag}-{}.pdf",
+        items.len(),
+        &hash[..8.min(hash.len())]
+    )
 }
 
 pub async fn existing_pack_pages(root: &Path, name: &str) -> Option<u32> {
@@ -77,7 +85,9 @@ pub async fn retire_superseded(root: &Path, state: Option<&PrintState>, keep: &s
             old_item.mtime > 0
                 && old_item.size > 0
                 && new_pack.items.iter().any(|new_item| {
-                    new_item.name == old_item.name && new_item.mtime == old_item.mtime && new_item.size == old_item.size
+                    new_item.name == old_item.name
+                        && new_item.mtime == old_item.mtime
+                        && new_item.size == old_item.size
                 })
         });
         if !covered {
@@ -117,7 +127,12 @@ pub async fn ensure_pack_file(
 ) -> Result<BuiltPack> {
     ensure!(items.len() >= 2, "至少需要两份纸单才值得合并");
     ensure!(blobs.len() == items.len(), "纸单数据与打印包清单不一致");
-    let created = items.iter().map(|item| item.created).filter(|created| *created > 0).min().unwrap_or(t);
+    let created = items
+        .iter()
+        .map(|item| item.created)
+        .filter(|created| *created > 0)
+        .min()
+        .unwrap_or(t);
     let name = pack_name(created, items, copies);
     let file = root.join("打印包").join(&name);
     let mut pages = existing_pack_pages(root, &name).await;
@@ -129,11 +144,8 @@ pub async fn ensure_pack_file(
             .iter()
             .zip(blobs)
             .map(|(item, bytes)| {
-                let door = crate::watermark::door_label(
-                    &item.part,
-                    is_delivery_item(item),
-                )
-                .map(str::to_string);
+                let door = crate::watermark::door_label(&item.part, is_delivery_item(item))
+                    .map(str::to_string);
                 (bytes, item_copies(item, copies), door)
             })
             .collect();
@@ -144,7 +156,9 @@ pub async fn ensure_pack_file(
         write_pack_file(file.clone(), merged.bytes).await?;
     }
     let pages = pages.unwrap_or(0);
-    let metadata = tokio::fs::metadata(&file).await.map_err(|error| anyhow!("打印包落盘后读不到：{error}"))?;
+    let metadata = tokio::fs::metadata(&file)
+        .await
+        .map_err(|error| anyhow!("打印包落盘后读不到：{error}"))?;
     let entry = crate::paper_index::PackEntry {
         path: format!("打印包/{name}"),
         created,
@@ -189,8 +203,14 @@ pub async fn ensure_pack_file(
 
 async fn write_pack_file(path: std::path::PathBuf, bytes: Vec<u8>) -> Result<()> {
     ensure!(bytes.starts_with(b"%PDF-"), "打印包不是 PDF");
-    ensure!(bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"), "打印包不完整");
-    let parent = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    ensure!(
+        bytes.len() >= 1024 && bytes.windows(5).any(|window| window == b"%%EOF"),
+        "打印包不完整"
+    );
+    let parent = path
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     tokio::task::spawn_blocking(move || write_atomic_public(&path, &bytes))
         .await
         .map_err(|error| anyhow!("打印包写盘被中断：{error}"))?
@@ -239,14 +259,21 @@ pub async fn sync_pending_pack(
     let mut pack = build_pack(ctx, c, &root, &loaded, blobs, t, print_state.as_ref()).await?;
     pack.skipped = failed.len();
     if pack.skipped > 0 {
-        eprintln!("[gles] info: {} 打印包先生成 {} 份，另有 {} 张配送单暂不可用，稍后自动补齐", route.label(), pack.items.len(), pack.skipped);
+        eprintln!(
+            "[gles] info: {} 打印包先生成 {} 份，另有 {} 张配送单暂不可用，稍后自动补齐",
+            route.label(),
+            pack.items.len(),
+            pack.skipped
+        );
     }
     Ok(PackOutcome::Built(pack))
 }
 
 pub fn mark_items_packed(state: &mut Delivery, items: &[PackItem], at: i64) -> bool {
     let before = state.packed_items.len();
-    state.packed_items.retain(|_, mark| mark.at >= at - PDF_KEEP);
+    state
+        .packed_items
+        .retain(|_, mark| mark.at >= at - PDF_KEEP);
     let mut changed = state.packed_items.len() != before;
     for item in items {
         let id = item.id.trim();
@@ -286,21 +313,39 @@ pub fn schedule_pack_retry(pack: &mut PendingPack, t: i64, delay: i64) -> bool {
 }
 
 fn pack_op_id(target: &str, name: &str) -> String {
-    format!("gles:pack:{}", md5_hex(format!("{target}|{name}").as_bytes()))
+    format!(
+        "gles:pack:{}",
+        md5_hex(format!("{target}|{name}").as_bytes())
+    )
 }
 
-async fn send_pack_to_route(ctx: &PluginContext, route: &Subscription, pack: &BuiltPack) -> Result<()> {
+async fn send_pack_to_route(
+    ctx: &PluginContext,
+    route: &Subscription,
+    pack: &BuiltPack,
+) -> Result<()> {
     let file = pack_dir().join(&pack.name);
-    let bytes = tokio::fs::read(&file).await.map_err(|error| anyhow!("打印包读不回来：{error}"))?;
-    let sender = crate::wechat::Route::resolve(ctx, &route.target).await.map_err(|e| anyhow!("{e}"))?;
-    match sender.send_file(&bytes, &pack.name, &pack_op_id(&route.target, &pack.name)).await {
+    let bytes = tokio::fs::read(&file)
+        .await
+        .map_err(|error| anyhow!("打印包读不回来：{error}"))?;
+    let sender = crate::wechat::Route::resolve(ctx, &route.target)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
+    match sender
+        .send_file(&bytes, &pack.name, &pack_op_id(&route.target, &pack.name))
+        .await
+    {
         crate::wechat::Sent::Accepted => Ok(()),
         crate::wechat::Sent::Uncertain => Err(anyhow!("回执不明确，稍后按同一幂等键核对")),
         crate::wechat::Sent::Retry => Err(anyhow!("打印包未被接受")),
     }
 }
 
-pub async fn drain_pending_pack(ctx: &PluginContext, c: &Config, route: &Subscription) -> Result<usize> {
+pub async fn drain_pending_pack(
+    ctx: &PluginContext,
+    c: &Config,
+    route: &Subscription,
+) -> Result<usize> {
     if !(c.print_pack && route.print_pack) {
         return Ok(0);
     }
@@ -342,7 +387,11 @@ pub async fn drain_pending_pack(ctx: &PluginContext, c: &Config, route: &Subscri
                     let wave_matches = s.pending_pack.wave == pending.wave;
                     let mut changed = {
                         let p = &mut s.pending_pack;
-                        let changed = p.name != name || p.sent != name || p.due != 0 || p.next != 0 || p.tries != 0;
+                        let changed = p.name != name
+                            || p.sent != name
+                            || p.due != 0
+                            || p.next != 0
+                            || p.tries != 0;
                         p.name = name.clone();
                         p.sent = name.clone();
                         p.next = 0;
@@ -395,8 +444,12 @@ pub async fn drain_pending_pack(ctx: &PluginContext, c: &Config, route: &Subscri
                         }
                         Err(error) => {
                             let tries = pending.tries.saturating_add(1);
-                            let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-                            eprintln!("[gles] warn: {} 打印包未发出（{error}），{delay} 秒后再试", route.label());
+                            let delay =
+                                PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
+                            eprintln!(
+                                "[gles] warn: {} 打印包未发出（{error}），{delay} 秒后再试",
+                                route.label()
+                            );
                             update_if(&data_dir, &key, |s| {
                                 let p = &mut s.pending_pack;
                                 if p.wave != pending.wave {
@@ -447,13 +500,19 @@ pub async fn drain_pending_pack(ctx: &PluginContext, c: &Config, route: &Subscri
         Err(error) => {
             let tries = pending.tries.saturating_add(1);
             let delay = PDF_BACKOFF[(tries as usize - 1).min(PDF_BACKOFF.len() - 1)];
-            eprintln!("[gles] warn: {} 打印包同步失败（第 {tries} 次）：{error}，{delay} 秒后再试", route.label());
+            eprintln!(
+                "[gles] warn: {} 打印包同步失败（第 {tries} 次）：{error}，{delay} 秒后再试",
+                route.label()
+            );
             update_if(&data_dir, &key, |s| {
                 let p = &mut s.pending_pack;
                 if p.wave != pending.wave {
                     return ((), false);
                 }
-                let changed = p.tries != tries || p.next != t + delay || !p.dirty || (p.due != 0 && p.due <= t);
+                let changed = p.tries != tries
+                    || p.next != t + delay
+                    || !p.dirty
+                    || (p.due != 0 && p.due <= t);
                 p.dirty = true;
                 if p.due <= t {
                     p.due = 0;
@@ -468,7 +527,10 @@ pub async fn drain_pending_pack(ctx: &PluginContext, c: &Config, route: &Subscri
     }
 }
 
-pub async fn latest_pack_for_route(route: &Subscription, preferred: &str) -> Option<(String, crate::paper_index::PackEntry)> {
+pub async fn latest_pack_for_route(
+    route: &Subscription,
+    preferred: &str,
+) -> Option<(String, crate::paper_index::PackEntry)> {
     let packs = crate::paper_index::packs(&paper_root()).await.ok()?;
     if !preferred.is_empty()
         && let Some(pack) = packs.get(preferred)
@@ -549,4 +611,3 @@ pub async fn drain_all(ctx: &PluginContext, c: &Config, routes: &[Subscription])
     }
     Ok(done)
 }
-

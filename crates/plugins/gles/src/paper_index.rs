@@ -202,7 +202,11 @@ pub(crate) async fn remember_many(
     // 只按出单时间丢掉两个月前的；文件是否真的还在，交给每 6 小时的 prune。
     let oldest = now() - 62 * 86_400;
     index.papers.retain(|_, entry| {
-        let created = if entry.created > 0 { entry.created } else { entry.at };
+        let created = if entry.created > 0 {
+            entry.created
+        } else {
+            entry.at
+        };
         created >= oldest
     });
     let raw = serde_json::to_vec(&index)?;
@@ -243,11 +247,7 @@ pub(crate) async fn remember_keep_days(root: &Path, days: i64) -> Result<()> {
 }
 
 /// 记一份打印包清单。重复写同一个包名会更新它；包文件已经落盘才会走到这里。
-pub(crate) async fn remember_pack(
-    root: &Path,
-    name: &str,
-    entry: PackEntry,
-) -> Result<()> {
+pub(crate) async fn remember_pack(root: &Path, name: &str, entry: PackEntry) -> Result<()> {
     let _guard = LOCK.lock().await;
     let path = root.join(INDEX_FILE);
     let mut index = read(&path).await.unwrap_or_else(|error| {
@@ -266,7 +266,11 @@ pub(crate) async fn remember_pack(
     index.packs.insert(name.to_string(), entry);
     let oldest = now() - 62 * 86_400;
     index.packs.retain(|_, pack| {
-        let created = if pack.created > 0 { pack.created } else { pack.at };
+        let created = if pack.created > 0 {
+            pack.created
+        } else {
+            pack.at
+        };
         created >= oldest
     });
     let raw = serde_json::to_vec(&index)?;
@@ -327,7 +331,11 @@ pub(crate) async fn prune(root: &Path) -> Result<()> {
 async fn retain_existing(index: &mut Index, root: &Path, oldest: i64) {
     let mut drop = Vec::new();
     for (name, entry) in &index.papers {
-        let created = if entry.created > 0 { entry.created } else { entry.at };
+        let created = if entry.created > 0 {
+            entry.created
+        } else {
+            entry.at
+        };
         if created < oldest {
             drop.push(name.clone());
             continue;
@@ -337,7 +345,10 @@ async fn retain_existing(index: &mut Index, root: &Path, oldest: i64) {
         } else {
             entry.path.clone()
         };
-        if !tokio::fs::metadata(root.join(rel)).await.is_ok_and(|meta| meta.is_file()) {
+        if !tokio::fs::metadata(root.join(rel))
+            .await
+            .is_ok_and(|meta| meta.is_file())
+        {
             drop.push(name.clone());
         }
     }
@@ -346,7 +357,11 @@ async fn retain_existing(index: &mut Index, root: &Path, oldest: i64) {
     }
     let mut drop = Vec::new();
     for (name, pack) in &index.packs {
-        let created = if pack.created > 0 { pack.created } else { pack.at };
+        let created = if pack.created > 0 {
+            pack.created
+        } else {
+            pack.at
+        };
         if created < oldest {
             drop.push(name.clone());
             continue;
@@ -356,7 +371,10 @@ async fn retain_existing(index: &mut Index, root: &Path, oldest: i64) {
         } else {
             pack.path.clone()
         };
-        if !tokio::fs::metadata(root.join(rel)).await.is_ok_and(|meta| meta.is_file()) {
+        if !tokio::fs::metadata(root.join(rel))
+            .await
+            .is_ok_and(|meta| meta.is_file())
+        {
             drop.push(name.clone());
         }
     }

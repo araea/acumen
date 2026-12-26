@@ -17,7 +17,14 @@ pub struct SubscriptionDecl {
 
 impl Default for SubscriptionDecl {
     fn default() -> Self {
-        Self { hook: "pipeline".into(), topics: vec!["message.created".into()], priority: 50, filter: SubscriptionFilter::default(), description: String::new(), observe: false }
+        Self {
+            hook: "pipeline".into(),
+            topics: vec!["message.created".into()],
+            priority: 50,
+            filter: SubscriptionFilter::default(),
+            description: String::new(),
+            observe: false,
+        }
     }
 }
 
@@ -63,7 +70,14 @@ pub struct PanelDecl {
 
 impl Default for PanelDecl {
     fn default() -> Self {
-        Self { id: String::new(), title: String::new(), kind: "declarative".into(), resource: None, actions: vec![], description: String::new() }
+        Self {
+            id: String::new(),
+            title: String::new(),
+            kind: "declarative".into(),
+            resource: None,
+            actions: vec![],
+            description: String::new(),
+        }
     }
 }
 
@@ -79,7 +93,13 @@ pub struct PanelAction {
 
 impl Default for PanelAction {
     fn default() -> Self {
-        Self { id: String::new(), label: String::new(), method: String::new(), confirm: String::new(), dangerous: false }
+        Self {
+            id: String::new(),
+            label: String::new(),
+            method: String::new(),
+            confirm: String::new(),
+            dangerous: false,
+        }
     }
 }
 
@@ -95,7 +115,13 @@ pub struct ResourceDecl {
 
 impl Default for ResourceDecl {
     fn default() -> Self {
-        Self { id: String::new(), path: String::new(), kind: "asset".into(), sha256: String::new(), size: 0 }
+        Self {
+            id: String::new(),
+            path: String::new(),
+            kind: "asset".into(),
+            sha256: String::new(),
+            size: 0,
+        }
     }
 }
 
@@ -110,7 +136,12 @@ pub struct FileDecl {
 
 impl Default for FileDecl {
     fn default() -> Self {
-        Self { path: String::new(), sha256: String::new(), size: 0, mode: 0o644 }
+        Self {
+            path: String::new(),
+            sha256: String::new(),
+            size: 0,
+            mode: 0o644,
+        }
     }
 }
 
@@ -124,7 +155,11 @@ pub struct ServiceUse {
 
 impl Default for ServiceUse {
     fn default() -> Self {
-        Self { name: String::new(), optional: false, fallback: String::new() }
+        Self {
+            name: String::new(),
+            optional: false,
+            fallback: String::new(),
+        }
     }
 }
 

@@ -23,19 +23,49 @@ fn spec_from_dir(dir: &Path, build_dir: PathBuf, feature_hint: &str) -> Option<S
     let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     let id = value["id"].as_str().unwrap_or("").to_string();
-    let features: Vec<String> = value["features"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).map(str::to_string).collect()).unwrap_or_default();
-    let feature = if feature_hint.is_empty() || id == feature_hint || features.iter().any(|f| f == feature_hint) {
-        if feature_hint.is_empty() { features.first().cloned().unwrap_or(id.clone()) } else { feature_hint.to_string() }
+    let features: Vec<String> = value["features"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let feature = if feature_hint.is_empty()
+        || id == feature_hint
+        || features.iter().any(|f| f == feature_hint)
+    {
+        if feature_hint.is_empty() {
+            features.first().cloned().unwrap_or(id.clone())
+        } else {
+            feature_hint.to_string()
+        }
     } else {
         return None;
     };
     let entry_path = value["entry"].as_str().unwrap_or("");
-    let binary = entry_path.rsplit('/').next().unwrap_or("acumen-plugin").to_string();
+    let binary = entry_path
+        .rsplit('/')
+        .next()
+        .unwrap_or("acumen-plugin")
+        .to_string();
     let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
-    let package = cargo.lines().find_map(|l| l.trim().strip_prefix("name = "))
-        .map(|v| v.trim_matches('"').trim().to_string()).unwrap_or_default();
-    if package.is_empty() { return None; }
-    Some(Spec { feature, package, dir: dir.to_path_buf(), build_dir, binary })
+    let package = cargo
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("name = "))
+        .map(|v| v.trim_matches('"').trim().to_string())
+        .unwrap_or_default();
+    if package.is_empty() {
+        return None;
+    }
+    Some(Spec {
+        feature,
+        package,
+        dir: dir.to_path_buf(),
+        build_dir,
+        binary,
+    })
 }
 
 fn spec_for(root: &Path, feature: &str) -> Option<Spec> {
@@ -60,14 +90,19 @@ fn workspace_root() -> Result<PathBuf, String> {
 }
 
 fn walk_sig(path: &Path, acc: &mut Vec<u8>) {
-    let Ok(entries) = std::fs::read_dir(path) else { return; };
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
     let mut items: Vec<_> = entries.flatten().collect();
     items.sort_by_key(|e| e.file_name());
     for entry in items {
         let p = entry.path();
         if p.is_dir() {
             walk_sig(&p, acc);
-        } else if p.extension().is_some_and(|e| e == "rs") || p.file_name().is_some_and(|n| n == "Cargo.toml" || n == "manifest.json") {
+        } else if p.extension().is_some_and(|e| e == "rs")
+            || p.file_name()
+                .is_some_and(|n| n == "Cargo.toml" || n == "manifest.json")
+        {
             if let Ok(bytes) = std::fs::read(&p) {
                 acc.extend_from_slice(p.to_string_lossy().as_bytes());
                 acc.extend_from_slice(&bytes);
@@ -89,7 +124,9 @@ fn code_sig(spec: &Spec) -> String {
 }
 
 fn manifest_sig(spec: &Spec) -> String {
-    std::fs::read(spec.dir.join("manifest.json")).map(|b| util::sha256_hex(&b)).unwrap_or_default()
+    std::fs::read(spec.dir.join("manifest.json"))
+        .map(|b| util::sha256_hex(&b))
+        .unwrap_or_default()
 }
 
 fn run_cargo_build(spec: &Spec) -> Result<Duration, String> {
@@ -111,17 +148,33 @@ fn run_cargo_build(spec: &Spec) -> Result<Duration, String> {
     Ok(start.elapsed())
 }
 
-fn pack_and_install(instance: &Instance, spec: &Spec, seq: u64, trust: &crate::crypto::TrustEnvelope) -> Result<(String, pkg::InstallOutcome), String> {
+fn pack_and_install(
+    instance: &Instance,
+    spec: &Spec,
+    seq: u64,
+    trust: &crate::crypto::TrustEnvelope,
+) -> Result<(String, pkg::InstallOutcome), String> {
     let manifest_path = spec.dir.join("manifest.json");
-    let text = std::fs::read_to_string(&manifest_path).map_err(|e| format!("read manifest: {e}"))?;
-    let mut manifest: Manifest = serde_json::from_str(&text).map_err(|e| format!("parse manifest: {e}"))?;
-    let base = manifest.version.split('-').next().unwrap_or("0.1.0").to_string();
+    let text =
+        std::fs::read_to_string(&manifest_path).map_err(|e| format!("read manifest: {e}"))?;
+    let mut manifest: Manifest =
+        serde_json::from_str(&text).map_err(|e| format!("parse manifest: {e}"))?;
+    let base = manifest
+        .version
+        .split('-')
+        .next()
+        .unwrap_or("0.1.0")
+        .to_string();
     let version = format!("{base}-dev.{seq}");
     manifest.version = version.clone();
     let binary = spec.build_dir.join("target/debug").join(&spec.binary);
     let bytes = std::fs::read(&binary).map_err(|e| format!("read {}: {e}", binary.display()))?;
     let entry = manifest.entry.clone();
-    let files = vec![PackFile { path: entry, bytes, mode: 0o755 }];
+    let files = vec![PackFile {
+        path: entry,
+        bytes,
+        mode: 0o755,
+    }];
     let seed = trust::load_seed("publisher")?;
     let public = crypto::public_from_seed(&seed)?;
     let key_id = crypto::key_id(&public);
@@ -135,41 +188,79 @@ fn pack_and_install(instance: &Instance, spec: &Spec, seq: u64, trust: &crate::c
 
 fn log_contains(instance: &Instance, feature: &str, needle: &str) -> bool {
     let path = instance.logs_dir().join(format!("plugin-{feature}.log"));
-    std::fs::read_to_string(path).map(|s| s.contains(needle)).unwrap_or(false)
+    std::fs::read_to_string(path)
+        .map(|s| s.contains(needle))
+        .unwrap_or(false)
 }
 
-pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Option<&str>) -> Result<(), String> {
-    unsafe { std::env::set_var("ACUMEN_FAST_INSTALL", "1"); }
+pub async fn run(
+    feature: &str,
+    root_arg: Option<&str>,
+    port: u16,
+    dir_arg: Option<&str>,
+) -> Result<(), String> {
+    unsafe {
+        std::env::set_var("ACUMEN_FAST_INSTALL", "1");
+    }
     let workspace = workspace_root().ok();
     let spec = match dir_arg {
         Some(dir) => {
-            let project = std::fs::canonicalize(dir).map_err(|e| format!("项目目录 {dir} 无法访问: {e}"))?;
-            spec_from_dir(&project, project.clone(), feature).ok_or_else(|| format!("目录 {} 的 manifest.json 不匹配功能 {feature}", project.display()))?
+            let project =
+                std::fs::canonicalize(dir).map_err(|e| format!("项目目录 {dir} 无法访问: {e}"))?;
+            spec_from_dir(&project, project.clone(), feature).ok_or_else(|| {
+                format!(
+                    "目录 {} 的 manifest.json 不匹配功能 {feature}",
+                    project.display()
+                )
+            })?
         }
         None => {
-            let ws = workspace.clone().ok_or("请在 acumen 工作区运行 dev，或使用 --dir <插件项目目录>")?;
+            let ws = workspace
+                .clone()
+                .ok_or("请在 acumen 工作区运行 dev，或使用 --dir <插件项目目录>")?;
             spec_for(&ws, feature).ok_or_else(|| format!("dev 暂不支持功能 {feature}"))?
         }
     };
     let root = workspace.clone().unwrap_or_else(|| spec.build_dir.clone());
-    let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
-    let root_dir = root_arg.map(PathBuf::from).or_else(|| crate::util::env_var("ACUMEN_DEV_ROOT").ok().map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from(&prefix).join("tmp").join(format!("acumen-dev-{feature}")));
+    let prefix =
+        std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
+    let root_dir = root_arg
+        .map(PathBuf::from)
+        .or_else(|| {
+            crate::util::env_var("ACUMEN_DEV_ROOT")
+                .ok()
+                .map(PathBuf::from)
+        })
+        .unwrap_or_else(|| {
+            PathBuf::from(&prefix)
+                .join("tmp")
+                .join(format!("acumen-dev-{feature}"))
+        });
     if root_dir.exists() {
         let _ = std::fs::remove_dir_all(&root_dir);
     }
     std::fs::create_dir_all(&root_dir).map_err(|e| e.to_string())?;
-    let instance = Instance { root: root_dir.clone(), dev: true };
+    let instance = Instance {
+        root: root_dir.clone(),
+        dev: true,
+    };
     instance.init()?;
     let mut cfg = HostConfig::default();
     cfg.command_prefix = vec!["!".into()];
     cfg.bots = vec![crate::config::BotConfig {
-        id: "mock".into(), enabled: true, protocol: "satori".into(),
-        url: format!("http://127.0.0.1:{port}"), token: "devtoken".into(), module: None,
+        id: "mock".into(),
+        enabled: true,
+        protocol: "satori".into(),
+        url: format!("http://127.0.0.1:{port}"),
+        token: "devtoken".into(),
+        module: None,
     }];
     cfg.console.enabled = true;
     cfg.console.port = 0;
-    let workspace_assets = workspace.as_ref().map(|ws| ws.join("res/console")).filter(|p| p.is_dir());
+    let workspace_assets = workspace
+        .as_ref()
+        .map(|ws| ws.join("res/console"))
+        .filter(|p| p.is_dir());
     if let Some(assets) = &workspace_assets {
         cfg.console.dev_assets = Some(assets.to_string_lossy().to_string());
     }
@@ -183,20 +274,39 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     }
     let mut seq = 1u64;
     let (version, _) = pack_and_install(&instance, &spec, seq, &trust_env)?;
-    println!("[dev] initial package {version} ready (build {:.2}s)", build.unwrap_or_default().as_secs_f64());
+    println!(
+        "[dev] initial package {version} ready (build {:.2}s)",
+        build.unwrap_or_default().as_secs_f64()
+    );
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe_dir = exe.parent().ok_or("no exe dir")?.to_path_buf();
     let mock_bin = exe_dir.join("acumen-mock-satori");
     if !mock_bin.exists() {
-        return Err(format!("missing mock binary: {} (cargo build -p acumen-mock-satori)", mock_bin.display()));
+        return Err(format!(
+            "missing mock binary: {} (cargo build -p acumen-mock-satori)",
+            mock_bin.display()
+        ));
     }
-    let mock_out = std::fs::File::create(root_dir.join("mock-process.log")).map_err(|e| e.to_string())?;
+    let mock_out =
+        std::fs::File::create(root_dir.join("mock-process.log")).map_err(|e| e.to_string())?;
     let mock_err = mock_out.try_clone().map_err(|e| e.to_string())?;
     let mut mock = Command::new(&mock_bin)
-        .args(["--listen", &format!("127.0.0.1:{port}"), "--token", "devtoken", "--self-id", "bot-dev", "--platform", "red"])
-        .stdout(Stdio::from(mock_out)).stderr(Stdio::from(mock_err))
-        .spawn().map_err(|e| format!("spawn mock: {e}"))?;
-    let host_out = std::fs::File::create(root_dir.join("host-process.log")).map_err(|e| e.to_string())?;
+        .args([
+            "--listen",
+            &format!("127.0.0.1:{port}"),
+            "--token",
+            "devtoken",
+            "--self-id",
+            "bot-dev",
+            "--platform",
+            "red",
+        ])
+        .stdout(Stdio::from(mock_out))
+        .stderr(Stdio::from(mock_err))
+        .spawn()
+        .map_err(|e| format!("spawn mock: {e}"))?;
+    let host_out =
+        std::fs::File::create(root_dir.join("host-process.log")).map_err(|e| e.to_string())?;
     let host_err = host_out.try_clone().map_err(|e| e.to_string())?;
     let mut host = Command::new(&exe)
         .args(["serve", "--root", root_dir.to_str().unwrap_or("")])
@@ -206,14 +316,23 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
         .env("ACUMEN2_DEV", "1")
         .env("ACUMEN2_ALLOW_PRIVATE_HTTP", "1")
         .env("ACUMEN2_IDLE_TTL_MS", "60000")
-        .stdout(Stdio::from(host_out)).stderr(Stdio::from(host_err))
-        .spawn().map_err(|e| format!("spawn host: {e}"))?;
+        .stdout(Stdio::from(host_out))
+        .stderr(Stdio::from(host_err))
+        .spawn()
+        .map_err(|e| format!("spawn host: {e}"))?;
     let host_pid = host.id();
-    let client = crate::http::builder().timeout(Duration::from_secs(2)).build().unwrap_or_else(|_| reqwest::Client::new());
+    let client = crate::http::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
     let mut identified = false;
     for _ in 0..150 {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        if let Ok(response) = client.get(format!("http://127.0.0.1:{port}/mock/state")).send().await {
+        if let Ok(response) = client
+            .get(format!("http://127.0.0.1:{port}/mock/state"))
+            .send()
+            .await
+        {
             if let Ok(value) = response.json::<serde_json::Value>().await {
                 if value.get("identified").and_then(serde_json::Value::as_u64) == Some(1) {
                     identified = true;
@@ -225,10 +344,16 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     if !identified {
         let _ = host.kill();
         let _ = mock.kill();
-        let log = std::fs::read_to_string(root_dir.join("logs/plugin-host.log")).unwrap_or_default();
-        return Err(format!("host did not connect to mock; host log tail:\n{log}"));
+        let log =
+            std::fs::read_to_string(root_dir.join("logs/plugin-host.log")).unwrap_or_default();
+        return Err(format!(
+            "host did not connect to mock; host log tail:\n{log}"
+        ));
     }
-    println!("[dev] host pid {host_pid} connected to mock 127.0.0.1:{port}; edit {} and save", spec.dir.display());
+    println!(
+        "[dev] host pid {host_pid} connected to mock 127.0.0.1:{port}; edit {} and save",
+        spec.dir.display()
+    );
     if let Ok(url) = std::fs::read_to_string(root_dir.join("state/console-url.txt")) {
         if !url.trim().is_empty() {
             println!("[dev] console {}", url.trim());
@@ -237,7 +362,10 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     let mut last_code = code_sig(&spec);
     let mut last_manifest = manifest_sig(&spec);
     let assets_dir = workspace_assets;
-    let mut last_assets = assets_dir.as_ref().map(|d| asset_tree_sig(d)).unwrap_or_default();
+    let mut last_assets = assets_dir
+        .as_ref()
+        .map(|d| asset_tree_sig(d))
+        .unwrap_or_default();
     let stop = Arc::new(AtomicBool::new(false));
     {
         let stop = stop.clone();
@@ -249,15 +377,23 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
     while !stop.load(Ordering::Relaxed) {
         tokio::time::sleep(Duration::from_millis(120)).await;
         if host.try_wait().ok().flatten().is_some() {
-            println!("[dev] host exited unexpectedly; see {}/logs", root_dir.display());
+            println!(
+                "[dev] host exited unexpectedly; see {}/logs",
+                root_dir.display()
+            );
             break;
         }
         let cs = code_sig(&spec);
         let ms = manifest_sig(&spec);
-        let asig = assets_dir.as_ref().map(|d| asset_tree_sig(d)).unwrap_or_default();
+        let asig = assets_dir
+            .as_ref()
+            .map(|d| asset_tree_sig(d))
+            .unwrap_or_default();
         if asig != last_assets {
             last_assets = asig;
-            println!("[dev] assets/UI changed — live reload, 0 rust compiles, host pid {host_pid} untouched");
+            println!(
+                "[dev] assets/UI changed — live reload, 0 rust compiles, host pid {host_pid} untouched"
+            );
         }
         if cs == last_code && ms == last_manifest {
             continue;
@@ -300,9 +436,14 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
                 }
                 let total = t0.elapsed().as_secs_f64();
                 if ready {
-                    println!("[dev] {version} LIVE in {total:.2}s (build {build_secs:.2}s, swap {:.2}s) host pid {host_pid} unchanged", (total - build_secs).max(0.0));
+                    println!(
+                        "[dev] {version} LIVE in {total:.2}s (build {build_secs:.2}s, swap {:.2}s) host pid {host_pid} unchanged",
+                        (total - build_secs).max(0.0)
+                    );
                 } else {
-                    println!("[dev] {version} installed in {total:.2}s; no running worker yet (next event loads it), host pid {host_pid} unchanged");
+                    println!(
+                        "[dev] {version} installed in {total:.2}s; no running worker yet (next event loads it), host pid {host_pid} unchanged"
+                    );
                 }
             }
             Err(error) => println!("[dev] install failed, keeping previous version: {error}"),
@@ -317,20 +458,43 @@ pub async fn run(feature: &str, root_arg: Option<&str>, port: u16, dir_arg: Opti
 }
 
 pub fn new_plugin(name: &str, dir_arg: Option<&str>) -> Result<(), String> {
-    if name.is_empty() || name.len() > 32 || !name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') || name.starts_with('-') {
+    if name.is_empty()
+        || name.len() > 32
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        || name.starts_with('-')
+    {
         return Err("插件名需为 1-32 位小写字母/数字/下划线/连字符".into());
     }
     let package = format!("acumen-{}", name.replace('_', "-"));
     let entry_name = format!("acumen-{}", name);
-    let target = dir_arg.map(PathBuf::from).unwrap_or_else(|| PathBuf::from(name));
-    if target.exists() && std::fs::read_dir(&target).map(|mut d| d.next().is_some()).unwrap_or(false) {
+    let target = dir_arg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(name));
+    if target.exists()
+        && std::fs::read_dir(&target)
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false)
+    {
         return Err(format!("目录 {} 已存在且非空，拒绝覆盖", target.display()));
     }
-    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().and_then(|p| p.parent()).map(Path::to_path_buf).ok_or("cannot resolve repo root")?;
-    let sdk_path = std::env::var("ACUMEN_SDK_PATH").ok().map(PathBuf::from).unwrap_or_else(|| repo_root.join("crates/sdk"));
-    let proto_path = std::env::var("ACUMEN_PROTO_PATH").ok().map(PathBuf::from).unwrap_or_else(|| repo_root.join("crates/proto"));
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .map(Path::to_path_buf)
+        .ok_or("cannot resolve repo root")?;
+    let sdk_path = std::env::var("ACUMEN_SDK_PATH")
+        .ok()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root.join("crates/sdk"));
+    let proto_path = std::env::var("ACUMEN_PROTO_PATH")
+        .ok()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo_root.join("crates/proto"));
     std::fs::create_dir_all(target.join("src")).map_err(|e| e.to_string())?;
-    let cargo = format!(r#"[package]
+    let cargo = format!(
+        r#"[package]
 name = "{package}"
 version = "0.1.0"
 edition = "2024"
@@ -345,12 +509,31 @@ acumen-proto = {{ path = "{}" }}
 serde_json = "1.0"
 tokio = {{ version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }}
 async-trait = "0.1"
-"#, sdk_path.display(), proto_path.display());
-    let os = if cfg!(target_os = "android") { "android" } else { std::env::consts::OS };
-    let arch = if cfg!(target_os = "android") { "aarch64" } else { std::env::consts::ARCH };
-    let abi = if cfg!(target_os = "android") { "termux" } else { "native" };
+"#,
+        sdk_path.display(),
+        proto_path.display()
+    );
+    let os = if cfg!(target_os = "android") {
+        "android"
+    } else {
+        std::env::consts::OS
+    };
+    let arch = if cfg!(target_os = "android") {
+        "aarch64"
+    } else {
+        std::env::consts::ARCH
+    };
+    let abi = if cfg!(target_os = "android") {
+        "termux"
+    } else {
+        "native"
+    };
     let min_api = if cfg!(target_os = "android") { 24 } else { 0 };
-    let libs: Vec<&str> = if cfg!(target_os = "android") { vec!["libc.so", "libm.so", "libdl.so"] } else { vec![] };
+    let libs: Vec<&str> = if cfg!(target_os = "android") {
+        vec!["libc.so", "libm.so", "libdl.so"]
+    } else {
+        vec![]
+    };
     let manifest = serde_json::json!({
         "manifest_version": 1,
         "id": name,
@@ -379,7 +562,8 @@ async-trait = "0.1"
         "state_schema": 1,
         "release_notes": "由 acumen new-plugin 生成"
     });
-    let main_rs = format!(r#"use acumen_proto::{{Manifest, ProtoError}};
+    let main_rs = format!(
+        r#"use acumen_proto::{{Manifest, ProtoError}};
 use acumen_sdk::{{EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext}};
 use serde_json::{{Value, json}};
 
@@ -434,8 +618,10 @@ impl Plugin for PluginImpl {{
 fn main() {{
     acumen_sdk::run(PluginImpl);
 }}
-"#);
-    let readme = format!(r#"# {name} 插件
+"#
+    );
+    let readme = format!(
+        r#"# {name} 插件
 
 由 acumen new-plugin {name} 生成，使用官方 Rust SDK（acumen-sdk / acumen-proto）。
 
@@ -457,9 +643,16 @@ fn main() {{
 ## 协议与测试
 
 跨语言协议规范与样例见仓库 docs/PROTOCOL.md；可用 acumen dev 配合模拟端到端验证。
-"#, dir = target.display(), entry_name = entry_name);
+"#,
+        dir = target.display(),
+        entry_name = entry_name
+    );
     std::fs::write(target.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
-    std::fs::write(target.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(
+        target.join("manifest.json"),
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
     std::fs::write(target.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;
     std::fs::write(target.join("README.md"), readme).map_err(|e| e.to_string())?;
     println!("已生成 {} 插件项目：{}", name, target.display());
@@ -475,7 +668,9 @@ fn asset_tree_sig(dir: &Path) -> String {
 }
 
 fn generic_walk(path: &Path, acc: &mut Vec<u8>) {
-    let Ok(entries) = std::fs::read_dir(path) else { return; };
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
     let mut items: Vec<_> = entries.flatten().collect();
     items.sort_by_key(|e| e.file_name());
     for entry in items {

@@ -50,7 +50,12 @@ async fn fetch_summary(
         params.push(("previous", "1".into()));
     }
     params.extend(route.summary_query());
-    match tokio::time::timeout(Duration::from_secs(20), crate::site::read::<Summary>(ctx, c, "api/summary", &params)).await {
+    match tokio::time::timeout(
+        Duration::from_secs(20),
+        crate::site::read::<Summary>(ctx, c, "api/summary", &params),
+    )
+    .await
+    {
         Ok(Ok(summary)) => Some(summary),
         Ok(Err(error)) => {
             eprintln!("[gles] warn: {} {view}统计取不到：{error}", route.label());
@@ -81,7 +86,11 @@ pub async fn deliver(
     cache: &mut Option<Prepared>,
     op_seed: &str,
 ) -> Outcome {
-    let view = if view.trim().is_empty() { "本班" } else { view.trim() };
+    let view = if view.trim().is_empty() {
+        "本班"
+    } else {
+        view.trim()
+    };
     let query = route.summary_query();
     if !cache
         .as_ref()
@@ -90,10 +99,16 @@ pub async fn deliver(
         let mut summary = fetch_summary(ctx, c, route, view, previous).await;
         if previous && summary.as_ref().is_some_and(|summary| !summary.previous) {
             if view == "周期" {
-                eprintln!("[gles] warn: {} 站点未确认上一周期，改用上周期取同一份统计", route.label());
+                eprintln!(
+                    "[gles] warn: {} 站点未确认上一周期，改用上周期取同一份统计",
+                    route.label()
+                );
                 summary = fetch_summary(ctx, c, route, "上周期", false).await;
             } else {
-                eprintln!("[gles] warn: {} {view}统计未确认上一周期，不用它冒充周期", route.label());
+                eprintln!(
+                    "[gles] warn: {} {view}统计未确认上一周期，不用它冒充周期",
+                    route.label()
+                );
                 summary = None;
             }
         }
@@ -124,7 +139,11 @@ pub async fn deliver(
         Err(error) => return Outcome::Retry(format!("微信暂不可用：{error}")),
     };
     let format = route.format_for(&c.report_format);
-    let theme = crate::card::resolve_theme(if route.theme.is_empty() { &c.summary_theme } else { &route.theme });
+    let theme = crate::card::resolve_theme(if route.theme.is_empty() {
+        &c.summary_theme
+    } else {
+        &route.theme
+    });
 
     let mut image_result: Option<Sent> = None;
     if format.image()
@@ -133,8 +152,16 @@ pub async fn deliver(
     {
         let name = format!(
             "排序统计-{}-{}.jpg",
-            if card_data.date.is_empty() { "今日" } else { &card_data.date },
-            if card_data.label.is_empty() { view } else { &card_data.label }
+            if card_data.date.is_empty() {
+                "今日"
+            } else {
+                &card_data.date
+            },
+            if card_data.label.is_empty() {
+                view
+            } else {
+                &card_data.label
+            }
         );
         match tokio::time::timeout(Duration::from_secs(35), async {
             if let Some((mode, bytes)) = &prepared.image
@@ -150,7 +177,9 @@ pub async fn deliver(
         .await
         {
             Ok(Ok(image)) => {
-                let sent = sender.send_image(&image, &name, &format!("gles:report:{op_seed}:i")).await;
+                let sent = sender
+                    .send_image(&image, &name, &format!("gles:report:{op_seed}:i"))
+                    .await;
                 match sent {
                     Sent::Accepted => {
                         if !format.text() {
@@ -167,7 +196,10 @@ pub async fn deliver(
                     }
                 }
             }
-            Ok(Err(error)) => eprintln!("[gles] warn: {} 报告出图失败，改发文字：{error}", route.label()),
+            Ok(Err(error)) => eprintln!(
+                "[gles] warn: {} 报告出图失败，改发文字：{error}",
+                route.label()
+            ),
             Err(_) => eprintln!("[gles] warn: {} 报告出图超时，改发文字", route.label()),
         }
     }
@@ -187,15 +219,24 @@ pub async fn deliver(
     if text.trim().is_empty() {
         return Outcome::Retry(format!("{} {view}统计没有正文", route.label()));
     }
-    match sender.send_text_pages(text, &format!("gles:report:{op_seed}:t")).await {
+    match sender
+        .send_text_pages(text, &format!("gles:report:{op_seed}:t"))
+        .await
+    {
         Sent::Accepted => Outcome::Accepted,
         Sent::Uncertain if image_accepted => {
-            eprintln!("[gles] warn: {} 报告文字回执不明确，但图片已送达", route.label());
+            eprintln!(
+                "[gles] warn: {} 报告文字回执不明确，但图片已送达",
+                route.label()
+            );
             Outcome::Accepted
         }
         Sent::Uncertain => Outcome::Uncertain(format!("{} 报告文字回执不明确", route.label())),
         Sent::Retry if image_accepted => {
-            eprintln!("[gles] warn: {} 报告文字未被接受，但图片已送达", route.label());
+            eprintln!(
+                "[gles] warn: {} 报告文字未被接受，但图片已送达",
+                route.label()
+            );
             Outcome::Accepted
         }
         Sent::Retry => Outcome::Retry(format!("{} 报告文字未被接受", route.label())),
@@ -228,7 +269,12 @@ pub fn due_period_slots(times: &[String], at: i64) -> Vec<(String, i64)> {
         }
         let slot = day.timestamp() + i64::from(seconds);
         if slot <= at && at - slot <= GRACE {
-            let key = format!("period:{}:{:02}:{:02}", now.format("%Y-%m-%d"), seconds / 3600, seconds % 3600 / 60);
+            let key = format!(
+                "period:{}:{:02}:{:02}",
+                now.format("%Y-%m-%d"),
+                seconds / 3600,
+                seconds % 3600 / 60
+            );
             due.push((key, slot));
         }
     }

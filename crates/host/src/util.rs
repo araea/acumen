@@ -1,17 +1,23 @@
 use ring::rand::{SecureRandom, SystemRandom};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
-use std::path::Path;
 #[cfg(unix)]
 use std::os::unix::io::AsRawFd;
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 pub fn random_hex(bytes: usize) -> String {
     let rng = SystemRandom::new();
@@ -60,7 +66,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
     }
     if path.exists() {
         #[cfg(windows)]
-        { let _ = fs::remove_file(path); }
+        {
+            let _ = fs::remove_file(path);
+        }
     }
     fs::rename(&tmp, path)?;
     if let Some(parent) = path.parent() {
@@ -70,7 +78,8 @@ pub fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
 }
 
 pub fn cmd_exists(name: &str) -> bool {
-    let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
+    let prefix =
+        std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
     let path = std::env::var("PATH").unwrap_or_default();
     std::iter::once(format!("{prefix}/bin/{name}"))
         .chain(path.split(":").map(|dir| format!("{dir}/{name}")))
@@ -79,7 +88,9 @@ pub fn cmd_exists(name: &str) -> bool {
 
 pub fn tool_version(name: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(name).args(args).output().ok()?;
-    if !out.status.success() { return None; }
+    if !out.status.success() {
+        return None;
+    }
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     Some(text.lines().next().unwrap_or("").to_string())
 }
@@ -103,12 +114,20 @@ pub struct FileLock(File);
 
 impl FileLock {
     pub fn acquire(path: &Path) -> std::io::Result<Self> {
-        if let Some(parent) = path.parent() { fs::create_dir_all(parent)?; }
-        let file = OpenOptions::new().read(true).write(true).create(true).open(path)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .open(path)?;
         #[cfg(unix)]
         {
             let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-            if rc != 0 { return Err(std::io::Error::last_os_error()); }
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
         }
         Ok(Self(file))
     }
@@ -123,7 +142,9 @@ impl Drop for FileLock {
 
 /// 跨平台判断进程是否存活（Unix 用 /proc，Windows 用 tasklist，其余保守返回 false）。
 pub fn pid_alive(pid: u32) -> bool {
-    if pid == 0 { return false; }
+    if pid == 0 {
+        return false;
+    }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         return Path::new(&format!("/proc/{pid}")).exists();
@@ -134,16 +155,24 @@ pub fn pid_alive(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output();
-        return out.map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())).unwrap_or(false);
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output();
+        return out
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string()))
+            .unwrap_or(false);
     }
     #[cfg(not(any(unix, windows)))]
-    { false }
+    {
+        false
+    }
 }
 
 /// 读取环境变量：优先新名 ACUMEN_*（调用方传带 ACUMEN_ 前缀的名），自动回退兼容旧 ACUMEN2_*。
 pub fn env_var(name: &str) -> Result<String, std::env::VarError> {
-    if let Ok(v) = std::env::var(name) { return Ok(v); }
+    if let Ok(v) = std::env::var(name) {
+        return Ok(v);
+    }
     if let Some(rest) = name.strip_prefix("ACUMEN_") {
         return std::env::var(format!("ACUMEN2_{rest}"));
     }

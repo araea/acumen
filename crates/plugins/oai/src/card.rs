@@ -44,7 +44,9 @@ fn short_model_name(model: &str) -> String {
 }
 
 fn clean_prefix_emoji(s: &str) -> String {
-    s.trim_start_matches(|c: char| !c.is_alphanumeric() && !('一'..='鿿').contains(&c)).trim().to_string()
+    s.trim_start_matches(|c: char| !c.is_alphanumeric() && !('一'..='鿿').contains(&c))
+        .trim()
+        .to_string()
 }
 
 /// 把错误串里可能夹带的密钥/token 打码，避免写进 PNG 与磁盘缓存。
@@ -54,7 +56,10 @@ pub fn redact_secrets(text: &str) -> String {
     static KV: OnceLock<Regex> = OnceLock::new();
     let sk = SK.get_or_init(|| Regex::new(r"sk-[A-Za-z0-9_\-]{6,}").unwrap());
     let bearer = BEARER.get_or_init(|| Regex::new(r"(?i)bearer\s+[A-Za-z0-9._\-]{8,}").unwrap());
-    let kv = KV.get_or_init(|| Regex::new(r#"(?i)(api[_-]?key|token|secret|password)(['"\s:=]+)([A-Za-z0-9_\-]{6,})"#).unwrap());
+    let kv = KV.get_or_init(|| {
+        Regex::new(r#"(?i)(api[_-]?key|token|secret|password)(['"\s:=]+)([A-Za-z0-9_\-]{6,})"#)
+            .unwrap()
+    });
     let s = sk.replace_all(text, "sk-***").into_owned();
     let s = bearer.replace_all(&s, "Bearer ***").into_owned();
     kv.replace_all(&s, "12***").into_owned()
@@ -90,7 +95,11 @@ pub struct Stat {
 
 impl Stat {
     pub fn new(label: &str, value: impl Into<String>, mono: bool) -> Self {
-        Self { label: label.into(), value: value.into(), mono }
+        Self {
+            label: label.into(),
+            value: value.into(),
+            mono,
+        }
     }
 }
 
@@ -102,7 +111,10 @@ pub struct CommandItem {
 
 impl CommandItem {
     pub fn new(code: impl Into<String>, note: impl Into<String>) -> Self {
-        Self { code: code.into(), note: note.into() }
+        Self {
+            code: code.into(),
+            note: note.into(),
+        }
     }
 }
 
@@ -141,17 +153,65 @@ pub struct HistoryItem {
 
 #[derive(Clone, Debug)]
 pub enum Block {
-    Commands { title: String, en: String, icon: String, mint: bool, items: Vec<CommandItem> },
-    Rooms { title: String, icon: String, mint: bool, items: Vec<RoomItem> },
-    Models { title: String, icon: String, mint: bool, groups: Vec<ProviderGroup>, legend: bool },
-    Timeline { title: String, icon: String, mint: bool, items: Vec<HistoryItem> },
-    Prompt { title: String, text: String },
-    Chips { title: String, label: String, items: Vec<String>, highlight: Vec<String> },
-    Pairs { title: String, items: Vec<(String, String, bool)> },
-    Callout { tone: Tone, title: String, text: String },
-    Markdown { title: String, icon: String, mint: bool, text: String },
-    Text { title: String, text: String },
-    Empty { title: String, detail: String },
+    Commands {
+        title: String,
+        en: String,
+        icon: String,
+        mint: bool,
+        items: Vec<CommandItem>,
+    },
+    Rooms {
+        title: String,
+        icon: String,
+        mint: bool,
+        items: Vec<RoomItem>,
+    },
+    Models {
+        title: String,
+        icon: String,
+        mint: bool,
+        groups: Vec<ProviderGroup>,
+        legend: bool,
+    },
+    Timeline {
+        title: String,
+        icon: String,
+        mint: bool,
+        items: Vec<HistoryItem>,
+    },
+    Prompt {
+        title: String,
+        text: String,
+    },
+    Chips {
+        title: String,
+        label: String,
+        items: Vec<String>,
+        highlight: Vec<String>,
+    },
+    Pairs {
+        title: String,
+        items: Vec<(String, String, bool)>,
+    },
+    Callout {
+        tone: Tone,
+        title: String,
+        text: String,
+    },
+    Markdown {
+        title: String,
+        icon: String,
+        mint: bool,
+        text: String,
+    },
+    Text {
+        title: String,
+        text: String,
+    },
+    Empty {
+        title: String,
+        detail: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -181,7 +241,11 @@ impl Notice {
             blocks: Vec::new(),
             hint: String::new(),
             trace: String::new(),
-            file_label: title.chars().filter(|c| !c.is_whitespace() && !matches!(c, '/' | '\\' | ':')).take(16).collect(),
+            file_label: title
+                .chars()
+                .filter(|c| !c.is_whitespace() && !matches!(c, '/' | '\\' | ':'))
+                .take(16)
+                .collect(),
             cacheable: true,
         }
     }
@@ -198,7 +262,12 @@ impl Notice {
 
     pub fn chat_reply(room: &str, text: &str, trace: &str) -> Self {
         let mut n = Self::base(room, "", "AI REPLY");
-        n.blocks.push(Block::Markdown { title: String::new(), icon: String::new(), mint: true, text: text.to_string() });
+        n.blocks.push(Block::Markdown {
+            title: String::new(),
+            icon: String::new(),
+            mint: true,
+            text: text.to_string(),
+        });
         n.trace = trace.to_string();
         n.file_label = "知微回复".into();
         n.cacheable = false;
@@ -207,17 +276,29 @@ impl Notice {
 
     pub fn from_plain(text: &str) -> Self {
         let safe = redact_secrets(text);
-        let tone = if safe.trim_start().starts_with('❌') { Tone::Error }
-            else if safe.trim_start().starts_with('⚠') { Tone::Warn }
-            else if safe.trim_start().starts_with('✅') { Tone::Success }
-            else { Tone::Primary };
+        let tone = if safe.trim_start().starts_with('❌') {
+            Tone::Error
+        } else if safe.trim_start().starts_with('⚠') {
+            Tone::Warn
+        } else if safe.trim_start().starts_with('✅') {
+            Tone::Success
+        } else {
+            Tone::Primary
+        };
         let cleaned = safe.trim();
         let mut lines = cleaned.lines();
         let first = lines.next().unwrap_or("").trim().to_string();
         let rest = lines.collect::<Vec<_>>().join("\n");
         let (title, mut body) = if first.chars().count() <= 36 && !rest.trim().is_empty() {
             let t = clean_prefix_emoji(&first);
-            (if t.is_empty() { "知微提示".into() } else { t }, rest.trim().to_string())
+            (
+                if t.is_empty() {
+                    "知微提示".into()
+                } else {
+                    t
+                },
+                rest.trim().to_string(),
+            )
         } else {
             let fallback_title = match tone {
                 Tone::Error => "操作未完成",
@@ -227,13 +308,25 @@ impl Notice {
             };
             (fallback_title.to_string(), cleaned.to_string())
         };
-        body = body.trim_start_matches(|c: char| matches!(c, '❌' | '⚠' | '✅' | '️')).trim().to_string();
+        body = body
+            .trim_start_matches(|c: char| matches!(c, '❌' | '⚠' | '✅' | '️'))
+            .trim()
+            .to_string();
         let mut n = Self::base(&title, "", "ACUMEN · NOTICE");
         n.cacheable = false;
         n.hint = "知微提示".into();
         n.blocks.push(match tone {
-            Tone::Error | Tone::Warn => Block::Callout { tone, title: String::new(), text: body },
-            _ => Block::Markdown { title: String::new(), icon: String::new(), mint: true, text: body },
+            Tone::Error | Tone::Warn => Block::Callout {
+                tone,
+                title: String::new(),
+                text: body,
+            },
+            _ => Block::Markdown {
+                title: String::new(),
+                icon: String::new(),
+                mint: true,
+                text: body,
+            },
         });
         n.file_label = "知微提示".into();
         n
@@ -241,62 +334,125 @@ impl Notice {
 
     pub fn to_text(&self) -> String {
         let mut out: Vec<String> = Vec::new();
-        if !self.title.trim().is_empty() { out.push(self.title.trim().to_string()); }
-        if !self.subtitle.trim().is_empty() { out.push(self.subtitle.trim().to_string()); }
-        for s in &self.stats { out.push(format!("{}：{}", s.label, s.value)); }
+        if !self.title.trim().is_empty() {
+            out.push(self.title.trim().to_string());
+        }
+        if !self.subtitle.trim().is_empty() {
+            out.push(self.subtitle.trim().to_string());
+        }
+        for s in &self.stats {
+            out.push(format!("{}：{}", s.label, s.value));
+        }
         for b in &self.blocks {
             match b {
                 Block::Commands { title, items, .. } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
-                    for it in items { out.push(format!("{} — {}", it.code, it.note)); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
+                    for it in items {
+                        out.push(format!("{} — {}", it.code, it.note));
+                    }
                 }
                 Block::Rooms { title, items, .. } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
                     for r in items {
-                        let desc = if r.description.trim().is_empty() { "无描述" } else { r.description.trim() };
-                        out.push(format!("- {}｜{}｜{}｜工具 {}｜公共 {} 条/私聊 {} 条", r.name, desc, r.model, r.tools, r.public_count, r.private_count));
+                        let desc = if r.description.trim().is_empty() {
+                            "无描述"
+                        } else {
+                            r.description.trim()
+                        };
+                        out.push(format!(
+                            "- {}｜{}｜{}｜工具 {}｜公共 {} 条/私聊 {} 条",
+                            r.name, desc, r.model, r.tools, r.public_count, r.private_count
+                        ));
                     }
                 }
                 Block::Models { title, groups, .. } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
                     for g in groups {
                         match &g.error {
                             Some(e) => out.push(format!("{}：拉取失败（{}）", g.name, e)),
-                            None => out.push(format!("{}（{} 个）：{}", g.name, g.models.len() + g.more, if g.models.is_empty() { "(无)".into() } else { g.models.join("、") })),
+                            None => out.push(format!(
+                                "{}（{} 个）：{}",
+                                g.name,
+                                g.models.len() + g.more,
+                                if g.models.is_empty() {
+                                    "(无)".into()
+                                } else {
+                                    g.models.join("、")
+                                }
+                            )),
                         }
                     }
                 }
                 Block::Timeline { title, items, .. } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
                     for it in items {
-                        if it.missing { out.push(format!("{}. (不存在)", it.index)); continue; }
-                        let meta = if it.meta.is_empty() { String::new() } else { format!(" {}", it.meta) };
-                        out.push(format!("{}. [{}]{} {}", it.index, it.role, meta, it.content));
+                        if it.missing {
+                            out.push(format!("{}. (不存在)", it.index));
+                            continue;
+                        }
+                        let meta = if it.meta.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" {}", it.meta)
+                        };
+                        out.push(format!(
+                            "{}. [{}]{} {}",
+                            it.index, it.role, meta, it.content
+                        ));
                     }
                 }
                 Block::Prompt { title, text } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
                     out.push(text.clone());
                 }
-                Block::Chips { title, label, items, .. } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
-                    if !label.is_empty() { out.push(label.clone()); }
+                Block::Chips {
+                    title,
+                    label,
+                    items,
+                    ..
+                } => {
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
+                    if !label.is_empty() {
+                        out.push(label.clone());
+                    }
                     out.push(items.join("、"));
                 }
                 Block::Pairs { title, items } => {
-                    if !title.is_empty() { out.push(format!("【{title}】")); }
-                    for (k, v, _) in items { out.push(format!("{}：{}", k, v)); }
+                    if !title.is_empty() {
+                        out.push(format!("【{title}】"));
+                    }
+                    for (k, v, _) in items {
+                        out.push(format!("{}：{}", k, v));
+                    }
                 }
                 Block::Callout { title, text, .. } => {
-                    if !title.is_empty() { out.push(title.clone()); }
+                    if !title.is_empty() {
+                        out.push(title.clone());
+                    }
                     out.push(text.clone());
                 }
                 Block::Markdown { title, text, .. } => {
-                    if !title.is_empty() { out.push(title.clone()); }
+                    if !title.is_empty() {
+                        out.push(title.clone());
+                    }
                     out.push(text.clone());
                 }
                 Block::Text { title, text } => {
-                    if !title.is_empty() { out.push(title.clone()); }
+                    if !title.is_empty() {
+                        out.push(title.clone());
+                    }
                     out.push(text.clone());
                 }
                 Block::Empty { title, detail } => {
@@ -306,9 +462,13 @@ impl Notice {
             }
         }
         let mut text = out.join("\n");
-        if !self.trace.trim().is_empty() { text.push_str(&format!("\n({})", self.trace)); }
+        if !self.trace.trim().is_empty() {
+            text.push_str(&format!("\n({})", self.trace));
+        }
         text = text.trim().to_string();
-        if text.is_empty() { text = "（无内容）".into(); }
+        if text.is_empty() {
+            text = "（无内容）".into();
+        }
         text
     }
 }
@@ -328,7 +488,9 @@ fn inline_html(raw: &str) -> String {
             out.push_str(&esc(part));
             out.push_str("</code>");
         } else {
-            if i % 2 == 1 { out.push('`'); }
+            if i % 2 == 1 {
+                out.push('`');
+            }
             out.push_str(&bold_html(&esc(part)));
         }
     }
@@ -336,8 +498,14 @@ fn inline_html(raw: &str) -> String {
 }
 
 fn flush_para(out: &mut String, buf: &mut Vec<String>) {
-    if buf.is_empty() { return; }
-    let joined = buf.iter().map(|s| inline_html(s)).collect::<Vec<_>>().join("\n");
+    if buf.is_empty() {
+        return;
+    }
+    let joined = buf
+        .iter()
+        .map(|s| inline_html(s))
+        .collect::<Vec<_>>()
+        .join("\n");
     out.push_str("<p>");
     out.push_str(&joined);
     out.push_str("</p>");
@@ -347,7 +515,11 @@ fn flush_para(out: &mut String, buf: &mut Vec<String>) {
 fn flush_list(out: &mut String, kind: &mut Option<bool>, items: &mut Vec<String>) {
     let Some(is_ul) = *kind else { return };
     out.push_str(if is_ul { "<ul>" } else { "<ol>" });
-    for it in items.iter() { out.push_str("<li>"); out.push_str(it); out.push_str("</li>"); }
+    for it in items.iter() {
+        out.push_str("<li>");
+        out.push_str(it);
+        out.push_str("</li>");
+    }
     out.push_str(if is_ul { "</ul>" } else { "</ol>" });
     *kind = None;
     items.clear();
@@ -362,7 +534,9 @@ fn ordered_prefix(line: &str) -> Option<&str> {
 fn unordered_prefix(line: &str) -> Option<&str> {
     let t = line.trim_start();
     for p in ["- ", "* ", "• ", "· "] {
-        if let Some(rest) = t.strip_prefix(p) { return Some(rest); }
+        if let Some(rest) = t.strip_prefix(p) {
+            return Some(rest);
+        }
     }
     None
 }
@@ -414,7 +588,14 @@ pub fn markdown_html(text: &str) -> String {
             flush_para(&mut out, &mut para);
             flush_list(&mut out, &mut list_kind, &mut list_items);
             fence_len = t.chars().take_while(|c| *c == '`').count();
-            code_lang = t.chars().skip(fence_len).collect::<String>().trim().chars().take(24).collect();
+            code_lang = t
+                .chars()
+                .skip(fence_len)
+                .collect::<String>()
+                .trim()
+                .chars()
+                .take(24)
+                .collect();
             i += 1;
             continue;
         }
@@ -424,10 +605,21 @@ pub fn markdown_html(text: &str) -> String {
             let mut qlines: Vec<String> = Vec::new();
             while i < raw_lines.len() {
                 let qt = raw_lines[i].trim_start();
-                if let Some(q) = qt.strip_prefix('>') { qlines.push(q.trim_start().to_string()); i += 1; } else { break; }
+                if let Some(q) = qt.strip_prefix('>') {
+                    qlines.push(q.trim_start().to_string());
+                    i += 1;
+                } else {
+                    break;
+                }
             }
             out.push_str("<blockquote><p>");
-            out.push_str(&qlines.iter().map(|s| inline_html(s)).collect::<Vec<_>>().join("<br>"));
+            out.push_str(
+                &qlines
+                    .iter()
+                    .map(|s| inline_html(s))
+                    .collect::<Vec<_>>()
+                    .join("<br>"),
+            );
             out.push_str("</p></blockquote>");
             continue;
         }
@@ -438,7 +630,9 @@ pub fn markdown_html(text: &str) -> String {
             i += 1;
             continue;
         }
-        if trimmed.len() >= 3 && (trimmed.chars().all(|c| c == '-') || trimmed.chars().all(|c| c == '*')) {
+        if trimmed.len() >= 3
+            && (trimmed.chars().all(|c| c == '-') || trimmed.chars().all(|c| c == '*'))
+        {
             flush_para(&mut out, &mut para);
             flush_list(&mut out, &mut list_kind, &mut list_items);
             out.push_str("<hr class=\"md-sep\">");
@@ -446,31 +640,57 @@ pub fn markdown_html(text: &str) -> String {
             continue;
         }
         if let Some(rest) = t.strip_prefix("#### ") {
-            flush_para(&mut out, &mut para); flush_list(&mut out, &mut list_kind, &mut list_items);
-            out.push_str("<h4>"); out.push_str(&inline_html(rest)); out.push_str("</h4>"); i += 1; continue;
+            flush_para(&mut out, &mut para);
+            flush_list(&mut out, &mut list_kind, &mut list_items);
+            out.push_str("<h4>");
+            out.push_str(&inline_html(rest));
+            out.push_str("</h4>");
+            i += 1;
+            continue;
         }
         if let Some(rest) = t.strip_prefix("### ") {
-            flush_para(&mut out, &mut para); flush_list(&mut out, &mut list_kind, &mut list_items);
-            out.push_str("<h3>"); out.push_str(&inline_html(rest)); out.push_str("</h3>"); i += 1; continue;
+            flush_para(&mut out, &mut para);
+            flush_list(&mut out, &mut list_kind, &mut list_items);
+            out.push_str("<h3>");
+            out.push_str(&inline_html(rest));
+            out.push_str("</h3>");
+            i += 1;
+            continue;
         }
         if let Some(rest) = t.strip_prefix("## ") {
-            flush_para(&mut out, &mut para); flush_list(&mut out, &mut list_kind, &mut list_items);
-            out.push_str("<h2>"); out.push_str(&inline_html(rest)); out.push_str("</h2>"); i += 1; continue;
+            flush_para(&mut out, &mut para);
+            flush_list(&mut out, &mut list_kind, &mut list_items);
+            out.push_str("<h2>");
+            out.push_str(&inline_html(rest));
+            out.push_str("</h2>");
+            i += 1;
+            continue;
         }
         if let Some(rest) = t.strip_prefix("# ") {
-            flush_para(&mut out, &mut para); flush_list(&mut out, &mut list_kind, &mut list_items);
-            out.push_str("<h2>"); out.push_str(&inline_html(rest)); out.push_str("</h2>"); i += 1; continue;
+            flush_para(&mut out, &mut para);
+            flush_list(&mut out, &mut list_kind, &mut list_items);
+            out.push_str("<h2>");
+            out.push_str(&inline_html(rest));
+            out.push_str("</h2>");
+            i += 1;
+            continue;
         }
         if let Some(rest) = unordered_prefix(line) {
             flush_para(&mut out, &mut para);
-            if list_kind != Some(true) { flush_list(&mut out, &mut list_kind, &mut list_items); list_kind = Some(true); }
+            if list_kind != Some(true) {
+                flush_list(&mut out, &mut list_kind, &mut list_items);
+                list_kind = Some(true);
+            }
             list_items.push(inline_html(rest));
             i += 1;
             continue;
         }
         if let Some(rest) = ordered_prefix(line) {
             flush_para(&mut out, &mut para);
-            if list_kind != Some(false) { flush_list(&mut out, &mut list_kind, &mut list_items); list_kind = Some(false); }
+            if list_kind != Some(false) {
+                flush_list(&mut out, &mut list_kind, &mut list_items);
+                list_kind = Some(false);
+            }
             list_items.push(inline_html(rest));
             i += 1;
             continue;
@@ -479,7 +699,9 @@ pub fn markdown_html(text: &str) -> String {
         para.push(line.to_string());
         i += 1;
     }
-    if fence_len > 0 { emit_code(&mut out, &code_lang, &code_lines); }
+    if fence_len > 0 {
+        emit_code(&mut out, &code_lang, &code_lines);
+    }
     flush_para(&mut out, &mut para);
     flush_list(&mut out, &mut list_kind, &mut list_items);
     out
@@ -487,14 +709,30 @@ pub fn markdown_html(text: &str) -> String {
 
 fn icon_svg(name: &str) -> &'static str {
     match name {
-        "chat" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.5 11.5a7.5 7.5 0 0 1-7.5 7.3c-1.3 0-2.6-.3-3.6-.7L4 19l1.2-4.6A7.3 7.3 0 0 1 5 11a7.5 7.5 0 0 1 15 .5Z\"/><path d=\"M9 11.5h.01M12 11.5h.01M15 11.5h.01\"/></svg>",
-        "sliders" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 7h16M4 12h16M4 17h16\"/><circle cx=\"9\" cy=\"7\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"15.5\" cy=\"12\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"17\" r=\"2.2\" fill=\"currentColor\"/></svg>",
-        "rooms" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><rect x=\"3.5\" y=\"4\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><rect x=\"3.5\" y=\"13.8\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><path d=\"M7 7.1h.01M7 16.9h.01\"/></svg>",
-        "models" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3 20 7.4v9.2L12 21l-8-4.4V7.4Z\"/><path d=\"m4.5 7.6 7.5 4.2 7.5-4.2M12 11.8V21\"/></svg>",
-        "history" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 12a8.5 8.5 0 1 0 2.6-6.1\"/><path d=\"M3.5 4.4v4.6h4.6M12 7.5V12l3 2\"/></svg>",
-        "prompt" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M5 6.5h14M5 11h11M5 15.5h8\"/></svg>",
-        "spark" => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2Z\"/></svg>",
-        _ => "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/></svg>",
+        "chat" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.5 11.5a7.5 7.5 0 0 1-7.5 7.3c-1.3 0-2.6-.3-3.6-.7L4 19l1.2-4.6A7.3 7.3 0 0 1 5 11a7.5 7.5 0 0 1 15 .5Z\"/><path d=\"M9 11.5h.01M12 11.5h.01M15 11.5h.01\"/></svg>"
+        }
+        "sliders" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 7h16M4 12h16M4 17h16\"/><circle cx=\"9\" cy=\"7\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"15.5\" cy=\"12\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"17\" r=\"2.2\" fill=\"currentColor\"/></svg>"
+        }
+        "rooms" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><rect x=\"3.5\" y=\"4\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><rect x=\"3.5\" y=\"13.8\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><path d=\"M7 7.1h.01M7 16.9h.01\"/></svg>"
+        }
+        "models" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3 20 7.4v9.2L12 21l-8-4.4V7.4Z\"/><path d=\"m4.5 7.6 7.5 4.2 7.5-4.2M12 11.8V21\"/></svg>"
+        }
+        "history" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 12a8.5 8.5 0 1 0 2.6-6.1\"/><path d=\"M3.5 4.4v4.6h4.6M12 7.5V12l3 2\"/></svg>"
+        }
+        "prompt" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M5 6.5h14M5 11h11M5 15.5h8\"/></svg>"
+        }
+        "spark" => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2Z\"/></svg>"
+        }
+        _ => {
+            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/></svg>"
+        }
     }
 }
 
@@ -506,24 +744,46 @@ fn brand_svg_defs() -> &'static str {
 }
 
 fn brand_tile(class: &str) -> String {
-    format!(r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><g transform="translate(0 .5) rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34ZM24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4ZM40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"/><path fill="url(#zwleaf)" d="M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"/></g></svg>"##, class = class)
+    format!(
+        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><g transform="translate(0 .5) rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34ZM24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4ZM40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"/><path fill="url(#zwleaf)" d="M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"/></g></svg>"##,
+        class = class
+    )
 }
 
 fn sec_head(title: &str, en: &str, icon: &str, mint: bool, count_label: Option<String>) -> String {
-    let ico = if icon.is_empty() { String::new() } else {
-        format!(r#"<span class="sec-ico{}">{}</span>"#, if mint { " mint" } else { "" }, icon_svg(icon))
+    let ico = if icon.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<span class="sec-ico{}">{}</span>"#,
+            if mint { " mint" } else { "" },
+            icon_svg(icon)
+        )
     };
-    let en_html = if en.is_empty() { String::new() } else { format!(r#"<span class="sec-en">{}</span>"#, esc(en)) };
+    let en_html = if en.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<span class="sec-en">{}</span>"#, esc(en))
+    };
     let count_html = match count_label {
         Some(c) if !c.is_empty() => format!(r#"<span class="sec-count">{}</span>"#, esc(&c)),
         _ => String::new(),
     };
-    format!(r#"<div class="sec-head">{ico}<span class="sec-title">{title}</span>{en_html}{count_html}</div>"#,
-        ico = ico, title = esc(title), en_html = en_html, count_html = count_html)
+    format!(
+        r#"<div class="sec-head">{ico}<span class="sec-title">{title}</span>{en_html}{count_html}</div>"#,
+        ico = ico,
+        title = esc(title),
+        en_html = en_html,
+        count_html = count_html
+    )
 }
 
 fn empty_html(title: &str, detail: &str) -> String {
-    format!(r#"<div class="empty"><b>{}</b><span>{}</span></div>"#, esc(title), inline_html(detail))
+    format!(
+        r#"<div class="empty"><b>{}</b><span>{}</span></div>"#,
+        esc(title),
+        inline_html(detail)
+    )
 }
 
 pub fn notice_body_html(n: &Notice) -> String {
@@ -538,10 +798,24 @@ pub fn notice_body_html(n: &Notice) -> String {
     }
     for b in &n.blocks {
         match b {
-            Block::Commands { title, en, icon, mint, items } => {
-                if items.is_empty() { continue; }
+            Block::Commands {
+                title,
+                en,
+                icon,
+                mint,
+                items,
+            } => {
+                if items.is_empty() {
+                    continue;
+                }
                 body.push_str("<div class=\"block\">");
-                body.push_str(&sec_head(title, en, icon, *mint, Some(format!("{} 条", items.len()))));
+                body.push_str(&sec_head(
+                    title,
+                    en,
+                    icon,
+                    *mint,
+                    Some(format!("{} 条", items.len())),
+                ));
                 body.push_str("<div class=\"cmd-grid\">");
                 for it in items {
                     body.push_str(&format!(r#"<div class="cmd-card{}"><div class="cmd-code">{}</div><div class="cmd-note">{}</div></div>"#,
@@ -549,23 +823,55 @@ pub fn notice_body_html(n: &Notice) -> String {
                 }
                 body.push_str("</div></div>");
             }
-            Block::Rooms { title, icon, mint, items } => {
+            Block::Rooms {
+                title,
+                icon,
+                mint,
+                items,
+            } => {
                 body.push_str("<div class=\"block\">");
                 body.push_str(&sec_head(title, "ROOMS", icon, *mint, None));
                 if items.is_empty() {
-                    body.push_str(&empty_html("还没有房间", "发 ##名称 (描述) 建一间，或发 oai 看速查"));
+                    body.push_str(&empty_html(
+                        "还没有房间",
+                        "发 ##名称 (描述) 建一间，或发 oai 看速查",
+                    ));
                 } else {
                     body.push_str("<div class=\"seg\">");
                     for (i, r) in items.iter().enumerate() {
                         let initial: String = r.name.chars().take(1).collect();
-                        let desc = if r.description.trim().is_empty() { "（无描述）" } else { r.description.trim() };
-                        let tools = if r.tools.trim().is_empty() { "off" } else { r.tools.trim() };
-                        let tool_label = match tools { "off" => "工具 off", "web" => "联网 web", "full" => "全量 full", other => other };
-                        let model_label = if r.model_custom { r.model.clone() } else { format!("默认 · {}", short_model_name(&r.model)) };
-                        let mut tags = format!(r#"<span class="tag model">{}</span><span class="tag tool-{}">{}</span>"#,
-                            esc(&model_label), esc(tools), esc(tool_label));
+                        let desc = if r.description.trim().is_empty() {
+                            "（无描述）"
+                        } else {
+                            r.description.trim()
+                        };
+                        let tools = if r.tools.trim().is_empty() {
+                            "off"
+                        } else {
+                            r.tools.trim()
+                        };
+                        let tool_label = match tools {
+                            "off" => "工具 off",
+                            "web" => "联网 web",
+                            "full" => "全量 full",
+                            other => other,
+                        };
+                        let model_label = if r.model_custom {
+                            r.model.clone()
+                        } else {
+                            format!("默认 · {}", short_model_name(&r.model))
+                        };
+                        let mut tags = format!(
+                            r#"<span class="tag model">{}</span><span class="tag tool-{}">{}</span>"#,
+                            esc(&model_label),
+                            esc(tools),
+                            esc(tool_label)
+                        );
                         if !r.thinking.trim().is_empty() {
-                            tags.push_str(&format!(r#"<span class="tag">思考 {}</span>"#, esc(&r.thinking)));
+                            tags.push_str(&format!(
+                                r#"<span class="tag">思考 {}</span>"#,
+                                esc(&r.thinking)
+                            ));
                         }
                         body.push_str(&format!(
                             r#"<div class="seg-item room-item"><div class="room-body"><div class="room-avatar tone-{tone}">{initial}</div><div class="room-main"><div class="room-top"><span class="room-name">{name}</span><span class="room-counts"><b class="{z1}">{pub_n}</b> 公共 · <b class="{z2}">{priv_n}</b> 私聊</span></div><div class="room-desc">{desc}</div><div class="room-tags">{tags}</div></div></div></div>"#,
@@ -578,23 +884,43 @@ pub fn notice_body_html(n: &Notice) -> String {
                 }
                 body.push_str("</div>");
             }
-            Block::Models { title, icon, mint, groups, legend } => {
+            Block::Models {
+                title,
+                icon,
+                mint,
+                groups,
+                legend,
+            } => {
                 body.push_str("<div class=\"block\">");
                 body.push_str(&sec_head(title, "MODELS", icon, *mint, None));
                 if groups.is_empty() {
-                    body.push_str(&empty_html("还没有配模型接口", "发 oai <供应商> <密钥> 接入后再拉取"));
+                    body.push_str(&empty_html(
+                        "还没有配模型接口",
+                        "发 oai <供应商> <密钥> 接入后再拉取",
+                    ));
                 } else {
                     body.push_str("<div class=\"prov-group\">");
                     for g in groups {
                         let is_err = g.error.is_some();
-                        let badge = if is_err { String::new() } else if g.default_badge {
+                        let badge = if is_err {
+                            String::new()
+                        } else if g.default_badge {
                             r#"<span class="prov-badge">默认</span>"#.to_string()
-                        } else { String::new() };
-                        let count = if is_err { "拉取失败".to_string() } else { format!("{} 个", g.models.len() + g.more) };
+                        } else {
+                            String::new()
+                        };
+                        let count = if is_err {
+                            "拉取失败".to_string()
+                        } else {
+                            format!("{} 个", g.models.len() + g.more)
+                        };
                         body.push_str(&format!(r#"<div class="prov{}"><div class="prov-head"><span class="prov-status"></span><span class="prov-name">{}</span>{}<span class="prov-prefix">{}</span><span class="prov-count">{}</span></div>"#,
                             if is_err { " err" } else { "" }, esc(&g.name), badge, esc(&g.prefix_hint), esc(&count)));
                         if let Some(err) = &g.error {
-                            body.push_str(&format!(r#"<div class="prov-err-text">{}</div>"#, esc(err)));
+                            body.push_str(&format!(
+                                r#"<div class="prov-err-text">{}</div>"#,
+                                esc(err)
+                            ));
                         } else if g.models.is_empty() {
                             body.push_str("<div class=\"prov-err-text\" style=\"color:var(--ink-muted)\">（接口未返回模型）</div>");
                         } else {
@@ -602,28 +928,53 @@ pub fn notice_body_html(n: &Notice) -> String {
                             for m in &g.models {
                                 let is_hl = g.highlight.iter().any(|h| h.eq_ignore_ascii_case(m));
                                 if is_hl {
-                                    body.push_str(&format!(r#"<span class="mchip hl"><i></i><span>{}</span></span>"#, esc(m)));
+                                    body.push_str(&format!(
+                                        r#"<span class="mchip hl"><i></i><span>{}</span></span>"#,
+                                        esc(m)
+                                    ));
                                 } else {
-                                    body.push_str(&format!(r#"<span class="mchip"><span>{}</span></span>"#, esc(m)));
+                                    body.push_str(&format!(
+                                        r#"<span class="mchip"><span>{}</span></span>"#,
+                                        esc(m)
+                                    ));
                                 }
                             }
                             if g.more > 0 {
-                                body.push_str(&format!(r#"<span class="mchip more">… 另 {} 个见控制台</span>"#, g.more));
+                                body.push_str(&format!(
+                                    r#"<span class="mchip more">… 另 {} 个见控制台</span>"#,
+                                    g.more
+                                ));
                             }
                             body.push_str("</div>");
                         }
                         body.push_str("</div>");
                     }
                     body.push_str("</div>");
-                    if *legend { body.push_str("<div class=\"legend\"><i></i><span>实心胶囊为当前默认模型</span></div>"); }
+                    if *legend {
+                        body.push_str("<div class=\"legend\"><i></i><span>实心胶囊为当前默认模型</span></div>");
+                    }
                 }
                 body.push_str("</div>");
             }
-            Block::Timeline { title, icon, mint, items } => {
+            Block::Timeline {
+                title,
+                icon,
+                mint,
+                items,
+            } => {
                 body.push_str("<div class=\"block\">");
-                body.push_str(&sec_head(title, "HISTORY", icon, *mint, Some(format!("{} 条", items.len()))));
+                body.push_str(&sec_head(
+                    title,
+                    "HISTORY",
+                    icon,
+                    *mint,
+                    Some(format!("{} 条", items.len())),
+                ));
                 if items.is_empty() {
-                    body.push_str(&empty_html("还没有对话记录", "在房间里发一句内容，这里就会出现历史"));
+                    body.push_str(&empty_html(
+                        "还没有对话记录",
+                        "在房间里发一句内容，这里就会出现历史",
+                    ));
                 } else {
                     body.push_str("<div class=\"tl\">");
                     for it in items {
@@ -632,12 +983,19 @@ pub fn notice_body_html(n: &Notice) -> String {
                             continue;
                         }
                         let is_user = it.role == "用户" || it.role == "user";
-                        let meta = if it.meta.is_empty() { String::new() } else { format!(r#"<span class="msg-meta">{}</span>"#, esc(&it.meta)) };
+                        let meta = if it.meta.is_empty() {
+                            String::new()
+                        } else {
+                            format!(r#"<span class="msg-meta">{}</span>"#, esc(&it.meta))
+                        };
                         let mut atts_html = String::new();
                         if !it.atts.is_empty() {
                             atts_html.push_str("<div class=\"msg-atts\">");
                             for a in &it.atts {
-                                atts_html.push_str(&format!(r#"<span class="msg-att">{}</span>"#, esc(a)));
+                                atts_html.push_str(&format!(
+                                    r#"<span class="msg-att">{}</span>"#,
+                                    esc(a)
+                                ));
                             }
                             atts_html.push_str("</div>");
                         }
@@ -652,28 +1010,59 @@ pub fn notice_body_html(n: &Notice) -> String {
             }
             Block::Prompt { title, text } => {
                 body.push_str("<div class=\"block\">");
-                if !title.is_empty() { body.push_str(&sec_head(title, "PROMPT", "prompt", true, None)); }
-                body.push_str(&format!(r#"<div class="prompt-box"><div class="prompt-text">{}</div></div>"#, esc(text)));
+                if !title.is_empty() {
+                    body.push_str(&sec_head(title, "PROMPT", "prompt", true, None));
+                }
+                body.push_str(&format!(
+                    r#"<div class="prompt-box"><div class="prompt-text">{}</div></div>"#,
+                    esc(text)
+                ));
                 body.push_str("</div>");
             }
-            Block::Chips { title, label, items, highlight } => {
+            Block::Chips {
+                title,
+                label,
+                items,
+                highlight,
+            } => {
                 body.push_str("<div class=\"block\">");
-                if !title.is_empty() { body.push_str(&sec_head(title, "", "models", false, Some(format!("{} 个", items.len())))); }
-                if !label.is_empty() { body.push_str(&format!(r#"<div class="sub" style="margin:0 0 8px">{}</div>"#, esc(label))); }
+                if !title.is_empty() {
+                    body.push_str(&sec_head(
+                        title,
+                        "",
+                        "models",
+                        false,
+                        Some(format!("{} 个", items.len())),
+                    ));
+                }
+                if !label.is_empty() {
+                    body.push_str(&format!(
+                        r#"<div class="sub" style="margin:0 0 8px">{}</div>"#,
+                        esc(label)
+                    ));
+                }
                 body.push_str("<div class=\"model-chips\" style=\"margin-top:0\">");
                 for it in items {
                     let is_hl = highlight.iter().any(|h| h == it);
                     if is_hl {
-                        body.push_str(&format!(r#"<span class="mchip hl"><i></i><span>{}</span></span>"#, esc(it)));
+                        body.push_str(&format!(
+                            r#"<span class="mchip hl"><i></i><span>{}</span></span>"#,
+                            esc(it)
+                        ));
                     } else {
-                        body.push_str(&format!(r#"<span class="mchip"><span>{}</span></span>"#, esc(it)));
+                        body.push_str(&format!(
+                            r#"<span class="mchip"><span>{}</span></span>"#,
+                            esc(it)
+                        ));
                     }
                 }
                 body.push_str("</div></div>");
             }
             Block::Pairs { title, items } => {
                 body.push_str("<div class=\"block\">");
-                if !title.is_empty() { body.push_str(&sec_head(title, "", "rooms", false, None)); }
+                if !title.is_empty() {
+                    body.push_str(&sec_head(title, "", "rooms", false, None));
+                }
                 body.push_str("<div class=\"kv-panel\">");
                 for (k, v, mono) in items {
                     body.push_str(&format!(r#"<div class="kv"><span class="kv-k">{}</span><span class="kv-v{}">{}</span></div>"#, esc(k), if *mono { " mono" } else { "" }, esc(v)));
@@ -682,20 +1071,38 @@ pub fn notice_body_html(n: &Notice) -> String {
             }
             Block::Callout { tone, title, text } => {
                 body.push_str("<div class=\"block\" style=\"margin-top:12px\">");
-                let title_html = if title.is_empty() { String::new() } else { format!(r#"<div class="callout-title">{}</div>"#, esc(title)) };
-                body.push_str(&format!(r#"<div class="callout {}">{}<div class="callout-text">{}</div></div>"#, tone.class(), title_html, inline_html(text)));
+                let title_html = if title.is_empty() {
+                    String::new()
+                } else {
+                    format!(r#"<div class="callout-title">{}</div>"#, esc(title))
+                };
+                body.push_str(&format!(
+                    r#"<div class="callout {}">{}<div class="callout-text">{}</div></div>"#,
+                    tone.class(),
+                    title_html,
+                    inline_html(text)
+                ));
                 body.push_str("</div>");
             }
-            Block::Markdown { title, icon, mint, text } => {
+            Block::Markdown {
+                title,
+                icon,
+                mint,
+                text,
+            } => {
                 body.push_str("<div class=\"block\">");
-                if !title.is_empty() { body.push_str(&sec_head(title, "", icon, *mint, None)); }
+                if !title.is_empty() {
+                    body.push_str(&sec_head(title, "", icon, *mint, None));
+                }
                 body.push_str("<div class=\"md\">");
                 body.push_str(&markdown_html(text));
                 body.push_str("</div></div>");
             }
             Block::Text { title, text } => {
                 body.push_str("<div class=\"block\">");
-                if !title.is_empty() { body.push_str(&sec_head(title, "", "", false, None)); }
+                if !title.is_empty() {
+                    body.push_str(&sec_head(title, "", "", false, None));
+                }
                 body.push_str("<div class=\"prompt-text\">");
                 body.push_str(&esc(text));
                 body.push_str("</div></div>");
@@ -711,15 +1118,31 @@ pub fn notice_body_html(n: &Notice) -> String {
 }
 
 pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
-    let title_cls = if n.title.chars().count() > 17 { "tiny" } else if n.title.chars().count() > 10 { "long" } else { "" };
+    let title_cls = if n.title.chars().count() > 17 {
+        "tiny"
+    } else if n.title.chars().count() > 10 {
+        "long"
+    } else {
+        ""
+    };
     let right_top = if !n.command.is_empty() {
-        format!(r#"<span class="cmd-pill"><span class="cmd-prompt">›</span><span>{}</span></span>"#, esc(&n.command))
+        format!(
+            r#"<span class="cmd-pill"><span class="cmd-prompt">›</span><span>{}</span></span>"#,
+            esc(&n.command)
+        )
     } else if n.stamp_right {
-        format!(r#"<span class="stamp-pill">{}</span>"#, beijing_now().format("%m-%d %H:%M"))
+        format!(
+            r#"<span class="stamp-pill">{}</span>"#,
+            beijing_now().format("%m-%d %H:%M")
+        )
     } else {
         String::new()
     };
-    let sub_html = if n.subtitle.trim().is_empty() { String::new() } else { format!(r#"<p class="sub">{}</p>"#, inline_html(&n.subtitle)) };
+    let sub_html = if n.subtitle.trim().is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="sub">{}</p>"#, inline_html(&n.subtitle))
+    };
     let right_foot = if trace_footer && !n.trace.is_empty() {
         esc(&n.trace)
     } else if !n.hint.is_empty() {
@@ -754,30 +1177,53 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
 
 fn est_lines(s: &str, per_line: usize) -> usize {
     let per = per_line.max(1);
-    s.split('\n').map(|l| ((l.chars().count() + per - 1) / per).max(1)).sum::<usize>().max(1)
+    s.split('\n')
+        .map(|l| ((l.chars().count() + per - 1) / per).max(1))
+        .sum::<usize>()
+        .max(1)
 }
 
 pub fn estimate_notice_height(n: &Notice) -> f64 {
     let mut h = 175.0;
-    if !n.stats.is_empty() { h += 40.0; }
+    if !n.stats.is_empty() {
+        h += 40.0;
+    }
     for b in &n.blocks {
         h += 44.0;
         match b {
             Block::Commands { items, .. } => h += (((items.len() + 1) / 2).max(1) as f64) * 80.0,
             Block::Rooms { items, .. } => h += (items.len().max(1) as f64) * 98.0,
             Block::Models { groups, legend, .. } => {
-                for g in groups { h += 46.0 + ((g.models.len().min(60) + 1) / 2) as f64 * 44.0; }
-                if *legend { h += 24.0; }
+                for g in groups {
+                    h += 46.0 + ((g.models.len().min(60) + 1) / 2) as f64 * 44.0;
+                }
+                if *legend {
+                    h += 24.0;
+                }
             }
             Block::Timeline { items, .. } => {
                 for it in items {
-                    h += if it.missing { 42.0 } else { (est_lines(&it.content, 21) as f64) * 24.0 + 38.0 + (it.atts.len() as f64) * 22.0 };
+                    h += if it.missing {
+                        42.0
+                    } else {
+                        (est_lines(&it.content, 21) as f64) * 24.0
+                            + 38.0
+                            + (it.atts.len() as f64) * 22.0
+                    };
                 }
             }
-            Block::Prompt { text, .. } | Block::Text { text, .. } => h += (est_lines(text, 22) as f64) * 25.0 + 36.0,
+            Block::Prompt { text, .. } | Block::Text { text, .. } => {
+                h += (est_lines(text, 22) as f64) * 25.0 + 36.0
+            }
             Block::Markdown { text, .. } => h += (est_lines(text, 22) as f64) * 26.0 + 30.0,
-            Block::Callout { text, title, .. } => h += (est_lines(text, 24) as f64) * 21.0 + if title.is_empty() { 32.0 } else { 54.0 },
-            Block::Chips { items, label, .. } => h += (((items.len() + 1) / 2).max(1) as f64) * 40.0 + if label.is_empty() { 8.0 } else { 30.0 },
+            Block::Callout { text, title, .. } => {
+                h +=
+                    (est_lines(text, 24) as f64) * 21.0 + if title.is_empty() { 32.0 } else { 54.0 }
+            }
+            Block::Chips { items, label, .. } => {
+                h += (((items.len() + 1) / 2).max(1) as f64) * 40.0
+                    + if label.is_empty() { 8.0 } else { 30.0 }
+            }
             Block::Pairs { items, .. } => h += (items.len() as f64) * 36.0,
             Block::Empty { .. } => h += 92.0,
         }
@@ -793,16 +1239,36 @@ pub fn effective_scale(n: &Notice, requested: f64) -> f64 {
 }
 
 fn cache_file_valid(path: &std::path::Path) -> bool {
-    if !path.is_file() { return false; }
-    let Ok(meta) = path.metadata() else { return false; };
-    if meta.len() < 200 { return false; }
+    if !path.is_file() {
+        return false;
+    }
+    let Ok(meta) = path.metadata() else {
+        return false;
+    };
+    if meta.len() < 200 {
+        return false;
+    }
     if let Ok(mut f) = std::fs::File::open(path) {
         let mut magic = [0u8; 8];
-        if f.read_exact(&mut magic).is_err() || &magic != b"\x89PNG\r\n\x1a\n" { return false; }
-    } else { return false; }
-    if let Some(mtime) = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()) {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        if now > mtime && now - mtime > CACHE_TTL_SECS { return false; }
+        if f.read_exact(&mut magic).is_err() || &magic != b"\x89PNG\r\n\x1a\n" {
+            return false;
+        }
+    } else {
+        return false;
+    }
+    if let Some(mtime) = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        if now > mtime && now - mtime > CACHE_TTL_SECS {
+            return false;
+        }
         return true;
     }
     true
@@ -811,7 +1277,11 @@ fn cache_file_valid(path: &std::path::Path) -> bool {
 fn touch_file(path: &std::path::Path) {
     if let Ok(f) = std::fs::OpenOptions::new().write(true).open(path) {
         let now = std::time::SystemTime::now();
-        let _ = f.set_times(std::fs::FileTimes::new().set_modified(now).set_accessed(now));
+        let _ = f.set_times(
+            std::fs::FileTimes::new()
+                .set_modified(now)
+                .set_accessed(now),
+        );
     }
 }
 
@@ -824,14 +1294,26 @@ fn set_private_perms(path: &std::path::Path) {
 }
 
 fn prune_notice_cache(dir: &std::path::Path) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut files: Vec<(u64, std::path::PathBuf)> = Vec::new();
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if !name.starts_with("notice-") || !name.ends_with(".png") { continue; }
+        if !name.starts_with("notice-") || !name.ends_with(".png") {
+            continue;
+        }
         let Ok(meta) = e.metadata() else { continue };
-        let mt = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        let mt = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         if now > mt && now - mt > CACHE_TTL_SECS {
             let _ = std::fs::remove_file(e.path());
             continue;
@@ -841,34 +1323,76 @@ fn prune_notice_cache(dir: &std::path::Path) {
     files.sort_by_key(|(t, _)| *t);
     let mut kept = files.len();
     for (mt, path) in files {
-        if kept <= CACHE_KEEP { break; }
-        if mt != 0 && now.saturating_sub(mt) < CACHE_SAFE_AGE_SECS { continue; }
-        if std::fs::remove_file(&path).is_ok() { kept -= 1; }
-    }
-}
-
-fn cleanup_once_dir(dir: &std::path::Path) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for e in entries.flatten() {
-            let mt = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-            if mt != 0 && now.saturating_sub(mt) > 3600 { let _ = std::fs::remove_file(e.path()); }
+        if kept <= CACHE_KEEP {
+            break;
+        }
+        if mt != 0 && now.saturating_sub(mt) < CACHE_SAFE_AGE_SECS {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            kept -= 1;
         }
     }
 }
 
-async fn screenshot_to(ctx: &PluginContext, page: &str, scale: f64, rel_dest: &str) -> Result<(), String> {
-    let resp = ctx.screenshot_html_full(page, CARD_WIDTH, 1, CARD_MAX_HEIGHT, scale, "png", 96, rel_dest, NOTICE_TIMEOUT_MS).await
+fn cleanup_once_dir(dir: &std::path::Path) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let mt = e
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if mt != 0 && now.saturating_sub(mt) > 3600 {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
+async fn screenshot_to(
+    ctx: &PluginContext,
+    page: &str,
+    scale: f64,
+    rel_dest: &str,
+) -> Result<(), String> {
+    let resp = ctx
+        .screenshot_html_full(
+            page,
+            CARD_WIDTH,
+            1,
+            CARD_MAX_HEIGHT,
+            scale,
+            "png",
+            96,
+            rel_dest,
+            NOTICE_TIMEOUT_MS,
+        )
+        .await
         .map_err(|e| format!("截图失败：{}", e.message))?;
     if resp.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err("截图服务未返回成功".into());
     }
-    let raw_rel = resp.get("raw_path").and_then(Value::as_str).unwrap_or("").to_string();
+    let raw_rel = resp
+        .get("raw_path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if raw_rel.is_empty() || !acumen_proto::safe_relative_path(&raw_rel) {
         return Err("截图服务没有返回安全路径".into());
     }
     let raw = ctx.data_dir().join(&raw_rel);
-    if resp.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
+    if resp
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         let _ = std::fs::remove_file(&raw);
         return Err("内容超出卡片最大高度".into());
     }
@@ -879,7 +1403,9 @@ async fn screenshot_to(ctx: &PluginContext, page: &str, scale: f64, rel_dest: &s
             return Err(format!("创建卡片目录失败：{e}"));
         }
     }
-    if dest.exists() { let _ = std::fs::remove_file(&dest); }
+    if dest.exists() {
+        let _ = std::fs::remove_file(&dest);
+    }
     match std::fs::rename(&raw, &dest) {
         Ok(_) => {}
         Err(_) => {
@@ -899,10 +1425,17 @@ async fn screenshot_to(ctx: &PluginContext, page: &str, scale: f64, rel_dest: &s
     Ok(())
 }
 
-pub async fn render_notice(ctx: &PluginContext, notice: &Notice, scale: f64, trace_footer: bool) -> Result<(String, bool), String> {
+pub async fn render_notice(
+    ctx: &PluginContext,
+    notice: &Notice,
+    scale: f64,
+    trace_footer: bool,
+) -> Result<(String, bool), String> {
     let scale = effective_scale(notice, scale);
     let page = notice_html(notice, is_night(), trace_footer);
-    if page.len() > 480 * 1024 { return Err("卡片内容过大".into()); }
+    if page.len() > 480 * 1024 {
+        return Err("卡片内容过大".into());
+    }
     if !notice.cacheable {
         let mut h = Sha256::new();
         h.update(page.as_bytes());
@@ -964,12 +1497,26 @@ pub async fn render_notice(ctx: &PluginContext, notice: &Notice, scale: f64, tra
 }
 
 fn unique_stamp() -> String {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     format!("{:x}", nanos)
 }
 
-pub async fn render(ctx: &PluginContext, room: &str, text: &str, footer: &str, scale: f64, job_id: &str) -> Result<String, String> {
-    let mut safe_id: String = job_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(48).collect();
+pub async fn render(
+    ctx: &PluginContext,
+    room: &str,
+    text: &str,
+    footer: &str,
+    scale: f64,
+    job_id: &str,
+) -> Result<String, String> {
+    let mut safe_id: String = job_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(48)
+        .collect();
     if safe_id.is_empty() {
         safe_id = hex::encode(Sha256::digest(job_id.as_bytes()))[..16].to_string();
     }
@@ -977,7 +1524,9 @@ pub async fn render(ctx: &PluginContext, room: &str, text: &str, footer: &str, s
     let notice = Notice::chat_reply(room, text, footer);
     let scale = effective_scale(&notice, scale);
     let page = notice_html(&notice, is_night(), !footer.is_empty());
-    if page.len() > 480 * 1024 { return Err("卡片内容过大".into()); }
+    if page.len() > 480 * 1024 {
+        return Err("卡片内容过大".into());
+    }
     let _guard = RENDER_LOCK.lock().await;
     screenshot_to(ctx, &page, scale, &rel).await?;
     Ok(rel)
@@ -988,7 +1537,9 @@ pub fn should_render(cfg_enabled: bool, text: &str, plain_max: usize) -> bool {
 }
 
 pub fn should_render_notice_text(cfg_enabled: bool, text: &str, plain_max: usize) -> bool {
-    if !should_render(cfg_enabled, text, plain_max) { return false; }
+    if !should_render(cfg_enabled, text, plain_max) {
+        return false;
+    }
     text.chars().count() <= 14_000
 }
 
@@ -996,32 +1547,62 @@ pub fn should_render_notice_text(cfg_enabled: bool, text: &str, plain_max: usize
 
 fn model_short_parts(model: &str) -> (String, String) {
     match model.split_once('/') {
-        Some((prov, rest)) if !prov.is_empty() && !rest.is_empty() => (prov.to_string(), rest.to_string()),
+        Some((prov, rest)) if !prov.is_empty() && !rest.is_empty() => {
+            (prov.to_string(), rest.to_string())
+        }
         _ => (String::new(), model.to_string()),
     }
 }
 
-pub fn help_notice(cfg: &crate::state::OaiCfg, stored: &crate::state::StoredConfig, default_model: &str, prefix: &str) -> Notice {
+pub fn help_notice(
+    cfg: &crate::state::OaiCfg,
+    stored: &crate::state::StoredConfig,
+    default_model: &str,
+    prefix: &str,
+) -> Notice {
     let p = prefix;
     let mut prov_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for (name, entry) in &cfg.providers {
-        if !entry.api_base.trim().is_empty() && !entry.api_key.trim().is_empty() { prov_names.insert(name.clone()); }
+        if !entry.api_base.trim().is_empty() && !entry.api_key.trim().is_empty() {
+            prov_names.insert(name.clone());
+        }
     }
     for (name, local) in &stored.local_providers {
-        if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() { prov_names.insert(name.clone()); }
+        if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() {
+            prov_names.insert(name.clone());
+        }
     }
-    if !stored.api_base.trim().is_empty() && !stored.api_key.trim().is_empty() { prov_names.insert("默认接口".to_string()); }
+    if !stored.api_base.trim().is_empty() && !stored.api_key.trim().is_empty() {
+        prov_names.insert("默认接口".to_string());
+    }
     let provider_count = prov_names.len();
     let (_, model_short) = model_short_parts(default_model);
-    let mut n = Notice::base("知微 AI 房间", "照抄指令即可进房对话、换模型、查历史", "AI ROOMS").with_command(&format!("{p}oai")).with_hint("支持 ! 与 / 前缀");
+    let mut n = Notice::base(
+        "知微 AI 房间",
+        "照抄指令即可进房对话、换模型、查历史",
+        "AI ROOMS",
+    )
+    .with_command(&format!("{p}oai"))
+    .with_hint("支持 ! 与 / 前缀");
     n.file_label = "AI房间速查".into();
     n.stats = vec![
         Stat::new("房间", format!("{} 间", stored.agents.len()), false),
-        Stat::new("接口", if provider_count == 0 { "未接入".to_string() } else { format!("{provider_count} 家") }, false),
+        Stat::new(
+            "接口",
+            if provider_count == 0 {
+                "未接入".to_string()
+            } else {
+                format!("{provider_count} 家")
+            },
+            false,
+        ),
         Stat::new("默认模型", model_short, false),
     ];
     n.blocks.push(Block::Commands {
-        title: "对话与房间".into(), en: "CHAT".into(), icon: "chat".into(), mint: false,
+        title: "对话与房间".into(),
+        en: "CHAT".into(),
+        icon: "chat".into(),
+        mint: false,
         items: vec![
             CommandItem::new("<房间> <内容>", "进房对话；`&` 私聊 `~` 临时"),
             CommandItem::new("<房间>~", "重生；`<房间>!` 停止"),
@@ -1032,7 +1613,10 @@ pub fn help_notice(cfg: &crate::state::OaiCfg, stored: &crate::state::StoredConf
         ],
     });
     n.blocks.push(Block::Commands {
-        title: "模型与工具".into(), en: "MODEL & TOOLS".into(), icon: "sliders".into(), mint: true,
+        title: "模型与工具".into(),
+        en: "MODEL & TOOLS".into(),
+        icon: "sliders".into(),
+        mint: true,
         items: vec![
             CommandItem::new("<房间>%模型 [名称]", "换房间模型 · `默认` 跟随全局"),
             CommandItem::new("<房间>%思考 [档位]", "7 档：off 到 max（含 minimal/xhigh）"),
@@ -1041,7 +1625,10 @@ pub fn help_notice(cfg: &crate::state::OaiCfg, stored: &crate::state::StoredConf
         ],
     });
     n.blocks.push(Block::Commands {
-        title: "提示词与历史".into(), en: "MEMORY".into(), icon: "history".into(), mint: false,
+        title: "提示词与历史".into(),
+        en: "MEMORY".into(),
+        icon: "history".into(),
+        mint: false,
         items: vec![
             CommandItem::new("<房间>$ 提示词", "设置（留空会清空）"),
             CommandItem::new("<房间>/$", "查看当前提示词"),
@@ -1052,33 +1639,48 @@ pub fn help_notice(cfg: &crate::state::OaiCfg, stored: &crate::state::StoredConf
         ],
     });
     n.blocks.push(Block::Commands {
-        title: "接入与清理".into(), en: "ACCESS".into(), icon: "spark".into(), mint: true,
+        title: "接入与清理".into(),
+        en: "ACCESS".into(),
+        icon: "spark".into(),
+        mint: true,
         items: vec![
             CommandItem::new(format!("{p}oai <供应商> <密钥>"), "管理员接入（可附地址）"),
             CommandItem::new(format!("{p}oai <供应商> 清除"), "清除指令保存的密钥"),
         ],
     });
     n.blocks.push(Block::Callout {
-        tone: Tone::Warn, title: "清空全局历史（不可恢复）".into(),
+        tone: Tone::Warn,
+        title: "清空全局历史（不可恢复）".into(),
         text: format!("`{p}-*` 清公共历史（不含私聊）\n`{p}-*!` 清全部（含私聊，慎发）"),
     });
     n
 }
 
 pub fn rooms_notice(agents: &[crate::state::Agent], default_model: &str, prefix: &str) -> Notice {
-    let items: Vec<RoomItem> = agents.iter().map(|a| {
-        let custom = !a.model.trim().is_empty();
-        RoomItem {
-            name: a.name.clone(),
-            description: a.description.clone(),
-            model: if custom { a.model.clone() } else { default_model.to_string() },
-            model_custom: custom,
-            tools: if a.tools.trim().is_empty() { "off".into() } else { a.tools.clone() },
-            thinking: a.thinking.clone(),
-            public_count: a.public_history.len(),
-            private_count: a.private_histories.values().map(Vec::len).sum(),
-        }
-    }).collect();
+    let items: Vec<RoomItem> = agents
+        .iter()
+        .map(|a| {
+            let custom = !a.model.trim().is_empty();
+            RoomItem {
+                name: a.name.clone(),
+                description: a.description.clone(),
+                model: if custom {
+                    a.model.clone()
+                } else {
+                    default_model.to_string()
+                },
+                model_custom: custom,
+                tools: if a.tools.trim().is_empty() {
+                    "off".into()
+                } else {
+                    a.tools.clone()
+                },
+                thinking: a.thinking.clone(),
+                public_count: a.public_history.len(),
+                private_count: a.private_histories.values().map(Vec::len).sum(),
+            }
+        })
+        .collect();
     let tools_on = items.iter().filter(|r| r.tools != "off").count();
     let (_, default_short) = model_short_parts(default_model);
     let mut n = Notice::base("AI 房间", "发对应房间名即可对话 · 名前加 & 私聊", "ROOMS")
@@ -1090,30 +1692,65 @@ pub fn rooms_notice(agents: &[crate::state::Agent], default_model: &str, prefix:
         Stat::new("默认模型", default_short, false),
         Stat::new("启用工具", format!("{tools_on} 间"), false),
     ];
-    n.blocks.push(Block::Rooms { title: "房间列表".into(), icon: "rooms".into(), mint: false, items });
+    n.blocks.push(Block::Rooms {
+        title: "房间列表".into(),
+        icon: "rooms".into(),
+        mint: false,
+        items,
+    });
     n
 }
 
-pub fn models_notice(groups: Vec<ProviderGroup>, _default_model: &str, ok_count: usize, prefix: &str) -> Notice {
+pub fn models_notice(
+    groups: Vec<ProviderGroup>,
+    _default_model: &str,
+    ok_count: usize,
+    prefix: &str,
+) -> Notice {
     let failed = groups.iter().filter(|g| g.error.is_some()).count();
-    let subtitle = if failed == 0 { format!("{ok_count} 个接口已连接") } else { format!("{ok_count} 个接口可用 · {failed} 个拉取失败（可重发重试）") };
+    let subtitle = if failed == 0 {
+        format!("{ok_count} 个接口已连接")
+    } else {
+        format!("{ok_count} 个接口可用 · {failed} 个拉取失败（可重发重试）")
+    };
     let mut n = Notice::base("可用模型", &subtitle, "MODELS").with_command(&format!("{prefix}%"));
     n.file_label = "可用模型".into();
     n.hint = format!("{prefix}oai 用 <模型> 换全局默认");
-    n.blocks.push(Block::Models { title: "模型接口".into(), icon: "models".into(), mint: false, groups, legend: true });
+    n.blocks.push(Block::Models {
+        title: "模型接口".into(),
+        icon: "models".into(),
+        mint: false,
+        groups,
+        legend: true,
+    });
     n
 }
 
 pub fn default_model_notice(default_model: &str, models: &[String], prefix: &str) -> Notice {
     let (prov, short) = model_short_parts(default_model);
-    let prov_label = if prov.is_empty() { "当前默认".to_string() } else { format!("默认 · {prov}") };
-    let shown: Vec<String> = models.iter().take(60).enumerate().map(|(i, m)| format!("{}. {}", i + 1, m)).collect();
+    let prov_label = if prov.is_empty() {
+        "当前默认".to_string()
+    } else {
+        format!("默认 · {prov}")
+    };
+    let shown: Vec<String> = models
+        .iter()
+        .take(60)
+        .enumerate()
+        .map(|(i, m)| format!("{}. {}", i + 1, m))
+        .collect();
     let mut highlight = Vec::new();
     for (i, m) in models.iter().take(60).enumerate() {
-        if m.eq_ignore_ascii_case(default_model) { highlight.push(format!("{}. {}", i + 1, m)); }
+        if m.eq_ignore_ascii_case(default_model) {
+            highlight.push(format!("{}. {}", i + 1, m));
+        }
     }
-    let mut n = Notice::base("默认模型", "发序号或模型名即可切换全局默认", "DEFAULT MODEL")
-        .with_command(&format!("{prefix}oai 用"));
+    let mut n = Notice::base(
+        "默认模型",
+        "发序号或模型名即可切换全局默认",
+        "DEFAULT MODEL",
+    )
+    .with_command(&format!("{prefix}oai 用"));
     n.file_label = "默认模型".into();
     n.stats = vec![Stat::new(&prov_label, short, false)];
     n.hint = format!("{prefix}oai 用 <序号或模型名>");
@@ -1129,21 +1766,44 @@ pub fn default_model_notice(default_model: &str, models: &[String], prefix: &str
 }
 
 pub fn prompt_notice(agent_name: &str, prompt: &str) -> Notice {
-    let mut n = Notice::base(&format!("{agent_name}的提示词"), &format!("共 {} 字", prompt.chars().count()), "PROMPT")
-        .with_command(&format!("{agent_name}/$"));
+    let mut n = Notice::base(
+        &format!("{agent_name}的提示词"),
+        &format!("共 {} 字", prompt.chars().count()),
+        "PROMPT",
+    )
+    .with_command(&format!("{agent_name}/$"));
     n.cacheable = false;
     n.file_label = format!("{agent_name}-提示词");
     n.hint = format!("更新：{agent_name}$ 新内容");
-    n.blocks.push(Block::Prompt { title: String::new(), text: prompt.to_string() });
+    n.blocks.push(Block::Prompt {
+        title: String::new(),
+        text: prompt.to_string(),
+    });
     n
 }
 
-pub fn history_notice(agent_name: &str, scope_label: &str, items: Vec<HistoryItem>, command: &str, subtitle: &str) -> Notice {
-    let mut n = Notice::base(&format!("{agent_name}的{scope_label}历史"), subtitle, "HISTORY").with_command(command);
+pub fn history_notice(
+    agent_name: &str,
+    scope_label: &str,
+    items: Vec<HistoryItem>,
+    command: &str,
+    subtitle: &str,
+) -> Notice {
+    let mut n = Notice::base(
+        &format!("{agent_name}的{scope_label}历史"),
+        subtitle,
+        "HISTORY",
+    )
+    .with_command(command);
     n.cacheable = false;
     n.file_label = format!("{agent_name}-{scope_label}历史");
     n.hint = format!("{agent_name}_* 导出");
-    n.blocks.push(Block::Timeline { title: "对话明细".into(), icon: "history".into(), mint: false, items });
+    n.blocks.push(Block::Timeline {
+        title: "对话明细".into(),
+        icon: "history".into(),
+        mint: false,
+        items,
+    });
     n
 }
 
@@ -1153,7 +1813,15 @@ mod tests {
 
     #[test]
     fn escapes_and_keeps_paragraphs() {
-        let page = notice_html(&Notice::chat_reply("测试房", "第一行\n<script>alert(1)</script>", "模型 deepseek-flash · 1.2s"), false, true);
+        let page = notice_html(
+            &Notice::chat_reply(
+                "测试房",
+                "第一行\n<script>alert(1)</script>",
+                "模型 deepseek-flash · 1.2s",
+            ),
+            false,
+            true,
+        );
         assert!(page.contains("测试房"));
         assert!(!page.contains("<script>"));
         assert!(page.contains("&lt;script&gt;"));
@@ -1192,9 +1860,13 @@ mod tests {
 
     #[test]
     fn notice_html_and_text_are_consistent_and_safe() {
-        let mut n = Notice::base("AI 房间速查", "模型 <script>bad</script>", "GUIDE").with_command("!oai");
+        let mut n =
+            Notice::base("AI 房间速查", "模型 <script>bad</script>", "GUIDE").with_command("!oai");
         n.blocks.push(Block::Commands {
-            title: "开始使用".into(), en: "START".into(), icon: "chat".into(), mint: false,
+            title: "开始使用".into(),
+            en: "START".into(),
+            icon: "chat".into(),
+            mint: false,
             items: vec![CommandItem::new("!#", "看房间列表")],
         });
         let html = notice_html(&n, true, false);
@@ -1213,9 +1885,12 @@ mod tests {
 
     #[test]
     fn builders_produce_expected_prefixes_and_help_copy_matches_parser() {
-        let cfg = crate::state::OaiCfg::from_value(&serde_json::json!({"providers": {"deepseek": {"api_base": "https://api.deepseek.com", "api_key": "sk-x", "models": ["deepseek-flash"]}}}));
+        let cfg = crate::state::OaiCfg::from_value(
+            &serde_json::json!({"providers": {"deepseek": {"api_base": "https://api.deepseek.com", "api_key": "sk-x", "models": ["deepseek-flash"]}}}),
+        );
         let mut stored = crate::state::StoredConfig::default();
-        let mut a = crate::state::Agent::new("小智", "deepseek/deepseek-flash", "你是助手", "智能助手");
+        let mut a =
+            crate::state::Agent::new("小智", "deepseek/deepseek-flash", "你是助手", "智能助手");
         a.tools = "web".into();
         stored.agents.push(a);
         let h = help_notice(&cfg, &stored, "deepseek/deepseek-flash", "!");
@@ -1225,18 +1900,44 @@ mod tests {
         assert!(html.contains("oai 用"));
         let r = rooms_notice(&stored.agents, "deepseek/deepseek-flash", "!");
         assert!(notice_html(&r, true, false).contains("小智"));
-        let groups = vec![ProviderGroup { name: "deepseek".into(), models: vec!["deepseek/deepseek-flash".into()], error: None, default_badge: true, highlight: vec!["deepseek/deepseek-flash".into()], more: 3, prefix_hint: String::new() }];
+        let groups = vec![ProviderGroup {
+            name: "deepseek".into(),
+            models: vec!["deepseek/deepseek-flash".into()],
+            error: None,
+            default_badge: true,
+            highlight: vec!["deepseek/deepseek-flash".into()],
+            more: 3,
+            prefix_hint: String::new(),
+        }];
         let m = models_notice(groups, "deepseek/deepseek-flash", 1, "!");
         assert!(notice_html(&m, false, false).contains("另 3 个见控制台"));
-        let dm = default_model_notice("deepseek/deepseek-flash", &["deepseek/deepseek-flash".into(), "mock/m".into()], "!");
+        let dm = default_model_notice(
+            "deepseek/deepseek-flash",
+            &["deepseek/deepseek-flash".into(), "mock/m".into()],
+            "!",
+        );
         assert!(notice_html(&dm, false, false).contains("1. deepseek/deepseek-flash"));
     }
 
     #[test]
     fn effective_scale_reduces_for_huge_cards() {
-        let items: Vec<HistoryItem> = (1..=80).map(|i| HistoryItem { index: i, role: "助手".into(), content: "长内容测试".repeat(20), meta: String::new(), atts: vec![], missing: false }).collect();
+        let items: Vec<HistoryItem> = (1..=80)
+            .map(|i| HistoryItem {
+                index: i,
+                role: "助手".into(),
+                content: "长内容测试".repeat(20),
+                meta: String::new(),
+                atts: vec![],
+                missing: false,
+            })
+            .collect();
         let mut n = Notice::base("巨大历史", "", "H");
-        n.blocks.push(Block::Timeline { title: "明细".into(), icon: "history".into(), mint: false, items });
+        n.blocks.push(Block::Timeline {
+            title: "明细".into(),
+            icon: "history".into(),
+            mint: false,
+            items,
+        });
         assert!(estimate_notice_height(&n) > 12_000.0);
         assert!(effective_scale(&n, 4.0) < 4.0);
         assert!(effective_scale(&n, 4.0) >= 1.0);
@@ -1244,25 +1945,74 @@ mod tests {
 
     #[test]
     fn write_preview_fixtures_when_requested() {
-        let Some(dir) = std::env::var_os("OAI_CARD_PREVIEW_DIR") else { return };
+        let Some(dir) = std::env::var_os("OAI_CARD_PREVIEW_DIR") else {
+            return;
+        };
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut samples: Vec<(String, Notice, bool)> = Vec::new();
         let mut stored = crate::state::StoredConfig::default();
         for (name, desc, model, tools, think, pubn, privn) in [
-            ("nnn", "新建智能体", "deepseek/deepseek-flash", "full", "max", 0, 12),
-            ("管家", "日程与设备管理助手，整理每日待办与提醒", "apilio/gemini-3.8-flash", "web", "medium", 38, 6),
-            ("歌", "点歌与写歌专用", "deepseek/deepseek-flash", "off", "", 5, 0),
-            ("译", "中英日互译，保留专业术语与语气", "deepseek/deepseek-flash", "web", "off", 120, 44),
+            (
+                "nnn",
+                "新建智能体",
+                "deepseek/deepseek-flash",
+                "full",
+                "max",
+                0,
+                12,
+            ),
+            (
+                "管家",
+                "日程与设备管理助手，整理每日待办与提醒",
+                "apilio/gemini-3.8-flash",
+                "web",
+                "medium",
+                38,
+                6,
+            ),
+            (
+                "歌",
+                "点歌与写歌专用",
+                "deepseek/deepseek-flash",
+                "off",
+                "",
+                5,
+                0,
+            ),
+            (
+                "译",
+                "中英日互译，保留专业术语与语气",
+                "deepseek/deepseek-flash",
+                "web",
+                "off",
+                120,
+                44,
+            ),
         ] {
             let mut a = crate::state::Agent::new(name, model, "", desc);
-            a.tools = tools.into(); a.thinking = think.into();
+            a.tools = tools.into();
+            a.thinking = think.into();
             a.public_history = vec![crate::state::ChatMessage::new("user", "x", ""); pubn];
-            if privn > 0 { a.private_histories.insert("u".into(), vec![crate::state::ChatMessage::new("user", "x", ""); privn]); }
+            if privn > 0 {
+                a.private_histories.insert(
+                    "u".into(),
+                    vec![crate::state::ChatMessage::new("user", "x", ""); privn],
+                );
+            }
             stored.agents.push(a);
         }
-        let cfg = crate::state::OaiCfg::from_value(&serde_json::json!({"providers": {"deepseek": {"api_base": "https://api.deepseek.com", "api_key": "k"}}}));
-        stored.local_providers.insert("apilio".into(), crate::state::LocalProvider { api_base: "https://x".into(), api_key: "k".into(), models: vec![] });
+        let cfg = crate::state::OaiCfg::from_value(
+            &serde_json::json!({"providers": {"deepseek": {"api_base": "https://api.deepseek.com", "api_key": "k"}}}),
+        );
+        stored.local_providers.insert(
+            "apilio".into(),
+            crate::state::LocalProvider {
+                api_base: "https://x".into(),
+                api_key: "k".into(),
+                models: vec![],
+            },
+        );
         let help = help_notice(&cfg, &stored, "deepseek/deepseek-flash", "!");
         samples.push(("help-light".into(), help.clone(), false));
         samples.push(("help-dark".into(), help, true));
@@ -1271,9 +2021,35 @@ mod tests {
         samples.push(("rooms-dark".into(), r, true));
 
         let groups = vec![
-            ProviderGroup { name: "deepseek".into(), models: vec!["deepseek-flash".into(), "deepseek-v4-pro".into()], error: None, default_badge: true, highlight: vec!["deepseek-flash".into()], more: 0, prefix_hint: String::new() },
-            ProviderGroup { name: "apilio".into(), models: (1..=12).map(|i| format!("gemini-3.{}-flash-preview", i % 3)).collect(), error: None, default_badge: false, highlight: Vec::new(), more: 6, prefix_hint: "前缀 apilio/".into() },
-            ProviderGroup { name: "备用中转".into(), models: Vec::new(), error: Some("连接上游接口超过 20 秒（HTTP 504）".into()), default_badge: false, highlight: Vec::new(), more: 0, prefix_hint: String::new() },
+            ProviderGroup {
+                name: "deepseek".into(),
+                models: vec!["deepseek-flash".into(), "deepseek-v4-pro".into()],
+                error: None,
+                default_badge: true,
+                highlight: vec!["deepseek-flash".into()],
+                more: 0,
+                prefix_hint: String::new(),
+            },
+            ProviderGroup {
+                name: "apilio".into(),
+                models: (1..=12)
+                    .map(|i| format!("gemini-3.{}-flash-preview", i % 3))
+                    .collect(),
+                error: None,
+                default_badge: false,
+                highlight: Vec::new(),
+                more: 6,
+                prefix_hint: "前缀 apilio/".into(),
+            },
+            ProviderGroup {
+                name: "备用中转".into(),
+                models: Vec::new(),
+                error: Some("连接上游接口超过 20 秒（HTTP 504）".into()),
+                default_badge: false,
+                highlight: Vec::new(),
+                more: 0,
+                prefix_hint: String::new(),
+            },
         ];
         let m = models_notice(groups, "deepseek/deepseek-flash", 2, "!");
         samples.push(("models-light".into(), m.clone(), false));
@@ -1291,17 +2067,36 @@ mod tests {
                 missing: false,
             });
         }
-        items.push(HistoryItem { index: 99, role: String::new(), content: String::new(), meta: String::new(), atts: vec![], missing: true });
-        let h = history_notice("nnn", "公共", items, "nnn/*", "共 7 条记录 · 发 nnn/序号 看单条");
+        items.push(HistoryItem {
+            index: 99,
+            role: String::new(),
+            content: String::new(),
+            meta: String::new(),
+            atts: vec![],
+            missing: true,
+        });
+        let h = history_notice(
+            "nnn",
+            "公共",
+            items,
+            "nnn/*",
+            "共 7 条记录 · 发 nnn/序号 看单条",
+        );
         samples.push(("history-light".into(), h.clone(), false));
         samples.push(("history-dark".into(), h, true));
 
-        let mut err = Notice::from_plain("❌ 模型请求失败：上游接口返回 429 Too Many Requests（当前供应商额度已耗尽或触发每分钟限流）。你可以发 !房间%模型 换其它模型，或发 oai 检查当前接入状态。");
+        let mut err = Notice::from_plain(
+            "❌ 模型请求失败：上游接口返回 429 Too Many Requests（当前供应商额度已耗尽或触发每分钟限流）。你可以发 !房间%模型 换其它模型，或发 oai 检查当前接入状态。",
+        );
         err.command = "!oai".into();
         samples.push(("error-light".into(), err.clone(), false));
         samples.push(("error-dark".into(), err, true));
 
-        let chat = Notice::chat_reply("nnn", "### 方案对比与建议\n\n先看目前的接入方式，**推荐方案 B**，延迟和成本都更可控：\n\n- **延迟**：本地网关 120 ms，低于远端 900 ms\n- **稳定性**：断线自动重连与续传\n- **成本**：默认模型峰值下降约 60%\n\n> 注意：开启 full 工具档前请先配好管理员账号。\n\n```toml\n[oai]\nagent_default_model = \"deepseek/deepseek-flash\"\n```\n\n确认后我可以直接给完整配置。", "deepseek/deepseek-flash · 2.4s");
+        let chat = Notice::chat_reply(
+            "nnn",
+            "### 方案对比与建议\n\n先看目前的接入方式，**推荐方案 B**，延迟和成本都更可控：\n\n- **延迟**：本地网关 120 ms，低于远端 900 ms\n- **稳定性**：断线自动重连与续传\n- **成本**：默认模型峰值下降约 60%\n\n> 注意：开启 full 工具档前请先配好管理员账号。\n\n```toml\n[oai]\nagent_default_model = \"deepseek/deepseek-flash\"\n```\n\n确认后我可以直接给完整配置。",
+            "deepseek/deepseek-flash · 2.4s",
+        );
         samples.push(("chat-light".into(), chat.clone(), false));
         samples.push(("chat-dark".into(), chat, true));
 

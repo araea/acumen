@@ -10,7 +10,10 @@ use std::time::Duration;
 static INBOX_TAGS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 pub fn inbox_tags_reset() {
-    INBOX_TAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    INBOX_TAGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
 }
 
 #[derive(Default, Deserialize)]
@@ -180,7 +183,12 @@ impl std::fmt::Display for SiteHttpError {
 
 impl std::error::Error for SiteHttpError {}
 
-pub async fn read_json(ctx: &PluginContext, cfg: &Config, path: &str, params: &[(&str, String)]) -> Result<Value> {
+pub async fn read_json(
+    ctx: &PluginContext,
+    cfg: &Config,
+    path: &str,
+    params: &[(&str, String)],
+) -> Result<Value> {
     ensure!(!cfg.access_token.is_empty(), "尚未配置只读令牌");
     let mut url = site_join(cfg, path)?;
     if !params.is_empty() {
@@ -208,14 +216,28 @@ pub async fn read_json(ctx: &PluginContext, cfg: &Config, path: &str, params: &[
     Ok(value)
 }
 
-pub async fn read<T: DeserializeOwned>(ctx: &PluginContext, cfg: &Config, path: &str, params: &[(&str, String)]) -> Result<T> {
+pub async fn read<T: DeserializeOwned>(
+    ctx: &PluginContext,
+    cfg: &Config,
+    path: &str,
+    params: &[(&str, String)],
+) -> Result<T> {
     let value = read_json(ctx, cfg, path, params).await?;
     serde_json::from_value(value).map_err(|error| anyhow!("排序站点响应格式不对：{error}"))
 }
 
-pub async fn read_inbox(ctx: &PluginContext, cfg: &Config, routes: &[Subscription], force: bool) -> Result<Inbox> {
+pub async fn read_inbox(
+    ctx: &PluginContext,
+    cfg: &Config,
+    routes: &[Subscription],
+    force: bool,
+) -> Result<Inbox> {
     ensure!(!cfg.access_token.is_empty(), "尚未配置只读令牌");
-    let brief = if cfg.pdf_attachments && routes.iter().all(|r| !r.format_for(&cfg.push_format).image()) {
+    let brief = if cfg.pdf_attachments
+        && routes
+            .iter()
+            .all(|r| !r.format_for(&cfg.push_format).image())
+    {
         "1"
     } else {
         "0"
@@ -224,23 +246,41 @@ pub async fn read_inbox(ctx: &PluginContext, cfg: &Config, routes: &[Subscriptio
     let tag = if force {
         String::new()
     } else {
-        INBOX_TAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&tag_key).cloned().unwrap_or_default()
+        INBOX_TAGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&tag_key)
+            .cloned()
+            .unwrap_or_default()
     };
     let url = format!("{}?brief={brief}", site_join(cfg, "api/inbox")?);
     let mut headers = serde_json::Map::new();
-    headers.insert("Authorization".into(), json!(format!("Bearer {}", cfg.access_token.trim())));
+    headers.insert(
+        "Authorization".into(),
+        json!(format!("Bearer {}", cfg.access_token.trim())),
+    );
     headers.insert("Accept".into(), json!("application/json"));
     headers.insert("Accept-Encoding".into(), json!("gzip"));
     if !tag.is_empty() {
         headers.insert("If-None-Match".into(), json!(tag));
     }
     let response = ctx
-        .http_request_with_timeout("GET", &url, Value::Object(headers), None, 2 * 1024 * 1024, 20_000)
+        .http_request_with_timeout(
+            "GET",
+            &url,
+            Value::Object(headers),
+            None,
+            2 * 1024 * 1024,
+            20_000,
+        )
         .await
         .map_err(|error| anyhow!("排序站点连接失败（{}）", error.message))?;
     let status = response.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
     if status == 304 {
-        return Ok(Inbox { not_modified: true, ..Default::default() });
+        return Ok(Inbox {
+            not_modified: true,
+            ..Default::default()
+        });
     }
     ensure!((200..300).contains(&status), "排序站点 HTTP {status}");
     let etag = response
@@ -255,13 +295,21 @@ pub async fn read_inbox(ctx: &PluginContext, cfg: &Config, routes: &[Subscriptio
     let raw = response.get("body").and_then(Value::as_str).unwrap_or("");
     let inbox: Inbox = serde_json::from_str(raw).map_err(|_| anyhow!("排序站点响应不可读"))?;
     if let Some(etag) = etag {
-        INBOX_TAGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(tag_key, etag);
+        INBOX_TAGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(tag_key, etag);
     }
     Ok(inbox)
 }
 
 /// 取站点文档（PDF）。保存到数据目录 cache/site/ 临时文件，读入内存后立即删除。
-pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str, use_get: bool) -> Result<Vec<u8>> {
+pub async fn fetch_document(
+    ctx: &PluginContext,
+    cfg: &Config,
+    path: &str,
+    use_get: bool,
+) -> Result<Vec<u8>> {
     let url = site_join(cfg, path)?;
     let method = if use_get { "GET" } else { "POST" };
     let headers = if use_get {
@@ -295,18 +343,32 @@ pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str, use_g
             if !bytes.starts_with(b"%PDF-") {
                 bail!("站点返回的不是 PDF");
             }
-            ensure!(bytes.len() >= 128 && bytes.windows(5).any(|window| window == b"%%EOF"), "站点返回的 PDF 不完整");
+            ensure!(
+                bytes.len() >= 128 && bytes.windows(5).any(|window| window == b"%%EOF"),
+                "站点返回的 PDF 不完整"
+            );
             return Ok(bytes);
         }
         let _ = std::fs::remove_file(data_dir.join(&rel));
         let retry_after = response
             .get("headers")
             .and_then(Value::as_object)
-            .and_then(|map| map.iter().find(|(k, _)| k.eq_ignore_ascii_case("retry-after")).and_then(|(_, v)| v.as_str()))
+            .and_then(|map| {
+                map.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+                    .and_then(|(_, v)| v.as_str())
+            })
             .and_then(|value| value.trim().parse::<u64>().ok())
             .unwrap_or(1)
             .clamp(1, 5);
-        let detail = response.get("body").and_then(Value::as_str).unwrap_or("").trim().chars().take(120).collect::<String>();
+        let detail = response
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(120)
+            .collect::<String>();
         let error = anyhow::Error::new(SiteHttpError { status, detail });
         if attempt == 0 && matches!(status, 429 | 502 | 503 | 504) {
             tokio::time::sleep(Duration::from_secs(retry_after)).await;

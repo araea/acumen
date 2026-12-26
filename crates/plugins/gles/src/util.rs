@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha2::{Digest as Sha2Digest, Sha256};
 use std::io::Write;
@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// 可控时钟：设置 ACUMEN2_GLES_CLOCK_FILE 指向一个写有 Unix 秒的文件时，
 /// 每次取时都读它（测试与回放用；生产不设这个环境变量）。
 fn clock_override() -> Option<i64> {
-    let path = std::env::var("ACUMEN_GLES_CLOCK_FILE").or_else(|_| std::env::var("ACUMEN2_GLES_CLOCK_FILE")).ok()?;
+    let path = std::env::var("ACUMEN_GLES_CLOCK_FILE")
+        .or_else(|_| std::env::var("ACUMEN2_GLES_CLOCK_FILE"))
+        .ok()?;
     let text = std::fs::read_to_string(path).ok()?;
     text.trim().parse::<i64>().ok()
 }
@@ -18,7 +20,9 @@ pub fn now() -> i64 {
 }
 
 pub fn now_ms() -> i64 {
-    clock_override().map(|seconds| seconds.saturating_mul(1000)).unwrap_or_else(|| chrono::Utc::now().timestamp_millis())
+    clock_override()
+        .map(|seconds| seconds.saturating_mul(1000))
+        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis())
 }
 
 pub fn beijing() -> chrono::FixedOffset {
@@ -36,11 +40,14 @@ pub fn clock(t: i64) -> String {
         return String::new();
     }
     chrono::DateTime::from_timestamp(t, 0)
-        .map(|value| value.with_timezone(&beijing()).format("%m-%d %H:%M").to_string())
+        .map(|value| {
+            value
+                .with_timezone(&beijing())
+                .format("%m-%d %H:%M")
+                .to_string()
+        })
         .unwrap_or_default()
 }
-
-
 
 pub fn age_text(seconds: i64) -> String {
     let seconds = seconds.max(0);
@@ -66,11 +73,19 @@ pub fn source_text(source: &str) -> String {
 }
 
 pub fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 pub fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 pub fn md5_hex(bytes: &[u8]) -> String {
@@ -135,7 +150,6 @@ pub fn write_atomic_with(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::i
     result
 }
 
-
 pub async fn write_atomic_private_async(path: std::path::PathBuf, bytes: Vec<u8>) -> Result<()> {
     tokio::task::spawn_blocking(move || write_atomic_private(&path, &bytes))
         .await
@@ -195,8 +209,12 @@ pub fn clip_text(text: &str, limit: usize) -> String {
 
 #[cfg(test)]
 pub fn now_bj_for_test(y: i32, m: u32, d: u32, hour: u32, minute: u32, second: u32) -> i64 {
-    chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap()
-        .and_hms_opt(hour, minute, second).unwrap()
-        .and_local_timezone(beijing()).single().unwrap()
+    chrono::NaiveDate::from_ymd_opt(y, m, d)
+        .unwrap()
+        .and_hms_opt(hour, minute, second)
+        .unwrap()
+        .and_local_timezone(beijing())
+        .single()
+        .unwrap()
         .timestamp()
 }

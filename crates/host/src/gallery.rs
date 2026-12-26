@@ -43,11 +43,20 @@ fn data_dir(inst: &Instance, plugin: &str) -> Result<PathBuf, GalleryError> {
 }
 
 fn plain(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 160 && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
+    !name.is_empty()
+        && name.len() <= 160
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', '\0'])
 }
 
 fn ext_of(name: &str) -> Option<&'static str> {
-    match Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase().as_str() {
+    match Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "png" => Some("png"),
         "jpg" | "jpeg" => Some("jpg"),
         "webp" => Some("webp"),
@@ -71,7 +80,9 @@ fn ok_path(path: &Path) -> bool {
 
 fn dims(path: &Path) -> Option<(u32, u32)> {
     let file = std::fs::File::open(path).ok()?;
-    let reader = image::ImageReader::new(BufReader::new(file)).with_guessed_format().ok()?;
+    let reader = image::ImageReader::new(BufReader::new(file))
+        .with_guessed_format()
+        .ok()?;
     reader.into_dimensions().ok()
 }
 
@@ -80,10 +91,18 @@ pub async fn list(inst: &Instance, plugin: &str) -> Result<Value, GalleryError> 
     if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
         return Ok(json!({"plugin": plugin, "assets": []}));
     }
-    let mut entries = tokio::fs::read_dir(&dir).await.map_err(|e| GalleryError::Internal(e.to_string()))?;
+    let mut entries = tokio::fs::read_dir(&dir)
+        .await
+        .map_err(|e| GalleryError::Internal(e.to_string()))?;
     let mut names = Vec::new();
-    while let Some(entry) = entries.next_entry().await.map_err(|e| GalleryError::Internal(e.to_string()))? {
-        let Ok(kind) = entry.file_type().await else { continue };
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|e| GalleryError::Internal(e.to_string()))?
+    {
+        let Ok(kind) = entry.file_type().await else {
+            continue;
+        };
         if !kind.is_file() {
             continue;
         }
@@ -97,9 +116,15 @@ pub async fn list(inst: &Instance, plugin: &str) -> Result<Value, GalleryError> 
         let mut out = Vec::new();
         for name in names {
             let path = scan_dir.join(&name);
-            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
             let (width, height) = dims(&path).unwrap_or((0, 0));
-            let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs() as i64);
             out.push(json!({
                 "name": name, "size": meta.len(), "width": width, "height": height, "mtime": mtime,
             }));
@@ -108,7 +133,12 @@ pub async fn list(inst: &Instance, plugin: &str) -> Result<Value, GalleryError> 
     })
     .await
     .map_err(|e| GalleryError::Internal(e.to_string()))?;
-    assets.sort_by(|a, b| b["mtime"].as_i64().cmp(&a["mtime"].as_i64()).then_with(|| a["name"].as_str().cmp(&b["name"].as_str())));
+    assets.sort_by(|a, b| {
+        b["mtime"]
+            .as_i64()
+            .cmp(&a["mtime"].as_i64())
+            .then_with(|| a["name"].as_str().cmp(&b["name"].as_str()))
+    });
     assets.truncate(200);
     Ok(json!({"plugin": plugin, "assets": assets}))
 }
@@ -132,9 +162,13 @@ fn prepare(bytes: Vec<u8>) -> Result<Prepared, String> {
     let mut reader = image::ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|_| "not an image".to_string())?;
-    let format = reader.format().ok_or_else(|| "unknown image format".to_string())?;
+    let format = reader
+        .format()
+        .ok_or_else(|| "unknown image format".to_string())?;
     reader.limits(limits());
-    let (width, height) = reader.into_dimensions().map_err(|_| "image unreadable or too large".to_string())?;
+    let (width, height) = reader
+        .into_dimensions()
+        .map_err(|_| "image unreadable or too large".to_string())?;
     if width > MAX_EDGE || height > MAX_EDGE {
         return Err("image edge exceeds limit".to_string());
     }
@@ -145,32 +179,62 @@ fn prepare(bytes: Vec<u8>) -> Result<Prepared, String> {
         image::ImageFormat::Gif => "gif",
         _ => return Err("unsupported image format".to_string()),
     };
-    if format == image::ImageFormat::Gif || (width <= KEEP_EDGE && height <= KEEP_EDGE && bytes.len() <= KEEP_BYTES) {
-        return Ok(Prepared { bytes, ext: known, width, height });
+    if format == image::ImageFormat::Gif
+        || (width <= KEEP_EDGE && height <= KEEP_EDGE && bytes.len() <= KEEP_BYTES)
+    {
+        return Ok(Prepared {
+            bytes,
+            ext: known,
+            width,
+            height,
+        });
     }
     let mut fresh = image::ImageReader::new(Cursor::new(&bytes))
         .with_guessed_format()
         .map_err(|_| "not an image".to_string())?;
     fresh.limits(limits());
-    let image = fresh.decode().map_err(|_| "image decode failed".to_string())?;
+    let image = fresh
+        .decode()
+        .map_err(|_| "image decode failed".to_string())?;
     let image = image.thumbnail(KEEP_EDGE, KEEP_EDGE);
     let (neww, newh) = (image.width(), image.height());
     let mut out = Cursor::new(Vec::new());
-    let ext = if image.color().has_alpha() { "png" } else { "jpg" };
+    let ext = if image.color().has_alpha() {
+        "png"
+    } else {
+        "jpg"
+    };
     let encoded = if ext == "png" {
         image.write_to(&mut out, image::ImageFormat::Png)
     } else {
         image.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg)
     };
     encoded.map_err(|_| "image re-encode failed".to_string())?;
-    Ok(Prepared { bytes: out.into_inner(), ext, width: neww, height: newh })
+    Ok(Prepared {
+        bytes: out.into_inner(),
+        ext,
+        width: neww,
+        height: newh,
+    })
 }
 
 fn stem_of(raw: Option<&str>) -> String {
-    let base = raw.unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
+    let base = raw
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
     let base = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
-    let kept: String = base.chars().filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_')).take(24).collect();
-    if kept.is_empty() { "image".into() } else { kept }
+    let kept: String = base
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        .take(24)
+        .collect();
+    if kept.is_empty() {
+        "image".into()
+    } else {
+        kept
+    }
 }
 
 async fn existing(dir: &Path, short: &str, ext: &str) -> Option<String> {
@@ -185,7 +249,13 @@ async fn existing(dir: &Path, short: &str, ext: &str) -> Option<String> {
     None
 }
 
-pub async fn upload(inst: &Instance, plugin: &str, original: Option<&str>, content_type: &str, body: Vec<u8>) -> Result<Value, GalleryError> {
+pub async fn upload(
+    inst: &Instance,
+    plugin: &str,
+    original: Option<&str>,
+    content_type: &str,
+    body: Vec<u8>,
+) -> Result<Value, GalleryError> {
     let dir = data_dir(inst, plugin)?;
     let ct = content_type.to_ascii_lowercase();
     if !ct.is_empty() && !ct.starts_with("image/") && !ct.starts_with("application/octet-stream") {
@@ -195,9 +265,14 @@ pub async fn upload(inst: &Instance, plugin: &str, original: Option<&str>, conte
         return Err(GalleryError::Bad("empty image".into()));
     }
     if body.len() > MAX_BYTES {
-        return Err(GalleryError::Bad(format!("image exceeds {} MB limit", MAX_BYTES / 1024 / 1024)));
+        return Err(GalleryError::Bad(format!(
+            "image exceeds {} MB limit",
+            MAX_BYTES / 1024 / 1024
+        )));
     }
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| GalleryError::Internal(format!("create gallery dir failed: {e}")))?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| GalleryError::Internal(format!("create gallery dir failed: {e}")))?;
     let sha = crate::util::sha256_hex(&body);
     let short = sha[..8.min(sha.len())].to_string();
     let prepared = tokio::task::spawn_blocking(move || prepare(body))
@@ -206,11 +281,15 @@ pub async fn upload(inst: &Instance, plugin: &str, original: Option<&str>, conte
         .map_err(GalleryError::Bad)?;
     let (name, reused) = match existing(&dir, &short, prepared.ext).await {
         Some(found) => (found, true),
-        None => (format!("{}-{short}.{}", stem_of(original), prepared.ext), false),
+        None => (
+            format!("{}-{short}.{}", stem_of(original), prepared.ext),
+            false,
+        ),
     };
     let bytes_len = prepared.bytes.len();
     if !reused {
-        atomic_write(&dir.join(&name), &prepared.bytes, 0o600).map_err(|e| GalleryError::Internal(format!("write image failed: {e}")))?;
+        atomic_write(&dir.join(&name), &prepared.bytes, 0o600)
+            .map_err(|e| GalleryError::Internal(format!("write image failed: {e}")))?;
     }
     Ok(json!({
         "name": name, "width": prepared.width, "height": prepared.height,
@@ -223,13 +302,24 @@ fn thumb(source: &[u8], width: u32) -> Result<Vec<u8>, String> {
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
     reader.limits(limits());
-    let image = reader.decode().map_err(|e| e.to_string())?.thumbnail(width, width);
+    let image = reader
+        .decode()
+        .map_err(|e| e.to_string())?
+        .thumbnail(width, width);
     let mut out = Cursor::new(Vec::new());
-    image.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?;
+    image
+        .to_rgb8()
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .map_err(|e| e.to_string())?;
     Ok(out.into_inner())
 }
 
-pub async fn read_asset(inst: &Instance, plugin: &str, name: &str, width: Option<u32>) -> Result<(Vec<u8>, &'static str), GalleryError> {
+pub async fn read_asset(
+    inst: &Instance,
+    plugin: &str,
+    name: &str,
+    width: Option<u32>,
+) -> Result<(Vec<u8>, &'static str), GalleryError> {
     let dir = data_dir(inst, plugin)?;
     if !plain(name) {
         return Err(GalleryError::NotFound("asset not found".into()));
@@ -255,11 +345,17 @@ pub async fn read_asset(inst: &Instance, plugin: &str, name: &str, width: Option
             }
         }
     }
-    let bytes = tokio::fs::read(&path).await.map_err(|e| GalleryError::Internal(format!("read image failed: {e}")))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| GalleryError::Internal(format!("read image failed: {e}")))?;
     Ok((bytes, mime_for(ext)))
 }
 
-pub async fn delete_asset(inst: &Instance, plugin: &str, name: &str) -> Result<Value, GalleryError> {
+pub async fn delete_asset(
+    inst: &Instance,
+    plugin: &str,
+    name: &str,
+) -> Result<Value, GalleryError> {
     let dir = data_dir(inst, plugin)?;
     if !plain(name) || ext_of(name).is_none() {
         return Err(GalleryError::NotFound("asset not found".into()));
@@ -268,7 +364,9 @@ pub async fn delete_asset(inst: &Instance, plugin: &str, name: &str) -> Result<V
     if !ok_path(&path) {
         return Ok(json!({"deleted": false}));
     }
-    tokio::fs::remove_file(&path).await.map_err(|e| GalleryError::Internal(format!("delete image failed: {e}")))?;
+    tokio::fs::remove_file(&path)
+        .await
+        .map_err(|e| GalleryError::Internal(format!("delete image failed: {e}")))?;
     let prefix = format!("{name}.");
     if let Ok(mut entries) = tokio::fs::read_dir(dir.join(".thumbs")).await {
         while let Ok(Some(entry)) = entries.next_entry().await {

@@ -8,7 +8,14 @@ use std::time::Duration;
 
 pub const VIEWS: [&str; 5] = ["本班", "白班", "夜班", "周期", "上周期"];
 const BASE_SUPPLIERS: [&str; 3] = ["美辰", "物产", "乔路铭"];
-const BASE_PARTS: [&str; 6] = ["雾灯", "前轮眉前段", "前轮眉后段", "后轮眉前段", "后轮眉后段", "门下装饰板"];
+const BASE_PARTS: [&str; 6] = [
+    "雾灯",
+    "前轮眉前段",
+    "前轮眉后段",
+    "后轮眉前段",
+    "后轮眉后段",
+    "门下装饰板",
+];
 
 pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
     let routes = cfg.all_routes();
@@ -41,7 +48,11 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         })
         .await
         .unwrap_or(Value::Null);
-        let observed = peek(&key, |s| (s.observed_suppliers.clone(), s.observed_parts.clone())).await.unwrap_or_default();
+        let observed = peek(&key, |s| {
+            (s.observed_suppliers.clone(), s.observed_parts.clone())
+        })
+        .await
+        .unwrap_or_default();
         for name in observed.0 {
             if !suppliers.contains(&name) {
                 suppliers.push(name);
@@ -60,7 +71,12 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
         .filter(|group| !group.recipients.is_empty())
         .map(|group| {
             let mut value = json!(group);
-            for (item, person) in value["recipients"].as_array_mut().unwrap().iter_mut().zip(&group.recipients) {
+            for (item, person) in value["recipients"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(&group.recipients)
+            {
                 item["stats"] = stats_by_id.remove(&person.target).unwrap_or_default();
             }
             value
@@ -69,14 +85,18 @@ pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
     let generated = now();
     let period = cfg.enabled
         && cfg.period_report_enabled
-        && routes.iter().any(|r| r.enabled && r.period_report && r.shift == crate::config::Shift::All);
+        && routes
+            .iter()
+            .any(|r| r.enabled && r.period_report && r.shift == crate::config::Shift::All);
     let next = crate::report::next_reports(
         if period { &cfg.period_times } else { &[] },
         generated,
         |boundary| {
             cfg.enabled
                 && cfg.shift_report_enabled
-                && routes.iter().any(|r| r.enabled && r.shift_report && r.shift.active(boundary - 1))
+                && routes
+                    .iter()
+                    .any(|r| r.enabled && r.shift_report && r.shift.active(boundary - 1))
         },
     );
     let claims = crate::directory::list(ctx).await;
@@ -135,7 +155,12 @@ pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
     if cfg.access_token.trim().is_empty() {
         return json!({"ok": false, "label": "未设置令牌", "detail": "填上站点只读令牌后才能核对采集状态。", "checked": now()});
     }
-    match tokio::time::timeout(Duration::from_secs(8), crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[])).await {
+    match tokio::time::timeout(
+        Duration::from_secs(8),
+        crate::site::read::<crate::site::Status>(ctx, cfg, "api/status", &[]),
+    )
+    .await
+    {
         Ok(Ok(status)) => json!({
             "ok": status.alive,
             "label": if status.alive { "采集在线" } else { "采集待机" },
@@ -150,22 +175,37 @@ pub async fn health(ctx: &PluginContext, cfg: &Config) -> Value {
             "source": status.source,
             "checked": now(),
         }),
-        Ok(Err(error)) => json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对地址与令牌，或稍后再试。"), "checked": now()}),
-        Err(_) => json!({"ok": false, "label": "站点超时", "detail": "8 秒内没有回应；站点可能正忙，稍后再试。", "checked": now()}),
+        Ok(Err(error)) => {
+            json!({"ok": false, "label": "站点未响应", "detail": format!("{error}；核对地址与令牌，或稍后再试。"), "checked": now()})
+        }
+        Err(_) => {
+            json!({"ok": false, "label": "站点超时", "detail": "8 秒内没有回应；站点可能正忙，稍后再试。", "checked": now()})
+        }
     }
 }
 
 pub fn normalize_draft(body: &Value) -> Result<Value, String> {
     let mut draft = body.get("config").cloned().unwrap_or_else(|| body.clone());
     let obj = draft.as_object_mut().ok_or("配置格式无效")?;
-    let site = obj.get("site_url").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let site = obj
+        .get("site_url")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if site.is_empty() {
         return Err("远天排序台地址不能留空".into());
     }
     let times: Vec<String> = obj
         .get("period_times")
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
     if times.len() > 8 {
         return Err("周期报告时刻最多 8 个".into());
@@ -175,26 +215,43 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
             return Err(format!("周期报告时刻「{time}」不是有效的 HH:MM"));
         };
         if !crate::report::period_time_allowed(seconds) {
-            return Err(format!("周期报告只发已结束的周期：{time} 不在 07:00–12:00，19 点这类时刻会和白班交班重复"));
+            return Err(format!(
+                "周期报告只发已结束的周期：{time} 不在 07:00–12:00，19 点这类时刻会和白班交班重复"
+            ));
         }
     }
-    let gap = obj.get("report_gap_minutes").and_then(Value::as_i64).unwrap_or(3);
+    let gap = obj
+        .get("report_gap_minutes")
+        .and_then(Value::as_i64)
+        .unwrap_or(3);
     if !(0..=60).contains(&gap) {
         return Err("两次报告之间至少隔 0 到 60 分钟".into());
     }
-    let scale = obj.get("summary_scale").and_then(Value::as_f64).unwrap_or(2.5);
+    let scale = obj
+        .get("summary_scale")
+        .and_then(Value::as_f64)
+        .unwrap_or(2.5);
     if !(1.0..=4.0).contains(&scale) {
         return Err("卡片倍率要在 1 到 4 之间".into());
     }
     let copies = obj.get("print_copies").and_then(Value::as_i64).unwrap_or(1);
     if !(1..=i64::from(crate::merge_pdf::MAX_COPIES)).contains(&copies) {
-        return Err(format!("打印份数要在 1 到 {} 之间", crate::merge_pdf::MAX_COPIES));
+        return Err(format!(
+            "打印份数要在 1 到 {} 之间",
+            crate::merge_pdf::MAX_COPIES
+        ));
     }
-    let delay = obj.get("print_pack_delay").and_then(Value::as_i64).unwrap_or(15);
+    let delay = obj
+        .get("print_pack_delay")
+        .and_then(Value::as_i64)
+        .unwrap_or(15);
     if !(0..=600).contains(&delay) {
         return Err("打印包归拢等待要在 0 到 600 秒之间".into());
     }
-    let poll = obj.get("poll_seconds").and_then(Value::as_i64).unwrap_or(10);
+    let poll = obj
+        .get("poll_seconds")
+        .and_then(Value::as_i64)
+        .unwrap_or(10);
     if !(5..=600).contains(&poll) {
         return Err("轮询秒数要在 5 到 600 之间".into());
     }
@@ -213,10 +270,16 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
     }
     obj.insert("subscriptions".into(), json!(subs));
     // 组装成完整配置做一次统一校验（不把令牌回给页面）。
-    let mut probe: Config = serde_json::from_value(draft.clone()).map_err(|error| format!("配置格式无效：{error}"))?;
+    let mut probe: Config =
+        serde_json::from_value(draft.clone()).map_err(|error| format!("配置格式无效：{error}"))?;
     probe.target = String::new();
     probe.check()?;
-    let token_empty = draft.get("access_token").and_then(Value::as_str).unwrap_or("").trim().is_empty();
+    let token_empty = draft
+        .get("access_token")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .is_empty();
     if token_empty {
         if let Some(obj) = draft.as_object_mut() {
             obj.remove("access_token");
@@ -225,7 +288,13 @@ pub fn normalize_draft(body: &Value) -> Result<Value, String> {
     Ok(draft)
 }
 
-pub async fn action(ctx: &PluginContext, panel: &str, action: &str, params: Value, cfg: &Config) -> Result<Value, acumen_proto::ProtoError> {
+pub async fn action(
+    ctx: &PluginContext,
+    panel: &str,
+    action: &str,
+    params: Value,
+    cfg: &Config,
+) -> Result<Value, acumen_proto::ProtoError> {
     if panel != "gles_console" && panel != "gles_panel" {
         return Err(acumen_proto::ProtoError::new("not_found", "unknown panel"));
     }
@@ -254,7 +323,11 @@ pub async fn action(ctx: &PluginContext, panel: &str, action: &str, params: Valu
             Ok(crate::directory::cancel(ctx, code).await)
         }
         "directory" | "search" => {
-            let query = params.get("q").or_else(|| params.get("query")).and_then(Value::as_str).unwrap_or("");
+            let query = params
+                .get("q")
+                .or_else(|| params.get("query"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             match crate::directory::search(ctx, query).await {
                 Ok(value) => Ok(value),
                 Err(error) => Ok(json!({"items": [], "note": error})),
@@ -276,7 +349,10 @@ pub async fn action(ctx: &PluginContext, panel: &str, action: &str, params: Valu
             Ok(config) => Ok(json!({"ok": true, "config": config})),
             Err(error) => Ok(json!({"ok": false, "error": error})),
         },
-        other => Err(acumen_proto::ProtoError::new("unknown_action", format!("unknown action {other}"))),
+        other => Err(acumen_proto::ProtoError::new(
+            "unknown_action",
+            format!("unknown action {other}"),
+        )),
     }
 }
 
@@ -288,7 +364,11 @@ async fn poll_now(ctx: &PluginContext, cfg: &Config) -> Value {
 }
 
 async fn preview(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
-    let view = params.get("view").and_then(Value::as_str).filter(|v| VIEWS.contains(v)).unwrap_or("本班");
+    let view = params
+        .get("view")
+        .and_then(Value::as_str)
+        .filter(|v| VIEWS.contains(v))
+        .unwrap_or("本班");
     let route = Subscription {
         suppliers: str_vec(params.get("suppliers")),
         parts: str_vec(params.get("parts")),
@@ -297,9 +377,16 @@ async fn preview(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
     };
     let mut query: Vec<(&str, String)> = vec![("view", view.to_string())];
     query.extend(route.summary_query());
-    let summary = match tokio::time::timeout(Duration::from_secs(20), crate::site::read::<crate::site::Summary>(ctx, cfg, "api/summary", &query)).await {
+    let summary = match tokio::time::timeout(
+        Duration::from_secs(20),
+        crate::site::read::<crate::site::Summary>(ctx, cfg, "api/summary", &query),
+    )
+    .await
+    {
         Ok(Ok(summary)) => summary,
-        Ok(Err(error)) => return json!({"ok": false, "view": view, "error": format!("站点统计取不到：{error}")}),
+        Ok(Err(error)) => {
+            return json!({"ok": false, "view": view, "error": format!("站点统计取不到：{error}")});
+        }
         Err(_) => return json!({"ok": false, "view": view, "error": "站点 20 秒没有回应"}),
     };
     let mut out = json!({
@@ -314,13 +401,32 @@ async fn preview(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
         return out;
     };
     if !card_data.has_orders() {
-        out["note"] = json!(if summary.incomplete { "采集异常，暂时无法确认单量。" } else { "筛选后没有排序单或配送单，推送时会自动跳过。" });
+        out["note"] = json!(if summary.incomplete {
+            "采集异常，暂时无法确认单量。"
+        } else {
+            "筛选后没有排序单或配送单，推送时会自动跳过。"
+        });
         return out;
     }
-    let theme = crate::card::resolve_theme(params.get("theme").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).unwrap_or(&cfg.summary_theme));
-    let scale = params.get("scale").and_then(Value::as_f64).filter(|s| (1.0..=4.0).contains(s)).unwrap_or(cfg.summary_scale);
+    let theme = crate::card::resolve_theme(
+        params
+            .get("theme")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&cfg.summary_theme),
+    );
+    let scale = params
+        .get("scale")
+        .and_then(Value::as_f64)
+        .filter(|s| (1.0..=4.0).contains(s))
+        .unwrap_or(cfg.summary_scale);
     let page = crate::card::html(&card_data, theme);
-    match tokio::time::timeout(Duration::from_secs(35), crate::card::capture(ctx, &page, scale)).await {
+    match tokio::time::timeout(
+        Duration::from_secs(35),
+        crate::card::capture(ctx, &page, scale),
+    )
+    .await
+    {
         Ok(Ok(image)) => {
             use base64::Engine as _;
             out["image"] = json!(base64::engine::general_purpose::STANDARD.encode(&image));
@@ -340,35 +446,76 @@ async fn preview(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
 fn str_vec(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 async fn test_send(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
-    let target = params.get("target").and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let view = params.get("view").and_then(Value::as_str).filter(|v| VIEWS.contains(v)).unwrap_or("本班");
+    let target = params
+        .get("target")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let view = params
+        .get("view")
+        .and_then(Value::as_str)
+        .filter(|v| VIEWS.contains(v))
+        .unwrap_or("本班");
     if !target.is_empty() {
         if !crate::directory::target_ok(&target) {
             return json!({"ok": false, "message": "请选择有效的好友或群 ID"});
         }
-        let mut route = cfg.routes().into_iter().find(|r| r.target == target).unwrap_or_else(|| Subscription { target: target.clone(), ..Default::default() });
+        let mut route = cfg
+            .routes()
+            .into_iter()
+            .find(|r| r.target == target)
+            .unwrap_or_else(|| Subscription {
+                target: target.clone(),
+                ..Default::default()
+            });
         route.suppliers = str_vec(params.get("suppliers"));
         route.parts = str_vec(params.get("parts"));
         route.kinds = str_vec(params.get("kinds"));
-        if let Some(theme) = params.get("theme").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        if let Some(theme) = params
+            .get("theme")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             route.theme = theme.to_string();
         }
-        if let Some(format) = params.get("format").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        if let Some(format) = params
+            .get("format")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             route.format = format.to_string();
         }
         route.normalize();
         let op_seed = format!("test:{}:{}:{}", target, view, now_ms());
-        let outcome = crate::report::deliver(ctx, cfg, &route, view, false, None, &mut None, &op_seed).await;
+        let outcome =
+            crate::report::deliver(ctx, cfg, &route, view, false, None, &mut None, &op_seed).await;
         return match outcome {
-            crate::report::Outcome::Empty => json!({"ok": true, "sent": false, "message": format!("{view}筛选后没有排序单或配送单，已跳过试发。")}),
-            crate::report::Outcome::Accepted => json!({"ok": true, "sent": true, "message": format!("已把 {view} 统计发到 {}。", route.label())}),
-            crate::report::Outcome::Uncertain(message) => json!({"ok": true, "sent": false, "message": format!("{message}；回执不明确，不再自动重发。")}),
-            crate::report::Outcome::Retry(message) => json!({"ok": false, "sent": false, "message": message}),
+            crate::report::Outcome::Empty => {
+                json!({"ok": true, "sent": false, "message": format!("{view}筛选后没有排序单或配送单，已跳过试发。")})
+            }
+            crate::report::Outcome::Accepted => {
+                json!({"ok": true, "sent": true, "message": format!("已把 {view} 统计发到 {}。", route.label())})
+            }
+            crate::report::Outcome::Uncertain(message) => {
+                json!({"ok": true, "sent": false, "message": format!("{message}；回执不明确，不再自动重发。")})
+            }
+            crate::report::Outcome::Retry(message) => {
+                json!({"ok": false, "sent": false, "message": message})
+            }
         };
     }
     let targets = cfg.routes();
@@ -383,7 +530,8 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
         probe.parts = str_vec(params.get("parts"));
         probe.kinds = str_vec(params.get("kinds"));
         let op_seed = format!("test:{}:{}:{}", route.target, view, now_ms());
-        match crate::report::deliver(ctx, cfg, &probe, view, false, None, &mut None, &op_seed).await {
+        match crate::report::deliver(ctx, cfg, &probe, view, false, None, &mut None, &op_seed).await
+        {
             crate::report::Outcome::Accepted => sent += 1,
             crate::report::Outcome::Empty => {}
             crate::report::Outcome::Uncertain(message) | crate::report::Outcome::Retry(message) => {
@@ -393,4 +541,3 @@ async fn test_send(ctx: &PluginContext, cfg: &Config, params: &Value) -> Value {
     }
     json!({"ok": errors.is_empty(), "sent": sent, "targets": targets.len(), "view": view, "errors": errors})
 }
-

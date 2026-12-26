@@ -87,24 +87,49 @@ pub fn inbound_record(event: &InboundEvent) -> Option<Value> {
         return None;
     }
     let raw = &event.raw;
-    let group_id = event.group_id.clone().filter(|g| !g.is_empty()).unwrap_or_else(|| {
-        first_str(raw, &["/guild/id", "/group_id"])
-    });
+    let group_id = event
+        .group_id
+        .clone()
+        .filter(|g| !g.is_empty())
+        .unwrap_or_else(|| first_str(raw, &["/guild/id", "/group_id"]));
     let group_name = first_str(raw, &["/guild/name", "/group_name", "/channel/name"]);
     let user_id = if event.user_id.is_empty() {
         first_str(raw, &["/member/user/id", "/user/id", "/sender/id"])
     } else {
         event.user_id.clone()
     };
-    let user_name = first_str(raw, &["/member/nick", "/user/name", "/user/nick", "/member/user/name", "/sender/name"]);
+    let user_name = first_str(
+        raw,
+        &[
+            "/member/nick",
+            "/user/name",
+            "/user/nick",
+            "/member/user/name",
+            "/sender/name",
+        ],
+    );
     let operator_id = first_str(raw, &["/operator/id", "/operator_id"]);
-    let operator_name = first_str(raw, &["/operator/name", "/operator/nick", "/operator/user/name"]);
-    let title = first_str(raw, &["/_data/title", "/title", "/member/title", "/data/title"]);
-    let event_type = raw.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+    let operator_name = first_str(
+        raw,
+        &["/operator/name", "/operator/nick", "/operator/user/name"],
+    );
+    let title = first_str(
+        raw,
+        &["/_data/title", "/title", "/member/title", "/data/title"],
+    );
+    let event_type = raw
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let sub_type = first_str(raw, &["/_type", "/sub_type"]);
-    let duration = raw.pointer("/_data/duration").and_then(Value::as_i64)
+    let duration = raw
+        .pointer("/_data/duration")
+        .and_then(Value::as_i64)
         .or_else(|| raw.get("duration").and_then(Value::as_i64));
-    let permanent = raw.pointer("/_data/permanent").and_then(Value::as_bool)
+    let permanent = raw
+        .pointer("/_data/permanent")
+        .and_then(Value::as_bool)
         .or_else(|| raw.get("permanent").and_then(Value::as_bool));
     let lift = raw.get("sub_type").and_then(Value::as_str) == Some("lift_ban")
         || raw.pointer("/_data/lift_ban").and_then(Value::as_bool) == Some(true);
@@ -119,21 +144,43 @@ pub fn inbound_record(event: &InboundEvent) -> Option<Value> {
     let mut segments: Vec<String> = Vec::new();
     if let Some(items) = event.segments.as_array() {
         for seg in items.iter().take(24) {
-            if let Some(kind) = seg.get("type").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            if let Some(kind) = seg
+                .get("type")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
                 segments.push(kind.to_string());
             }
         }
     }
     let mut meta = serde_json::Map::new();
-    if !event_type.is_empty() { meta.insert("event_type".into(), json!(event_type)); }
-    if !sub_type.is_empty() { meta.insert("sub_type".into(), json!(sub_type)); }
-    if !title.is_empty() { meta.insert("title".into(), json!(title)); }
-    if !reason.is_empty() { meta.insert("reason".into(), json!(reason)); }
-    if let Some(ms) = duration { meta.insert("duration_ms".into(), json!(ms)); }
-    if let Some(p) = permanent { meta.insert("permanent".into(), json!(p)); }
-    if lift { meta.insert("lift_ban".into(), json!(true)); }
+    if !event_type.is_empty() {
+        meta.insert("event_type".into(), json!(event_type));
+    }
+    if !sub_type.is_empty() {
+        meta.insert("sub_type".into(), json!(sub_type));
+    }
+    if !title.is_empty() {
+        meta.insert("title".into(), json!(title));
+    }
+    if !reason.is_empty() {
+        meta.insert("reason".into(), json!(reason));
+    }
+    if let Some(ms) = duration {
+        meta.insert("duration_ms".into(), json!(ms));
+    }
+    if let Some(p) = permanent {
+        meta.insert("permanent".into(), json!(p));
+    }
+    if lift {
+        meta.insert("lift_ban".into(), json!(true));
+    }
     let is_group = !group_id.is_empty();
-    let ts = if event.timestamp > 0 { event.timestamp.saturating_mul(1000) } else { event.received_at as i64 };
+    let ts = if event.timestamp > 0 {
+        event.timestamp.saturating_mul(1000)
+    } else {
+        event.received_at as i64
+    };
     let mut rec = json!({
         "ts": ts,
         "kind": event_kind(&event.topic),
@@ -168,21 +215,36 @@ impl EventLog {
     pub fn new(dir: &Path) -> Self {
         let path = dir.join("events.jsonl");
         let records = load_recent(&path);
-        let max_id = records.iter().filter_map(|r| r.get("id").and_then(Value::as_u64)).max().unwrap_or(0);
+        let max_id = records
+            .iter()
+            .filter_map(|r| r.get("id").and_then(Value::as_u64))
+            .max()
+            .unwrap_or(0);
         let mut group_names = HashMap::new();
         let mut user_names = HashMap::new();
         for r in &records {
             let gid = r.get("group_id").and_then(Value::as_str).unwrap_or("");
             let gname = r.get("group_name").and_then(Value::as_str).unwrap_or("");
-            if !gid.is_empty() && !gname.is_empty() && gname != gid { group_names.insert(gid.to_string(), gname.to_string()); }
+            if !gid.is_empty() && !gname.is_empty() && gname != gid {
+                group_names.insert(gid.to_string(), gname.to_string());
+            }
             let uid = r.get("user_id").and_then(Value::as_str).unwrap_or("");
             let uname = r.get("user_name").and_then(Value::as_str).unwrap_or("");
-            if !uid.is_empty() && !uname.is_empty() && uname != uid { user_names.insert(uid.to_string(), uname.to_string()); }
+            if !uid.is_empty() && !uname.is_empty() && uname != uid {
+                user_names.insert(uid.to_string(), uname.to_string());
+            }
         }
         let file_len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let (tx, _) = broadcast::channel(512);
         Self {
-            inner: Mutex::new(Inner { path, file: None, file_len, records, group_names, user_names }),
+            inner: Mutex::new(Inner {
+                path,
+                file: None,
+                file_len,
+                records,
+                group_names,
+                user_names,
+            }),
             next_id: AtomicU64::new(max_id + 1),
             tx,
         }
@@ -194,7 +256,11 @@ impl EventLog {
 
     pub fn latest_id(&self) -> u64 {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.records.back().and_then(|r| r.get("id").and_then(Value::as_u64)).unwrap_or(0)
+        inner
+            .records
+            .back()
+            .and_then(|r| r.get("id").and_then(Value::as_u64))
+            .unwrap_or(0)
     }
 
     pub fn record(&self, mut rec: Value) -> Value {
@@ -205,8 +271,16 @@ impl EventLog {
         }
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         // 记住群名与成员名，后续机器人动作/发出消息可直接复用人类可读名称。
-        let gid = rec.get("group_id").and_then(Value::as_str).unwrap_or("").to_string();
-        let gname = rec.get("group_name").and_then(Value::as_str).unwrap_or("").to_string();
+        let gid = rec
+            .get("group_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let gname = rec
+            .get("group_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if !gid.is_empty() && !gname.is_empty() && gname != gid {
             inner.group_names.insert(gid.clone(), gname);
         } else if !gid.is_empty() {
@@ -214,8 +288,16 @@ impl EventLog {
                 rec["group_name"] = json!(name);
             }
         }
-        let uid = rec.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
-        let uname = rec.get("user_name").and_then(Value::as_str).unwrap_or("").to_string();
+        let uid = rec
+            .get("user_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let uname = rec
+            .get("user_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if !uid.is_empty() && !uname.is_empty() && uname != uid {
             inner.user_names.insert(uid.clone(), uname);
         } else if !uid.is_empty() {
@@ -223,22 +305,41 @@ impl EventLog {
                 rec["user_name"] = json!(name);
             }
         }
-        for (id_key, name_key) in [("target_id", "target_name"), ("operator_id", "operator_name")] {
-            let tid = rec.get(id_key).and_then(Value::as_str).unwrap_or("").to_string();
-            if tid.is_empty() { continue; }
-            let empty = rec.get(name_key).and_then(Value::as_str).is_none_or(|s| s.is_empty() || s == tid);
+        for (id_key, name_key) in [
+            ("target_id", "target_name"),
+            ("operator_id", "operator_name"),
+        ] {
+            let tid = rec
+                .get(id_key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if tid.is_empty() {
+                continue;
+            }
+            let empty = rec
+                .get(name_key)
+                .and_then(Value::as_str)
+                .is_none_or(|s| s.is_empty() || s == tid);
             if empty {
                 if let Some(name) = inner.user_names.get(&tid) {
                     rec[name_key] = json!(name);
                 }
             } else if let Some(name) = rec.get(name_key).and_then(Value::as_str) {
-                inner.user_names.entry(tid).or_insert_with(|| name.to_string());
+                inner
+                    .user_names
+                    .entry(tid)
+                    .or_insert_with(|| name.to_string());
             }
         }
         if let Some(Value::Object(target)) = rec.get_mut("meta") {
             let media = target.get("media").and_then(Value::as_str).unwrap_or("");
             if !media.is_empty() {
-                let kind = if media == "sticker" || media == "image" { "image" } else { media };
+                let kind = if media == "sticker" || media == "image" {
+                    "image"
+                } else {
+                    media
+                };
                 rec["segments"] = json!([kind]);
             }
         }
@@ -279,7 +380,9 @@ impl EventLog {
         let platform = q.platform.trim().to_ascii_lowercase();
         let group = q.group.trim().to_string();
         let mut counts = serde_json::Map::new();
-        for key in ["all", "message", "outbound", "notice", "action", "request", "event"] {
+        for key in [
+            "all", "message", "outbound", "notice", "action", "request", "event",
+        ] {
             counts.insert(key.to_string(), json!(0u64));
         }
         let mut matched: Vec<&Value> = Vec::new();
@@ -302,8 +405,15 @@ impl EventLog {
                 continue;
             }
             if !platform.is_empty() {
-                let p = rec.get("platform").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-                if !p.contains(&platform) && !(platform == "qq" && (p == "red" || p == "qq")) && !(platform == "wechat" && (p == "wx" || p == "wechat")) {
+                let p = rec
+                    .get("platform")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if !p.contains(&platform)
+                    && !(platform == "qq" && (p == "red" || p == "qq"))
+                    && !(platform == "wechat" && (p == "wx" || p == "wechat"))
+                {
                     continue;
                 }
             }
@@ -316,7 +426,20 @@ impl EventLog {
             }
             if !query.is_empty() {
                 let mut hay = String::new();
-                for key in ["text", "group_name", "group_id", "user_name", "user_id", "operator_name", "operator_id", "title", "topic", "feature", "platform", "message_id"] {
+                for key in [
+                    "text",
+                    "group_name",
+                    "group_id",
+                    "user_name",
+                    "user_id",
+                    "operator_name",
+                    "operator_id",
+                    "title",
+                    "topic",
+                    "feature",
+                    "platform",
+                    "message_id",
+                ] {
                     if let Some(s) = rec.get(key).and_then(Value::as_str) {
                         hay.push_str(s);
                         hay.push(' ');
@@ -332,7 +455,11 @@ impl EventLog {
             matched.push(rec);
         }
         let total = inner.records.len();
-        let latest_id = inner.records.back().and_then(|r| r.get("id").and_then(Value::as_u64)).unwrap_or(0);
+        let latest_id = inner
+            .records
+            .back()
+            .and_then(|r| r.get("id").and_then(Value::as_u64))
+            .unwrap_or(0);
         let events: Vec<Value> = if q.after_id.is_some() {
             matched.into_iter().take(limit).cloned().collect()
         } else {
@@ -363,9 +490,15 @@ fn open_append(path: &Path) -> Option<File> {
 
 fn load_recent(path: &Path) -> VecDeque<Value> {
     let mut out = VecDeque::new();
-    let Ok(meta) = std::fs::metadata(path) else { return out; };
-    if meta.len() == 0 { return out; }
-    let Ok(mut file) = File::open(path) else { return out; };
+    let Ok(meta) = std::fs::metadata(path) else {
+        return out;
+    };
+    if meta.len() == 0 {
+        return out;
+    }
+    let Ok(mut file) = File::open(path) else {
+        return out;
+    };
     // 只读末尾 8 MiB 内、最多最近 8000 行，避免重启时整份轮转文件阻塞启动。
     let mut bytes = Vec::new();
     if meta.len() > EVENT_FILE_MAX {
@@ -375,7 +508,9 @@ fn load_recent(path: &Path) -> VecDeque<Value> {
     let _ = file.read_to_end(&mut bytes);
     let text = String::from_utf8_lossy(&bytes);
     for line in text.lines().rev().take(EVENT_CAP * 2) {
-        let Ok(mut rec) = serde_json::from_str::<Value>(line) else { continue; };
+        let Ok(mut rec) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
         if rec.get("id").and_then(Value::as_u64).is_none() {
             continue;
         }
@@ -390,7 +525,18 @@ fn load_recent(path: &Path) -> VecDeque<Value> {
     out
 }
 
-pub fn outbound(app: &App, grant: &Grant, channel: &str, group_id: Option<&str>, target_user: Option<&str>, text: &str, feature: &str, media_kind: &str, ids: &[String], reply_to: Option<&str>) {
+pub fn outbound(
+    app: &App,
+    grant: &Grant,
+    channel: &str,
+    group_id: Option<&str>,
+    target_user: Option<&str>,
+    text: &str,
+    feature: &str,
+    media_kind: &str,
+    ids: &[String],
+    reply_to: Option<&str>,
+) {
     let (display, media) = if let Some(name) = text.strip_prefix("__file__:") {
         (clean_text(name), media_kind)
     } else {
@@ -420,12 +566,24 @@ pub fn outbound(app: &App, grant: &Grant, channel: &str, group_id: Option<&str>,
     }));
 }
 
-pub fn action(app: &App, grant: &Grant, group_id: &str, topic: &str, target_id: &str, title: &str, meta: Value) {
+pub fn action(
+    app: &App,
+    grant: &Grant,
+    group_id: &str,
+    topic: &str,
+    target_id: &str,
+    title: &str,
+    meta: Value,
+) {
     let mut meta = if meta.is_object() { meta } else { json!({}) };
     if let Some(obj) = meta.as_object_mut() {
         obj.insert("feature".into(), json!(grant.feature));
     }
-    let gid = if group_id.is_empty() { grant.group_id.clone().unwrap_or_default() } else { group_id.to_string() };
+    let gid = if group_id.is_empty() {
+        grant.group_id.clone().unwrap_or_default()
+    } else {
+        group_id.to_string()
+    };
     let ts = now_ms() as i64;
     let _ = app.events.record(json!({
         "ts": ts,
@@ -460,20 +618,55 @@ mod tests {
         log.record(json!({"ts": 2000, "kind": "notice", "topic": "notice.group_increase", "group_id": "g1", "user_id": "u2", "user_name": "小红"}));
         log.record(json!({"ts": 3000, "kind": "outbound", "topic": "message.sent", "group_id": "g1", "user_id": "bot", "text": "收到", "feature": "echo"}));
         assert_eq!(log.latest_id(), 3);
-        let all = log.query(&EventsQuery { limit: 100, after_id: None, kind: String::new(), q: String::new(), platform: String::new(), group: String::new() });
+        let all = log.query(&EventsQuery {
+            limit: 100,
+            after_id: None,
+            kind: String::new(),
+            q: String::new(),
+            platform: String::new(),
+            group: String::new(),
+        });
         assert_eq!(all["events"].as_array().unwrap().len(), 3);
         assert_eq!(all["events"][1]["group_name"], "测试群");
-        let only = log.query(&EventsQuery { limit: 100, after_id: None, kind: "notice".into(), q: String::new(), platform: String::new(), group: "g1".into() });
+        let only = log.query(&EventsQuery {
+            limit: 100,
+            after_id: None,
+            kind: "notice".into(),
+            q: String::new(),
+            platform: String::new(),
+            group: "g1".into(),
+        });
         assert_eq!(only["events"].as_array().unwrap().len(), 1);
         assert_eq!(only["counts"]["message"], 1);
-        let after = log.query(&EventsQuery { limit: 100, after_id: Some(2), kind: String::new(), q: String::new(), platform: String::new(), group: String::new() });
+        let after = log.query(&EventsQuery {
+            limit: 100,
+            after_id: Some(2),
+            kind: String::new(),
+            q: String::new(),
+            platform: String::new(),
+            group: String::new(),
+        });
         assert_eq!(after["events"].as_array().unwrap().len(), 1);
         assert_eq!(after["events"][0]["feature"], "echo");
-        let found = log.query(&EventsQuery { limit: 100, after_id: None, kind: String::new(), q: "小红".into(), platform: String::new(), group: String::new() });
+        let found = log.query(&EventsQuery {
+            limit: 100,
+            after_id: None,
+            kind: String::new(),
+            q: "小红".into(),
+            platform: String::new(),
+            group: String::new(),
+        });
         assert_eq!(found["events"].as_array().unwrap().len(), 1);
         // 重新打开后从 JSONL 恢复，并记住群名。
         let log2 = EventLog::new(&dir);
-        let restored = log2.query(&EventsQuery { limit: 100, after_id: None, kind: String::new(), q: String::new(), platform: String::new(), group: String::new() });
+        let restored = log2.query(&EventsQuery {
+            limit: 100,
+            after_id: None,
+            kind: String::new(),
+            q: String::new(),
+            platform: String::new(),
+            group: String::new(),
+        });
         assert_eq!(restored["events"].as_array().unwrap().len(), 3);
         assert_eq!(log2.latest_id(), 3);
         let _ = std::fs::remove_dir_all(&dir);

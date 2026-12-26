@@ -59,7 +59,10 @@ pub fn forward_source(segments: &Value) -> Option<Value> {
     for seg in items {
         if seg.get("type").and_then(Value::as_str) == Some("forward") {
             let data = seg.get("data");
-            let id = data.and_then(|d| d.get("id")).and_then(Value::as_str).unwrap_or("");
+            let id = data
+                .and_then(|d| d.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             if !id.is_empty() {
                 return Some(serde_json::json!({
                     "id": id,
@@ -81,9 +84,15 @@ mod tests {
         let payload = "{\n  &quot;meta&quot;: {\n    &quot;detail_1&quot;: {\n      &quot;preview&quot;: &quot;https:\\/\\/pic.example\\/p.jpg&quot;,\n      &quot;qqdocurl&quot;: &quot;https:\\/\\/b23.tv\\/VmG72ac?share_source=qq&amp;bbid=X&quot;\n    }\n  }\n}";
         let url = card_target_url(payload);
         // 原始转义载荷走兜底：先实体反转义，再取 qqdocurl，不把 &quot; 吞进链接。
-        assert_eq!(url.as_deref(), Some("https://b23.tv/VmG72ac?share_source=qq&bbid=X"));
+        assert_eq!(
+            url.as_deref(),
+            Some("https://b23.tv/VmG72ac?share_source=qq&bbid=X")
+        );
         let unescaped = links::unescape_xml(payload);
-        assert_eq!(card_target_url(&unescaped).as_deref(), Some("https://b23.tv/VmG72ac?share_source=qq&bbid=X"));
+        assert_eq!(
+            card_target_url(&unescaped).as_deref(),
+            Some("https://b23.tv/VmG72ac?share_source=qq&bbid=X")
+        );
         let seg = json!({"type": "json", "data": {"data": unescaped}});
         let urls = message_links("", &json!([seg]));
         assert_eq!(urls, vec!["https://b23.tv/VmG72ac?share_source=qq&bbid=X"]);
@@ -92,7 +101,14 @@ mod tests {
     #[test]
     fn plain_text_and_segments_share_bare_link_tokens() {
         let urls = message_links("看看 b23.tv/6VRU27s 和 https://example.org/x", &json!([]));
-        assert!(urls.iter().any(|u| u.contains("b23.tv/6VRU27s") || u == "https://b23.tv/6VRU27s"), "{urls:?}");
-        assert!(urls.iter().any(|u| u == "https://example.org/x"), "{urls:?}");
+        assert!(
+            urls.iter()
+                .any(|u| u.contains("b23.tv/6VRU27s") || u == "https://b23.tv/6VRU27s"),
+            "{urls:?}"
+        );
+        assert!(
+            urls.iter().any(|u| u == "https://example.org/x"),
+            "{urls:?}"
+        );
     }
 }

@@ -109,7 +109,12 @@ pub struct ApproveConfig {
 }
 impl ApproveConfig {
     pub fn defaults() -> Self {
-        Self { enabled: false, keywords: Vec::new(), reject: false, reject_message: "附言没有对上入群问题，看清问题再来申请吧～".into() }
+        Self {
+            enabled: false,
+            keywords: Vec::new(),
+            reject: false,
+            reject_message: "附言没有对上入群问题，看清问题再来申请吧～".into(),
+        }
     }
 }
 
@@ -270,7 +275,10 @@ impl Config {
             }
         }
         if let Some(text) = self.farewell_text.take() {
-            if !text.trim().is_empty() && text != "{name} 已退出本群。" && self.leave.text == LeaveConfig::default().text {
+            if !text.trim().is_empty()
+                && text != "{name} 已退出本群。"
+                && self.leave.text == LeaveConfig::default().text
+            {
                 self.leave.enabled = true;
                 self.leave.text = Template::one(&text);
             }
@@ -281,7 +289,11 @@ impl Config {
                 self.join.text = Template(items);
             }
         }
-        if let Some(v) = self.verify_enabled.take() { if v { self.verify.enabled = true; } }
+        if let Some(v) = self.verify_enabled.take() {
+            if v {
+                self.verify.enabled = true;
+            }
+        }
         if let Some(answer) = self.verify_answer.take() {
             if !answer.trim().is_empty() {
                 self.verify.mode = "answer".into();
@@ -291,24 +303,69 @@ impl Config {
                 }
             }
         }
-        if let Some(v) = self.verify_timeout_seconds.take() { if v != 60 { self.verify.timeout_seconds = v; } }
-        if let Some(v) = self.verify_timeout_action.take() { if v != "record" { self.verify.action = v; } }
-        if let Some(v) = self.verify_max_attempts.take() { if v != 3 { self.verify.attempts = v; } }
-        if let Some(v) = self.verify_record_days.take() { if v != 7 { self.verify.record_days = v; } }
-        if let Some(v) = self.verify_record_limit.take() { if v != 200 { self.verify.record_limit = v; } }
-        if let Some(v) = self.verify_review_hours.take() { if v != 0 { self.verify.record_review_hours = v; } }
-        if let Some(v) = self.verify_timeout_mute_minutes.take() {
-            if v != 1440 { self.verify.mute_seconds = v * 60; }
+        if let Some(v) = self.verify_timeout_seconds.take() {
+            if v != 60 {
+                self.verify.timeout_seconds = v;
+            }
         }
-        if let Some(v) = self.approve_enabled.take() { if v { self.approve.enabled = true; } }
-        if let Some(v) = self.approve_keywords.take() { if !v.is_empty() { self.approve.keywords = v; } }
-        if let Some(v) = self.approve_reject.take() { if v { self.approve.reject = true; } }
+        if let Some(v) = self.verify_timeout_action.take() {
+            if v != "record" {
+                self.verify.action = v;
+            }
+        }
+        if let Some(v) = self.verify_max_attempts.take() {
+            if v != 3 {
+                self.verify.attempts = v;
+            }
+        }
+        if let Some(v) = self.verify_record_days.take() {
+            if v != 7 {
+                self.verify.record_days = v;
+            }
+        }
+        if let Some(v) = self.verify_record_limit.take() {
+            if v != 200 {
+                self.verify.record_limit = v;
+            }
+        }
+        if let Some(v) = self.verify_review_hours.take() {
+            if v != 0 {
+                self.verify.record_review_hours = v;
+            }
+        }
+        if let Some(v) = self.verify_timeout_mute_minutes.take() {
+            if v != 1440 {
+                self.verify.mute_seconds = v * 60;
+            }
+        }
+        if let Some(v) = self.approve_enabled.take() {
+            if v {
+                self.approve.enabled = true;
+            }
+        }
+        if let Some(v) = self.approve_keywords.take() {
+            if !v.is_empty() {
+                self.approve.keywords = v;
+            }
+        }
+        if let Some(v) = self.approve_reject.take() {
+            if v {
+                self.approve.reject = true;
+            }
+        }
         if let Some(v) = self.approve_reject_message.take() {
-            if !v.trim().is_empty() && v != "附言没有对上入群问题，看清问题再来申请吧～" { self.approve.reject_message = v; }
+            if !v.trim().is_empty() && v != "附言没有对上入群问题，看清问题再来申请吧～"
+            {
+                self.approve.reject_message = v;
+            }
         }
         // 规范化与边界收口
-        if !MODES.contains(&self.verify.mode.as_str()) { self.verify.mode = "code".into(); }
-        if !matches!(self.verify.action.as_str(), "kick" | "mute" | "none") { self.verify.action = "record".into(); }
+        if !MODES.contains(&self.verify.mode.as_str()) {
+            self.verify.mode = "code".into();
+        }
+        if !matches!(self.verify.action.as_str(), "kick" | "mute" | "none") {
+            self.verify.action = "record".into();
+        }
         self.verify.timeout_seconds = self.verify.timeout_seconds.clamp(5, 86400);
         self.verify.mute_seconds = self.verify.mute_seconds.clamp(60, 30 * 86400);
         self.verify.record_days = self.verify.record_days.clamp(1, 3650);
@@ -320,26 +377,37 @@ impl Config {
         self.join.recall_seconds = self.join.recall_seconds.min(86400);
         self.leave.recall_seconds = self.leave.recall_seconds.min(86400);
         self.verify.recall_seconds = self.verify.recall_seconds.min(86400);
-        if self.approve.reject_message.trim().is_empty() { self.approve.reject_message = ApproveConfig::defaults().reject_message; }
+        if self.approve.reject_message.trim().is_empty() {
+            self.approve.reject_message = ApproveConfig::defaults().reject_message;
+        }
         self
     }
 
     pub fn for_group(&self, group: &str) -> Effective {
         let o = self.groups.get(group).cloned().unwrap_or_default();
         let mut custom = self.custom.clone();
-        if let Some(extra) = o.custom.clone() { custom.extend(extra); }
+        if let Some(extra) = o.custom.clone() {
+            custom.extend(extra);
+        }
         let join_enabled = o.join_enabled.or(o.enabled).unwrap_or(self.join.enabled);
-        let join_text = o.join_text.or(o.text).unwrap_or_else(|| self.join.text.clone());
+        let join_text = o
+            .join_text
+            .or(o.text)
+            .unwrap_or_else(|| self.join.text.clone());
         let drop_images = o.images.is_none() && o.image == Some(false);
         let mut images = o.images.unwrap_or_else(|| self.join.images.clone());
-        if drop_images { images.clear(); }
+        if drop_images {
+            images.clear();
+        }
         Effective {
             join: join_enabled,
             join_text,
             images,
             leave: o.leave_enabled.unwrap_or(self.leave.enabled),
             leave_text: o.leave_text.unwrap_or_else(|| self.leave.text.clone()),
-            kicked_text: o.kicked_text.unwrap_or_else(|| self.leave.kicked_text.clone()),
+            kicked_text: o
+                .kicked_text
+                .unwrap_or_else(|| self.leave.kicked_text.clone()),
             verify: o.verify_enabled.unwrap_or(self.verify.enabled),
             mode: o.verify_mode.unwrap_or_else(|| self.verify.mode.clone()),
             answers: o.answers.unwrap_or_else(|| self.verify.answers.clone()),
@@ -351,12 +419,17 @@ impl Config {
 
     pub fn vars(&self, group: &str) -> crate::template::Vars {
         let mut vars = crate::template::Vars::new();
-        let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
+        let now =
+            chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
         use chrono::{Datelike, Timelike};
         let hour = now.hour();
         let greeting = match hour {
-            5..=8 => "morning", 9..=10 => "forenoon", 11..=12 => "noon",
-            13..=17 => "afternoon", 18..=22 => "evening", _ => "night",
+            5..=8 => "morning",
+            9..=10 => "forenoon",
+            11..=12 => "noon",
+            13..=17 => "afternoon",
+            18..=22 => "evening",
+            _ => "night",
         };
         let greet_tpl = match greeting {
             "morning" => &self.phrases_map.greeting_morning,
@@ -370,7 +443,10 @@ impl Config {
         vars.set_mut("greeting", pick_plain(greet_tpl, &[]));
         vars.set_mut("time", format!("{:02}:{:02}", hour, now.minute()));
         vars.set_mut("date", format!("{} 月 {} 日", now.month(), now.day()));
-        vars.set_mut("weekday", weekdays[now.weekday().num_days_from_monday() as usize]);
+        vars.set_mut(
+            "weekday",
+            weekdays[now.weekday().num_days_from_monday() as usize],
+        );
         vars.custom = self.for_group(group).custom;
         vars
     }
@@ -392,22 +468,37 @@ pub struct Effective {
 }
 
 pub fn pick_plain(template: &Template, locals: &[(&str, String)]) -> String {
-    let Some(choice) = template.pick() else { return String::new(); };
+    let Some(choice) = template.pick() else {
+        return String::new();
+    };
     let mut vars = crate::template::Vars::new();
-    for (k, v) in locals { vars.set_mut(k, v.clone()); }
+    for (k, v) in locals {
+        vars.set_mut(k, v.clone());
+    }
     // 保留随机片段、丢弃媒体；只展开文本
     let mut text = String::new();
     for piece in crate::template::parse_pieces(&choice, &vars, false) {
-        if let crate::template::Piece::Text(t) = piece { text.push_str(&t); }
+        if let crate::template::Piece::Text(t) = piece {
+            text.push_str(&t);
+        }
     }
     text
 }
 
 pub fn task_text(cfg: &Config, mode: &str, answers: &[String], question: &str) -> String {
     match mode {
-        "math" => pick_plain(&cfg.phrases_map.task_math, &[("answer", question.to_string())]),
-        "code" => pick_plain(&cfg.phrases_map.task_code, &[("answer", answers.first().cloned().unwrap_or_default())]),
-        "answer" => pick_plain(&cfg.phrases_map.task_answer, &[("answer", answers.first().cloned().unwrap_or_default())]),
+        "math" => pick_plain(
+            &cfg.phrases_map.task_math,
+            &[("answer", question.to_string())],
+        ),
+        "code" => pick_plain(
+            &cfg.phrases_map.task_code,
+            &[("answer", answers.first().cloned().unwrap_or_default())],
+        ),
+        "answer" => pick_plain(
+            &cfg.phrases_map.task_answer,
+            &[("answer", answers.first().cloned().unwrap_or_default())],
+        ),
         _ => pick_plain(&cfg.phrases_map.task_any, &[]),
     }
 }
@@ -415,30 +506,57 @@ pub fn task_text(cfg: &Config, mode: &str, answers: &[String], question: &str) -
 pub fn punish_text(cfg: &Config, action: &str, mute_seconds: u64) -> String {
     match action {
         "kick" => pick_plain(&cfg.phrases_map.punish_kick, &[]),
-        "mute" => pick_plain(&cfg.phrases_map.punish_mute, &[("duration", duration_text(mute_seconds))]),
+        "mute" => pick_plain(
+            &cfg.phrases_map.punish_mute,
+            &[("duration", duration_text(mute_seconds))],
+        ),
         _ => pick_plain(&cfg.phrases_map.punish_none, &[]),
     }
 }
 
 pub fn chances_text(cfg: &Config, left: Option<u32>) -> String {
-    left.map(|left| pick_plain(&cfg.phrases_map.chances, &[("left", left.to_string())])).unwrap_or_default()
+    left.map(|left| pick_plain(&cfg.phrases_map.chances, &[("left", left.to_string())]))
+        .unwrap_or_default()
 }
 
 pub fn duration_text(seconds: u64) -> String {
-    if seconds >= 86400 { let d = seconds / 86400; let h = (seconds % 86400) / 3600; if h > 0 { format!("{d} 天 {h} 小时") } else { format!("{d} 天") } }
-    else if seconds >= 3600 { let h = seconds / 3600; let m = (seconds % 3600) / 60; if m > 0 { format!("{h} 小时 {m} 分钟") } else { format!("{h} 小时") } }
-    else if seconds >= 60 { format!("{} 分钟", seconds / 60) }
-    else { format!("{seconds} 秒") }
+    if seconds >= 86400 {
+        let d = seconds / 86400;
+        let h = (seconds % 86400) / 3600;
+        if h > 0 {
+            format!("{d} 天 {h} 小时")
+        } else {
+            format!("{d} 天")
+        }
+    } else if seconds >= 3600 {
+        let h = seconds / 3600;
+        let m = (seconds % 3600) / 60;
+        if m > 0 {
+            format!("{h} 小时 {m} 分钟")
+        } else {
+            format!("{h} 小时")
+        }
+    } else if seconds >= 60 {
+        format!("{} 分钟", seconds / 60)
+    } else {
+        format!("{seconds} 秒")
+    }
 }
 
 pub fn date_text(at: i64) -> String {
     use chrono::TimeZone;
     let tz = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
-    tz.timestamp_opt(at, 0).single().map_or_else(String::new, |t| {
-        use chrono::{Datelike, TimeZone as _};
-        let this_year = chrono::Utc::now().with_timezone(&tz).year();
-        if t.year() == this_year { t.format("%m 月 %d 日").to_string() } else { t.format("%Y 年 %m 月 %d 日").to_string() }
-    })
+    tz.timestamp_opt(at, 0)
+        .single()
+        .map_or_else(String::new, |t| {
+            use chrono::{Datelike, TimeZone as _};
+            let this_year = chrono::Utc::now().with_timezone(&tz).year();
+            if t.year() == this_year {
+                t.format("%m 月 %d 日").to_string()
+            } else {
+                t.format("%Y 年 %m 月 %d 日").to_string()
+            }
+        })
 }
 
 #[cfg(test)]
@@ -461,7 +579,9 @@ mod tests {
             "approve_keywords": ["暗号"],
             "approve_reject": true,
             "approve_reject_message": "不对"
-        })).unwrap().effective();
+        }))
+        .unwrap()
+        .effective();
         assert_eq!(cfg.join.text.0, vec!["候选 {name}"]);
         assert!(cfg.leave.enabled);
         assert_eq!(cfg.leave.text.0, vec!["送别 {name}"]);

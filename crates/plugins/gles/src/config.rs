@@ -90,7 +90,10 @@ impl Config {
     }
 
     pub fn routes(&self) -> Vec<Subscription> {
-        self.all_routes().into_iter().filter(|route| route.enabled).collect()
+        self.all_routes()
+            .into_iter()
+            .filter(|route| route.enabled)
+            .collect()
     }
 
     pub fn all_targets(&self) -> Vec<String> {
@@ -122,16 +125,24 @@ impl Config {
             }
             for recipient in group.recipients {
                 if !crate::directory::target_ok(&recipient.target) {
-                    return Err(format!("不能推送到「{}」，请填微信好友或群 ID", recipient.target));
+                    return Err(format!(
+                        "不能推送到「{}」，请填微信好友或群 ID",
+                        recipient.target
+                    ));
                 }
                 if !seen.insert(recipient.target.clone()) {
-                    return Err(format!("微信会话「{}」已在另一条推送中，请勿重复添加", recipient.target));
+                    return Err(format!(
+                        "微信会话「{}」已在另一条推送中，请勿重复添加",
+                        recipient.target
+                    ));
                 }
             }
             let route = group.rule;
             for kind in &route.kinds {
                 if !kind_matches(kind, "board") && !kind_matches(kind, "delivery") {
-                    return Err(format!("未知的推送类型「{kind}」：可用 board（排序单）或 delivery（配送单）"));
+                    return Err(format!(
+                        "未知的推送类型「{kind}」：可用 board（排序单）或 delivery（配送单）"
+                    ));
                 }
             }
         }
@@ -142,7 +153,10 @@ impl Config {
             return Err("纸单保留天数须在 0 到 3650 之间（0 = 不自动清理）".into());
         }
         if !(1..=i64::from(crate::merge_pdf::MAX_COPIES)).contains(&self.print_copies) {
-            return Err(format!("打印份数须在 1 到 {} 之间", crate::merge_pdf::MAX_COPIES));
+            return Err(format!(
+                "打印份数须在 1 到 {} 之间",
+                crate::merge_pdf::MAX_COPIES
+            ));
         }
         if !(0..=600).contains(&self.print_pack_delay) {
             return Err("打印包归拢等待须在 0 到 600 秒之间".into());
@@ -161,7 +175,10 @@ impl Config {
                 return Err(format!("周期报告时刻「{time}」不是有效的 HH:MM"));
             }
         }
-        for (path, value) in [("push_format", &self.push_format), ("report_format", &self.report_format)] {
+        for (path, value) in [
+            ("push_format", &self.push_format),
+            ("report_format", &self.report_format),
+        ] {
             if !matches!(
                 value.trim().to_ascii_lowercase().as_str(),
                 "" | "image" | "text" | "both" | "图文" | "文字" | "文本"
@@ -169,7 +186,8 @@ impl Config {
                 return Err(format!("{path} 只能是 image、text 或 both"));
             }
         }
-        base_url(&self.site_url).map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
+        base_url(&self.site_url)
+            .map_err(|_| "站点须为 HTTPS 地址，不含账号、查询串或片段".to_owned())?;
         Ok(())
     }
 }
@@ -191,7 +209,12 @@ fn yes() -> bool {
 
 impl Default for Recipient {
     fn default() -> Self {
-        Self { target: String::new(), name: String::new(), enabled: true, print_pack: None }
+        Self {
+            target: String::new(),
+            name: String::new(),
+            enabled: true,
+            print_pack: None,
+        }
     }
 }
 
@@ -324,7 +347,11 @@ impl Subscription {
     }
 
     pub fn label(&self) -> String {
-        if self.name.is_empty() { self.target.clone() } else { self.name.clone() }
+        if self.name.is_empty() {
+            self.target.clone()
+        } else {
+            self.name.clone()
+        }
     }
 
     pub fn matches(&self, kind: &str, meta: &Meta) -> bool {
@@ -341,7 +368,10 @@ impl Subscription {
             } else {
                 &meta.suppliers
             };
-            if !names.iter().any(|name| self.suppliers.iter().any(|want| same(name, want))) {
+            if !names
+                .iter()
+                .any(|name| self.suppliers.iter().any(|want| same(name, want)))
+            {
                 return false;
             }
         }
@@ -379,11 +409,15 @@ impl Subscription {
             Some("delivery") => "配送单",
             _ => "",
         };
-        [self.suppliers.join("、"), self.parts.join("、"), kind.into()]
-            .into_iter()
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+        [
+            self.suppliers.join("、"),
+            self.parts.join("、"),
+            kind.into(),
+        ]
+        .into_iter()
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
     }
 }
 
@@ -450,7 +484,9 @@ pub fn same(left: &str, right: &str) -> bool {
 pub fn part_matches(want: &str, part: &str) -> bool {
     let want = want.trim();
     let part = part.trim();
-    !want.is_empty() && !part.is_empty() && (part == want || part.contains(want) || want.contains(part))
+    !want.is_empty()
+        && !part.is_empty()
+        && (part == want || part.contains(want) || want.contains(part))
 }
 
 pub fn kind_matches(want: &str, kind: &str) -> bool {
@@ -466,12 +502,18 @@ pub fn kind_matches(want: &str, kind: &str) -> bool {
 pub fn valid_target(target: &str) -> bool {
     !target.is_empty()
         && target.len() <= 128
-        && target.bytes().all(|b| b.is_ascii_alphanumeric() || b"@-_.".contains(&b))
+        && target
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@-_.".contains(&b))
 }
 
 pub fn base_url(raw: &str) -> anyhow::Result<String> {
     let trimmed = raw.trim().trim_end_matches('/');
-    let allow_http = std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP").or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP")).ok().as_deref() == Some("1");
+    let allow_http = std::env::var("ACUMEN_ALLOW_PRIVATE_HTTP")
+        .or_else(|_| std::env::var("ACUMEN2_ALLOW_PRIVATE_HTTP"))
+        .ok()
+        .as_deref()
+        == Some("1");
     let scheme = if trimmed.starts_with("https://") {
         "https://"
     } else if allow_http && trimmed.starts_with("http://") {
@@ -521,7 +563,8 @@ mod tests {
                     {"target":"wxid_yes","name":"例外","print_pack":true}
                 ]}
             ]
-        })).unwrap();
+        }))
+        .unwrap();
         c.check().unwrap();
         let routes = c.all_routes();
         let find = |t: &str| routes.iter().find(|r| r.target == t).unwrap();
@@ -533,7 +576,11 @@ mod tests {
         assert_eq!(find("wxid_on").key(), "wxid_on|||");
         // 重复接收人拒绝
         let mut bad = c.clone();
-        bad.subscriptions[1].recipients.push(Recipient { target: "wxid_on".into(), enabled: true, ..Default::default() });
+        bad.subscriptions[1].recipients.push(Recipient {
+            target: "wxid_on".into(),
+            enabled: true,
+            ..Default::default()
+        });
         assert!(bad.check().is_err());
     }
 
@@ -545,22 +592,56 @@ mod tests {
             kinds: vec!["排序单".into()],
             ..Default::default()
         };
-        let meta = Meta { supplier: "美辰".into(), suppliers: vec!["美辰".into()], part: "左雾灯".into(), ..Default::default() };
+        let meta = Meta {
+            supplier: "美辰".into(),
+            suppliers: vec!["美辰".into()],
+            part: "左雾灯".into(),
+            ..Default::default()
+        };
         assert!(route.matches("board", &meta));
         assert!(!route.matches("delivery", &meta));
-        assert!(route.matches("board", &Meta { supplier: "物产".into(), suppliers: vec!["物产".into(), "美辰".into()], part: "雾灯".into(), ..Default::default() }));
-        assert!(!route.matches("board", &Meta { supplier: "美辰".into(), suppliers: vec!["美辰".into()], part: "前轮眉前段".into(), ..Default::default() }));
-        let mut summary = Subscription { kinds: vec!["配送单".into()], ..Default::default() };
-        assert_eq!(summary.summary_query(), vec![("kind", "delivery".to_owned())]);
+        assert!(route.matches(
+            "board",
+            &Meta {
+                supplier: "物产".into(),
+                suppliers: vec!["物产".into(), "美辰".into()],
+                part: "雾灯".into(),
+                ..Default::default()
+            }
+        ));
+        assert!(!route.matches(
+            "board",
+            &Meta {
+                supplier: "美辰".into(),
+                suppliers: vec!["美辰".into()],
+                part: "前轮眉前段".into(),
+                ..Default::default()
+            }
+        ));
+        let mut summary = Subscription {
+            kinds: vec!["配送单".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            summary.summary_query(),
+            vec![("kind", "delivery".to_owned())]
+        );
         summary.kinds.push("board".into());
         assert!(summary.summary_query().is_empty());
-        assert_eq!(RouteFormatLike::parse(&route.clone().format_for("image")), "image");
+        assert_eq!(
+            RouteFormatLike::parse(&route.clone().format_for("image")),
+            "image"
+        );
     }
 
     struct RouteFormatLike;
     impl RouteFormatLike {
         fn parse(f: &crate::report::Format) -> &'static str {
-            match f { crate::report::Format::Image => "image", crate::report::Format::Text => "text", crate::report::Format::Both => "both" }
+            match f {
+                crate::report::Format::Image => "image",
+                crate::report::Format::Text => "text",
+                crate::report::Format::Both => "both",
+            }
         }
     }
 

@@ -20,7 +20,16 @@ pub struct Cfg {
 pub fn normalize_id(raw: &str) -> String {
     let mut s: String = raw
         .trim()
-        .trim_matches(|c: char| c == '"' || c == '\'' || c == '“' || c == '”' || c == '[' || c == ']' || c == '【' || c == '】')
+        .trim_matches(|c: char| {
+            c == '"'
+                || c == '\''
+                || c == '“'
+                || c == '”'
+                || c == '['
+                || c == ']'
+                || c == '【'
+                || c == '】'
+        })
         .trim()
         .chars()
         .map(|c| match c {
@@ -38,13 +47,22 @@ pub fn normalize_id(raw: &str) -> String {
 
 /// 一条配置里可能用逗号、空格、顿号写了多个 ID，拆成干净的条目（保留带 : 或 | 的显式 Target 写法）。
 pub fn split_entries(raw: &str) -> Vec<String> {
-    let normalized = raw.replace('，', ",").replace('、', ",").replace('；', ",").replace(';', ",").replace('\n', ",");
+    let normalized = raw
+        .replace('，', ",")
+        .replace('、', ",")
+        .replace('；', ",")
+        .replace(';', ",")
+        .replace('\n', ",");
     normalized
         .split(|c: char| c == ',' || c.is_whitespace())
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| {
-            if s.contains(':') { s.trim_matches('"').to_string() } else { normalize_id(s) }
+            if s.contains(':') {
+                s.trim_matches('"').to_string()
+            } else {
+                normalize_id(s)
+            }
         })
         .filter(|s| !s.is_empty())
         .collect()
@@ -55,19 +73,26 @@ fn cfg_bool(v: &Value, key: &str, default: bool) -> bool {
 }
 
 fn raw_list(v: Option<&Value>) -> Vec<String> {
-    let Some(v) = v else { return Vec::new(); };
+    let Some(v) = v else {
+        return Vec::new();
+    };
     if let Some(s) = v.as_str() {
         return split_entries(s);
     }
-    let Some(arr) = v.as_array() else { return Vec::new(); };
+    let Some(arr) = v.as_array() else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for item in arr {
-        let s = item.as_str()
+        let s = item
+            .as_str()
             .or_else(|| item.get("target").and_then(Value::as_str))
             .or_else(|| item.get("id").and_then(Value::as_str))
             .unwrap_or("");
         for entry in split_entries(s) {
-            if !out.contains(&entry) { out.push(entry); }
+            if !out.contains(&entry) {
+                out.push(entry);
+            }
         }
     }
     out
@@ -86,7 +111,11 @@ impl Cfg {
                 ignore.push(if id.contains(':') { id } else { norm });
             }
         }
-        let retention = v.get("retention_minutes").and_then(Value::as_i64).unwrap_or(120).clamp(1, 1440);
+        let retention = v
+            .get("retention_minutes")
+            .and_then(Value::as_i64)
+            .unwrap_or(120)
+            .clamp(1, 1440);
         Self {
             enabled: cfg_bool(v, "enabled", true),
             target_raw: raw_list(v.get("target")),
@@ -108,12 +137,23 @@ impl Cfg {
 
     /// 解析接收去处：合并 target（V1 写法，字符串或数组）与 targets，去重；
     /// 一条都没写时按 V1 默认去号主自己的私聊（QQ 是与自己的会话，微信用文件传输助手保证可达）。
-    pub fn destinations(&self, source_platform: &str, self_id: &str, source_login_id: &str) -> Vec<Target> {
-        let default_plat = if source_platform.trim().is_empty() { "red" } else { source_platform.trim() };
+    pub fn destinations(
+        &self,
+        source_platform: &str,
+        self_id: &str,
+        source_login_id: &str,
+    ) -> Vec<Target> {
+        let default_plat = if source_platform.trim().is_empty() {
+            "red"
+        } else {
+            source_platform.trim()
+        };
         let mut out: Vec<Target> = Vec::new();
         for entry in self.target_raw.iter().chain(self.targets_raw.iter()) {
             let e = entry.trim();
-            if e.is_empty() { continue; }
+            if e.is_empty() {
+                continue;
+            }
             let parsed = if (e.starts_with("wxid_") || e.starts_with("gh_")) && !e.contains(':') {
                 Target::new("wechat", "private", e)
             } else if e.ends_with("@chatroom") && !e.contains(':') {
@@ -122,7 +162,10 @@ impl Cfg {
                 Target::parse(e, default_plat, "group")
             };
             if let Ok(mut t) = parsed {
-                if t.login_id.is_empty() && t.platform.eq_ignore_ascii_case(default_plat) && !source_login_id.is_empty() {
+                if t.login_id.is_empty()
+                    && t.platform.eq_ignore_ascii_case(default_plat)
+                    && !source_login_id.is_empty()
+                {
                     t.login_id = source_login_id.to_string();
                 }
                 if !out.iter().any(|x| x.key() == t.key()) {
@@ -131,8 +174,16 @@ impl Cfg {
             }
         }
         if out.is_empty() && !self_id.is_empty() {
-            let plat = if is_wechat_platform(default_plat) { "wechat" } else { default_plat };
-            let peer = if is_wechat_platform(plat) { "filehelper".to_string() } else { normalize_id(self_id) };
+            let plat = if is_wechat_platform(default_plat) {
+                "wechat"
+            } else {
+                default_plat
+            };
+            let peer = if is_wechat_platform(plat) {
+                "filehelper".to_string()
+            } else {
+                normalize_id(self_id)
+            };
             if let Ok(mut t) = Target::private(plat, &peer) {
                 if !is_wechat_platform(plat) && !source_login_id.is_empty() {
                     t.login_id = source_login_id.to_string();
@@ -144,19 +195,32 @@ impl Cfg {
     }
 
     /// 目标群或目标私聊本身不作为监控来源，杜绝转存内容再次触发防撤回循环。
-    pub fn is_destination_conversation(&self, platform: &str, group: Option<&str>, channel_id: &str) -> bool {
+    pub fn is_destination_conversation(
+        &self,
+        platform: &str,
+        group: Option<&str>,
+        channel_id: &str,
+    ) -> bool {
         let bare_ch = strip_private(channel_id);
         for entry in self.target_raw.iter().chain(self.targets_raw.iter()) {
             let e = entry.trim();
-            if e.is_empty() { continue; }
+            if e.is_empty() {
+                continue;
+            }
             let t = Target::parse(e, platform, "group").ok();
             if let Some(g) = group {
                 let eg = normalize_id(e.strip_prefix("group:").unwrap_or(e));
-                if e.starts_with("group:") || (!e.contains("private:") && !e.starts_with("user:") && eg == normalize_id(g)) {
-                    if normalize_id(g) == normalize_id(&eg) { return true; }
+                if e.starts_with("group:")
+                    || (!e.contains("private:") && !e.starts_with("user:") && eg == normalize_id(g))
+                {
+                    if normalize_id(g) == normalize_id(&eg) {
+                        return true;
+                    }
                 }
                 if let Some(t) = &t {
-                    if t.kind == "group" && normalize_id(&t.channel_id) == normalize_id(g) { return true; }
+                    if t.kind == "group" && normalize_id(&t.channel_id) == normalize_id(g) {
+                        return true;
+                    }
                 }
             } else if let Some(t) = &t {
                 if t.kind == "private" && normalize_id(&t.channel_id) == normalize_id(bare_ch) {
@@ -170,7 +234,9 @@ impl Cfg {
 
 pub fn strip_private(id: &str) -> &str {
     let mut s = id.trim();
-    while let Some(rest) = s.strip_prefix("private:") { s = rest.trim(); }
+    while let Some(rest) = s.strip_prefix("private:") {
+        s = rest.trim();
+    }
     s
 }
 
@@ -206,7 +272,9 @@ impl Kept {
                 for key in ["id", "res_id", "resId"] {
                     if let Some(v) = seg.pointer(&format!("/data/{key}")) {
                         let s = value_id(v);
-                        if !s.is_empty() { return Some(s); }
+                        if !s.is_empty() {
+                            return Some(s);
+                        }
                     }
                 }
             }
@@ -216,9 +284,14 @@ impl Kept {
 
     pub fn reply_id(&self) -> Option<String> {
         for seg in &self.segments {
-            if matches!(seg.get("type").and_then(Value::as_str), Some("reply" | "quote")) {
+            if matches!(
+                seg.get("type").and_then(Value::as_str),
+                Some("reply" | "quote")
+            ) {
                 let id = seg.pointer("/data/id").map(value_id).unwrap_or_default();
-                if !id.is_empty() { return Some(id); }
+                if !id.is_empty() {
+                    return Some(id);
+                }
             }
         }
         None

@@ -1,13 +1,17 @@
 use crate::util::sha256_hex;
 use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
 pub fn generate_key() -> (String, String) {
     let rng = SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("generate keypair");
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("parse keypair");
     let raw = pkcs8.as_ref();
-    let seed = if raw.len() >= 48 { &raw[16..48] } else { &raw[raw.len() - 32..] };
+    let seed = if raw.len() >= 48 {
+        &raw[16..48]
+    } else {
+        &raw[raw.len() - 32..]
+    };
     (hex::encode(seed), hex::encode(pair.public_key().as_ref()))
 }
 
@@ -25,7 +29,8 @@ pub fn sign_bytes(seed_hex: &str, payload: &[u8]) -> Result<String, String> {
 
 pub fn verify_bytes(public_hex: &str, payload: &[u8], signature_hex: &str) -> Result<(), String> {
     let public = hex::decode(public_hex.trim()).map_err(|e| format!("bad public hex: {e}"))?;
-    let signature = hex::decode(signature_hex.trim()).map_err(|e| format!("bad signature hex: {e}"))?;
+    let signature =
+        hex::decode(signature_hex.trim()).map_err(|e| format!("bad signature hex: {e}"))?;
     UnparsedPublicKey::new(&ED25519, public)
         .verify(payload, &signature)
         .map_err(|_| "signature verification failed".to_string())

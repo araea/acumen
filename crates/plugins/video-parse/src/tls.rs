@@ -12,7 +12,10 @@ const CA_BUNDLES: &[&str] = &[
 ];
 
 #[cfg(target_os = "android")]
-const CA_DIRS: &[&str] = &["/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"];
+const CA_DIRS: &[&str] = &[
+    "/apex/com.android.conscrypt/cacerts",
+    "/system/etc/security/cacerts",
+];
 
 #[cfg(target_os = "android")]
 fn ca_bundle() -> Option<Vec<u8>> {
@@ -26,7 +29,9 @@ fn ca_bundle() -> Option<Vec<u8>> {
     }
     let mut joined = Vec::new();
     for dir in CA_DIRS {
-        let Ok(entries) = std::fs::read_dir(dir) else { continue; };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
         let before = joined.len();
         for entry in entries.flatten() {
             if let Ok(bytes) = std::fs::read(entry.path()) {
@@ -52,7 +57,9 @@ pub fn builder() -> ClientBuilder {
         if let Some(bytes) = ca_bundle() {
             if let Ok(certs) = Certificate::from_pem_bundle(&bytes) {
                 if !certs.is_empty() {
-                    return builder.tls_certs_only(certs).connect_timeout(Duration::from_secs(15));
+                    return builder
+                        .tls_certs_only(certs)
+                        .connect_timeout(Duration::from_secs(15));
                 }
             }
         }

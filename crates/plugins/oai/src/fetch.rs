@@ -1,14 +1,22 @@
 //! 大文件/媒体传输辅助：经由宿主 `http_download` 直接把远端内容落到插件数据目录，
 //! 避免把几 MB 二进制塞进 1 MiB 的协议帧；调用方读取后自行清理临时文件。
 use acumen_sdk::PluginContext;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
 
 pub fn temp_rel(tag: &str, ext: &str) -> String {
-    let tag: String = tag.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(32).collect();
-    let ext: String = ext.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+    let tag: String = tag
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(32)
+        .collect();
+    let ext: String = ext
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
     let seq = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
     let stamp = chrono::Utc::now().timestamp_millis();
     format!(
@@ -44,13 +52,20 @@ pub async fn download_to_file(
     max_bytes: usize,
     timeout_ms: u64,
 ) -> Result<Value, String> {
-    let resp = ctx.call_timeout("http_download", json!({
-        "url": url,
-        "path": rel,
-        "headers": headers,
-        "max_bytes": max_bytes,
-        "timeout_ms": timeout_ms,
-    }), timeout_ms + 2_500).await.map_err(|e| format!("下载失败：{}", e.message))?;
+    let resp = ctx
+        .call_timeout(
+            "http_download",
+            json!({
+                "url": url,
+                "path": rel,
+                "headers": headers,
+                "max_bytes": max_bytes,
+                "timeout_ms": timeout_ms,
+            }),
+            timeout_ms + 2_500,
+        )
+        .await
+        .map_err(|e| format!("下载失败：{}", e.message))?;
     if resp.get("saved").and_then(Value::as_bool) != Some(true) {
         let _ = std::fs::remove_file(ctx.data_dir().join(rel));
         let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
@@ -97,9 +112,17 @@ pub fn sniff_image(path: &std::path::Path) -> Option<(&'static str, &'static str
     let mut head = [0u8; 16];
     let n = file.read(&mut head).ok()?;
     let head = &head[..n];
-    if head.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) { return Some(("image.png", "image/png")); }
-    if head.starts_with(&[0xff, 0xd8, 0xff]) { return Some(("image.jpg", "image/jpeg")); }
-    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") { return Some(("image.gif", "image/gif")); }
-    if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" { return Some(("image.webp", "image/webp")); }
+    if head.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return Some(("image.png", "image/png"));
+    }
+    if head.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Some(("image.jpg", "image/jpeg"));
+    }
+    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        return Some(("image.gif", "image/gif"));
+    }
+    if head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP" {
+        return Some(("image.webp", "image/webp"));
+    }
     None
 }

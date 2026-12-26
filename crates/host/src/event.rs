@@ -34,12 +34,18 @@ impl InboundEvent {
     }
     pub fn has_link(&self) -> bool {
         acumen_video_links::text_has_link(&self.text)
-            || self.segments.as_array().is_some_and(|items| items.iter().any(|seg| {
-                let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
-                matches!(kind, "link" | "url")
-                    || acumen_video_links::is_card_segment_type(kind)
-                    || (kind == "forward" && seg.pointer("/data/id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()))
-            }))
+            || self.segments.as_array().is_some_and(|items| {
+                items.iter().any(|seg| {
+                    let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+                    matches!(kind, "link" | "url")
+                        || acumen_video_links::is_card_segment_type(kind)
+                        || (kind == "forward"
+                            && seg
+                                .pointer("/data/id")
+                                .and_then(Value::as_str)
+                                .is_some_and(|id| !id.is_empty()))
+                })
+            })
     }
     pub fn scope_ids(&self) -> Vec<String> {
         let mut ids = Vec::new();
