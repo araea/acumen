@@ -92,6 +92,8 @@ impl TaskExecutor for HostExecutor {
             sequence: 0,
             echo_of: None,
             late_session: false,
+
+            user_official: false,
         };
         app.invoke_feature(
             &task.feature,

@@ -1,6 +1,6 @@
 [package]
 name = "acumen-auth"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 权限、授权与范围：grant 生命周期、目标解析和范围匹配"

@@ -61,6 +61,8 @@ pub struct EventEnvelope {
     pub echo_of: Option<String>,
     #[serde(default)]
     pub late_session: bool,
+    #[serde(default)]
+    pub user_official: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]

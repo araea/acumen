@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub use acumen_adapter::parse_content;
 pub type SatoriError = AdapterError;
 pub type Connection = ConnectionSnapshot;
+pub use acumen_contract::{Capability, MediaRef};
 
 pub struct SatoriManager {
     hub: Arc<AdapterHub>,
@@ -34,6 +35,34 @@ impl SatoriManager {
 
     pub fn hub(&self) -> &Arc<AdapterHub> {
         &self.hub
+    }
+
+    pub fn configure_state(&self, dir: &std::path::Path) {
+        self.hub.configure_state(dir);
+    }
+
+    pub fn catalog(&self) -> acumen_contract::PlatformCatalog {
+        self.hub.catalog()
+    }
+
+    pub fn capability(&self, login_id: &str) -> Option<Capability> {
+        self.hub.cached_capability(login_id)
+    }
+
+    pub fn capability_for_platform(&self, platform: &str) -> Option<Capability> {
+        self.hub.capabilities_for_platform(platform)
+    }
+
+    pub fn capability_for(&self, platform: &str, adapter: &str, login_id: &str) -> Option<Capability> {
+        if !login_id.is_empty() {
+            return self.capability(login_id);
+        }
+        if let Ok(conn) = self.hub.resolve_connection(platform, adapter, "") {
+            if let Some(cap) = conn.capability {
+                return Some(cap);
+            }
+        }
+        self.capability_for_platform(platform)
     }
 
     pub fn http(&self) -> &reqwest::Client {
@@ -144,6 +173,26 @@ impl SatoriManager {
         bytes: Vec<u8>,
     ) -> Result<String, SatoriError> {
         self.hub.upload_file(login_id, name, mime, bytes).await
+    }
+
+    pub async fn upload_media_file(
+        &self,
+        login_id: &str,
+        path: &std::path::Path,
+        name: &str,
+        mime: &str,
+    ) -> Result<MediaRef, SatoriError> {
+        self.hub.upload_media_file(login_id, path, name, mime).await
+    }
+
+    pub async fn upload_media_bytes(
+        &self,
+        login_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<MediaRef, SatoriError> {
+        self.hub.upload_media_bytes(login_id, name, mime, bytes).await
     }
 
     pub async fn send(

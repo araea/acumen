@@ -99,15 +99,22 @@ fn route_for_session(cfg: &Config, payload: &Value) -> Subscription {
             }
         })
         .or_else(|| {
-            // 未匹配配置时按会话构造临时路由；显式带平台避免隐式跨平台。
+            // 未匹配配置时使用事件/任务携带的显式类型与平台，不按 ID 形状猜群聊/私聊。
+            let is_group = payload
+                .get("group_id")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+                || session.starts_with("group:");
+            let peer = payload
+                .get("group_id")
+                .or_else(|| payload.get("user_id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(session_peer);
             let target = match platform {
-                Some(platform) if !session.is_empty() => {
-                    let kind = if session.ends_with("@chatroom") {
-                        "group"
-                    } else {
-                        "private"
-                    };
-                    format!("{platform}:{kind}:{session_peer}")
+                Some(platform) if !peer.is_empty() => {
+                    let kind = if is_group { "group" } else { "private" };
+                    format!("{platform}:{kind}:{peer}")
                 }
                 _ => session.clone(),
             };

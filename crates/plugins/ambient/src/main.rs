@@ -806,7 +806,6 @@ fn is_explicit(cfg: &Cfg, event: &EventEnvelope, text: &str) -> bool {
                 let id = seg
                     .pointer("/data/id")
                     .and_then(Value::as_str)
-                    .or_else(|| seg.pointer("/data/qq").and_then(Value::as_str))
                     .unwrap_or("");
                 if !event.self_id.is_empty() && id == event.self_id {
                     return true;

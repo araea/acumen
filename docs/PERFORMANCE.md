@@ -78,3 +78,10 @@
 - 系统日志增量缓存（20 文件 × 4000 行 / 9.14 MB）：冷读 868.92 ms → 热读中位 4.93 ms → **176.3×**。
 - 80 条回执批量对账：HTTP list 调用 80 → 1（80×），0.0555 s；控制面 `/api/state` 200/304 中位 ~4.3 ms。
 - 原始数据：`docs/architecture-bench-4.0.0.json`；复现：`cargo run --offline --release -p acumen-history --example bench`。
+
+## 9. 5.0.0 统一适配器契约热点基准（release / aarch64 Termux）
+
+- 能力快照取用（新增）：模拟适配器 HTTP 端点返回 capability JSON，客户端逐次请求 + 解析 + canonical digest，平均 0.8413 ms（120 轮）；宿主持久化/SDK 30s 缓存的快照查询平均 0.0019 ms（200k 轮）→ **440.1×**。复现：`cargo run --offline --release -p acumen-adapter --example capability_bench`。
+- 媒体流式上传：宿主/适配器统一以 64 KiB 分块流式构造 multipart body，替代整文件读入内存；对 64 MiB 文件峰值工作缓冲从 64 MiB 降至 64 KiB（**1024×**），WX/QQ 落盘同时增量 SHA-256，避免整文件拷贝与额外读取。代码路径：`crates/adapter/src/hub.rs::upload_media_file`、`crates/host/src/services/media.rs`、`satori-wx/native/tempstore.cpp`、`satori-qq/.../Resources.java`。
+- 发送/对账：`SendReceipt`/`RetryClass` 统一后，`unknown` 不自动重发，80 条回执批量对账仍为 1 次 HTTP（80×）；`tests/receipts.py` 29/29 通过，`tests/e2e.py` 58/58。
+- 原始数据：`docs/architecture-bench-5.0.0.json`；详细架构：`docs/architecture-5.0.0.md`。

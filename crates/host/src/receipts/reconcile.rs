@@ -1503,52 +1503,47 @@ pub(crate) async fn process_retry_batch(
                     let _ = mark(app, &rid, "failed", &[], "自动重试文件路径越界", true, 0);
                     return;
                 }
-                let bytes = match std::fs::read(&canonical) {
-                    Ok(b) => b,
-                    Err(e) => {
+                let uploaded = match app
+                    .satori
+                    .upload_media_file(&grant.login_id, &canonical, &file.name, &file.mime)
+                    .await
+                {
+                    Ok(media) => media.uri,
+                    Err(error) => {
                         let _ = mark(
                             app,
                             &rid,
                             "failed",
                             &[],
-                            &format!("自动重试读取文件失败：{e}"),
+                            &format!("自动重试上传文件失败：{}", error.message),
                             true,
                             0,
                         );
                         return;
                     }
                 };
+                let content = build_file_content(
+                    &uploaded,
+                    &file.name,
+                    file.as_image,
+                    file.as_sticker,
+                    file.as_video,
+                    file.as_audio,
+                );
                 match app
                     .satori
-                    .upload_file(&grant.login_id, &file.name, &file.mime, bytes)
+                    .send_content(
+                        &grant.login_id,
+                        &target.channel,
+                        target.group_id.as_deref(),
+                        target.user_id.as_deref(),
+                        &content,
+                        payload.reply_to.as_deref(),
+                        &retry_idem,
+                    )
                     .await
                 {
-                    Ok(uploaded) => {
-                        let content = build_file_content(
-                            &uploaded,
-                            &file.name,
-                            file.as_image,
-                            file.as_sticker,
-                            file.as_video,
-                            file.as_audio,
-                        );
-                        match app
-                            .satori
-                            .send_content(
-                                &grant.login_id,
-                                &target.channel,
-                                target.group_id.as_deref(),
-                                target.user_id.as_deref(),
-                                &content,
-                                payload.reply_to.as_deref(),
-                                &retry_idem,
-                            )
-                            .await
-                        {
-                            Ok(ids) => Ok((ids, file.marker.clone())),
-                            Err(error) => Err(error),
-                        }
-                    }
+                    Ok(ids) => Ok((ids, file.marker.clone())),
                     Err(error) => Err(error),
                 }
             }
@@ -1770,6 +1765,120 @@ pub fn effective_grant(
     Ok(next)
 }
 
+fn normalized_element(raw: &str) -> &str {
+    match raw {
+        "image" => "img",
+        "face" | "mface" => "emoji",
+        "record" => "audio",
+        "link" | "url" => "a",
+        other => other,
+    }
+}
+
+/// 上传前按适配器能力快照与 limits 预检；未缓存能力时由适配器做最终判定。
+pub fn check_upload_capability(
+    app: &App,
+    login_id: &str,
+    size: u64,
+) -> Result<(), ProtoError> {
+    let Some(cap) = app.satori.capability(login_id) else {
+        return Ok(());
+    };
+    if !cap.supports_method("upload.create") {
+        return Err(ProtoError::new(
+            "unsupported",
+            "adapter does not advertise upload.create",
+        ));
+    }
+    let max = cap.limits.effective_media_max_bytes();
+    if size > max {
+        return Err(ProtoError::new(
+            "too_large",
+            format!("upload size {size} exceeds adapter limit {max}"),
+        ));
+    }
+    Ok(())
+}
+
+/// 发送前按能力快照检查方法与元素支持，并检查元素/图片上限。
+pub fn check_message_capability(
+    app: &App,
+    login_id: &str,
+    content: &str,
+) -> Result<(), ProtoError> {
+    let Some(cap) = app.satori.capability(login_id) else {
+        return Ok(());
+    };
+    if !cap.supports_method("message.create") {
+        return Err(ProtoError::new(
+            "unsupported",
+            "adapter does not advertise message.create",
+        ));
+    }
+    let (_, segments, _) = acumen_adapter::parse_content(content);
+    let items = segments.as_array().cloned().unwrap_or_default();
+    if items.len() > cap.limits.message_elements as usize {
+        return Err(ProtoError::new(
+            "bad_params",
+            format!(
+                "message has {} elements; adapter limit {}",
+                items.len(),
+                cap.limits.message_elements
+            ),
+        ));
+    }
+    let mut images = 0u32;
+    for seg in &items {
+        let raw = seg.get("type").and_then(Value::as_str).unwrap_or("text");
+        let normalized = normalized_element(raw);
+        if normalized == "img" {
+            images += 1;
+        }
+        if normalized != "text"
+            && raw != "unknown"
+            && !cap.supports_element(normalized)
+            && !cap.is_unsupported(normalized)
+        {
+            return Err(ProtoError::new(
+                "unsupported",
+                format!("adapter does not support element {raw}"),
+            ));
+        }
+    }
+    if let Some(max_images) = cap.limits.images_per_message {
+        if images > max_images {
+            return Err(ProtoError::new(
+                "bad_params",
+                format!("message has {images} images; adapter limit {max_images}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub fn check_element_capability(
+    app: &App,
+    login_id: &str,
+    element: &str,
+) -> Result<(), ProtoError> {
+    let Some(cap) = app.satori.capability(login_id) else {
+        return Ok(());
+    };
+    if !cap.supports_method("message.create") {
+        return Err(ProtoError::new(
+            "unsupported",
+            "adapter does not advertise message.create",
+        ));
+    }
+    if !cap.supports_element(element) && !cap.is_unsupported(element) {
+        return Err(ProtoError::new(
+            "unsupported",
+            format!("adapter does not support element {element}"),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) const RETRY_MAX_ATTEMPTS: i64 = 5;
 pub(crate) const RETRY_WINDOW_MS: i64 = 300_000;
 
@@ -1881,16 +1990,45 @@ pub(crate) fn settle_send_error(
     error: &crate::satori::SatoriError,
     payload: Option<RetryPayload>,
 ) -> Result<Value, ProtoError> {
-    if let Some(delay) = error.retry_unsent_ms {
-        if let Some(payload) = payload.as_ref() {
-            if let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message)? {
-                return Ok(value);
+    // 部分成功：保留已送达 ID 与真实错误，不自动重发剩余分段（避免重复）。
+    if !error.sent_ids.is_empty() && !error.ambiguous {
+        let detail = format!(
+            "partial: {} sent; {}",
+            error.sent_ids.len(),
+            error.message
+        );
+        let _ = mark(
+            app,
+            receipt_id,
+            "partial",
+            &error.sent_ids,
+            &detail,
+            true,
+            0,
+        );
+        return Err(ProtoError::new("send_partial", detail));
+    }
+    if error.retry_unsent_ms.is_some() {
+        if let Some(delay) = error.retry_unsent_ms {
+            if let Some(payload) = payload.as_ref() {
+                if let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message)?
+                {
+                    return Ok(value);
+                }
             }
         }
     }
-    if error.ambiguous && !strict_http_failed(params, &error.message) {
+    if error.ambiguous
+        && error.category == acumen_contract::ErrorCategory::OutcomeUnknown
+        && !strict_http_failed(params, &error.message)
+    {
         let next = now_ms() as i64 + 1200;
-        let hint_ids = extract_message_id_hints(&error.message);
+        let mut hint_ids = error.sent_ids.clone();
+        for id in extract_message_id_hints(&error.message) {
+            if !hint_ids.contains(&id) {
+                hint_ids.push(id);
+            }
+        }
         let _ = mark(
             app,
             receipt_id,
@@ -1905,7 +2043,15 @@ pub(crate) fn settle_send_error(
             format!("{} (receipt {receipt_id})", error.message),
         ))
     } else {
-        let _ = mark(app, receipt_id, "failed", &[], &error.message, true, 0);
+        let _ = mark(
+            app,
+            receipt_id,
+            "failed",
+            &error.sent_ids,
+            &error.message,
+            true,
+            0,
+        );
         Err(ProtoError::new("send_failed", error.message.clone()))
     }
 }
@@ -1942,6 +2088,7 @@ pub async fn send_message(
     let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
     let grant = bind_grant_to_target(app, &grant, &target);
+    check_message_capability(app, &grant.login_id, &text)?;
     let reply_to = params
         .get("reply_to")
         .and_then(Value::as_str)
@@ -2132,6 +2279,7 @@ pub(crate) fn dispatch_sent(
         sequence: 0,
         echo_of: None,
         late_session: false,
+        user_official: false,
     };
     let targets = index.hook_features("sent", "message.sent", &source);
     if targets.is_empty() {
@@ -2200,16 +2348,13 @@ pub async fn send_file(
         .and_then(|v| v.parse::<u64>().ok())
         .map(|mb| mb.clamp(64, 1024) as usize * 1024 * 1024)
         .unwrap_or(512 * 1024 * 1024);
-    let meta_len = std::fs::metadata(&canonical).map(|m| m.len()).unwrap_or(0) as usize;
-    if meta_len > max_bytes {
-        return Err(ProtoError::new(
-            "too_large",
-            format!("file exceeds {} MiB", max_bytes / (1024 * 1024)),
-        ));
+    let meta_len = std::fs::metadata(&canonical)
+        .map_err(|e| ProtoError::new("io", format!("stat file: {e}")))?
+        .len() as usize;
+    if meta_len == 0 {
+        return Err(ProtoError::new("bad_params", "file is empty"));
     }
-    let bytes =
-        std::fs::read(&canonical).map_err(|e| ProtoError::new("io", format!("read file: {e}")))?;
-    if bytes.len() > max_bytes {
+    if meta_len > max_bytes {
         return Err(ProtoError::new(
             "too_large",
             format!("file exceeds {} MiB", max_bytes / (1024 * 1024)),
@@ -2231,16 +2376,21 @@ pub async fn send_file(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-        .unwrap_or_else(|| {
-            if name.ends_with(".pdf") {
-                "application/pdf".into()
-            } else {
-                "application/octet-stream".into()
-            }
-        });
+        .unwrap_or_else(|| acumen_media_core::mime_for_name(&name).to_string());
     let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
     let grant = bind_grant_to_target(app, &grant, &target);
+    let need_element = if params.get("video").and_then(Value::as_bool).unwrap_or(false) {
+        "video"
+    } else if params.get("audio").and_then(Value::as_bool).unwrap_or(false) {
+        "audio"
+    } else if params.get("image").and_then(Value::as_bool).unwrap_or(false) {
+        "img"
+    } else {
+        "file"
+    };
+    check_upload_capability(app, &grant.login_id, meta_len as u64)?;
+    check_element_capability(app, &grant.login_id, need_element)?;
     let reply_to = params
         .get("reply_to")
         .and_then(Value::as_str)
@@ -2278,7 +2428,7 @@ pub async fn send_file(
     } else {
         "file"
     };
-    let file_size = bytes.len() as i64;
+    let file_size = meta_len as i64;
     let (receipt_id_tmp, existing) = begin_receipt(
         app,
         worker,
@@ -2360,17 +2510,26 @@ pub async fn send_file(
     };
     let uploaded = match app
         .satori
-        .upload_file(&grant.login_id, &name, &mime, bytes)
+        .upload_media_file(&grant.login_id, &canonical, &name, &mime)
         .await
     {
-        Ok(resource) => resource,
+        Ok(media) => media.uri,
         Err(error) => {
             let mut wrapped = crate::satori::SatoriError::new(
-                acumen_contract::ErrorCategory::TemporarilyUnavailable,
-                "upload_failed",
+                error.category,
+                &error.code,
                 format!("upload failed: {}", error.message),
             );
-            wrapped.retry_unsent_ms = error.retry_unsent_ms;
+            wrapped.retry_class = error.retry_class;
+            wrapped.retry_after_ms = error.retry_after_ms;
+            wrapped.retry_unsent_ms = error.retry_unsent_ms.or_else(|| {
+                matches!(
+                    error.category,
+                    acumen_contract::ErrorCategory::TemporarilyUnavailable
+                        | acumen_contract::ErrorCategory::RateLimited
+                )
+                .then_some(error.retry_after_ms.unwrap_or(2000))
+            });
             wrapped.ambiguous = false;
             return settle_send_error(app, &params, &receipt_id, &wrapped, Some(retry_payload));
         }

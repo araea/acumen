@@ -197,6 +197,8 @@ impl Matcher {
             sequence: 0,
             echo_of: None,
             late_session: false,
+
+            user_official: false,
         };
         self.waiters
             .lock()

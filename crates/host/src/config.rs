@@ -131,7 +131,7 @@ impl ChannelPolicy {
 pub fn scope_entry_matches(entry: &str, platform: &str, is_group: bool, ids: &[&str]) -> bool {
     static CATALOG: std::sync::OnceLock<acumen_contract::PlatformCatalog> =
         std::sync::OnceLock::new();
-    let catalog = CATALOG.get_or_init(acumen_contract::PlatformCatalog::with_defaults);
+    let catalog = CATALOG.get_or_init(acumen_contract::PlatformCatalog::new);
     acumen_contract::scope_entry_matches(entry, platform, is_group, ids, catalog)
 }
 

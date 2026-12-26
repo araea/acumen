@@ -213,10 +213,8 @@ pub(crate) async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value 
     };
     let parsed = match parsed {
         Ok(t) => {
-            let catalog = PlatformCatalog::with_defaults();
-            let profile = catalog
-                .profile(&t.platform)
-                .or_else(|| app.platform_catalog().profile(&t.platform));
+            let catalog = app.platform_catalog();
+            let profile = catalog.profile(&t.platform);
             if let Some(profile) = profile {
                 if profile.rejects_peer(&t.channel_id) {
                     return json!({

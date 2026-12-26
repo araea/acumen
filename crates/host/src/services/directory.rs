@@ -1,3 +1,4 @@
+use acumen_contract::Capability;
 use super::*;
 
 pub(crate) fn platform_info(
@@ -52,7 +53,15 @@ pub(crate) fn satori_logins(
         "online": c.online, "events_live": c.events_live,
         "connected_at": c.connected_at, "last_pong": c.last_pong,
         "session_id": c.session_id, "session_epoch": c.session_epoch,
-        "platform_profile": c.platform_profile, "capabilities": c.capabilities,
+        "platform_profile": c.platform_profile,
+        "capabilities": c.capability.as_ref().map(|cap| {
+            let mut value = serde_json::to_value(cap).unwrap_or(Value::Null);
+            if let Some(obj) = value.as_object_mut() {
+                obj.remove("platform_extension");
+            }
+            value
+        }),
+        "capabilities_stale": c.capabilities_stale,
     })).collect();
     Ok(json!({"connections": connections}))
 }
@@ -380,6 +389,29 @@ pub(crate) async fn satori_api(
         }
         grant.login_id.clone()
     };
+    // 能力快照预检：插件只能调用适配器声明支持的公开方法或内部动作。
+    if let Some(cap) = app.satori.capability(&login_id) {
+        let bare = method.trim_start_matches("internal/");
+        let supported = if method.starts_with("internal/") {
+            cap.supports_action(bare) || cap.supports_action(method)
+        } else {
+            cap.supports_method(method)
+        };
+        if !supported || cap.is_unsupported(method) {
+            return Err(ProtoError::new(
+                "unsupported",
+                format!(
+                    "adapter {} does not advertise {} (check capabilities)",
+                    cap.platform_profile
+                        .as_ref()
+                        .and_then(|p| p.get("adapter"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("adapter"),
+                    method
+                ),
+            ));
+        }
+    }
     // 授权范围：显式给出的群/频道必须落在当前会话、授权目标或 broadcast 内。
     let allowed_gid = |gid: &str| -> bool {
         broadcast
@@ -697,4 +729,138 @@ pub(crate) fn satori_method_class(method: &str, args: &Value) -> Result<&'static
         "unsupported_method",
         format!("satori_api method not allowed: {method}"),
     ))
+}
+
+fn action_catalog(cap: &Capability) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(items) = cap
+        .platform_extension
+        .as_ref()
+        .and_then(|ext| ext.get("catalog"))
+        .and_then(Value::as_array)
+    {
+        for item in items {
+            let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            out.push(json!({
+                "name": name,
+                "kind": item.get("kind").and_then(Value::as_str).unwrap_or("read"),
+                "params": item.get("params").and_then(Value::as_str).unwrap_or(""),
+                "mutating": item.get("mutating").and_then(Value::as_bool).unwrap_or(false),
+                "aliases": item.get("aliases").cloned().unwrap_or_else(|| json!([])),
+                "note": item.get("note").and_then(Value::as_str).unwrap_or(""),
+            }));
+        }
+        return out;
+    }
+    let standard_write = [
+        "message.create",
+        "message.delete",
+        "message.update",
+        "channel.update",
+        "channel.mute",
+        "guild.member.kick",
+        "guild.member.mute",
+        "guild.member.role.set",
+        "guild.member.role.unset",
+        "reaction.create",
+        "reaction.delete",
+        "reaction.clear",
+        "friend.delete",
+        "friend.approve",
+        "guild.approve",
+        "guild.member.approve",
+    ];
+    for method in &cap.methods {
+        let mutating = standard_write.contains(&method.as_str());
+        out.push(json!({
+            "name": method, "kind": if mutating { "write" } else { "read" },
+            "params": "", "mutating": mutating, "aliases": [], "note": "standard Satori method",
+        }));
+    }
+    for action in &cap.actions {
+        out.push(json!({
+            "name": action, "kind": "action", "params": "", "mutating": false,
+            "aliases": [], "note": "adapter capability action",
+        }));
+    }
+    out
+}
+
+/// 插件只通过宿主读取能力快照与通用动作目录；平台私有扩展字段在这里剥离。
+pub(crate) fn capabilities_get(
+    app: &Arc<App>,
+    worker: &Arc<Worker>,
+    params: Value,
+) -> Result<Value, ProtoError> {
+    let grant = require_grant(app, worker, &params)?;
+    let req_login = params
+        .get("login_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let req_platform = params
+        .get("platform")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&grant.platform);
+    let req_adapter = params.get("adapter").and_then(Value::as_str).unwrap_or("");
+    let login_id = req_login.unwrap_or(if req_platform == grant.platform && req_adapter.is_empty() {
+        &grant.login_id
+    } else {
+        ""
+    });
+    let cap = app
+        .satori
+        .capability_for(req_platform, req_adapter, login_id);
+    let conn = if !login_id.is_empty() {
+        app.satori.lookup_connection(login_id)
+    } else {
+        app.satori
+            .resolve_connection(req_platform, req_adapter, "")
+            .ok()
+    };
+    let effective_login = conn
+        .as_ref()
+        .map(|c| c.login_id.clone())
+        .unwrap_or_else(|| login_id.to_string());
+    let platform = conn
+        .as_ref()
+        .map(|c| c.platform.clone())
+        .unwrap_or_else(|| app.platform_catalog().canonical_or_lower(req_platform));
+    let adapter = conn
+        .as_ref()
+        .map(|c| c.adapter.clone())
+        .unwrap_or_default();
+    let online = conn.as_ref().is_some_and(|c| c.available());
+    let stale = conn.as_ref().map(|c| c.capabilities_stale).unwrap_or(cap.is_none());
+    let Some(cap) = cap else {
+        return Ok(json!({
+            "login_id": effective_login,
+            "platform": platform,
+            "adapter": adapter,
+            "online": online,
+            "stale": stale,
+            "available": false,
+            "capabilities": null,
+        }));
+    };
+    let mut capabilities = serde_json::to_value(&cap)
+        .map_err(|e| ProtoError::new("internal", e.to_string()))?;
+    let catalog = action_catalog(&cap);
+    if let Some(obj) = capabilities.as_object_mut() {
+        obj.remove("platform_extension");
+        obj.insert("action_catalog".into(), json!(catalog));
+        obj.insert("summary".into(), json!(cap.summary()));
+    }
+    Ok(json!({
+        "login_id": effective_login,
+        "platform": platform,
+        "adapter": adapter,
+        "online": online,
+        "stale": stale,
+        "available": true,
+        "capabilities": capabilities,
+    }))
 }

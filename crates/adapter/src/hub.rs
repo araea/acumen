@@ -9,17 +9,22 @@ use crate::event::{InboundEvent, normalize_event};
 use crate::http;
 use acumen_contract::error::{classify_http_error, parse_retry_after_ms};
 use acumen_contract::identity::{
-    AccountIdentity, SessionStamp, canonical_login_id, parse_login_id,
+    AccountIdentity, SessionStamp, canonical_login_id,
 };
 use acumen_contract::platform::{PlatformCatalog, PlatformProfile};
-use acumen_contract::{AdapterError, SessionEpoch};
+use acumen_contract::{
+    AdapterError, Capability, MediaRef, RetryClass, SendReceipt, SessionEpoch,
+};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::RequestBuilder;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
+use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -74,7 +79,8 @@ pub struct ConnectionSnapshot {
     pub session_epoch: u32,
     pub profile: ConnectionProfile,
     pub platform_profile: Option<PlatformProfile>,
-    pub capabilities: Option<Value>,
+    pub capability: Option<Capability>,
+    pub capabilities_stale: bool,
 }
 
 impl ConnectionSnapshot {
@@ -98,6 +104,14 @@ impl ConnectionSnapshot {
     }
     pub fn to_json(&self) -> Value {
         let connected = self.events_live || self.online;
+        let capability = self.capability.as_ref().map(|c| {
+            let mut value = serde_json::to_value(c).unwrap_or(Value::Null);
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert("stale".into(), json!(self.capabilities_stale));
+                obj.insert("summary".into(), json!(c.summary()));
+            }
+            value
+        });
         json!({
             "connection_id": self.connection_id,
             "login_id": self.login_id, "platform": self.platform, "adapter": self.adapter,
@@ -107,7 +121,8 @@ impl ConnectionSnapshot {
             "session_epoch": self.session_epoch, "endpoint": self.endpoint,
             "name": self.profile.name, "nick": self.profile.nick, "avatar": self.profile.avatar,
             "platform_profile": self.platform_profile,
-            "capabilities": self.capabilities,
+            "capabilities": capability,
+            "capabilities_stale": self.capabilities_stale,
         })
     }
 }
@@ -141,14 +156,26 @@ pub struct MessageCreate<'a> {
     pub idempotency_key: &'a str,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct PersistedAdapterState {
+    #[serde(default)]
+    profiles: Vec<PlatformProfile>,
+    #[serde(default)]
+    capabilities: HashMap<String, Capability>,
+}
+
 pub struct AdapterHub {
     http: reqwest::Client,
     connections: RwLock<HashMap<String, ConnectionHandle>>,
+    catalog: RwLock<PlatformCatalog>,
+    capability_cache: RwLock<HashMap<String, Capability>>,
+    state_dir: RwLock<Option<PathBuf>>,
     pub total_connects: AtomicU64,
     pub total_events: AtomicU64,
     pub last_event_at: AtomicU64,
     dropped_events: AtomicU64,
     rejected_identity_events: AtomicU64,
+    capability_updates: AtomicU64,
     next_connection_id: AtomicU64,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     started: AtomicBool,
@@ -230,6 +257,284 @@ fn events_url(endpoint: &str) -> String {
     format!("{ws}/v1/events")
 }
 
+/// Parse, normalize, validate and hash an adapter capability payload once at connect/reconnect.
+pub fn normalize_capability(raw: &Value, profile: Option<&Value>) -> Option<Capability> {
+    let raw = raw.get("result").unwrap_or(raw);
+    let src = raw.as_object()?;
+    let mut clean = serde_json::Map::new();
+    let pick_list = |keys: &[&str]| -> Option<Value> {
+        for key in keys {
+            if let Some(v) = src.get(*key) {
+                return Some(v.clone());
+            }
+        }
+        None
+    };
+    if let Some(v) = pick_list(&["methods", "standard_methods"]) {
+        clean.insert("methods".into(), v);
+    }
+    if let Some(v) = pick_list(&["events", "event_types"]) {
+        clean.insert("events".into(), v);
+    }
+    if let Some(v) = pick_list(&["elements", "message_elements"]) {
+        clean.insert("elements".into(), v);
+    }
+    if let Some(v) = pick_list(&["actions"]) {
+        clean.insert("actions".into(), v);
+    } else {
+        clean.insert("actions".into(), json!([]));
+    }
+    if let Some(v) = pick_list(&["unsupported"]) {
+        clean.insert("unsupported".into(), v);
+    } else {
+        clean.insert("unsupported".into(), json!([]));
+    }
+    let mut limits = serde_json::Map::new();
+    if let Some(old) = src.get("limits").and_then(Value::as_object) {
+        for key in [
+            "upload_bytes",
+            "media_max_bytes",
+            "inline_media_bytes",
+            "inline_image_bytes",
+            "message_elements",
+            "messages_per_request",
+            "images_per_message",
+            "send_timeout_ms",
+            "media_ttl_ms",
+            "media_received_ttl_ms",
+            "media_streaming",
+            "media_range",
+            "replay_events",
+            "heartbeat_ms",
+        ] {
+            if let Some(v) = old.get(key) {
+                limits.insert(key.to_string(), v.clone());
+            }
+        }
+    }
+    let upload = limits
+        .get("upload_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(1_048_576);
+    limits
+        .entry("media_max_bytes".to_string())
+        .or_insert_with(|| json!(upload));
+    limits
+        .entry("media_ttl_ms".to_string())
+        .or_insert_with(|| json!(300_000u64));
+    limits
+        .entry("media_received_ttl_ms".to_string())
+        .or_insert_with(|| json!(604_800_000u64));
+    limits
+        .entry("media_streaming".to_string())
+        .or_insert_with(|| json!(true));
+    limits
+        .entry("media_range".to_string())
+        .or_insert_with(|| json!(true));
+    limits
+        .entry("replay_events".to_string())
+        .or_insert_with(|| json!(4096u64));
+    limits
+        .entry("heartbeat_ms".to_string())
+        .or_insert_with(|| json!(20_000u64));
+    clean.insert("limits".into(), Value::Object(limits));
+    if let Some(v) = src.get("platform_profile") {
+        clean.insert("platform_profile".into(), v.clone());
+    } else if let Some(p) = profile {
+        clean.insert("platform_profile".into(), p.clone());
+    }
+    if let Some(v) = src.get("platform_extension") {
+        clean.insert("platform_extension".into(), v.clone());
+    }
+    if let Some(v) = src.get("updated_at_ms").filter(|v| v.is_u64()) {
+        clean.insert("updated_at_ms".into(), v.clone());
+    }
+    if let Some(v) = src.get("version").filter(|v| v.is_u64()) {
+        clean.insert("version".into(), v.clone());
+    }
+    if let Some(v) = src.get("digest").filter(|v| v.is_string()) {
+        clean.insert("digest".into(), v.clone());
+    }
+    let mut cap: Capability = serde_json::from_value(Value::Object(clean.clone())).ok()?;
+    if cap.validate().is_err() {
+        return None;
+    }
+    let digest = acumen_contract::capability_digest_value(&Value::Object(clean));
+    if let Some(given) = &cap.digest {
+        if given.len() == 64 && !given.eq_ignore_ascii_case(&digest) {
+            cap.digest = Some(digest);
+        }
+    } else {
+        cap.digest = Some(digest);
+    }
+    if cap.version.unwrap_or(0) == 0 {
+        cap.version = Some(1);
+    }
+    if cap.updated_at_ms.unwrap_or(0) == 0 {
+        cap.updated_at_ms = Some(now_ms());
+    }
+    Some(cap)
+}
+
+fn capability_from_ready(body: &Value, rb: &Value, login: &Value) -> Option<Value> {
+    login
+        .get("capabilities")
+        .cloned()
+        .or_else(|| rb.get("capabilities").cloned())
+        .or_else(|| body.get("capabilities").cloned())
+        .or_else(|| body.pointer("/payload/capabilities").cloned())
+}
+
+fn parse_upload_media(
+    value: &Value,
+    snapshot: &ConnectionSnapshot,
+    name: &str,
+    mime: &str,
+    size: u64,
+) -> Result<MediaRef, AdapterError> {
+    let root = value
+        .get("result")
+        .or_else(|| value.get("data"))
+        .unwrap_or(value);
+    let root = if let Some(arr) = root.as_array() {
+        arr.first().cloned().unwrap_or(Value::Null)
+    } else {
+        root.clone()
+    };
+    let mut uri = String::new();
+    let mut media_value: Option<Value> = None;
+    if let Some(obj) = root.as_object() {
+        if let Some(v) = obj.get("file__media").or_else(|| obj.get("media")) {
+            media_value = Some(v.clone());
+        }
+        if uri.is_empty() {
+            for key in ["file", "url"] {
+                if let Some(s) = obj.get(key).and_then(Value::as_str) {
+                    if !s.is_empty() {
+                        uri = s.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(files) = obj.get("files").and_then(Value::as_object) {
+            if let Some(entry) = files.get("file").or_else(|| files.values().next()) {
+                if let Some(s) = entry
+                    .get("url")
+                    .or_else(|| entry.get("file"))
+                    .and_then(Value::as_str)
+                {
+                    if uri.is_empty() {
+                        uri = s.to_string();
+                    }
+                }
+                if media_value.is_none() {
+                    media_value = entry.get("media").cloned();
+                }
+            }
+        }
+        if uri.is_empty() {
+            for v in obj.values() {
+                if let Some(s) = v.as_str() {
+                    if s.starts_with("internal:") {
+                        uri = s.to_string();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    if uri.is_empty() {
+        return Err(AdapterError::unknown(
+            "upload.create response has no file resource",
+        ));
+    }
+    let caps = snapshot.capability.as_ref();
+    let ttl_ms = caps
+        .map(|c| c.limits.effective_media_ttl_ms())
+        .unwrap_or(300_000);
+    let max_bytes = caps.map(|c| c.limits.effective_media_max_bytes());
+    let mut parsed: Option<MediaRef> = media_value.and_then(|mut m| {
+        if let Some(obj) = m.as_object_mut() {
+            if !obj.contains_key("filename") {
+                if let Some(old) = obj.remove("name") {
+                    obj.insert("filename".into(), old);
+                }
+            }
+            obj.entry("streaming".to_string()).or_insert_with(|| json!(true));
+            obj.entry("range".to_string()).or_insert_with(|| json!(true));
+        }
+        serde_json::from_value::<MediaRef>(m).ok()
+    });
+    if parsed.is_none() {
+        parsed = Some(MediaRef {
+            uri: uri.clone(),
+            owner_login: snapshot.login_id.clone(),
+            mime: mime.to_string(),
+            filename: name.to_string(),
+            size_bytes: size,
+            sha256: None,
+            max_bytes,
+            streaming: true,
+            range: true,
+            ttl_ms: Some(ttl_ms),
+            expires_at_ms: Some(now_ms().saturating_add(ttl_ms)),
+        });
+    }
+    let mut media = parsed.ok_or_else(|| AdapterError::unknown("invalid upload media ref"))?;
+    if media.uri.is_empty() {
+        media.uri = uri;
+    }
+    if media.owner_login.is_empty() {
+        media.owner_login = snapshot.login_id.clone();
+    }
+    if media.owner_login != snapshot.login_id {
+        return Err(AdapterError::new(
+            acumen_contract::ErrorCategory::InvalidTarget,
+            "media_owner_mismatch",
+            format!(
+                "upload belongs to {}, expected {}",
+                media.owner_login, snapshot.login_id
+            ),
+        ));
+    }
+    if media.mime.is_empty() {
+        media.mime = mime.to_string();
+    }
+    if media.filename.is_empty() {
+        media.filename = name.to_string();
+    }
+    if media.size_bytes == 0 {
+        media.size_bytes = size;
+    }
+    if media.size_bytes != size {
+        return Err(AdapterError::platform(
+            format!(
+                "upload size mismatch: adapter reported {}, local file {}",
+                media.size_bytes, size
+            ),
+            "diag://acumen/upload-size",
+        ));
+    }
+    if media.max_bytes.is_none() {
+        media.max_bytes = max_bytes;
+    }
+    if media.ttl_ms.is_none() {
+        media.ttl_ms = Some(ttl_ms);
+    }
+    if media.expires_at_ms.is_none() {
+        media.expires_at_ms = Some(now_ms().saturating_add(media.ttl_ms.unwrap_or(ttl_ms)));
+    }
+    media.validate().map_err(|e| {
+        AdapterError::new(
+            acumen_contract::ErrorCategory::PlatformError,
+            "invalid_media_ref",
+            e,
+        )
+    })?;
+    Ok(media)
+}
+
 fn login_status_online(login: &Value) -> bool {
     match login.get("status") {
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0) == 1,
@@ -261,11 +566,15 @@ impl AdapterHub {
         Arc::new(Self {
             http,
             connections: RwLock::new(HashMap::new()),
+            catalog: RwLock::new(PlatformCatalog::new()),
+            capability_cache: RwLock::new(HashMap::new()),
+            state_dir: RwLock::new(None),
             total_connects: AtomicU64::new(0),
             total_events: AtomicU64::new(0),
             last_event_at: AtomicU64::new(0),
             dropped_events: AtomicU64::new(0),
             rejected_identity_events: AtomicU64::new(0),
+            capability_updates: AtomicU64::new(0),
             next_connection_id: AtomicU64::new(1),
             tasks: Mutex::new(Vec::new()),
             started: AtomicBool::new(false),
@@ -275,6 +584,154 @@ impl AdapterHub {
 
     fn log(&self, message: impl AsRef<str>) {
         (self.log)(message.as_ref().to_string());
+    }
+
+    /// 持久化平台资料与能力快照目录；启动/重连时从适配器刷新，离线时仍可读取最后快照。
+    pub fn configure_state(&self, dir: &Path) {
+        let _ = std::fs::create_dir_all(dir);
+        *self.state_dir.write().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_path_buf());
+        let path = dir.join("adapter-state.json");
+        let Ok(text) = std::fs::read_to_string(&path) else { return; };
+        let Ok(state) = serde_json::from_str::<PersistedAdapterState>(&text) else { return; };
+        {
+            let mut catalog = self.catalog.write().unwrap_or_else(|e| e.into_inner());
+            for profile in state.profiles {
+                catalog.register(profile);
+            }
+        }
+        {
+            let mut cache = self.capability_cache.write().unwrap_or_else(|e| e.into_inner());
+            for (login, cap) in state.capabilities {
+                cache.insert(login, cap);
+            }
+        }
+        self.log("adapter state cache loaded from state/adapter-state.json");
+    }
+
+    fn persist_state(&self) {
+        let dir = self.state_dir.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(dir) = dir else { return; };
+        let state = PersistedAdapterState {
+            profiles: self.catalog.read().unwrap_or_else(|e| e.into_inner()).profiles(),
+            capabilities: self.capability_cache.read().unwrap_or_else(|e| e.into_inner()).clone(),
+        };
+        let Ok(raw) = serde_json::to_vec_pretty(&state) else { return; };
+        let tmp = dir.join(format!("adapter-state.json.tmp-{}", std::process::id()));
+        let path = dir.join("adapter-state.json");
+        if std::fs::write(&tmp, raw).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
+    pub fn catalog(&self) -> PlatformCatalog {
+        self.catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn register_profile(&self, profile: PlatformProfile) {
+        {
+            let mut catalog = self.catalog.write().unwrap_or_else(|e| e.into_inner());
+            catalog.register(profile);
+        }
+        self.persist_state();
+    }
+
+    pub fn store_capability(&self, login_id: &str, capability: Capability) {
+        {
+            let mut cache = self.capability_cache.write().unwrap_or_else(|e| e.into_inner());
+            cache.insert(login_id.to_string(), capability);
+        }
+        self.capability_updates.fetch_add(1, Ordering::Relaxed);
+        self.persist_state();
+    }
+
+    pub fn cached_capability(&self, login_id: &str) -> Option<Capability> {
+        if let Some(snap) = self.lookup_connection(login_id) {
+            if let Some(cap) = snap.capability {
+                return Some(cap);
+            }
+        }
+        self.capability_cache
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(login_id)
+            .cloned()
+    }
+
+    pub fn capabilities_for_platform(&self, platform: &str) -> Option<Capability> {
+        let want = self
+            .catalog
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .canonical_or_lower(platform);
+        if let Some(conn) = self
+            .connections
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(ConnectionHandle::snapshot)
+            .find(|c| c.platform == want)
+        {
+            if conn.capability.is_some() {
+                return conn.capability;
+            }
+        }
+        let cache = self.capability_cache.read().unwrap_or_else(|e| e.into_inner());
+        cache
+            .iter()
+            .find(|(login, _)| login.split_once(':').map(|(p, _)| p) == Some(want.as_str()))
+            .map(|(_, cap)| cap.clone())
+    }
+
+    pub fn property(&self, login_id: &str, key: &str) -> Option<Value> {
+        let snap = self.lookup_connection(login_id)?;
+        let cap = snap.capability?;
+        match key {
+            "digest" => cap.digest.map(Value::String),
+            "version" => cap.version.map(|v| json!(v)),
+            "updated_at_ms" => cap.updated_at_ms.map(|v| json!(v)),
+            "limits" => serde_json::to_value(cap.limits).ok(),
+            "methods" => serde_json::to_value(cap.methods).ok(),
+            "events" => serde_json::to_value(cap.events).ok(),
+            "elements" => serde_json::to_value(cap.elements).ok(),
+            "actions" => serde_json::to_value(cap.actions).ok(),
+            "unsupported" => serde_json::to_value(cap.unsupported).ok(),
+            "platform_profile" => snap.platform_profile.and_then(|p| serde_json::to_value(p).ok()),
+            "platform_extension" => cap.platform_extension,
+            _ => None,
+        }
+    }
+
+    async fn fetch_capability(
+        &self,
+        endpoint: &str,
+        token: &str,
+        platform: &str,
+        self_id: &str,
+        profile: Option<&Value>,
+    ) -> Option<Capability> {
+        let url = format!(
+            "{}/v1/internal/capabilities",
+            endpoint.trim_end_matches('/')
+        );
+        let mut req = self
+            .http
+            .post(url)
+            .header("Satori-Platform", platform)
+            .header("Satori-User-ID", self_id)
+            .json(&json!({}))
+            .timeout(Duration::from_secs(5));
+        if !token.trim().is_empty() {
+            req = req.bearer_auth(token);
+        }
+        let response = tokio::time::timeout(Duration::from_secs(5), req.send())
+            .await
+            .ok()?
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        let value: Value = serde_json::from_str(&response.text().await.ok()?).ok()?;
+        normalize_capability(&value, profile)
     }
 
     pub fn start(self: &Arc<Self>, configs: Vec<AdapterConfig>, sink: Arc<dyn EventSink>) {
@@ -343,6 +800,7 @@ impl AdapterHub {
             "last_event_at": self.last_event_at.load(Ordering::Relaxed),
             "dropped_events": self.dropped_events.load(Ordering::Relaxed),
             "rejected_identity_events": self.rejected_identity_events.load(Ordering::Relaxed),
+            "capability_updates": self.capability_updates.load(Ordering::Relaxed),
         })
     }
 
@@ -608,15 +1066,44 @@ impl AdapterHub {
         Ok(None)
     }
 
-    pub async fn upload_file(
+    fn upload_capability_check(
         &self,
-        login_id: &str,
+        snapshot: &ConnectionSnapshot,
+        size: u64,
+    ) -> Result<(), AdapterError> {
+        if let Some(cap) = &snapshot.capability {
+            if !cap.supports_method("upload.create") {
+                return Err(AdapterError::new(
+                    acumen_contract::ErrorCategory::Unsupported,
+                    "upload_unsupported",
+                    format!(
+                        "adapter {} does not advertise upload.create",
+                        snapshot.adapter
+                    ),
+                ));
+            }
+            let max = cap.limits.effective_media_max_bytes();
+            if size > max {
+                return Err(AdapterError::new(
+                    acumen_contract::ErrorCategory::InvalidTarget,
+                    "payload_too_large",
+                    format!("upload size {size} exceeds adapter limit {max}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn upload_request(
+        &self,
+        snapshot: &ConnectionSnapshot,
         name: &str,
         mime: &str,
-        bytes: Vec<u8>,
-    ) -> Result<String, AdapterError> {
-        let snapshot = self.snapshot_for(login_id)?;
-        let part = reqwest::multipart::Part::bytes(bytes)
+        size: u64,
+        body: reqwest::Body,
+    ) -> Result<MediaRef, AdapterError> {
+        self.upload_capability_check(snapshot, size)?;
+        let part = reqwest::multipart::Part::stream_with_length(body, size)
             .file_name(name.to_string())
             .mime_str(mime)
             .map_err(|e| {
@@ -633,7 +1120,8 @@ impl AdapterHub {
             .map(|v| v.clamp(30, 1200))
             .unwrap_or(300);
         let upload_req = self
-            .post_request(&snapshot, "upload.create")
+            .post_request(snapshot, "upload.create")
+            .header("X-Satori-Contract", "1")
             .multipart(form)
             .timeout(Duration::from_secs(upload_secs + 15));
         let response =
@@ -671,9 +1159,6 @@ impl AdapterHub {
         if !status.is_success() {
             let mut err = classify_http_error(status.as_u16(), &body, header_retry);
             err.ambiguous = false;
-            if err.retry_unsent_ms.is_none() && status.as_u16() < 500 {
-                err.retry_unsent_ms = None;
-            }
             err.message = format!(
                 "upload.create HTTP {}: {}",
                 status.as_u16(),
@@ -682,25 +1167,170 @@ impl AdapterHub {
             return Err(err);
         }
         let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        if let Some(file) = value.get("file").and_then(Value::as_str) {
-            return Ok(file.to_string());
+        parse_upload_media(&value, snapshot, name, mime, size)
+    }
+
+    /// 流式上传本地文件，返回统一 MediaRef；不把文件读入内存。
+    pub async fn upload_media_file(
+        &self,
+        login_id: &str,
+        path: &Path,
+        name: &str,
+        mime: &str,
+    ) -> Result<MediaRef, AdapterError> {
+        let snapshot = self.snapshot_for(login_id)?;
+        let meta = tokio::fs::metadata(path).await.map_err(|e| {
+            AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "file_unreadable",
+                format!("cannot read upload source: {e}"),
+            )
+        })?;
+        if !meta.is_file() {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "file_unreadable",
+                "upload source is not a regular file",
+            ));
         }
-        if let Some(file) = value.pointer("/data/file").and_then(Value::as_str) {
-            return Ok(file.to_string());
+        let size = meta.len();
+        if size == 0 {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "empty_file",
+                "upload source is empty",
+            ));
         }
-        if let Some(file) = value
-            .as_array()
-            .and_then(|a| a.first())
-            .and_then(|v| v.get("file"))
-            .and_then(Value::as_str)
-        {
-            return Ok(file.to_string());
+        self.upload_capability_check(&snapshot, size)?;
+        let mut file = tokio::fs::File::open(path).await.map_err(|e| {
+            AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "file_unreadable",
+                format!("cannot open upload source: {e}"),
+            )
+        })?;
+        let stream = futures_util::stream::unfold(file, |mut file| async move {
+            let mut buf = vec![0u8; 64 * 1024];
+            match file.read(&mut buf).await {
+                Ok(0) => None,
+                Ok(n) => {
+                    buf.truncate(n);
+                    Some((Ok::<Vec<u8>, std::io::Error>(buf), file))
+                }
+                Err(e) => Some((Err::<Vec<u8>, std::io::Error>(e), file)),
+            }
+        });
+        // 保留变量名使 borrow checker 明确文件生命周期覆盖整个请求体。
+        let body = reqwest::Body::wrap_stream(stream);
+        self.upload_request(&snapshot, name, mime, size, body).await
+    }
+
+    pub async fn upload_media_bytes(
+        &self,
+        login_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<MediaRef, AdapterError> {
+        let snapshot = self.snapshot_for(login_id)?;
+        let size = bytes.len() as u64;
+        if size == 0 {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "empty_file",
+                "upload source is empty",
+            ));
         }
-        Err({
-            let mut err = AdapterError::unknown("upload.create response has no file resource");
-            err.message = "upload.create response has no file resource".into();
-            err
-        })
+        self.upload_capability_check(&snapshot, size)?;
+        let stream = futures_util::stream::once(async move {
+            Ok::<Vec<u8>, std::io::Error>(bytes)
+        });
+        let body = reqwest::Body::wrap_stream(stream);
+        self.upload_request(&snapshot, name, mime, size, body).await
+    }
+
+    /// 兼容旧调用：返回 MediaRef.uri。新代码应直接使用 upload_media_file / upload_media_bytes。
+    pub async fn upload_file(
+        &self,
+        login_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: Vec<u8>,
+    ) -> Result<String, AdapterError> {
+        Ok(self
+            .upload_media_bytes(login_id, name, mime, bytes)
+            .await?
+            .uri)
+    }
+
+    fn capability_guard_message(
+        &self,
+        snapshot: &ConnectionSnapshot,
+        content: &str,
+    ) -> Result<(), AdapterError> {
+        let Some(cap) = &snapshot.capability else {
+            return Ok(());
+        };
+        if !cap.supports_method("message.create") {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::Unsupported,
+                "message_create_unsupported",
+                format!(
+                    "adapter {} does not advertise message.create",
+                    snapshot.adapter
+                ),
+            ));
+        }
+        let (_, segments, _) = parse_content(content);
+        let items = segments.as_array().cloned().unwrap_or_default();
+        if items.len() > cap.limits.message_elements as usize {
+            return Err(AdapterError::new(
+                acumen_contract::ErrorCategory::InvalidTarget,
+                "too_many_elements",
+                format!(
+                    "message has {} elements; adapter limit {}",
+                    items.len(),
+                    cap.limits.message_elements
+                ),
+            ));
+        }
+        let mut images = 0u32;
+        for seg in &items {
+            let raw = seg.get("type").and_then(Value::as_str).unwrap_or("text");
+            let normalized = match raw {
+                "image" => "img",
+                "face" | "mface" => "emoji",
+                "record" => "audio",
+                "link" | "url" => "a",
+                other => other,
+            };
+            if normalized == "img" {
+                images += 1;
+            }
+            if raw != "unknown" && !cap.supports_element(normalized) {
+                // 文本总是最终可表达（适配器可降级），其余元素按能力快照拒绝。
+                if normalized != "text" {
+                    return Err(AdapterError::new(
+                        acumen_contract::ErrorCategory::Unsupported,
+                        "unsupported_element",
+                        format!(
+                            "adapter {} does not support element {raw}",
+                            snapshot.adapter
+                        ),
+                    ));
+                }
+            }
+        }
+        if let Some(max_images) = cap.limits.images_per_message {
+            if images > max_images {
+                return Err(AdapterError::new(
+                    acumen_contract::ErrorCategory::InvalidTarget,
+                    "too_many_images",
+                    format!("message has {images} images; adapter limit {max_images}"),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub async fn create_message(
@@ -708,6 +1338,7 @@ impl AdapterHub {
         req: MessageCreate<'_>,
     ) -> Result<Vec<String>, AdapterError> {
         let snapshot = self.snapshot_for(req.login_id)?;
+        self.capability_guard_message(&snapshot, req.text)?;
         let group_val: Option<String> =
             req.group_id
                 .map(str::trim)
@@ -786,6 +1417,8 @@ impl AdapterHub {
         };
         let mut create_req = self
             .post_request(&snapshot, "message.create")
+            .header("X-Satori-Contract", "1")
+            .header("Accept", "application/vnd.satori-link+json")
             .json(&body)
             .timeout(Duration::from_secs(timeout_secs + 5));
         if !req.idempotency_key.is_empty() {
@@ -848,54 +1481,89 @@ impl AdapterHub {
         } else {
             serde_json::from_str(&text_body).unwrap_or(Value::Null)
         };
-        // 契约响应 envelope：读取 payload 内回执语义（partial / unknown / failed / sent）。
-        if let Some(payload) = value
+        // 契约响应 envelope：读取 payload 内 SendReceipt 语义（partial / unknown / failed / sent）。
+        let receipt_value = value
             .get("payload")
             .filter(|p| p.get("status").and_then(Value::as_str).is_some())
-        {
-            let st = payload.get("status").and_then(Value::as_str).unwrap_or("");
-            let ids: Vec<String> = payload
-                .get("message_ids")
-                .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| Some(id_val(v)).filter(|s| !s.is_empty()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if st == "partial" {
-                let mut err = AdapterError::new(
-                    acumen_contract::ErrorCategory::PlatformError,
-                    "partial",
-                    format!("message.create partial: {} sent", ids.len()),
-                );
-                err.sent_ids = ids;
-                return Err(err);
-            }
-            if st == "unknown" {
-                let mut err = AdapterError::unknown("message.create outcome unknown");
-                err.sent_ids = ids;
-                return Err(err);
-            }
-            if st == "failed" {
-                let mut err = AdapterError::new(
-                    acumen_contract::ErrorCategory::PlatformError,
-                    "failed",
-                    "message.create failed",
-                );
-                if let Some(error) = payload.get("error") {
-                    if let Ok(contract) =
-                        serde_json::from_value::<acumen_contract::ContractError>(error.clone())
-                    {
-                        err = AdapterError::from_contract(contract);
-                        err.message = format!("message.create failed: {}", err.message);
-                    }
+            .or_else(|| {
+                (value.get("kind").and_then(Value::as_str) == Some("response")
+                    && value.get("status").and_then(Value::as_str).is_some())
+                .then_some(&value)
+            })
+            .or_else(|| {
+                value
+                    .get("receipt")
+                    .filter(|p| p.get("status").and_then(Value::as_str).is_some())
+            });
+        if let Some(payload) = receipt_value {
+            let receipt: Option<SendReceipt> = serde_json::from_value(payload.clone()).ok();
+            if let Some(receipt) = receipt {
+                if let Err(e) = receipt.validate() {
+                    return Err(AdapterError::new(
+                        acumen_contract::ErrorCategory::PlatformError,
+                        "invalid_receipt",
+                        format!("adapter returned invalid SendReceipt: {e}"),
+                    ));
                 }
-                return Err(err);
-            }
-            if matches!(st, "sent" | "accepted") {
-                if !ids.is_empty() {
-                    return Ok(ids);
+                let ids: Vec<String> = receipt
+                    .message_ids
+                    .iter()
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .collect();
+                match receipt.status.as_str() {
+                    "sent" | "accepted" => return Ok(ids),
+                    "unknown" => {
+                        let mut err = if let Some(contract) = receipt.error.clone() {
+                            AdapterError::from_contract(contract)
+                        } else {
+                            AdapterError::unknown("message.create outcome unknown")
+                        };
+                        err.ambiguous = true;
+                        err.retry_class = RetryClass::UnknownOutcome;
+                        err.sent_ids = ids;
+                        if err.message.is_empty() {
+                            err.message = "message.create outcome unknown".into();
+                        }
+                        return Err(err);
+                    }
+                    "partial" => {
+                        let mut err = if let Some(contract) = receipt.error.clone() {
+                            AdapterError::from_contract(contract)
+                        } else {
+                            AdapterError::new(
+                                acumen_contract::ErrorCategory::PlatformError,
+                                "partial",
+                                format!(
+                                    "message.create partial: {} of {} sent",
+                                    receipt.sent_count, receipt.requested_count
+                                ),
+                            )
+                        };
+                        err.sent_ids = ids;
+                        if err.message.is_empty() {
+                            err.message = format!(
+                                "message.create partial: {} of {} sent",
+                                receipt.sent_count, receipt.requested_count
+                            );
+                        }
+                        return Err(err);
+                    }
+                    "failed" => {
+                        let mut err = if let Some(contract) = receipt.error.clone() {
+                            AdapterError::from_contract(contract)
+                        } else {
+                            AdapterError::new(
+                                acumen_contract::ErrorCategory::PlatformError,
+                                "failed",
+                                "message.create failed",
+                            )
+                        };
+                        err.sent_ids = ids;
+                        err.message = format!("message.create failed: {}", err.message);
+                        return Err(err);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1140,29 +1808,27 @@ async fn connect_once(
         .as_ref()
         .map(|s| s.session_id.clone())
         .or_else(|| {
-            body.pointer("/mock/session_id")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .or_else(|| {
-            body.pointer("/satori_qq/session_id")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        })
-        .or_else(|| {
-            body.pointer("/satori_wx/session_id")
+            body.pointer("/payload/session/id")
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
     let body_epoch = contract_session
         .as_ref()
         .map(|s| s.session_epoch)
-        .unwrap_or(0);
-    let capabilities = rb
-        .get("capabilities")
-        .cloned()
-        .or_else(|| body.get("capabilities").cloned());
-    let catalog = PlatformCatalog::with_defaults();
+        .unwrap_or_else(|| (now_secs() as u32).max(1));
+    let resume_ack = body
+        .pointer("/payload/resume")
+        .or_else(|| body.get("resume"))
+        .and_then(|r| r.get("accepted"))
+        .and_then(Value::as_bool);
+    if let Some((sid, _sn)) = resume.as_mut() {
+        if resume_ack == Some(false) || body_session_id.as_deref().is_some_and(|id| id != sid) {
+            if let Some(new_sid) = body_session_id.clone() {
+                *resume = Some((new_sid, 0));
+            }
+        }
+    }
+    let catalog = manager.catalog();
     let mut login_map: HashMap<String, SessionLogin> = HashMap::new();
     let connection_id = manager.next_connection_id.fetch_add(1, Ordering::Relaxed);
     manager.total_connects.fetch_add(1, Ordering::Relaxed);
@@ -1244,7 +1910,39 @@ async fn connect_once(
                 self_chat: "self_id".into(),
                 peer_reject_prefixes: Vec::new(),
                 peer_reject_suffixes: Vec::new(),
+                official_prefixes: Vec::new(),
+                official_numeric_prefixes: Vec::new(),
             });
+        manager.register_profile(platform_profile.clone());
+        let profile_json = serde_json::to_value(&platform_profile).ok();
+        let raw_caps = capability_from_ready(&body, &rb, login);
+        let needs_fetch = raw_caps
+            .as_ref()
+            .map(|v| v.get("digest").is_none() || v.get("version").is_none())
+            .unwrap_or(true);
+        let mut capability = raw_caps
+            .as_ref()
+            .and_then(|raw| normalize_capability(raw, profile_json.as_ref()));
+        if needs_fetch {
+            if let Some(fetched) = manager
+                .fetch_capability(
+                    endpoint,
+                    &cfg.token,
+                    &identity.platform,
+                    &identity.self_id,
+                    profile_json.as_ref(),
+                )
+                .await
+            {
+                capability = Some(fetched);
+            }
+        }
+        if capability.is_none() {
+            capability = manager.cached_capability(&identity.login_id);
+        }
+        if let Some(cap) = capability.clone() {
+            manager.store_capability(&identity.login_id, cap);
+        }
         let profile = profile_from_login(login, Some(&platform_profile));
         let online = login_status_online(login);
         let snapshot = ConnectionSnapshot {
@@ -1263,10 +1961,8 @@ async fn connect_once(
             session_epoch: identity.session.epoch,
             profile,
             platform_profile: Some(platform_profile.clone()),
-            capabilities: login
-                .get("capabilities")
-                .cloned()
-                .or_else(|| capabilities.clone()),
+            capability: capability.clone(),
+            capabilities_stale: capability.is_none(),
         };
         let (tx, rx) = watch::channel(snapshot);
         manager
@@ -1294,14 +1990,28 @@ async fn connect_once(
         .cloned()
         .ok_or("READY contains no usable login")?;
     for (login_id, info) in &login_map {
+        let cap_desc = manager
+            .lookup_connection(login_id)
+            .and_then(|s| s.capability)
+            .map(|c| {
+                format!(
+                    "caps={} limits(upload={} ttl={}ms streaming={})",
+                    c.digest.as_deref().unwrap_or("-"),
+                    c.limits.upload_bytes,
+                    c.limits.effective_media_ttl_ms(),
+                    c.limits.streaming()
+                )
+            })
+            .unwrap_or_else(|| "caps=missing".into());
         manager.log(format!(
-            "satori {} connected: {} ({}/{}) epoch={} session={}",
+            "satori {} connected: {} ({}/{}) epoch={} session={} {}",
             cfg.id,
             login_id,
             info.identity.adapter,
             info.identity.platform,
             info.identity.session.epoch,
-            info.identity.session.id
+            info.identity.session.id,
+            cap_desc
         ));
     }
     let outcome = run_session(
@@ -1437,14 +2147,22 @@ async fn run_session(
                                 }
                             }
                             Some(OP_PING) => {
+                                last_pong = now_ms();
                                 let _ = out_tx.send(json!({"op": OP_PONG, "body": {}}).to_string()).await;
                             }
                             Some(OP_PONG) => {
                                 last_pong = now_ms();
                             }
                             Some(OP_READY) => {
-                                if let Some(login_list) = packet.pointer("/body/logins").and_then(Value::as_array)
-                                    .or_else(|| packet.pointer("/body/payload/logins").and_then(Value::as_array))
+                                let body = packet.get("body").cloned().unwrap_or(Value::Null);
+                                let rb = ready_body(&body);
+                                let ready_caps = body
+                                    .pointer("/payload/capabilities")
+                                    .cloned()
+                                    .or_else(|| rb.get("capabilities").cloned())
+                                    .or_else(|| body.get("capabilities").cloned());
+                                if let Some(login_list) = rb.get("logins").and_then(Value::as_array)
+                                    .or_else(|| body.get("logins").and_then(Value::as_array))
                                 {
                                     for login in login_list {
                                         let platform = login.get("platform").and_then(Value::as_str).unwrap_or("");
@@ -1454,13 +2172,28 @@ async fn run_session(
                                                 let next_profile = profile_from_login(login, Some(&info.platform_profile));
                                                 let online = login_status_online(login);
                                                 let next_avatar = next_profile.avatar.clone();
+                                                let raw_cap = login
+                                                    .get("capabilities")
+                                                    .cloned()
+                                                    .or_else(|| ready_caps.clone());
+                                                let profile_json = serde_json::to_value(&info.platform_profile).ok();
+                                                let normalized = raw_cap
+                                                    .as_ref()
+                                                    .and_then(|raw| normalize_capability(raw, profile_json.as_ref()));
+                                                if let Some(cap) = normalized.clone() {
+                                                    manager.store_capability(&login_id, cap);
+                                                }
                                                 info.snapshot_tx.send_modify(|snap| {
                                                     snap.online = online;
                                                     if !next_profile.name.is_empty() || !next_avatar.is_empty() {
                                                         snap.profile = next_profile;
                                                     }
-                                                    if let Some(cap) = login.get("capabilities").cloned() {
-                                                        snap.capabilities = Some(cap);
+                                                    if let Some(cap) = normalized.clone() {
+                                                        snap.capability = Some(cap);
+                                                        snap.capabilities_stale = false;
+                                                    } else if let Some(cap) = manager.cached_capability(&login_id) {
+                                                        snap.capability = Some(cap);
+                                                        snap.capabilities_stale = true;
                                                     }
                                                 });
                                             }
@@ -1489,6 +2222,17 @@ mod tests {
     use super::*;
     use acumen_contract::SessionEpoch;
 
+    fn test_catalog() -> PlatformCatalog {
+        let mut c = PlatformCatalog::new();
+        for login in [
+            json!({"platform":"red","adapter":"satori-qq","platform_profile":{"aliases":["qq","red"],"private_prefix":"private:","group_prefix":"","self_chat":"self_id"}}),
+            json!({"platform":"wechat","adapter":"satori-wx","platform_profile":{"aliases":["wx","wechat"],"private_prefix":"","group_prefix":"","self_chat":"filehelper"}}),
+        ] {
+            c.register(PlatformProfile::from_login(&login).unwrap());
+        }
+        c
+    }
+
     fn manager() -> Arc<AdapterHub> {
         let hub = AdapterHub::new(Arc::new(|_| {}));
         {
@@ -1512,8 +2256,9 @@ mod tests {
                 session_id: "s1".into(),
                 session_epoch: 1,
                 profile: ConnectionProfile::default(),
-                platform_profile: PlatformCatalog::with_defaults().profile(platform),
-                capabilities: None,
+                platform_profile: test_catalog().profile(platform),
+                capability: None,
+                capabilities_stale: false,
             });
             hub.connections
                 .write()
@@ -1583,8 +2328,9 @@ mod tests {
             session_id: "s9".into(),
             session_epoch: 2,
             profile: ConnectionProfile::default(),
-            platform_profile: PlatformCatalog::with_defaults().profile("red"),
-            capabilities: None,
+            platform_profile: test_catalog().profile("red"),
+            capability: None,
+            capabilities_stale: false,
         });
         m.connections
             .write()
@@ -1600,8 +2346,108 @@ mod tests {
     }
 
     #[test]
+    fn capability_fixture_normalizes_and_caches_to_disk() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../../contracts/satori-link/v1/fixtures/capability.json"
+        ))
+        .unwrap();
+        let payload = raw.get("payload").unwrap().clone();
+        let cap = normalize_capability(&payload, None).expect("fixture capability");
+        assert_eq!(cap.digest.as_deref(), payload.get("digest").and_then(Value::as_str));
+        assert!(cap.supports_method("message.create"));
+        assert!(cap.supports_action("media.info"));
+        assert!(cap.limits.streaming() && cap.limits.range());
+        assert_eq!(cap.limits.effective_media_ttl_ms(), 300_000);
+        let hub = AdapterHub::new(Arc::new(|_| {}));
+        let dir = std::env::temp_dir().join(format!("acumen-adapter-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        hub.configure_state(&dir);
+        hub.store_capability("red:10001", cap.clone());
+        let reloaded = AdapterHub::new(Arc::new(|_| {}));
+        reloaded.configure_state(&dir);
+        let cached = reloaded.cached_capability("red:10001").expect("cached capability");
+        assert_eq!(cached.digest, cap.digest);
+        assert_eq!(cached.limits.upload_bytes, cap.limits.upload_bytes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn upload_media_ref_prefers_structured_media_and_checks_owner_size() {
+        let mut snap = ConnectionSnapshot {
+            connection_id: 1,
+            login_id: "wechat:wxid_bot".into(),
+            platform: "wechat".into(),
+            adapter: "satori-wx".into(),
+            self_id: "wxid_bot".into(),
+            endpoint: "http://127.0.0.1:1".into(),
+            token: String::new(),
+            online: true,
+            events_live: true,
+            connected_at: 1,
+            last_pong: 1,
+            session_id: "s".into(),
+            session_epoch: 1,
+            profile: ConnectionProfile::default(),
+            platform_profile: test_catalog().profile("wechat"),
+            capability: None,
+            capabilities_stale: true,
+        };
+        let media = json!({
+            "uri": "internal:wechat/wxid_bot/_tmp/abc-photo.jpg",
+            "owner_login": "wechat:wxid_bot",
+            "mime": "image/jpeg",
+            "filename": "photo.jpg",
+            "size_bytes": 2048,
+            "sha256": "a".repeat(64),
+            "max_bytes": 1073741824u64,
+            "streaming": true,
+            "range": true,
+            "ttl_ms": 300000,
+            "expires_at_ms": 1766742300456u64
+        });
+        let response = json!({
+            "file": "internal:wechat/wxid_bot/_tmp/abc-photo.jpg",
+            "file__media": media,
+            "files": {"file": {"url": "internal:wechat/wxid_bot/_tmp/abc-photo.jpg", "media": media}}
+        });
+        let parsed = parse_upload_media(&response, &snap, "photo.jpg", "image/jpeg", 2048).unwrap();
+        assert_eq!(parsed.owner_login, "wechat:wxid_bot");
+        assert_eq!(parsed.sha256.as_deref(), Some("a".repeat(64).as_str()));
+        assert!(parsed.streaming && parsed.range);
+        // Old adapters returning just {"file": "..."} still produce a valid MediaRef.
+        snap.capability = normalize_capability(
+            &json!({
+                "methods":["upload.create"],"events":[],"elements":["text"],"actions":[],
+                "unsupported":[],"limits":{"upload_bytes":1048576,"inline_media_bytes":1024,
+                "message_elements":8,"messages_per_request":1}
+            }),
+            None,
+        );
+        let fallback = parse_upload_media(
+            &json!({"file":"internal:wechat/wxid_bot/_tmp/old.bin"}),
+            &snap,
+            "old.bin",
+            "application/octet-stream",
+            10,
+        )
+        .unwrap();
+        assert_eq!(fallback.owner_login, "wechat:wxid_bot");
+        assert_eq!(fallback.size_bytes, 10);
+        assert!(fallback.expires_at_ms.is_some());
+        // Wrong owner or mismatched size are rejected before they reach a receipt.
+        let bad_owner = json!({"file":"internal:wechat/other/_tmp/x","file__media":{
+            "uri":"internal:wechat/other/_tmp/x","owner_login":"wechat:other","mime":"image/png",
+            "filename":"x","size_bytes":10,"streaming":true,"range":true}});
+        assert!(parse_upload_media(&bad_owner, &snap, "x", "image/png", 10).is_err());
+        let bad_size = json!({"file":"internal:wechat/wxid_bot/_tmp/x","file__media":{
+            "uri":"internal:wechat/wxid_bot/_tmp/x","owner_login":"wechat:wxid_bot","mime":"image/png",
+            "filename":"x","size_bytes":9,"streaming":true,"range":true}});
+        assert!(parse_upload_media(&bad_size, &snap, "x", "image/png", 10).is_err());
+    }
+
+    #[test]
     fn identity_round_trip_helper() {
-        let (p, id) = parse_login_id("red:42").unwrap();
+        let (p, id) = acumen_contract::parse_login_id("red:42").unwrap();
         assert_eq!((p.as_str(), id.as_str()), ("red", "42"));
         let ident = AccountIdentity::new(
             "red",

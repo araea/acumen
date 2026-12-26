@@ -303,6 +303,7 @@ pub(crate) fn schedule_once(
         sequence: 0,
         echo_of: None,
         late_session: false,
+        user_official: false,
     };
     let app2 = app.clone();
     let task_id = id.clone();

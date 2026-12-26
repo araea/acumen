@@ -9,7 +9,7 @@ pub use content::parse_content;
 pub use event::{InboundEvent, echo_media_fingerprint, normalize_event};
 pub use hub::{
     AdapterConfig, AdapterHub, ConnectionHandle, ConnectionProfile, ConnectionSnapshot, EventSink,
-    MessageCreate,
+    MessageCreate, normalize_capability,
 };
 
 use acumen_contract::AdapterError;

@@ -294,9 +294,17 @@ pub fn scope_entry_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::PlatformProfile;
 
     fn catalog() -> PlatformCatalog {
-        PlatformCatalog::with_defaults()
+        let mut c = PlatformCatalog::new();
+        for login in [
+            serde_json::json!({"platform":"red","adapter":"satori-qq","platform_profile":{"aliases":["qq","red"],"private_prefix":"private:","group_prefix":"","self_chat":"self_id"}}),
+            serde_json::json!({"platform":"wechat","adapter":"satori-wx","platform_profile":{"aliases":["wx","wechat"],"private_prefix":"","group_prefix":"","self_chat":"filehelper"}}),
+        ] {
+            c.register(PlatformProfile::from_login(&login).unwrap());
+        }
+        c
     }
 
     #[test]

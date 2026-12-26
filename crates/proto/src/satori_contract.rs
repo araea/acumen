@@ -43,6 +43,8 @@ pub struct SessionEpoch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContractError {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contract: Option<String>,
     pub category: ErrorCategory,
     pub code: String,
     pub message: String,
@@ -95,23 +97,41 @@ impl ContractError {
 #[serde(deny_unknown_fields)]
 pub struct MediaRef {
     pub uri: String,
+    pub owner_login: String,
     pub mime: String,
+    pub filename: String,
     pub size_bytes: u64,
     #[serde(default)]
-    pub name: Option<String>,
-    #[serde(default)]
     pub sha256: Option<String>,
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
+    pub streaming: bool,
+    pub range: bool,
+    #[serde(default)]
+    pub ttl_ms: Option<u64>,
     #[serde(default)]
     pub expires_at_ms: Option<u64>,
 }
 impl MediaRef {
     pub fn validate(&self) -> Result<(), String> {
-        if self.uri.is_empty() || self.mime.is_empty() {
-            return Err("media uri and mime are required".into());
+        if self.uri.is_empty()
+            || self.owner_login.is_empty()
+            || self.mime.is_empty()
+            || self.filename.is_empty()
+        {
+            return Err("media uri/owner_login/mime/filename are required".into());
+        }
+        if !self.owner_login.contains(':') {
+            return Err("media owner_login must be platform:self_id".into());
         }
         if let Some(h) = &self.sha256 {
             if h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
                 return Err("invalid media sha256".into());
+            }
+        }
+        if let Some(max) = self.max_bytes {
+            if self.size_bytes > max {
+                return Err("media size exceeds max_bytes".into());
             }
         }
         Ok(())
@@ -155,16 +175,56 @@ pub struct CapabilityLimits {
     pub images_per_message: Option<u32>,
     #[serde(default)]
     pub send_timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub media_max_bytes: Option<u64>,
+    #[serde(default)]
+    pub media_ttl_ms: Option<u64>,
+    #[serde(default)]
+    pub media_received_ttl_ms: Option<u64>,
+    #[serde(default)]
+    pub media_streaming: Option<bool>,
+    #[serde(default)]
+    pub media_range: Option<bool>,
+    #[serde(default)]
+    pub replay_events: Option<u32>,
+    #[serde(default)]
+    pub heartbeat_ms: Option<u64>,
+}
+impl CapabilityLimits {
+    pub fn effective_media_max_bytes(&self) -> u64 {
+        self.media_max_bytes
+            .unwrap_or(self.upload_bytes)
+            .min(self.upload_bytes)
+    }
+    pub fn effective_media_ttl_ms(&self) -> u64 {
+        self.media_ttl_ms.unwrap_or(300_000)
+    }
+    pub fn streaming(&self) -> bool {
+        self.media_streaming.unwrap_or(true)
+    }
+    pub fn range(&self) -> bool {
+        self.media_range.unwrap_or(true)
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capability {
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub version: Option<u64>,
+    #[serde(default)]
+    pub updated_at_ms: Option<u64>,
     pub methods: Vec<String>,
     pub events: Vec<String>,
     pub elements: Vec<String>,
     pub actions: Vec<String>,
     pub unsupported: Vec<String>,
     pub limits: CapabilityLimits,
+    #[serde(default)]
+    pub platform_profile: Option<Value>,
+    #[serde(default)]
+    pub platform_extension: Option<Value>,
 }
 impl Capability {
     pub fn validate(&self) -> Result<(), String> {
@@ -175,7 +235,80 @@ impl Capability {
         if self.limits.upload_bytes == 0 || self.limits.message_elements == 0 {
             return Err("capability limits must be positive".into());
         }
+        if let Some(d) = &self.digest {
+            if d.len() != 64 || !d.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("invalid capability digest".into());
+            }
+        }
         Ok(())
+    }
+    pub fn supports_method(&self, method: &str) -> bool {
+        self.methods.iter().any(|m| m == method)
+    }
+    pub fn supports_event(&self, event: &str) -> bool {
+        self.events.iter().any(|e| e == event)
+    }
+    pub fn supports_element(&self, element: &str) -> bool {
+        self.elements.iter().any(|e| e == element)
+    }
+    pub fn supports_action(&self, action: &str) -> bool {
+        self.actions
+            .iter()
+            .any(|a| a == action || a.trim_start_matches("internal/") == action.trim_start_matches("internal/"))
+    }
+    pub fn is_unsupported(&self, name: &str) -> bool {
+        self.unsupported.iter().any(|u| u == name)
+    }
+    pub fn summary(&self) -> CapabilitySummary {
+        CapabilitySummary {
+            digest: self
+                .digest
+                .clone()
+                .unwrap_or_else(|| self.compute_digest()),
+            version: self.version.unwrap_or(1),
+            updated_at_ms: self.updated_at_ms.unwrap_or(0),
+        }
+    }
+    pub fn compute_digest(&self) -> String {
+        let value = serde_json::to_value(self).unwrap_or(Value::Null);
+        capability_digest_value(&value)
+    }
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilitySummary {
+    pub digest: String,
+    pub version: u64,
+    pub updated_at_ms: u64,
+}
+/// SHA-256 over the key-sorted compact JSON of a capability snapshot without its digest field.
+pub fn capability_digest_value(capability: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    let mut body = capability.clone();
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("digest");
+        // Serialize through a BTreeMap-normalized value so key order is deterministic.
+        let normalized = normalize_json(&body);
+        let raw = serde_json::to_vec(&normalized).unwrap_or_default();
+        return hex::encode(Sha256::digest(&raw));
+    }
+    String::new()
+}
+fn normalize_json(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let mut out = serde_json::Map::new();
+            for key in keys {
+                if let Some(v) = map.get(key) {
+                    out.insert(key.clone(), normalize_json(v));
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(normalize_json).collect()),
+        other => other.clone(),
     }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,6 +329,8 @@ pub struct SendReceipt {
     pub retry_class: RetryClass,
     #[serde(default)]
     pub diagnostic_ref: Option<String>,
+    #[serde(default)]
+    pub messages: Option<Vec<Value>>,
 }
 impl SendReceipt {
     pub fn validate(&self) -> Result<(), String> {
@@ -206,6 +341,12 @@ impl SendReceipt {
         {
             return Err("invalid receipt counts or ids".into());
         }
+        if !matches!(
+            self.status.as_str(),
+            "accepted" | "sent" | "partial" | "failed" | "unknown"
+        ) {
+            return Err("invalid receipt status".into());
+        }
         if self.status == "partial" && self.error.is_none() {
             return Err("partial receipt needs error".into());
         }
@@ -214,6 +355,12 @@ impl SendReceipt {
                 || self.error.as_ref().map(|e| e.category) != Some(ErrorCategory::OutcomeUnknown))
         {
             return Err("unknown receipt needs outcome_unknown".into());
+        }
+        if matches!(self.status.as_str(), "sent" | "accepted") && self.retry_class != RetryClass::Never {
+            return Err("sent/accepted receipt must use retry_class=never".into());
+        }
+        if self.status == "failed" && self.error.is_none() {
+            return Err("failed receipt needs error".into());
         }
         if let Some(e) = &self.error {
             e.validate()?;
@@ -371,11 +518,25 @@ mod tests {
         let parsed: MediaRef = serde_json::from_value(media.clone()).unwrap();
         assert!(parsed.size_bytes > 0);
         assert!(parsed.mime.contains('/'));
+        assert_eq!(parsed.owner_login, "wechat:wxid_bot");
+        assert!(parsed.streaming && parsed.range);
+        assert!(parsed.sha256.is_some());
         assert!(parsed.validate().is_ok());
+    }
+    #[test]
+    fn capability_digest_is_stable_and_fixture_matches() {
+        let payload = fixture("capability")["payload"].clone();
+        let cap: Capability = serde_json::from_value(payload.clone()).unwrap();
+        let digest = capability_digest_value(&payload);
+        assert_eq!(cap.digest.as_deref(), Some(digest.as_str()), "fixture digest");
+        assert_eq!(cap.compute_digest(), digest);
+        assert!(cap.validate().is_ok());
+        assert!(cap.limits.streaming() && cap.limits.range());
     }
     #[test]
     fn unknown_error_cannot_be_retried_as_sent() {
         let e = ContractError {
+            contract: None,
             category: ErrorCategory::OutcomeUnknown,
             code: "timeout".into(),
             message: "unknown".into(),
@@ -389,6 +550,7 @@ mod tests {
     #[test]
     fn delayed_retry_requires_retry_after() {
         let mut e = ContractError {
+            contract: None,
             category: ErrorCategory::TemporarilyUnavailable,
             code: "stabilizing".into(),
             message: "not dispatched".into(),
@@ -409,6 +571,7 @@ mod tests {
             ErrorCategory::InvalidTarget,
         ] {
             let e = ContractError {
+                contract: None,
                 category,
                 code: "x".into(),
                 message: "x".into(),

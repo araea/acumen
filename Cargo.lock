@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acumen-adapter"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-bus",
  "acumen-contract",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ambient"
-version = "1.6.1"
+version = "1.7.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-auth"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-contract",
  "acumen-proto",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-bus"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-contract"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-proto",
  "serde",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-gles"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-history"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-contract",
  "acumen-proto",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-media-core"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-contract",
  "acumen-proto",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-outbox"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-contract",
  "acumen-proto",
@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-package"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-proto",
  "chrono",
@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-proto"
-version = "3.7.0"
+version = "3.8.0"
 dependencies = [
  "hex",
  "serde",
@@ -471,7 +471,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-scheduler"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-contract",
  "acumen-proto",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-sdk"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "acumen-proto",
  "async-trait",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-storage"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "libsqlite3-sys",
 ]
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-webshot"
-version = "1.2.2"
+version = "1.3.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -1507,6 +1507,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
 
 [[package]]
+name = "futures-io"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "53c0fa8157de1303bfffdaa1cc2a673bfffb60102f76b0ef4441659124373fed"
+
+[[package]]
 name = "futures-macro"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1536,9 +1542,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d50a92467f8ba5dd6e3ee5d4bd04d73ab2e4e1c44474a0674821dfce14b79bc"
 dependencies = [
  "futures-core",
+ "futures-io",
  "futures-macro",
  "futures-sink",
  "futures-task",
+ "memchr",
  "pin-project-lite",
  "slab",
 ]
@@ -2990,12 +2998,14 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
 ]
 
@@ -4065,6 +4075,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-streams"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d1ec4f6517c9e11ae630e200b2b65d193279042e28edd4a2cda233e46670bbb"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

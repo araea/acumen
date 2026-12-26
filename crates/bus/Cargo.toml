@@ -1,6 +1,6 @@
 [package]
 name = "acumen-bus"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 事件总线：actor 调度、会话串行、epoch 门控与回声/迟到事件治理"

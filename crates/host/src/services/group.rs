@@ -14,6 +14,14 @@ pub(crate) async fn recall_message(
     if message_id.is_empty() {
         return Err(ProtoError::new("bad_params", "message_id required"));
     }
+    if let Some(cap) = app.satori.capability(&grant.login_id) {
+        if !cap.supports_method("message.delete") || cap.is_unsupported("message.delete") {
+            return Err(ProtoError::new(
+                "unsupported",
+                "adapter does not advertise message.delete",
+            ));
+        }
+    }
     let result = app.satori.call_api(&grant.login_id, "message.delete", json!({
         "message_id": message_id, "channel_id": grant.channel_id, "group_id": grant.group_id,
     })).await;
@@ -129,6 +137,14 @@ pub(crate) async fn group_action(
             ));
         }
     };
+    if let Some(cap) = app.satori.capability(&grant.login_id) {
+        if !cap.supports_method(method) || cap.is_unsupported(method) {
+            return Err(ProtoError::new(
+                "unsupported",
+                format!("adapter does not advertise {method}"),
+            ));
+        }
+    }
     match app.satori.call_api(&grant.login_id, method, body).await {
         Ok(value) => {
             crate::eventlog::action(app, &grant, group_id, event_topic, user_id, "", event_meta);

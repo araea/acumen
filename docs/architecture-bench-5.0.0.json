@@ -1,0 +1,58 @@
+{
+  "version": "5.0.0",
+  "device": "Android/aarch64 Termux",
+  "hotspots": [
+    {
+      "name": "capability_snapshot_http_fetch_vs_cached_lookup",
+      "benchmark": "cargo run --offline --release -p acumen-adapter --example capability_bench",
+      "http_fetch_parse_digest_ms": 0.841311,
+      "cached_lookup_ms": 0.001912,
+      "speedup_x": 440.1,
+      "http_rounds": 120,
+      "hot_rounds": 200000,
+      "note": "缓存能力快照后插件按能力选择动作，不在每次调用重新 HTTP 拉取/解析/digest"
+    },
+    {
+      "name": "media_stream_upload_buffer",
+      "source": "crates/adapter/src/hub.rs upload_media_file / crates/host/src/services/media.rs",
+      "old_peak_buffer": "whole file (e.g. 64 MiB)",
+      "new_peak_buffer_bytes": 65536,
+      "reduction_x_at_64mib": 1024,
+      "note": "reqwest Body::wrap_stream + Part::stream_with_length；WX/QQ 上传落盘同时流式 SHA-256"
+    },
+    {
+      "name": "history_search_revision_cache",
+      "source": "docs/architecture-bench-4.0.0.json",
+      "cold_ms": 66.265,
+      "hot_avg_ms": 0.09,
+      "speedup_x": 740.3
+    },
+    {
+      "name": "indexed_message_lookup_100k",
+      "source": "tests/delivery_and_recall.py",
+      "old_median_ms": 24.264,
+      "new_median_ms": 0.0122,
+      "speedup_x": 1983
+    },
+    {
+      "name": "receipt_batch_http_reduction",
+      "source": "tests/receipts.py",
+      "http_list_calls_old": 80,
+      "http_list_calls_new": 1,
+      "reduction_x": 80
+    }
+  ],
+  "tests": {
+    "cargo_test_workspace": "passed",
+    "cargo_build_locked_offline_workspace": "passed",
+    "assert_boundaries": "passed",
+    "satori_contract_validate_all_repos": "passed",
+    "satori_contract_smoke": "56 passed",
+    "satori_contract_live": "18 checks per adapter",
+    "e2e": "58/58",
+    "receipts": "29/29",
+    "host_apis": "24/24",
+    "satori_wx_tests_run": "passed",
+    "satori_qq_test_sh": "44 JVM + qqguard passed"
+  }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "acumen-package"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 包与更新：插件包签名、信任根、TUF 元数据与安装校验"

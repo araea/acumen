@@ -1,6 +1,6 @@
 [package]
 name = "acumen-contract"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 宿主领域契约：统一账号身份、平台描述、会话目标、发送语义、事件与错误分类"

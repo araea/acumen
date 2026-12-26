@@ -401,6 +401,7 @@ impl App {
             sequence: event.sequence,
             echo_of: event.echo_of.clone(),
             late_session: event.late_session,
+            user_official: event.user_official,
         }
     }
 

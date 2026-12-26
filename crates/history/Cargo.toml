@@ -1,6 +1,6 @@
 [package]
 name = "acumen-history"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 历史与可观测：FTS5 记忆检索、事件时间线、系统日志增量缓存"

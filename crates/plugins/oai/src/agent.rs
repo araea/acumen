@@ -664,13 +664,16 @@ async fn satori_api_tool(
     match action {
         "list" | "describe" => {
             let caps = ctx
-                .satori_api("internal/capabilities", json!({}))
+                .capabilities(None, None)
                 .await
                 .map_err(|e| format!("{}", e.message))?;
-            let root = caps.get("result").cloned().unwrap_or(caps);
+            let root = caps
+                .get("capabilities")
+                .cloned()
+                .unwrap_or(caps);
             if action == "describe" {
                 let method = arg_str(args, "method");
-                if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+                if let Some(cat) = root.get("action_catalog").and_then(Value::as_array) {
                     if let Some(found) = cat.iter().find(|e| {
                         e.get("name")
                             .and_then(Value::as_str)
@@ -694,7 +697,7 @@ async fn satori_api_tool(
                 .unwrap_or(30)
                 .clamp(1, 60) as usize;
             let mut out = Vec::new();
-            if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+            if let Some(cat) = root.get("action_catalog").and_then(Value::as_array) {
                 for e in cat {
                     if !kind.is_empty() && e.get("kind").and_then(Value::as_str) != Some(kind) {
                         continue;
@@ -1123,7 +1126,7 @@ async fn satori_action(
         }
         "capability" => {
             let v = ctx
-                .satori_api("internal/capabilities", json!({}))
+                .capabilities(None, None)
                 .await
                 .map_err(|e| e.message)?;
             let keyword = req
@@ -1132,9 +1135,9 @@ async fn satori_action(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_lowercase();
-            let root = v.get("result").cloned().unwrap_or(v);
+            let root = v.get("capabilities").cloned().unwrap_or(v);
             let mut names = Vec::new();
-            if let Some(cat) = root.get("catalog").and_then(Value::as_array) {
+            if let Some(cat) = root.get("action_catalog").and_then(Value::as_array) {
                 for e in cat {
                     let hay = format!(
                         "{} {} {}",

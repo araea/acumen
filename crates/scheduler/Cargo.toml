@@ -1,6 +1,6 @@
 [package]
 name = "acumen-scheduler"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 调度：持久任务存储与 actor 调度器"

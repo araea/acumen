@@ -118,6 +118,7 @@ impl AdapterError {
 
     pub fn to_contract(&self) -> ContractError {
         ContractError {
+            contract: Some(acumen_proto::satori_contract::SATORI_CONTRACT.to_string()),
             category: self.category,
             code: self.code.clone(),
             message: self.message.clone(),
@@ -204,6 +205,7 @@ fn contract_error_hint(body: &str) -> Option<ContractError> {
         .and_then(Value::as_str)
         .map(str::to_string);
     Some(ContractError {
+        contract: value.get("contract").and_then(Value::as_str).map(str::to_string),
         category,
         code,
         message,

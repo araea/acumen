@@ -1,6 +1,6 @@
 [package]
 name = "acumen-storage"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 存储层：连接池、预编译语句缓存、事务与迁移"

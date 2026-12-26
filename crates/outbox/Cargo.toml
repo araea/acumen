@@ -1,6 +1,6 @@
 [package]
 name = "acumen-outbox"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 出站：持久化 outbox、回执状态机、幂等键、回声去重与审计轨迹"

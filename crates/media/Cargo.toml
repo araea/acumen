@@ -1,6 +1,6 @@
 [package]
 name = "acumen-media-core"
-version = "4.0.0"
+version = "5.0.0"
 edition.workspace = true
 rust-version.workspace = true
 description = "Acumen 媒体：贴纸/图库存储、路径安全、MIME 识别与资源句柄"

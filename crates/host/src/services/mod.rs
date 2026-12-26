@@ -188,6 +188,7 @@ pub async fn handle_plugin_request(
         "member_list" => member_list(app, worker, params).await,
         "satori_logins" => satori_logins(app, worker, params),
         "platform_info" => platform_info(app, worker, params),
+        "capabilities_get" => capabilities_get(app, worker, params),
         "avatar_url" => avatar_url(app, worker, params),
         "directory_query" => directory_query(app, worker, params).await,
         "activity_query" => activity_query(app, worker, params),

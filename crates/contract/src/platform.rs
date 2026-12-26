@@ -36,6 +36,12 @@ pub struct PlatformProfile {
     pub peer_reject_prefixes: Vec<String>,
     #[serde(default)]
     pub peer_reject_suffixes: Vec<String>,
+    /// 适配器声明的官方/系统账号 ID 前缀（如 openim、gh_）；宿主转成通用事件标记，插件不猜形状。
+    #[serde(default)]
+    pub official_prefixes: Vec<String>,
+    /// 适配器声明的官方/系统账号数字号段前缀。
+    #[serde(default)]
+    pub official_numeric_prefixes: Vec<String>,
 }
 
 impl PlatformProfile {
@@ -70,6 +76,8 @@ impl PlatformProfile {
             },
             peer_reject_prefixes: Vec::new(),
             peer_reject_suffixes: Vec::new(),
+            official_prefixes: Vec::new(),
+            official_numeric_prefixes: Vec::new(),
         })
     }
 
@@ -129,6 +137,8 @@ impl PlatformProfile {
                 .to_string(),
             peer_reject_prefixes: strings("peer_reject_prefixes"),
             peer_reject_suffixes: strings("peer_reject_suffixes"),
+            official_prefixes: strings("official_prefixes"),
+            official_numeric_prefixes: strings("official_numeric_prefixes"),
         })
     }
 
@@ -194,6 +204,25 @@ impl PlatformProfile {
                 .any(|s| !s.is_empty() && peer.ends_with(s))
     }
 
+    /// 账号是否命中适配器声明的官方/系统账号形态。
+    pub fn is_official(&self, user_id: &str) -> bool {
+        let id = user_id.trim();
+        if id.is_empty() {
+            return false;
+        }
+        let lower = id.to_ascii_lowercase();
+        self.official_prefixes.iter().any(|p| {
+            let p = p.trim();
+            !p.is_empty() && lower.starts_with(&p.to_ascii_lowercase())
+        }) || self.official_numeric_prefixes.iter().any(|p| {
+            let p = p.trim();
+            !p.is_empty()
+                && id.len() >= p.len()
+                && id.bytes().all(|b| b.is_ascii_digit())
+                && id.starts_with(p)
+        })
+    }
+
     pub fn avatar_url(&self, user_id: &str, known: Option<&str>) -> Option<String> {
         if let Some(url) = known.filter(|u| u.starts_with("http://") || u.starts_with("https://")) {
             return Some(url.to_string());
@@ -221,6 +250,8 @@ impl Default for PlatformProfile {
             self_chat: default_self_chat(),
             peer_reject_prefixes: Vec::new(),
             peer_reject_suffixes: Vec::new(),
+            official_prefixes: Vec::new(),
+            official_numeric_prefixes: Vec::new(),
         })
     }
 }
@@ -234,46 +265,6 @@ pub struct PlatformCatalog {
 impl PlatformCatalog {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn with_defaults() -> Self {
-        fn profile_with_rejects(
-            mut profile: PlatformProfile,
-            prefixes: &[&str],
-            suffixes: &[&str],
-        ) -> PlatformProfile {
-            profile.peer_reject_prefixes = prefixes.iter().map(|s| s.to_string()).collect();
-            profile.peer_reject_suffixes = suffixes.iter().map(|s| s.to_string()).collect();
-            profile
-        }
-        let mut catalog = Self::new();
-        if let Ok(profile) = PlatformProfile::new(
-            "red",
-            "satori-qq",
-            &["qq", "red"],
-            "private:",
-            "",
-            Some("https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640"),
-            "self_id",
-        ) {
-            catalog.register(profile_with_rejects(
-                profile,
-                &["wxid_", "gh_"],
-                &["@chatroom"],
-            ));
-        }
-        if let Ok(profile) = PlatformProfile::new(
-            "wechat",
-            "satori-wx",
-            &["wx", "wechat"],
-            "",
-            "",
-            None,
-            "filehelper",
-        ) {
-            catalog.register(profile);
-        }
-        catalog
     }
 
     pub fn register(&mut self, profile: PlatformProfile) {
@@ -332,10 +323,35 @@ impl PlatformCatalog {
 mod tests {
     use super::*;
     use crate::target::ConversationKind;
+    use serde_json::json;
+
+    fn catalog() -> PlatformCatalog {
+        let mut c = PlatformCatalog::new();
+        let qq = json!({
+            "platform": "red", "adapter": "satori-qq",
+            "platform_profile": {
+                "aliases": ["qq", "red"],
+                "private_prefix": "private:", "group_prefix": "",
+                "avatar_template": "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640",
+                "self_chat": "self_id",
+                "peer_reject_prefixes": ["wxid_", "gh_"], "peer_reject_suffixes": ["@chatroom"]
+            }
+        });
+        let wx = json!({
+            "platform": "wechat", "adapter": "satori-wx",
+            "platform_profile": {
+                "aliases": ["wx", "wechat"],
+                "private_prefix": "", "group_prefix": "", "avatar_template": null, "self_chat": "filehelper"
+            }
+        });
+        c.register(PlatformProfile::from_login(&qq).unwrap());
+        c.register(PlatformProfile::from_login(&wx).unwrap());
+        c
+    }
 
     #[test]
     fn profile_controls_wire_format_and_self_chat() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         let qq = catalog.profile("qq").unwrap();
         assert_eq!(qq.platform, "red");
         assert_eq!(
@@ -354,7 +370,7 @@ mod tests {
 
     #[test]
     fn profile_parses_from_ready_login() {
-        let login = serde_json::json!({
+        let login = json!({
             "platform": "wechat", "adapter": "satori-wx",
             "platform_profile": {
                 "aliases": ["wx", "wechat"],
@@ -376,7 +392,7 @@ mod tests {
 
     #[test]
     fn aliases_resolve_to_canonical_platform() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         assert_eq!(catalog.canonical("qq").as_deref(), Some("red"));
         assert_eq!(catalog.canonical("RED").as_deref(), Some("red"));
         assert_eq!(catalog.canonical("wx").as_deref(), Some("wechat"));

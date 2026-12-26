@@ -46,6 +46,8 @@ pub struct InboundEvent {
     pub echo_of: Option<String>,
     #[serde(default)]
     pub late_session: bool,
+    #[serde(default)]
+    pub user_official: bool,
 }
 
 impl InboundEvent {
@@ -118,9 +120,10 @@ fn sanitize_raw(body: &Value) -> Value {
     let mut raw = body.clone();
     if let Some(obj) = raw.as_object_mut() {
         // 平台内核扩展只留在适配器内部；插件只读取标准事件字段。
-        obj.remove("satori_qq");
-        obj.remove("satori_wx");
         obj.remove("platform_extension");
+        obj.remove("platform_raw");
+        obj.remove("native_extension");
+        obj.retain(|key, _| !key.starts_with("satori_"));
     }
     raw
 }
@@ -143,14 +146,19 @@ pub fn normalize_event(
     let guild_id = id_val(guild.get("id").unwrap_or(&Value::Null));
     let mut channel_id = id_val(channel.get("id").unwrap_or(&Value::Null));
     let ch_type = channel.get("type").and_then(Value::as_i64);
-    let explicit_private = channel_id.starts_with("private:") || ch_type == Some(1);
+    let prefix_private = profile
+        .map(|p| !p.private_prefix.is_empty() && channel_id.starts_with(&p.private_prefix))
+        .unwrap_or(false);
+    let explicit_private = channel_id.starts_with("private:")
+        || channel_id.starts_with("user:")
+        || ch_type == Some(1)
+        || prefix_private;
+    let has_parent = channel.get("parent_id").is_some_and(|v| !v.is_null() && id_val(v) != channel_id);
     let is_group_hint = ch_type == Some(0)
-        || (!guild_id.is_empty() && !explicit_private)
-        || channel_id.ends_with("@chatroom");
+        || has_parent
+        || (!guild_id.is_empty() && !explicit_private && ch_type != Some(1));
     let group_id = if explicit_private {
         None
-    } else if channel_id.ends_with("@chatroom") {
-        Some(channel_id.clone())
     } else if !guild_id.is_empty() {
         Some(guild_id)
     } else if is_group_hint {
@@ -161,10 +169,7 @@ pub fn normalize_event(
     if channel_id.is_empty() {
         channel_id = group_id.clone().unwrap_or_default();
     }
-    let mut user_id = id_val(
-        body.pointer("/satori_qq/actual_user_id")
-            .unwrap_or(&Value::Null),
-    );
+    let mut user_id = id_val(body.get("actual_user_id").unwrap_or(&Value::Null));
     if user_id.is_empty() {
         user_id = id_val(
             user.get("id")
@@ -196,7 +201,14 @@ pub fn normalize_event(
             "guild-member-added" => "notice.group_increase".to_string(),
             "guild-member-removed" => "notice.group_decrease".to_string(),
             "guild-member-updated"
-                if body.get("_type").and_then(Value::as_str) == Some("satori-qq/mute") =>
+                if body
+                    .get("event_subtype")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s == "mute")
+                    || body
+                        .get("_type")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| s.ends_with("/mute")) =>
             {
                 "notice.group_ban".to_string()
             }
@@ -233,13 +245,9 @@ pub fn normalize_event(
         session.session_id, session.session_epoch
     );
     let manual_self = body
-        .pointer("/satori_qq/manual_self")
+        .get("manual_self")
         .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || body
-            .pointer("/user/id")
-            .and_then(Value::as_str)
-            .is_some_and(|s| s.starts_with("qq-client:"));
+        .unwrap_or(false);
     let is_self = event_type == "message-created" && user_id == self_id && !manual_self;
     let echo_of = body
         .get("idempotency_key")
@@ -247,7 +255,13 @@ pub fn normalize_event(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let _ = profile;
+    let user_official = body
+        .get("user_official")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || profile
+            .map(|p| p.is_official(&user_id))
+            .unwrap_or(false);
     Ok(InboundEvent {
         topic,
         event_id,
@@ -275,6 +289,7 @@ pub fn normalize_event(
         sequence: sn,
         echo_of,
         late_session: false,
+        user_official,
     })
 }
 
@@ -338,7 +353,7 @@ mod tests {
             "login": {"platform": "wechat", "user": {"id": "other"}},
             "user": {"id": "u1"}, "channel": {"id": "private:u1", "type": 1},
             "message": {"id": "m1", "content": "hi <satori-qq:json data=\"{}\"/>"},
-            "satori_qq": {"manual_self": true},
+            "manual_self": true,
             "session": {"id": "s1", "epoch": 3}, "sequence": 9
         });
         let ev = normalize_event(&body, &id(), &SessionStamp::new("s1", 3, 9), None).unwrap();
@@ -350,6 +365,7 @@ mod tests {
         assert!(ev.manual_self);
         assert!(!ev.is_self);
         assert!(ev.raw.get("satori_qq").is_none());
+        assert!(ev.raw.get("platform_extension").is_none());
         assert_eq!(ev.session_epoch, 3);
         assert_eq!(ev.sequence, 9);
     }
@@ -366,7 +382,7 @@ mod tests {
         assert!(ev.is_self);
         assert!(!ev.manual_self);
         let mut manual = body.clone();
-        manual["satori_qq"] = json!({"manual_self": true});
+        manual["manual_self"] = json!(true);
         let ev = normalize_event(&manual, &id(), &SessionStamp::new("s1", 3, 11), None).unwrap();
         assert!(ev.manual_self);
         assert!(!ev.is_self);

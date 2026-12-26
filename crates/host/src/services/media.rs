@@ -46,14 +46,12 @@ pub(crate) async fn upload_media(
             "file path escapes plugin data directory",
         ));
     }
-    let bytes =
-        std::fs::read(&canonical).map_err(|e| ProtoError::new("io", format!("read file: {e}")))?;
-    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
-        return Err(ProtoError::new(
-            "too_large",
-            "upload_media requires 1 byte..=64 MiB file",
-        ));
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|e| ProtoError::new("io", format!("stat file: {e}")))?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err(ProtoError::new("bad_params", "upload_media needs a non-empty file"));
     }
+    crate::receipts::check_upload_capability(app, &grant.login_id, meta.len())?;
     let name = params
         .get("name")
         .and_then(Value::as_str)
@@ -68,24 +66,79 @@ pub(crate) async fn upload_media(
     let mime = params
         .get("mime")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("application/octet-stream");
-    let url = app
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            let head = read_head(&canonical, 32);
+            mime_for_bytes(&head, &name)
+        });
+    let media = app
         .satori
-        .upload_file(&grant.login_id, &name, mime, bytes)
+        .upload_media_file(&grant.login_id, &canonical, &name, &mime)
         .await
-        .map_err(|e| {
-            ProtoError::new(
-                "action_failed",
-                format!("upload.create failed: {}", e.message),
-            )
-        })?;
-    Ok(json!({"ok": true, "url": url}))
+        .map_err(|e| proto_from_adapter(e))?;
+    Ok(json!({"ok": true, "url": media.uri, "media": media}))
 }
 
-/// 下载图片/语音等媒体到插件数据目录：支持 internal: 资源链接、Satori 端点 URL、公网 http(s)、file:// 与 base64:/data:。
-/// 对 internal: 和本实例 Satori 端点直接内网取回（不受 SSRF 公网限制），其余 http(s) 仍走 validate_url SSRF 校验。
+fn read_head(path: &std::path::Path, max: usize) -> Vec<u8> {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new(); };
+    let mut buf = vec![0u8; max];
+    let n = file.read(&mut buf).unwrap_or(0);
+    buf.truncate(n);
+    buf
+}
 
+fn mime_for_bytes(head: &[u8], name: &str) -> String {
+    if let Some(mime) = acumen_media_core::sniff_image_mime(head) {
+        return mime.to_string();
+    }
+    acumen_media_core::mime_for_name(name).to_string()
+}
+
+fn proto_from_adapter(error: crate::satori::SatoriError) -> ProtoError {
+    let code = match error.category {
+        acumen_contract::ErrorCategory::Unsupported => "unsupported",
+        acumen_contract::ErrorCategory::InvalidTarget => "bad_params",
+        acumen_contract::ErrorCategory::PermissionDenied => "permission_denied",
+        acumen_contract::ErrorCategory::TemporarilyUnavailable => "temporarily_unavailable",
+        acumen_contract::ErrorCategory::RateLimited => "rate_limited",
+        acumen_contract::ErrorCategory::OutcomeUnknown => "outcome_unknown",
+        acumen_contract::ErrorCategory::PlatformError => "platform_error",
+    };
+    ProtoError::new(code, error.message)
+}
+
+fn media_ref_from_file(
+    uri: &str,
+    owner_login: &str,
+    path: &std::path::Path,
+    mime: &str,
+    max_bytes: usize,
+    sha256: &str,
+    size_bytes: u64,
+) -> acumen_contract::MediaRef {
+    let filename = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "media.bin".into());
+    acumen_contract::MediaRef {
+        uri: uri.to_string(),
+        owner_login: owner_login.to_string(),
+        mime: mime.to_string(),
+        filename,
+        size_bytes,
+        sha256: Some(sha256.to_string()),
+        max_bytes: Some(max_bytes as u64),
+        streaming: true,
+        range: true,
+        ttl_ms: None,
+        expires_at_ms: None,
+    }
+}
+
+/// 下载图片/语音等媒体到插件数据目录：流式落盘并计算 sha256，不整文件入内存。
+/// 显式支持 internal:、本实例 Satori 端点、公网 http(s)、base64:/data:（后者仅显式传入且受限）。
 pub(crate) async fn fetch_media(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -108,100 +161,125 @@ pub(crate) async fn fetch_media(
         .get("max_bytes")
         .and_then(Value::as_u64)
         .unwrap_or(16 * 1024 * 1024)
-        .clamp(1024, 64 * 1024 * 1024) as usize;
+        .clamp(1024, 64 * 1024 * 1024);
     let (base_canon, dest) = plugin_data_file_path(app, worker, rel)?;
+    let tmp = dest.with_extension(format!("part-{}", crate::util::random_hex(6)));
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| ProtoError::new("io", format!("create parent dir: {e}")))?;
+    }
 
-    let mut bytes: Option<Vec<u8>> = None;
+    let mut mime_hint: Option<String> = None;
     if let Some(b64) = raw_url.strip_prefix("base64://") {
         use base64::Engine;
         let clean: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
-        if clean.len() > max_bytes.saturating_mul(2) {
+        if clean.len() as u64 > max_bytes.saturating_mul(2) {
             return Err(ProtoError::new("too_large", "base64 media too large"));
         }
-        bytes = base64::engine::general_purpose::STANDARD.decode(clean).ok();
-    } else if let Some(rest) = raw_url.strip_prefix("data:") {
-        if let Some((_, payload)) = rest.split_once(";base64,") {
-            use base64::Engine;
-            if payload.len() > max_bytes.saturating_mul(2) {
-                return Err(ProtoError::new("too_large", "data uri too large"));
-            }
-            bytes = base64::engine::general_purpose::STANDARD
-                .decode(payload)
-                .ok();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(clean)
+            .map_err(|_| ProtoError::new("bad_params", "invalid base64 media"))?;
+        write_bytes_atomic(&tmp, &dest, &bytes).await?;
+    } else if raw_url.starts_with("data:") {
+        let rest = &raw_url[5..];
+        let Some((header, payload)) = rest.split_once(',') else {
+            return Err(ProtoError::new("bad_params", "malformed data URI"));
+        };
+        if !header.to_ascii_lowercase().contains(";base64") {
+            return Err(ProtoError::new("bad_params", "data URI must be explicit ;base64"));
         }
-    } else if raw_url.starts_with("internal:") {
-        // internal:<platform>/<selfId>/<path>
-        let tail = raw_url.trim_start_matches("internal:");
-        let mut it = tail.splitn(3, '/');
-        let (plat, sid, sub) = (
-            it.next().unwrap_or(""),
-            it.next().unwrap_or(""),
-            it.next().unwrap_or(""),
-        );
-        if plat.is_empty() || sid.is_empty() || !sub.starts_with("_tmp/") || sub.contains("..") {
+        if payload.len() as u64 > max_bytes.saturating_mul(2) {
+            return Err(ProtoError::new("too_large", "data uri too large"));
+        }
+        if let Some(mime) = header.split(';').next().filter(|s| !s.is_empty()) {
+            mime_hint = Some(mime.to_string());
+        }
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(payload.trim())
+            .map_err(|_| ProtoError::new("bad_params", "invalid data URI base64"))?;
+        write_bytes_atomic(&tmp, &dest, &bytes).await?;
+    } else {
+        let (source_url, trusted_local) = if raw_url.starts_with("internal:") {
+            let tail = raw_url.trim_start_matches("internal:");
+            let mut it = tail.splitn(3, '/');
+            let (plat, sid, sub) = (
+                it.next().unwrap_or(""),
+                it.next().unwrap_or(""),
+                it.next().unwrap_or(""),
+            );
+            if plat.is_empty() || sid.is_empty() || !sub.starts_with("_tmp/") || sub.contains("..") {
+                return Err(ProtoError::new("bad_params", "malformed internal media url"));
+            }
+            let conn = app
+                .satori
+                .lookup_connection(&grant.login_id)
+                .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
+            (
+                format!(
+                    "{}/v1/internal/{}/{}/{}",
+                    conn.endpoint.trim_end_matches('/'),
+                    plat,
+                    sid,
+                    sub
+                ),
+                true,
+            )
+        } else if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+            let parsed = url::Url::parse(raw_url)
+                .map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
+            let is_satori_endpoint = app.satori.connections().iter().any(|c| {
+                url::Url::parse(&c.endpoint).ok().is_some_and(|base| {
+                    base.host_str() == parsed.host_str()
+                        && base.port_or_known_default().unwrap_or(80)
+                            == parsed.port_or_known_default().unwrap_or(80)
+                })
+            });
+            if !is_satori_endpoint {
+                let _ = validate_url(raw_url).await?;
+            }
+            (raw_url.to_string(), is_satori_endpoint)
+        } else {
             return Err(ProtoError::new(
                 "bad_params",
-                "malformed internal media url",
+                "unsupported media url scheme (use internal:, http(s), base64:// or data:)",
             ));
-        }
-        let conn = app
-            .satori
-            .lookup_connection(&grant.login_id)
-            .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
-        let url = format!(
-            "{}/v1/internal/{}/{}/{}",
-            conn.endpoint.trim_end_matches('/'),
-            plat,
-            sid,
-            sub
-        );
-        bytes = Some(fetch_media_http(app, &conn, &url, max_bytes, true).await?);
-    } else if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
-        let parsed = url::Url::parse(raw_url)
-            .map_err(|e| ProtoError::new("bad_params", format!("bad url: {e}")))?;
-        let is_satori_endpoint = app.satori.connections().iter().any(|c| {
-            url::Url::parse(&c.endpoint).ok().is_some_and(|base| {
-                base.host_str() == parsed.host_str()
-                    && base.port_or_known_default().unwrap_or(80)
-                        == parsed.port_or_known_default().unwrap_or(80)
-            })
-        });
-        if is_satori_endpoint {
-            let conn = app
-                .satori
-                .lookup_connection(&grant.login_id)
-                .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
-            bytes = Some(fetch_media_http(app, &conn, raw_url, max_bytes, true).await?);
-        } else {
-            let _ = validate_url(raw_url).await?;
-            let conn = app
-                .satori
-                .lookup_connection(&grant.login_id)
-                .ok_or_else(|| ProtoError::new("not_connected", "login not connected"))?;
-            bytes = Some(fetch_media_http(app, &conn, raw_url, max_bytes, false).await?);
-        }
-    } else {
-        return Err(ProtoError::new(
-            "bad_params",
-            "unsupported media url scheme (use internal:, http(s), base64:// or data:)",
-        ));
-    };
-
-    let bytes = bytes
-        .filter(|b| !b.is_empty())
-        .ok_or_else(|| ProtoError::new("io", "media download returned empty bytes"))?;
-    if bytes.len() > max_bytes {
+        };
+        let conn = app.satori.lookup_connection(&grant.login_id);
+        fetch_media_stream(
+            app,
+            conn.as_ref(),
+            &source_url,
+            &tmp,
+            max_bytes,
+            trusted_local,
+            &mut mime_hint,
+        )
+        .await?;
+    }
+    let meta = tokio::fs::metadata(&tmp)
+        .await
+        .map_err(|e| ProtoError::new("io", format!("stat downloaded media: {e}")))?;
+    if meta.len() == 0 {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(ProtoError::new("io", "media download returned empty bytes"));
+    }
+    if meta.len() > max_bytes {
+        let _ = tokio::fs::remove_file(&tmp).await;
         return Err(ProtoError::new(
             "too_large",
-            format!("media {} bytes exceeds limit {}", bytes.len(), max_bytes),
+            format!("media {} bytes exceeds limit {}", meta.len(), max_bytes),
         ));
     }
-    let tmp = dest.with_extension("part");
-    std::fs::write(&tmp, &bytes).map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
-    std::fs::rename(&tmp, &dest).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        ProtoError::new("io", format!("rename media: {e}"))
-    })?;
+    let (sha256, size_bytes) = hash_file(&tmp)
+        .await
+        .map_err(|e| ProtoError::new("io", format!("hash media: {e}")))?;
+    tokio::fs::rename(&tmp, &dest)
+        .await
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            ProtoError::new("io", format!("rename media: {e}"))
+        })?;
     let canon = dest
         .canonicalize()
         .map_err(|e| ProtoError::new("io", e.to_string()))?;
@@ -209,19 +287,70 @@ pub(crate) async fn fetch_media(
         let _ = std::fs::remove_file(&dest);
         return Err(ProtoError::new("bad_params", "media path escapes data dir"));
     }
-    Ok(json!({"ok": true, "path": rel, "size": bytes.len()}))
+    let head = read_head(&canon, 32);
+    let mime = mime_hint.unwrap_or_else(|| mime_for_bytes(&head, &rel));
+    let owner = if grant.login_id.is_empty() {
+        "local:acumen"
+    } else {
+        &grant.login_id
+    };
+    let media = media_ref_from_file(
+        raw_url,
+        owner,
+        &canon,
+        &mime,
+        max_bytes as usize,
+        &sha256,
+        size_bytes,
+    );
+    Ok(json!({"ok": true, "path": rel, "size": size_bytes, "sha256": sha256, "mime": mime, "media": media}))
 }
 
-pub(crate) async fn fetch_media_http(
+async fn write_bytes_atomic(tmp: &std::path::Path, dest: &std::path::Path, bytes: &[u8]) -> Result<(), ProtoError> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::File::create(tmp)
+        .await
+        .map_err(|e| ProtoError::new("io", format!("create media temp: {e}")))?;
+    file.write_all(bytes)
+        .await
+        .map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
+    file.flush().await.map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
+    drop(file);
+    tokio::fs::rename(tmp, dest)
+        .await
+        .map_err(|e| ProtoError::new("io", format!("rename media: {e}")))?;
+    Ok(())
+}
+
+async fn hash_file(path: &std::path::Path) -> std::io::Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((hex::encode(hasher.finalize()), total))
+}
+
+pub(crate) async fn fetch_media_stream(
     app: &Arc<App>,
-    conn: &crate::satori::Connection,
+    conn: Option<&crate::satori::Connection>,
     raw_url: &str,
-    max_bytes: usize,
+    dest: &std::path::Path,
+    max_bytes: u64,
     trusted_local: bool,
-) -> Result<Vec<u8>, ProtoError> {
-    let _ = app;
+    mime_hint: &mut Option<String>,
+) -> Result<(), ProtoError> {
     let mut req = crate::http::builder()
-        .timeout(Duration::from_secs(25))
+        .timeout(Duration::from_secs(120))
         .redirect(if trusted_local {
             reqwest::redirect::Policy::limited(4)
         } else {
@@ -229,11 +358,14 @@ pub(crate) async fn fetch_media_http(
         })
         .build()
         .map_err(|e| ProtoError::new("http", e.to_string()))?
-        .get(raw_url)
-        .header("Satori-Platform", &conn.platform)
-        .header("Satori-User-ID", &conn.self_id);
-    if !conn.token.is_empty() {
-        req = req.bearer_auth(&conn.token);
+        .get(raw_url);
+    if let Some(conn) = conn {
+        req = req
+            .header("Satori-Platform", &conn.platform)
+            .header("Satori-User-ID", &conn.self_id);
+        if !conn.token.is_empty() {
+            req = req.bearer_auth(&conn.token);
+        }
     }
     let resp = req
         .send()
@@ -246,20 +378,39 @@ pub(crate) async fn fetch_media_http(
             format!("media fetch HTTP {}", status.as_u16()),
         ));
     }
-    if resp.content_length().is_some_and(|l| l > max_bytes as u64) {
-        return Err(ProtoError::new(
-            "too_large",
-            "media content-length exceeds limit",
-        ));
+    if resp.content_length().is_some_and(|l| l > max_bytes) {
+        return Err(ProtoError::new("too_large", "media content-length exceeds limit"));
     }
-    let data = resp
-        .bytes()
+    if let Some(ct) = resp.headers().get("content-type").and_then(|v| v.to_str().ok()) {
+        if !ct.is_empty() && !ct.starts_with("application/json") {
+            *mime_hint = Some(ct.split(';').next().unwrap_or(ct).trim().to_string());
+        }
+    }
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::File::create(dest)
         .await
-        .map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
-    if data.len() > max_bytes {
-        return Err(ProtoError::new("too_large", "media body exceeds limit"));
+        .map_err(|e| ProtoError::new("io", format!("create media temp: {e}")))?;
+    let mut stream = resp.bytes_stream();
+    let mut written = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
+        written += chunk.len() as u64;
+        if written > max_bytes {
+            drop(file);
+            let _ = tokio::fs::remove_file(dest).await;
+            return Err(ProtoError::new("too_large", "media body exceeds limit"));
+        }
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
     }
-    Ok(data.to_vec())
+    file.flush()
+        .await
+        .map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
+    drop(file);
+    let _ = app;
+    Ok(())
 }
 
 pub(crate) fn safe_path_join(

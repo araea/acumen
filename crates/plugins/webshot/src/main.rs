@@ -101,21 +101,6 @@ fn walled(host: &str, cfg: &Value) -> bool {
     cfg_bool(cfg, "block_walled_sites", true) && WALLED.iter().any(|d| domain_matches(host, d))
 }
 
-fn is_official(user: &str) -> bool {
-    let lower = user.to_ascii_lowercase();
-    if lower.starts_with("openim")
-        || lower.contains("openim")
-        || lower.starts_with("wechat")
-        || lower.starts_with("gh_")
-    {
-        return true;
-    }
-    // QQ 官方机器人号段：2854 段（Q 群管家一代）、3889 段（QQ 开放平台），10 位数字。
-    user.len() >= 10
-        && user.bytes().all(|b| b.is_ascii_digit())
-        && (user.starts_with("2854") || user.starts_with("3889"))
-}
-
 fn segment_is_forward(seg: &Value) -> bool {
     seg.get("type").and_then(Value::as_str) == Some("forward")
         || seg.get("type").and_then(Value::as_str) == Some("node")
@@ -1031,7 +1016,7 @@ impl Plugin for Webshot {
                 return EventResult::default();
             }
         }
-        if cfg_bool(&cfg, "skip_official_bots", true) && is_official(&event.user_id) {
+        if cfg_bool(&cfg, "skip_official_bots", true) && event.user_official {
             return EventResult::default();
         }
         let raw_candidates = message_urls(&event.text, &event.segments);
@@ -1154,11 +1139,6 @@ mod tests {
         assert!(is_verification_error(
             "action_failed: verification_page:https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?x=1"
         ));
-        assert!(is_official("gh_123456"));
-        assert!(is_official("2854196310"));
-        assert!(is_official("3889029313"));
-        assert!(!is_official("12345"));
-        assert!(!is_official("u1"));
     }
 
     #[test]

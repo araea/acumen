@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "display_name": "AI 房间与模型接入",
   "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、DeepSeek 图片搜索 image_search（以文搜图/以图搜图+区域裁剪+结果图直达视觉）、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像/群友头像视觉描述、自动表情视觉标签、每日视觉额度与统一模型调用服务、长期历史全文检索（history_search）",
   "tagline": "给群聊开几间 AI 房间",

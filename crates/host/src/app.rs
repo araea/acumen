@@ -141,6 +141,7 @@ impl App {
         let satori = Arc::new(SatoriManager::with_log(Arc::new(move |line: String| {
             crate::runtime::append_log(&logs_dir, "host", &line);
         })));
+        satori.configure_state(&instance.state_dir());
         let outbox = Arc::new(acumen_outbox::OutboxStore::new(db.clone()));
         let echo = acumen_outbox::EchoHandle::start(1024);
         let app = Arc::new(Self {
@@ -251,7 +252,7 @@ impl App {
     }
 
     pub fn platform_catalog(&self) -> acumen_contract::PlatformCatalog {
-        let mut catalog = acumen_contract::PlatformCatalog::with_defaults();
+        let mut catalog = self.satori.catalog();
         for conn in self.satori.connections() {
             if let Some(profile) = conn.platform_profile {
                 catalog.register(profile);

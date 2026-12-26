@@ -4,8 +4,8 @@
 //! 调用方把平台描述目录与 grant 传入，避免出现跨账号隐式兜底。
 
 use acumen_contract::{
-    ConversationKind, PlatformCatalog, TargetSpec, conversation_identity, parse_target_spec,
-    scope_entry_matches, strip_group_prefix, strip_private_prefix,
+    ConversationKind, PlatformCatalog, PlatformProfile, TargetSpec, conversation_identity,
+    parse_target_spec, scope_entry_matches, strip_group_prefix, strip_private_prefix,
 };
 use acumen_proto::ProtoError;
 use acumen_sdk::Actor;
@@ -595,6 +595,17 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
 mod tests {
     use super::*;
 
+    fn catalog() -> PlatformCatalog {
+        let mut c = PlatformCatalog::new();
+        for login in [
+            serde_json::json!({"platform":"red","adapter":"satori-qq","platform_profile":{"aliases":["qq","red"],"private_prefix":"private:","group_prefix":"","avatar_template":"https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640","self_chat":"self_id","peer_reject_prefixes":["wxid_","gh_"],"peer_reject_suffixes":["@chatroom"]}}),
+            serde_json::json!({"platform":"wechat","adapter":"satori-wx","platform_profile":{"aliases":["wx","wechat"],"private_prefix":"","group_prefix":"","avatar_template":null,"self_chat":"filehelper"}}),
+        ] {
+            c.register(PlatformProfile::from_login(&login).unwrap());
+        }
+        c
+    }
+
     fn grant() -> Grant {
         Grant {
             feature: "echo".into(),
@@ -630,7 +641,7 @@ mod tests {
 
     #[test]
     fn target_within_grant_and_explicit_cross_platform() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         let g = grant();
         let perms = vec!["send_message".to_string(), "broadcast".to_string()];
         let ctx = ResolveContext {
@@ -653,7 +664,7 @@ mod tests {
 
     #[test]
     fn missing_platform_and_wrong_account_are_rejected() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         let g = grant();
         let perms = vec!["send_message".to_string()];
         let ctx = ResolveContext {
@@ -671,7 +682,7 @@ mod tests {
 
     #[test]
     fn self_private_target_uses_platform_profile() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         let mut g = grant();
         g.platform = "wechat".into();
         g.adapter = "satori-wx".into();
@@ -697,7 +708,7 @@ mod tests {
 
     #[test]
     fn scope_matching_uses_contract() {
-        let catalog = PlatformCatalog::with_defaults();
+        let catalog = catalog();
         assert!(acumen_contract::scope_entry_matches(
             "qq:group:1",
             "red",

@@ -405,7 +405,7 @@ impl EventLog {
                 continue;
             }
             if !platform.is_empty() {
-                let catalog = acumen_contract::PlatformCatalog::with_defaults();
+                let catalog = acumen_contract::PlatformCatalog::new();
                 let want = catalog.canonical_or_lower(&platform);
                 let p = rec.get("platform").and_then(Value::as_str).unwrap_or("");
                 let have = catalog.canonical_or_lower(p);

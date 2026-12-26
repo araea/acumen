@@ -122,6 +122,7 @@ pub struct PluginContext {
     instance: Value,
     token: Option<String>,
     cancel: Arc<AtomicBool>,
+    capability_cache: Arc<Mutex<HashMap<String, (std::time::Instant, Value)>>>,
 }
 
 impl PluginContext {
@@ -144,6 +145,7 @@ impl PluginContext {
             instance,
             token: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            capability_cache: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -164,6 +166,7 @@ impl PluginContext {
             instance: self.instance.clone(),
             token: self.token.clone(),
             cancel: self.cancel.clone(),
+            capability_cache: self.capability_cache.clone(),
         }
     }
 
@@ -263,6 +266,76 @@ impl PluginContext {
 
     pub async fn platform_info(&self) -> Result<Value, ProtoError> {
         self.call("platform_info", json!({})).await
+    }
+
+    /// 当前（或显式指定）登录账号的标准化能力快照与 limits。宿主缓存并持久化，
+    /// 插件按能力选择动作，不读取平台扩展、不按平台名称猜能力。
+    pub async fn capabilities(&self, login_id: Option<&str>, platform: Option<&str>) -> Result<Value, ProtoError> {
+        let key = format!(
+            "{}|{}",
+            login_id.unwrap_or(""),
+            platform.unwrap_or("")
+        );
+        const TTL: std::time::Duration = std::time::Duration::from_secs(30);
+        if let Ok(cache) = self.capability_cache.lock() {
+            if let Some((at, value)) = cache.get(&key) {
+                if at.elapsed() < TTL {
+                    return Ok(value.clone());
+                }
+            }
+        }
+        let mut params = json!({});
+        if let Some(login_id) = login_id.filter(|s| !s.is_empty()) {
+            params["login_id"] = json!(login_id);
+        }
+        if let Some(platform) = platform.filter(|s| !s.is_empty()) {
+            params["platform"] = json!(platform);
+        }
+        let value = self.call("capabilities_get", params).await?;
+        if value.get("available").and_then(Value::as_bool) == Some(true) {
+            if let Ok(mut cache) = self.capability_cache.lock() {
+                cache.insert(key, (std::time::Instant::now(), value.clone()));
+            }
+        }
+        Ok(value)
+    }
+
+    /// Force the next capability lookup to hit the host cache instead of the local SDK cache.
+    pub fn invalidate_capabilities(&self) {
+        if let Ok(mut cache) = self.capability_cache.lock() {
+            cache.clear();
+        }
+    }
+
+    pub async fn limits(&self) -> Result<Value, ProtoError> {
+        Ok(self
+            .capabilities(None, None)
+            .await?
+            .pointer("/capabilities/limits")
+            .cloned()
+            .unwrap_or(Value::Null))
+    }
+
+    /// 查询当前账号是否支持某个标准方法、内部动作或元素。
+    pub async fn supports(&self, name: &str) -> Result<bool, ProtoError> {
+        let value = self.capabilities(None, None).await?;
+        let Some(cap) = value.get("capabilities") else {
+            return Ok(false);
+        };
+        let bare = name.trim_start_matches("internal/");
+        let has = |key: &str| {
+            cap.get(key)
+                .and_then(Value::as_array)
+                .is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item.as_str().is_some_and(|s| {
+                            s == name || s.trim_start_matches("internal/") == bare
+                        })
+                    })
+                })
+        };
+        let unsupported = has("unsupported");
+        Ok(!unsupported && (has("methods") || has("actions") || has("elements")))
     }
 
     pub async fn kv_get(&self, key: &str) -> Result<Option<Value>, ProtoError> {

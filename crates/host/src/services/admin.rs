@@ -189,6 +189,7 @@ pub(crate) async fn command_proxy(
         sequence: 0,
         echo_of: None,
         late_session: false,
+        user_official: false,
     };
     let outcome =
         tokio::time::timeout(Duration::from_secs(30), app.clone().process_event(event)).await;

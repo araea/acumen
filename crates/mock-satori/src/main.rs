@@ -440,7 +440,8 @@ async fn mock_event(
     }
     if body.get("manual_self").and_then(Value::as_bool) == Some(true) {
         event["user"] = json!({"id": format!("qq-client:{}", st.self_id), "name": "owner"});
-        event["satori_qq"] = json!({"manual_self": true, "actual_user_id": st.self_id, "user_id": format!("qq-client:{}", st.self_id)});
+        event["manual_self"] = json!(true);
+        event["actual_user_id"] = json!(st.self_id);
     }
     if let Some(extra) = body.get("extra").and_then(Value::as_object) {
         for (k, v) in extra {
