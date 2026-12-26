@@ -1,3 +1,14 @@
+## 6.6.0
+
+**WebUI 四项问题修复与插件配置工作台精修：命令面板贴合内容、外观页去冗余、首页在岗卡移除 Logo 改单列、配置页单吸顶不重叠并压缩密度（宿主/控制台 6.6.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变）。**
+
+- **顶部搜索面板**：修复移动端 `top`/`bottom` 同时生效导致 fixed 面板被拉满视口、列表下方出现大片空白的根因；面板随内容收缩，列表最大高度内滚动；390px 实测高度 692→472px，底部空隙 1px。
+- **外观与主题**：移除顶部「以 shadcn/ui 的语义令牌为底座」等冗余说明；清理首页/设置/命令面板中的实现名词；修复明暗分段图标引用缺失（改用 `i-sun`/`i-moon`）。
+- **首页在岗卡**：移除比例失衡的 `.hero-art` 小 Logo 与 `heroArt()`，Hero 改为单列全宽（390px 高度 257→239px），桌面指标行恢复全宽。
+- **插件配置页**：`cfg-nav` 取消吸顶，仅保留单条 sticky 搜索/筛选工具栏，彻底消除与「快速跳到」定位器约 12px 的重叠；插件头部压缩去重、字段间距与控件密度收紧、隐藏态重置按钮不占位；嵌套对象字段桌面双列网格、模板变量 chips 与分段控件单行横滑；修复 `warn.mode` 被错误降级为文本框的问题；配置索引改紧凑双列（桌面 67px / 移动 117px），潜水清理配置滚动高度桌面 -23.3% / 移动 -21.7%。
+- **验收**：`ui_shadcn_e2e` **27/27**（新增面板空白、Hero 全宽、外观副标题、配置索引与吸顶不重叠回归）；`ui_contrast_v6` **46 状态 0 违规**；生产只读 `ui_prod_check` **30/30**；`tests/console.py` **111/111**、`tests/console_pro.py` **86/86**、`cargo test -p acumen-host` 21 passed/6 ignored；`make-icons.py --check`、`make-console-tokens.py --check` 通过。证据 `docs/design-6.6.0.md`、`docs/shadcn-e2e-6.6.0.json`、`docs/contrast-6.6.0.json`、`docs/performance/console-6.6.0.json`、`docs/screenshots/v660/`。
+- **发布与生产**：宿主/控制台 6.6.0；TUF 保持 v50（395 目标，39 文件上传、967 基线跳过）；阿里云 HTTPS 哈希一致，版本化资源 immutable、latest no-cache；本机生产原子升级 PID 15937（备份 `architecture-upgrade-20261226T204129Z`），28 包/21 启用、双 Satori online+events_live、worker_errors=[]、回执未决 0、`update check` 收敛 6.6.0。GitHub Release v6.6.0。
+
 ## 6.5.0
 
 **WebUI 切换 shadcn/ui 设计系统：Neutral/Stone/Slate + 单一翡翠信号色、纯图标 Dock、新芽几何 Logo、GLES 推送台统一视觉，删除 5 层历史 CSS 覆盖（宿主/控制台 6.5.0；SDK 6.0.0；gles 2.4.1，其余 27 包不变）。**

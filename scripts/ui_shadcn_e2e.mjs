@@ -86,11 +86,8 @@ try {
   await go('home', 'light', 1700, 390, 844, true);
   const home = await ev(`(() => {
     const hero = document.querySelector('.home-hero'), hr = hero.getBoundingClientRect();
-    const art = document.querySelector('.hero-art'), ar = art.getBoundingClientRect();
-    const svg = art.querySelector('svg');
-    const parts = [...svg.querySelectorAll('path,circle,ellipse,rect')].map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
-    const minL = Math.min(...parts.map(r => r.left)), maxR = Math.max(...parts.map(r => r.right));
-    const maxB = Math.max(...parts.map(r => r.bottom)), minT = Math.min(...parts.map(r => r.top));
+    const copy = document.querySelector('.hero-copy').getBoundingClientRect();
+    const metrics = document.querySelector('.hero-metrics').getBoundingClientRect();
     const quick = document.querySelector('.home-quick').getBoundingClientRect();
     const rows = [...document.querySelectorAll('.home-list .task-row')];
     const visibleRows = rows.filter(r => r.getBoundingClientRect().bottom <= innerHeight - 74).length;
@@ -101,14 +98,13 @@ try {
     return { hero: !!hero, title: title.textContent, metrics: document.querySelectorAll('.hero-metric').length,
       quick: document.querySelectorAll('.quick-tile').length, accounts: document.querySelectorAll('.account-row').length, logRows: document.querySelectorAll('.home-log-row').length,
       heroBottom: Math.round(hr.bottom), quickTop: Math.round(quick.top), quickBottom: Math.round(quick.bottom), visibleRows,
-      artInside: minL >= hr.left + 1 && maxR <= hr.right - 1 && minT >= hr.top + 1 && maxB <= hr.bottom - 1,
-      artRightGap: Math.round(hr.right - maxR), artSize: { w: Math.round(ar.width), h: Math.round(ar.height) },
+      artGone: !document.querySelector('.hero-art'), copyFull: copy.width >= hr.width - 34, metricsFull: metrics.width >= hr.width - 34,
       titleContrast: +cr(getComputedStyle(title).color, heroBg).toFixed(2), subContrast: +cr(getComputedStyle(sub).color, heroBg).toFixed(2),
       heroBg, overflow: document.documentElement.scrollWidth - innerWidth, iconBad, pageH: document.documentElement.scrollHeight,
       topBadgesHidden: getComputedStyle(document.querySelector('.top-badges')).display === 'none' };
   })()`);
   check('home_above_fold_complete', home.hero && home.title.length > 0 && home.metrics === 3 && home.quick === 4 && home.accounts >= 1 && home.logRows >= 1 && home.heroBottom <= 420 && home.visibleRows >= 2 && home.overflow <= 1 && home.topBadgesHidden, JSON.stringify(home));
-  check('home_art_not_clipped', home.artInside && home.artRightGap >= 4 && home.artSize.w >= 64 && home.artSize.w <= 180, JSON.stringify(home));
+  check('home_no_hero_art_full_width', home.artGone && home.copyFull && home.metricsFull, JSON.stringify(home));
   check('home_hero_contrast', home.titleContrast >= 4.5 && home.subContrast >= 4.5, JSON.stringify({ title: home.titleContrast, sub: home.subContrast, heroBg: home.heroBg }));
   check('home_icon_plates_contrast', home.iconBad.length === 0, JSON.stringify(home.iconBad));
   const perfHome = await ev(`(() => {
@@ -125,6 +121,10 @@ try {
   const scrolled = await ev(`({ attr: document.querySelector('#topbar').hasAttribute('data-scrolled'), mini: document.querySelector('.nav-dock').hasAttribute('data-mini') })`);
   await ev('window.scrollTo(0, 0)'); await sleep(160);
   check('topbar_scroll_state', scrolled.attr, JSON.stringify(scrolled));
+  await ev("document.querySelector('#btn-palette').click()"); await sleep(360);
+  const paletteGeom = await ev(`(() => { const p = document.querySelector('#palette'), l = document.querySelector('#palette-list'); const pr = p.getBoundingClientRect(), lr = l.getBoundingClientRect(); return { open: !p.hidden && p.classList.contains('open'), h: Math.round(pr.height), bottom: Math.round(pr.bottom), listBottom: Math.round(lr.bottom), gap: Math.round(pr.bottom - lr.bottom), fits: pr.top >= 0 && pr.bottom <= innerHeight + 1 && pr.left >= 0 && pr.right <= innerWidth + 1, items: document.querySelectorAll('.palette-item').length }; })()`);
+  check('palette_hugs_content_no_blank', paletteGeom.open && paletteGeom.fits && paletteGeom.items >= 6 && paletteGeom.gap <= 2 && paletteGeom.h < 640, JSON.stringify(paletteGeom));
+  await ev("document.querySelector('#palette-close').click()"); await sleep(180);
 
   // ---------- 2. Dock：纯图标、等宽、胶囊居中、滑动切换 ----------
   const dock = await ev(`(() => {
@@ -173,8 +173,9 @@ try {
     papers: document.querySelectorAll('.paper-card').length, variants: document.querySelectorAll('.variant').length, swatches: document.querySelectorAll('.swatch').length,
     settings: document.querySelectorAll('#appearance .appearance-setting').length, title: document.querySelector('.appearance-page .page-title')?.textContent || '',
     engine: !!window.ZwTheme, themeJsLoaded: performance.getEntriesByType('resource').some(r => r.name.indexOf('theme.js') !== -1), themeJsKb: Math.round(((performance.getEntriesByType('resource').find(r => r.name.indexOf('theme.js') !== -1) || {}).decodedBodySize || 0) / 1024),
+    subGone: !document.querySelector('.appearance-page .page-sub'),
     overflow: document.documentElement.scrollWidth - innerWidth })`);
-  check('appearance_default_shadcn_neutral', !themeResourceOnHome && app0.title === '外观与主题' && app0.paper === 'white' && app0.style === 'tonal' && app0.theme === 'light' && app0.bg === 'rgb(250, 250, 250)' && app0.primary === '#171717' && !app0.sheet && app0.papers === 3 && app0.variants === 3 && app0.swatches === 5 && app0.settings === 5 && app0.engine && app0.themeJsLoaded && app0.themeJsKb <= 24 && app0.overflow <= 1 && app0.summary.includes('Neutral') && app0.summary.includes('玄墨') && app0.summary.includes('平衡'), JSON.stringify(app0));
+  check('appearance_default_shadcn_neutral', !themeResourceOnHome && app0.subGone && app0.title === '外观与主题' && app0.paper === 'white' && app0.style === 'tonal' && app0.theme === 'light' && app0.bg === 'rgb(250, 250, 250)' && app0.primary === '#171717' && !app0.sheet && app0.papers === 3 && app0.variants === 3 && app0.swatches === 5 && app0.settings === 5 && app0.engine && app0.themeJsLoaded && app0.themeJsKb <= 24 && app0.overflow <= 1 && app0.summary.includes('Neutral') && app0.summary.includes('玄墨') && app0.summary.includes('平衡'), JSON.stringify(app0));
   await shot('appearance-light-390');
   await ev(`(() => { const i = document.querySelector('#appearance input[name=paper][value=cream]'); i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(700);
   const app1 = await ev(`({ paper: document.documentElement.dataset.paper, bg: getComputedStyle(document.body).backgroundColor, sheet: !!document.querySelector('#zw-theme'), summary: document.querySelector('#appearance-summary')?.textContent || '', stored: JSON.parse(localStorage.getItem('acumen.appearance.v1') || '{}').prefs })`);
@@ -202,6 +203,19 @@ try {
   const migrated = await ev(`({ paper: document.documentElement.dataset.paper, style: document.documentElement.dataset.style, primary: getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim(), sheetCss: (document.querySelector('#zw-theme')?.textContent || '').includes('#000') })`);
   check('legacy_appearance_migrated', migrated.paper === 'white' && migrated.style === 'tonal' && migrated.primary === '#171717' && !migrated.sheetCss, JSON.stringify(migrated));
 
+  // ---------- 3b. 插件配置：索引紧凑、吸顶搜索与定位不重叠 ----------
+  await go('config', 'light', 1200, 390, 844, true);
+  const cfgIndex = await ev(`(() => { const cards = [...document.querySelectorAll('.cfg-index-card')]; const first = cards[0]; const r = first ? first.getBoundingClientRect() : null; return { cards: cards.length, h: r ? Math.round(r.height) : 0, text: first ? first.innerText : '', overflow: document.documentElement.scrollWidth - innerWidth }; })()`);
+  check('config_index_compact', cfgIndex.cards >= 5 && cfgIndex.h > 0 && cfgIndex.h <= 124 && !/(^|\n)oai(\n|$)/.test(cfgIndex.text) && cfgIndex.overflow <= 1, JSON.stringify(cfgIndex));
+  await ev("document.querySelector('.cfg-index-card [data-action=\"open-plugin-config\"]').click()");
+  await waitFor("document.querySelector('#sheet').classList.contains('open') && !!document.querySelector('#sheet-body .cfg-toolbar')", 5000); await sleep(900);
+  const cfgSheet = await ev(`(() => { const body = document.querySelector('#sheet-body'), nav = body.querySelector('.cfg-nav'), tb = body.querySelector('.cfg-toolbar'); const nr = nav.getBoundingClientRect(), tr = tb.getBoundingClientRect(); const search = body.querySelector('[data-cfg-search]'); const pad = parseFloat(getComputedStyle(search).paddingLeft); return { toolbarSticky: getComputedStyle(tb).position === 'sticky', navStatic: getComputedStyle(nav).position === 'static', overlap: !(nr.bottom <= tr.top || nr.top >= tr.bottom), toolbarVisible: tr.top >= body.getBoundingClientRect().top - 2 && tr.bottom <= body.getBoundingClientRect().bottom, pad, iconFits: pad >= 30, firstGroupTop: Math.round((body.querySelector('.cfg-group') || { getBoundingClientRect: () => ({ top: 0 }) }).getBoundingClientRect().top), bodyTop: Math.round(body.getBoundingClientRect().top) }; })()`);
+  check('config_sheet_nav_toolbar_no_overlap', cfgSheet.toolbarSticky && cfgSheet.navStatic && !cfgSheet.overlap && cfgSheet.toolbarVisible && cfgSheet.iconFits, JSON.stringify(cfgSheet));
+  await ev("(() => { const b = document.querySelector('#sheet-body'); b.scrollTop = Math.min(b.scrollHeight - b.clientHeight, 1000); })()"); await sleep(260);
+  const cfgScroll = await ev(`(() => { const body = document.querySelector('#sheet-body'), tb = body.querySelector('.cfg-toolbar'); const br = body.getBoundingClientRect(), tr = tb.getBoundingClientRect(); const hit = document.elementFromPoint(tr.left + tr.width / 2, tr.top + tr.height / 2); return { scrollTop: Math.round(body.scrollTop), topGap: Math.round(tr.top - br.top), pinned: Math.abs(tr.top - br.top) <= 2, hitInsideToolbar: !!(hit && hit.closest('.cfg-toolbar')), bodyTop: Math.round(br.top) }; })()`);
+  check('config_scroll_search_pins_without_overlap', cfgScroll.scrollTop > 100 && cfgScroll.pinned && cfgScroll.hitInsideToolbar, JSON.stringify(cfgScroll));
+  await ev("document.querySelector('#sheet-close').click()"); await sleep(300);
+
   // ---------- 4. 其余页面：无溢出、图标对比、桌面布局 ----------
   for (const [w, h, mobile, label] of [[360, 780, true, '360'], [390, 844, true, '390'], [1280, 900, false, 'desktop']]) {
     for (const theme of ['light', 'dark']) {
@@ -210,8 +224,8 @@ try {
         const info = await ev(`(() => { const d = document.querySelector('.nav-dock').getBoundingClientRect(); const bad = (${ICON_AUDIT_FN})(null); return { overflow: document.documentElement.scrollWidth - innerWidth, dock: { visible: getComputedStyle(document.querySelector('.nav-dock')).visibility !== 'hidden', left: d.left, right: d.right, top: d.top, bottom: d.bottom }, iconBad: bad, boot: document.body.dataset.boot }; })()`);
         if (info.overflow > 1 || (mobile && (info.dock.left < -1 || info.dock.right > w + 1 || info.dock.bottom > h + 1)) || !info.dock.visible || info.iconBad.length) check(`layout_${label}_${theme}_${tab}`, false, JSON.stringify(info));
         if (label === 'desktop' && tab === 'home') {
-          const desk = await ev(`({ brand: !!document.querySelector('.top-bar .brand') && document.querySelector('.top-bar .brand').getBoundingClientRect().width > 80, side: document.querySelector('.nav-dock').getBoundingClientRect().width, hero: !!document.querySelector('.home-hero'), art: (() => { const h=document.querySelector('.home-hero').getBoundingClientRect(), p=[...document.querySelectorAll('.hero-art svg path, .hero-art svg circle, .hero-art svg ellipse, .hero-art svg rect')].map(e=>e.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0); return p.every(r => r.left >= h.left && r.right <= h.right && r.top >= h.top && r.bottom <= h.bottom); })(), cols: getComputedStyle(document.querySelector('.home-columns')).gridTemplateColumns.split(' ').length })`);
-          check('desktop_layout', desk.brand && desk.side >= 200 && desk.hero && desk.art && desk.cols >= 2, JSON.stringify(desk));
+          const desk = await ev(`({ brand: !!document.querySelector('.top-bar .brand') && document.querySelector('.top-bar .brand').getBoundingClientRect().width > 80, side: document.querySelector('.nav-dock').getBoundingClientRect().width, hero: !!document.querySelector('.home-hero'), artGone: !document.querySelector('.hero-art'), metricsFull: (() => { const h=document.querySelector('.home-hero').getBoundingClientRect(), m=document.querySelector('.hero-metrics').getBoundingClientRect(); return m.width >= h.width - 60; })(), cols: getComputedStyle(document.querySelector('.home-columns')).gridTemplateColumns.split(' ').length })`);
+          check('desktop_layout', desk.brand && desk.side >= 200 && desk.hero && desk.artGone && desk.metricsFull && desk.cols >= 2, JSON.stringify(desk));
           await shot('home-light-desktop');
         }
         if (label === 'desktop' && theme === 'dark' && tab === 'installed') await shot('installed-dark-desktop');

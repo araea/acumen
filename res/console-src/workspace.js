@@ -23,7 +23,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   const settings = [
     ['连接机器人', '添加账号、修改地址或口令', 'plug', 'settings', 'connections', '登录 离线 重连 掉线 satori QQ 微信'],
     ['名称与指令前缀', '修改机器人名称和指令开头', 'chat', 'settings', 'general', '改名 名字'],
-    ['外观与主题', 'shadcn 主题、强调色、字号与阅读配置', 'palette', 'appearance', '', '主题 夜间 暗色 亮色 字体 大小 配色 行色 行距 版心 中性 基底'],
+    ['外观与主题', '主题配色、字号与阅读习惯', 'palette', 'appearance', '', '主题 夜间 暗色 亮色 字体 大小 配色 行色 行距 版心 中性 基底'],
     ['使用范围', '管理哪些群和成员可以使用', 'user', 'settings', 'scopes', '权限 黑名单 白名单 管理员'],
     ['更新', '检查机器人和功能的新版本', 'update', 'updates', '', '升级 自动更新'],
     ['消息送达与运行状态', '查看未送达的消息、连接和故障', 'pulse', 'recovery', '', '恢复 失败 发送 重启 诊断'],
@@ -85,29 +85,6 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       if (choices.length === 4) break;
     }
     return choices;
-  }
-  function heroArt() {
-    const leafL = 'M30 48C30 37 24 27 14 20C13 33 19 44 30 48Z';
-    const leafR = 'M34 48C34 35 40 24 51 17C52 31 45 43 34 48Z';
-    const leaf = (fill) => '<g transform="translate(86 86) scale(1.05)">' +
-      '<path fill="' + fill + '" d="' + leafL + '"/>' +
-      '<path fill="#34d399" d="' + leafR + '"/>' +
-      '<path d="M32 47V55" fill="none" stroke="#a1a1aa" stroke-width="2.4" stroke-linecap="round"/></g>';
-    return '<svg viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-      '<circle cx="120" cy="120" r="102" stroke="currentColor" stroke-opacity=".16" stroke-width="1"/>' +
-      '<circle cx="120" cy="120" r="82" stroke="currentColor" stroke-opacity=".22" stroke-width="1" stroke-dasharray="2 8"/>' +
-      '<circle cx="120" cy="120" r="60" stroke="currentColor" stroke-opacity=".14" stroke-width="1"/>' +
-      '<path d="M120 18A102 102 0 0 1 210.5 66" stroke="#34d399" stroke-width="2" stroke-linecap="round"/>' +
-      '<path d="M29.5 172A102 102 0 0 0 88 219.4" stroke="#34d399" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/>' +
-      '<path d="M120 5v12M120 223v12M5 120h12M223 120h12" stroke="currentColor" stroke-opacity=".3" stroke-width="1.2" stroke-linecap="round"/>' +
-      '<circle cx="54" cy="66" r="3" fill="#34d399"/>' +
-      '<circle cx="54" cy="66" r="7" stroke="#34d399" stroke-opacity=".28" stroke-width="1"/>' +
-      '<circle cx="198" cy="158" r="2.4" fill="currentColor" fill-opacity=".55"/>' +
-      '<circle cx="176" cy="42" r="2" fill="currentColor" fill-opacity=".35"/>' +
-      '<rect x="82" y="82" width="76" height="76" rx="20" fill="#111113" stroke="#27272a" stroke-width="1.5"/>' +
-      leaf('#fafafa') +
-      '<rect x="82" y="82" width="76" height="76" rx="20" fill="none" stroke="#ffffff" stroke-opacity=".06"/>' +
-      '</svg>';
   }
   function parseHomeLog(line) {
     const raw = String(line || '').trim();
@@ -176,7 +153,6 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
         '<p class="hero-sub">' + hintHtml + '</p>' +
         '<div class="hero-actions"><button class="lead-action" ' + action + '>' + esc(button) + svg('arrow') + '</button>' +
         '<button class="hero-ghost" ' + jump('logs') + '>' + svg('terminal') + '<span class="hero-ghost-long">查看日志</span><span class="hero-ghost-short">日志</span></button></div></div>' +
-      '<div class="hero-art" aria-hidden="true">' + heroArt() + '</div>' +
       '<div class="hero-stats"><div class="hero-metrics">' +
         metric(live + '/' + Math.max(conns.length, accounts), '在线账号', live === conns.length && live > 0 ? '全部连接活跃' : '等待连接') +
         metric(enabled + '/' + d.plugins.length, '已启用功能', errors.length ? errors.length + ' 项待设置' : (updates ? updates + ' 项可更新' : '运行正常')) +
@@ -190,7 +166,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
       '<button class="quick-tile" ' + jump('installed') + '><span class="task-icon tone-ai">' + svg('grid') + '</span><b>功能管理</b><small>' + d.plugins.length + ' 项功能</small></button>' +
       '<button class="quick-tile" ' + jump('memory') + '><span class="task-icon tone-media">' + svg('history') + '</span><b>搜索记忆</b><small>聊天记录全文</small></button>' +
       '<button class="quick-tile" ' + jump('logs') + '><span class="task-icon tone-group">' + svg('terminal') + '</span><b>实时日志</b><small>全部来源合流</small></button>' +
-      '<button class="quick-tile" ' + jump('appearance') + '><span class="task-icon tone-feed">' + svg('palette') + '</span><b>外观与主题</b><small>shadcn 主题 · 字号</small></button></div>';
+      '<button class="quick-tile" ' + jump('appearance') + '><span class="task-icon tone-feed">' + svg('palette') + '</span><b>外观与主题</b><small>配色 · 字号 · 阅读</small></button></div>';
     const choices = homeChoices(d.plugins);
     const moreChoice = choices.length < 4 ? row(jump('available'), glyph('compass','ai'), '发现新功能', '从目录中选择适合你的功能') : '';
     const recentSection = '<section class="home-section home-recent" aria-labelledby="home-recent-title"><div class="home-section-head"><h2 id="home-recent-title">最近与常用</h2>' + link('installed', '全部功能') + '</div>' +

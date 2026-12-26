@@ -1,3 +1,15 @@
+# 发布记录（6.6.0）
+
+## 6.6.0（2026-12-27，WebUI 四项修复、配置工作台精修与云端复核）
+
+- 版本：宿主/控制台 `6.6.0`；SDK 6.0.0、proto 3.8.0；28 个插件包不变（gles 2.4.1）。TUF 保持线上 **v50**（395 历史目标，metadata timestamp sha256 `f3f3a586…` 不变）。
+- 内容：修复命令面板移动端 `top/bottom` 双约束导致的大片空白（高度 692→472px）；外观页移除冗余底座介绍并修复明暗图标；首页在岗卡移除失衡小 Logo，Hero 单列全宽；插件配置页取消定位器吸顶，搜索工具栏单吸顶零重叠，压缩头部/字段/嵌套对象/模板与配置索引，修复 `warn.mode` 枚举渲染。详见 `docs/design-6.6.0.md`、`docs/CONSOLE.md`。
+- 构建：`cargo build --locked --offline --release -p acumen-host` → 26,224,472 B，sha256 `a9a719b676211e42abf640301393fd4eb5be4317ceff1ffc1935f1f9e5123db2`；`acumen assets pack --dir res/console --out dist/build-6.6.0/console-assets --version 6.6.0` → 34 文件 + bundle sha256 `8add6543…`，console.css.gz 64,752 B；复制 `dist/acumen-v3-android-arm64-6.5.0` 为 `-6.6.0` 替换宿主与 console-assets，`pack_release.py --version 6.6.0` 生成 `dist/release-6.6.0/`：host gz 11,346,797 B（`8ded354c…`）、offline 56,690,524 B（`addf8c5f…`）、repo 44,737,956 B（`58cf1fc7…`）、SDK 31,282 B（`551690f7…`）。
+- 发布（阿里云 / ssh bot）：以 `dist/publish-6.5.0/repo` 为基线复制到 `dist/publish-6.6.0/repo`，`repo publish-console` 写 `console/6.6.0`（35 文件）、`repo publish-core` 写 `core/6.6.0`（gz 11,354,917 B sha256 `e8475991…`，binary 26,224,472 B）；`publish_repo.py bot … --skip-identical dist/publish-6.5.0/repo --allow-missing-targets` 跳过 967 文件、上传 39 文件；线上 `console/latest.json` 与 `core/latest.json` 均为 6.6.0，bundle/console.css/app.js/index/core.json/core.gz HTTPS 哈希与本地一致；Caddy active，版本化资源 `public, max-age=31536000, immutable`，latest `no-cache`，gzip 生效。云服务器为 Debian 12 x86_64 只读静态镜像 + Caddy 边缘缓存，ssh bot 仅作原子发布通道，不运行 bot 进程。
+- 生产升级（`~/dev/acumen3`）：`scripts/deploy_local.sh --root ~/dev/acumen3 --binary … --assets dist/build-6.6.0/console-assets --service acumen3` 原子替换并 READY（PID 15937，回滚点 `~/dev/acumen3/backups/architecture-upgrade-20261226T204129Z`）。核验：宿主/控制台 6.6.0、28 包/21 启用、gles 2.4.1、双 Satori `red:3373167460` / `wechat:wxid_8zxjsghrk8vz41` online+events_live+connected、`worker_errors=[]`、回执 failed 0/dismissed 49/unresolved 0、`update check` 收敛 console/core 6.6.0（395 历史目标）；生产只读 UI 30/30、`ui_shadcn_e2e` 27/27、对比度 46 状态 0 违规、`tests/console.py` 111/111、`tests/console_pro.py` 86/86。证据 `docs/release-6.6.0.json`、`docs/production-6.6.0.json`、`docs/shadcn-e2e-6.6.0.json`、`docs/contrast-6.6.0.json`、`docs/prod-ui-results-6.6.0.json`、`docs/screenshots/v660/`。
+- GitHub Release v6.6.0：`acumen-6.6.0-android-aarch64.gz`、`acumen-v3-6.6.0-offline.tar.gz`、`acumen-v3-6.6.0-repo.tar.gz`、`acumen-sdk-6.0.0.tar.gz`、`install.sh`、`notes.md`、`SHA256SUMS-6.6.0.txt`、`SHA256SUMS`。
+- 回退：恢复 `~/dev/acumen3/backups/architecture-upgrade-20261226T204129Z` 内 `acumen.previous`（6.5.0）与 `console.previous` 后重启 runit 服务；云端保留 `console/6.5.0`、`core/6.5.0` 与 TUF v50 历史目标。
+
 ## 6.5.0（2026-12-26，WebUI shadcn/ui 设计系统、性能精简与 GLES 2.4.1）
 
 - 版本：宿主 `6.5.0`（`crates/host/Cargo.toml`）、控制台 `console/6.5.0`、`gles 2.4.1`（epoch 1），proto 3.8.0、sdk 6.0.0，其余 27 个插件包不变。设计说明 `docs/design-6.5.0.md`；设计层 `res/console-src/shadcn.css`。

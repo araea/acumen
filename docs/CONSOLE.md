@@ -1,4 +1,14 @@
-## 6.5.0 shadcn/ui 设计系统（当前）
+## 6.6.0 更新：四项 WebUI 修复与配置工作台
+
+- **命令面板**：移动端改为贴合内容的底部浮层（`top:auto` + `height:auto`，列表 `flex:0 1 auto` 内滚动），彻底移除列表下方大片空白；桌面/移动端共用 shadcn 浮层阴影与边框。
+- **外观与主题**：删除页首「以 shadcn/ui 为底座」说明；明暗模式使用既有太阳/月亮图标。
+- **首页在岗卡**：移除右侧小尺寸艺术 Logo，文案/操作/三列指标单列全宽；保留 Zinc 950 径向翡翠光与点阵纹理。
+- **插件配置工作台**：`cfg-nav` 回归文档流，唯一 sticky 工具栏位于弹层滚动区顶部（全宽遮罩+模糊+底边线），与定位器零重叠；分区跳转按工具栏实测高度偏移；插件头部去重压缩、字段 34px 桌面密度、隐藏态重置不占位；嵌套对象字段桌面双列网格；模板变量 chips 与分段控件单行横滑；修复 `warn.mode` 枚举渲染。配置索引改紧凑双列卡片；`全部插件配置` 页同屏容纳更多功能。
+- **性能与验收**：`ui_shadcn_e2e` 27/27、`ui_contrast_v6` 46 状态 0 违规、`ui_prod_check` 30/30、`console.py` 111/111、`console_pro.py` 86/86；首页就绪 146ms、主题切换 34ms、切页 430ms；`console.css.gz` 64,752 B。
+
+# 知微 Web 控制台（6.5.0）
+
+## 6.5.0 shadcn/ui 设计系统
 
 - 最终视觉与组件层：`res/console-src/shadcn.css`（new-york 语义令牌、Radix 数据属性选择器、零 React/Tailwind 运行时依赖）；主题引擎 `theme.js` v5 与 `scripts/make-console-tokens.py` 生成 `tokens.css` 默认牌面（Neutral / 玄墨 / 平衡）。
 - 壳：桌面 216px 侧栏（780–1079px 为 64px 图标轨）、56px 顶栏；移动 58px 纯图标浮层 Dock（primary 指示器、横滑预览/切换）；页面最大宽度仍由 `--zw-content-max` 控制。

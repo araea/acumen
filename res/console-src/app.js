@@ -134,8 +134,8 @@
   const THEME_DEFAULT = { seed: '#18181b', variant: 'tonal', paper: 'white', mode: 'system', contrast: 'system' };
   const THEME_SEEDS = [['#18181b', '玄墨'], ['#10b981', '翡翠'], ['#3b82f6', '湛蓝'], ['#8b5cf6', '鸢尾'], ['#e11d48', '绯红']];
   const THEME_VARIANTS = [['fidelity', '鲜明', '保留高饱和强调色'], ['tonal', '平衡', '降低彩度，日常耐看'], ['neutral', '克制', '近乎单色，只把颜色留给状态']];
-  const PAPER_TONES = [['white', 'Neutral', '中性锌灰 · shadcn 默认'], ['cream', 'Stone', '暖石基底 · 久读舒适'], ['fog', 'Slate', '冷板岩基底 · 专注冷静']];
-  const THEME_MODES = [['system', '跟随系统', 'auto'], ['light', '浅色', 'light_mode'], ['dark', '深色', 'dark_mode']];
+  const PAPER_TONES = [['white', 'Neutral', '中性锌灰 · 百搭默认'], ['cream', 'Stone', '暖石基底 · 久读舒适'], ['fog', 'Slate', '冷板岩基底 · 专注冷静']];
+  const THEME_MODES = [['system', '跟随系统', 'auto'], ['light', '浅色', 'sun'], ['dark', '深色', 'moon']];
   const THEME_CONTRASTS = [['system', '跟随系统'], ['high', '增强对比度']];
   const SCALES = [[1, '标准'], [1.125, '大'], [1.25, '特大']];
   const READING_LINES = [['compact', '紧凑', 1.52], ['standard', '标准', 1.66], ['relaxed', '舒展', 1.84]];
@@ -333,7 +333,7 @@
     const lookSpan = document.querySelector('#appearance .look-row .look-lines span');
     if (lookSpan) {
       const lineVal = (READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2];
-      const text = '正文 ' + Math.round(15 * scale) + 'px · 行距 ' + lineVal + ' · 对比度自动达标';
+      const text = '正文 ' + Math.round(14 * scale) + 'px · 行距 ' + lineVal + ' · 对比度自动达标';
       if (lookSpan.textContent !== text) lookSpan.textContent = text;
     }
     if (appearance.engine) {
@@ -2569,18 +2569,20 @@
     }));
     const totalFields = all.reduce((n, p) => n + (pluginConfigPanel(p) ? 0 : (p.config_schema || []).length), 0);
     const cards = list.map((p) => {
-      const feats = (p.features || []).map((f) => '<span class="chip ' + (f.enabled ? 'on' : 'outline') + '">' + esc(f.id) + (f.enabled ? '' : ' 已停用') + '</span>' + ((f.config_errors || []).length ? '<span class="chip err">配置错误 ' + f.config_errors.length + '</span>' : '')).join('');
       const cfgPanel = pluginConfigPanel(p);
-      return '<article class="card"><div class="card-row">' + monogram(p.display_name, p.id) +
-        '<div class="card-main"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span><span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + (cfgPanel ? '<span class="chip">面板内配置</span>' : ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>')) + '</h3>' +
-        '<div class="card-meta">' + feats + '</div>' +
+      const featureCount = (p.features || []).length;
+      const feats = (p.features || []).map((f) => (!f.enabled ? '<span class="chip outline">' + esc(featureCount > 1 ? f.id + ' · ' : '') + '已停用</span>' : '') + ((f.config_errors || []).length ? '<span class="chip err">配置错误 ' + f.config_errors.length + '</span>' : '')).join('');
+      const countChip = cfgPanel ? '<span class="chip">面板内配置</span>' : ((p.config_schema || []).length ? '<span class="chip">' + p.config_schema.length + ' 项配置</span>' : '<span class="chip outline">无配置项</span>');
+      return '<article class="card cfg-index-card"><div class="card-row">' + monogram(p.display_name, p.id) +
+        '<div class="card-main"><div class="cfg-index-copy"><h3 class="card-title">' + esc(p.display_name) + '<span class="chip outline">v' + esc(p.version) + '</span></h3>' +
+        '<div class="card-meta">' + countChip + '<span class="chip section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + feats + '</div></div>' +
         (pluginHasErrors(p) ? '<p class="task-error">' + esc((p.features || []).flatMap((f) => f.config_errors || []).join('; ')) + '</p>' : '') +
         '<div class="card-actions">' + (cfgPanel
           ? '<button class="mini-btn primary" data-action="open-panel" data-id="' + esc(p.id) + '" data-panel="' + esc(cfgPanel.id) + '">打开' + esc(cfgPanel.title || '专用面板') + '</button>'
           : '<button class="mini-btn primary" data-action="open-plugin-config" data-id="' + esc(p.id) + '">调整设置</button>') +
-        ((p.panels || []).length ? '<button class="mini-btn" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
+        ((p.panels || []).length ? '<button class="mini-btn outline" data-action="open-plugin" data-id="' + esc(p.id) + '">详情与面板</button>' : '') + '</div></div></div></article>';
     }).join('');
-    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">全部插件配置</h1><p class="page-sub">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效。</p></div><div class="page-actions"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></header>' +
+    return '<div class="page config-index-page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">全部插件配置</h1><p class="page-sub">' + all.length + ' 个功能 · ' + totalFields + ' 项设置；常用项直接调，高级项已折叠；保存自动备份并立即生效。</p></div><div class="page-actions"><button class="mini-btn" data-action="go-backups">配置备份</button><button class="mini-btn" data-action="go-settings">系统设置</button></div></header>' +
       '<div class="card">' +
       filterBarHtml('config', all.length, sectionCountsFor(all, pluginSection), quickDefs, list.length,
         [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
@@ -2629,7 +2631,6 @@
       '<header class="page-head"><div class="page-head-text">' +
         '<button type="button" class="appearance-back" data-action="go-settings"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>设置</button>' +
         '<h1 class="page-title" tabindex="-1">外观与主题</h1>' +
-        '<p class="page-sub">以 shadcn/ui 的语义令牌为底座：选择基底色、强调色与阅读习惯，只改这台设备上的控制台，立刻生效并自动记住。</p>' +
       '</div></header>' +
       '<section class="card look-preview" aria-labelledby="look-preview-title">' +
         '<div class="look-preview-head"><h2 class="look-label" id="look-preview-title">实时预览</h2><span class="look-tag" id="appearance-summary">' + esc(appearance.summary()) + '</span></div>' +
@@ -5496,7 +5497,7 @@
     if (subKey === 'keep' && Array.isArray(val)) { sc.label = '只保留包含这些关键字的模型'; }
     if (subKey === 'drop' && Array.isArray(val)) { sc.label = '排除包含这些关键字的模型'; }
     if (subKey === 'providers' && Array.isArray(val)) { sc.label = '供应商顺序'; sc.widget = 'chips'; }
-    if (subKey === 'mode' && (subKey in (topField && topField.default || {}))) {
+    if (subKey === 'mode' && sc.kind !== 'enum' && (subKey in (topField && topField.default || {}))) {
       sc.kind = 'string';
     }
     return sc;
@@ -5564,7 +5565,8 @@
     }
     inner = proControlInner(pkgId, feature, field, cur, path, wt);
     const tag = wt === 'enum' && (field.choices || []).length <= 6 ? 'div' : 'div';
-    return '<' + tag + ' class="p-field' + (extraClass ? ' ' + extraClass : '') + '"' + settingAttr + ' data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
+    const clsExtra = (extraClass ? ' ' + extraClass : '') + (['sub-object', 'kv-override'].includes(wt) ? ' is-object' : '') + (wt === 'templates' ? ' is-templates' : '') + (wt === 'obj-list' ? ' is-objlist' : '') + (wt === 'rules' ? ' is-rules' : '') + (wt === 'targets' || wt === 'live-targets' ? ' is-targets' : '');
+    return '<' + tag + ' class="p-field' + clsExtra + '"' + settingAttr + ' data-widget="' + esc(wt) + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
       '<div class="p-label-row"><div class="p-label-left"><label for="' + esc('pf-' + feature + '-' + path.map(String).join('-').replace(/[^a-zA-Z0-9_-]/g, '_')) + '">' + esc(label) + (field.required ? ' *' : '') + '</label>' + keyTag + (dirty ? '<span class="p-dirty">已改</span>' : '') + '</div>' +
       '<div class="p-label-right">' + proEffectTag(field) + resetBtn + '</div></div>' +
       '<div class="p-inputs" data-inputs-slot="' + esc(pathStr) + '">' + inner + '</div>' +
@@ -5702,7 +5704,7 @@
     const pathStr = JSON.stringify(path);
     const rows = arr.length ? arr.map((text, i) =>
       '<div class="p-tpl-card"><div class="p-tpl-head"><span>说法 ' + (i + 1) + '</span><button type="button" class="p-icon-btn" data-action="pro-tpl-del" data-idx="' + i + '" aria-label="删除第 ' + (i + 1) + ' 种说法">×</button></div>' +
-      '<textarea class="input" rows="' + (text.length > 120 ? '4' : '2') + '" data-p-tpl data-idx="' + i + '" data-pp="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-pkind="tpl" placeholder="输入文案，可留空；多种说法随机一种" aria-label="说法 ' + (i + 1) + '">' + esc(text) + '</textarea></div>'
+      '<textarea class="input" rows="' + (text.length > 160 ? '3' : '2') + '" data-p-tpl data-idx="' + i + '" data-pp="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-pkind="tpl" placeholder="输入文案，可留空；多种说法随机一种" aria-label="说法 ' + (i + 1) + '">' + esc(text) + '</textarea></div>'
     ).join('') : '<div class="p-empty-inline">还没有文案；留空表示这种情况不发消息。</div>';
     const vars = proTemplateVars(field, arr[0] || (field.description || ''), feature);
     const chips = vars.length ? '<div class="tpl-chips"><span class="cmd-ex-label">点按插入变量：</span>' + vars.map(([tok]) => '<button type="button" class="tpl-chip" data-action="pro-insert-var" data-tok="' + esc(tok) + '">' + esc(tok) + '</button>').join('') + '</div>' : '';
@@ -5931,7 +5933,8 @@
     }
     const rows = keys.map((k) => {
       const sc = proSubSchema(path, k, obj[k], field, feature);
-      return proRenderField(pkgId, feature, sc, obj[k], undefined, path.concat([k]));
+      const wide = proFieldIsWide(pkgId, feature, sc, obj);
+      return proRenderField(pkgId, feature, sc, obj[k], undefined, path.concat([k]), wide ? 'is-wide' : '');
     }).join('');
     return '<div class="p-subbox">' + rows + '</div>' +
       '<div class="p-add-row" data-subadd-row><input class="input" data-subkey-name placeholder="再加一个子键名（可选）" aria-label="新增子键名">' +
@@ -6684,11 +6687,11 @@
     else if (hasSchema) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-config">跳到配置</button>';
     else if (panels.length > 1) primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-panels">查看面板</button>';
     else primary = '<button type="button" class="tonal-btn primary" data-action="sheet-jump" data-target="sec-commands">查看指令</button>';
-    let html = '<div class="plugin-hero"><div class="plugin-hero-top"><div class="plugin-hero-head"><div class="card-title">' + esc(pkg.display_name) + '<span class="chip section-chip">' + esc(sectionLabel(pluginSection(pkg))) + '</span><span class="chip outline">v' + esc(pkg.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + (update ? '<span class="chip warn">可更新到 v' + esc(update.version) + '</span>' : '') + '</div><p class="card-sub">' + esc(pkg.tagline || pkg.summary || '') + '</p></div>';
+    let html = '<div class="plugin-hero"><div class="plugin-hero-top"><div class="plugin-hero-head"><div class="card-title"><span class="chip section-chip">' + esc(sectionLabel(pluginSection(pkg))) + '</span><span class="chip outline">v' + esc(pkg.version) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + (update ? '<span class="chip warn">可更新到 v' + esc(update.version) + '</span>' : '') + '</div><p class="card-sub">' + esc(pkg.tagline || pkg.summary || '') + '</p></div>';
     html += '<div class="detail-actions plugin-actions">' + primary + (update ? '<button type="button" class="tonal-btn" data-action="update-one" data-id="' + esc(pkg.id) + '">更新到 v' + esc(update.version) + '</button>' : '') + '</div></div>';
     html += '<div class="feature-toggle-list">';
     for (const f of pkg.features || []) {
-      html += '<label class="feature-toggle"><span class="feature-toggle-text"><b>' + esc(pkg.features.length > 1 ? (f.id + ' · ' + (f.enabled ? '已启用' : '已停用')) : '启用这个功能') + '</b><small>' + (f.running ? '正在运行' : '需要时自动启动，空闲会休眠') + ' · 关闭后保留配置和数据</small></span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
+      html += '<label class="feature-toggle"><span class="feature-toggle-text"><b>' + esc(pkg.features.length > 1 ? (f.id + ' · ' + (f.enabled ? '已启用' : '已停用')) : '启用这个功能') + '</b><small>' + (f.running ? '正在运行' : '按需启动，空闲休眠') + ' · 关闭后保留数据</small></span><span class="switch"><input type="checkbox" data-action="toggle-feature" data-feature="' + esc(f.id) + '" ' + (f.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(f.id) + '"><span class="track"></span><span class="thumb"></span></span></label>';
     }
     html += '</div></div>';
     const navBtns = [['sec-config', configPanel ? '设置面板' : '配置']];
@@ -6740,11 +6743,11 @@
         html += '<div id="plugin-config-' + esc(f.id) + '" data-feature-form="' + esc(f.id) + '" class="plugin-editor">';
         html += '<div class="cfg-toolbar" data-cfg-toolbar="' + esc(f.id) + '">' +
           '<label class="cfg-search">' + workspace.svg('search') +
-          '<input class="input" type="search" data-cfg-search="' + esc(f.id) + '" placeholder="搜索设置名称、说明或键名" aria-label="搜索当前配置" value="' + esc(store.cfgQuery || '') + '" autocomplete="off">' +
+          '<input class="input" type="search" data-cfg-search="' + esc(f.id) + '" placeholder="搜索设置项或说明" aria-label="搜索当前配置" value="' + esc(store.cfgQuery || '') + '" autocomplete="off">' +
           '<button type="button" class="cfg-search-clear" data-action="cfg-clear-search" aria-label="清空搜索"' + (store.cfgQuery ? '' : ' hidden') + '>×</button></label>' +
           '<button type="button" class="cfg-sections-btn" data-action="cfg-toggle-sections" aria-expanded="false" aria-label="展开或收起配置分区">' + workspace.svg('grid') + '<span>分区</span></button>' +
           '<div class="cfg-toolbar-actions">' +
-          '<button type="button" class="cfg-dirty-btn' + (store.cfgDirtyOnly ? ' on' : '') + '" data-action="cfg-dirty-only" aria-pressed="' + (!!store.cfgDirtyOnly) + '">只看已修改 <span data-cfg-dirty-count>0</span></button>' +
+          '<button type="button" class="cfg-dirty-btn' + (store.cfgDirtyOnly ? ' on' : '') + '" data-action="cfg-dirty-only" aria-pressed="' + (!!store.cfgDirtyOnly) + '" title="只看有未保存改动的设置"><span class="cfg-dirty-label">只看已修改</span><span data-cfg-dirty-count>0</span></button>' +
           '<span class="cfg-result-count" data-cfg-result-count>共 ' + schema.length + ' 项</span></div></div>';
         html += '<div class="cfg-workbench">';
         html += '<aside class="cfg-rail" aria-label="配置分区"><div class="cfg-rail-title">设置分区</div><nav class="cfg-section-nav" data-cfg-nav="' + esc(f.id) + '">';
@@ -6849,7 +6852,7 @@
       if (first) setTimeout(() => {
         const body = $('#sheet-body'), target = $('#plugin-config-' + CSS.escape(first.id));
         if (!body || !target) return;
-        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 62;
+        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
         body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       }, 110);
     }
@@ -8431,7 +8434,9 @@
           const btn = body.querySelector('.cfg-sections-btn'); if (btn) btn.setAttribute('aria-expanded', 'false');
         }
         if (target.tagName === 'DETAILS' && !target.open) target.open = true;
-        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 64;
+        const tb = body.querySelector('.cfg-toolbar');
+        const off = Math.max(12, (tb ? tb.getBoundingClientRect().height : 0) + 10);
+        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - off;
         body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         body.querySelectorAll('.cfg-section-link').forEach((b) => { const on = b === el; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
         return;
@@ -8577,7 +8582,7 @@
       if (action === 'sheet-jump') {
         const body = $('#sheet-body'), target = document.getElementById(el.dataset.target || '');
         if (body && target) {
-          const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 66;
+          const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 12;
           body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         }
         document.querySelectorAll('.cfg-nav .cfg-nav-btn').forEach((b) => b.classList.toggle('active', b === el));
@@ -9624,7 +9629,7 @@
     page('搜索聊天记忆', '按关键词与成员检索聊天记录', 'history', 'memory', '', '记录 搜索 历史');
     page('实时日志', '消息与事件、系统日志', 'terminal', 'logs', '', '事件 调试 debug');
     page('后台任务', '查看排队、运行与失败任务', 'clock', 'jobs', '', '任务 队列');
-    page('外观与主题', 'shadcn 基底色、强调色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距 中性 基底 shadcn');
+    page('外观与主题', '基底色、强调色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距 中性 基底');
     page('系统设置', '指令前缀、自动更新与系统工具', 'gear', 'settings', '', '设置 前缀 更新 工具');
     page('AI 供应商与房间', '连接模型、管理群聊 AI 房间', 'sparkle', 'oai', '', 'oai 模型 api 房间 对话 智能');
     page('角色与记录', '搭话人格、规则、手记与表情', 'chat', 'ambient', '', '人格 陪聊 角色 记录 表情');
@@ -9954,7 +9959,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.5.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.6.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }
