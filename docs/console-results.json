@@ -8,7 +8,7 @@
     {
       "name": "auth.cookie_authenticates_api",
       "ok": true,
-      "detail": "6.4.0"
+      "detail": "6.5.0"
     },
     {
       "name": "auth.no_cookie_rejected",
@@ -33,12 +33,12 @@
     {
       "name": "pwa.html_meta_ready",
       "ok": true,
-      "detail": "['icon.svg?v=0503ab6313', 'icon-192.png?v=b33a8ef108', 'icon-32.png?v=9825648eef', 'icon-16.png?v=98344db0a2', 'apple-touch-icon.png?v=c18e7ccb1e', 'icon-monochrome.svg?v=1bb18d6179']"
+      "detail": "['icon.svg?v=acb68b9ea2', 'icon-192.png?v=86e7983226', 'icon-32.png?v=ca2a13ce0a', 'icon-16.png?v=0bd0bc897f', 'apple-touch-icon.png?v=227e1124a3', 'icon-monochrome.svg?v=fd6b3b4c1b']"
     },
     {
       "name": "pwa.icons_served",
       "ok": true,
-      "detail": "{'apple-touch-icon.png?v=c18e7ccb1e': (200, 'image/png', 5874), 'icon-16.png?v=98344db0a2': (200, 'image/png', 649), 'icon-192.png?v=b33a8ef108': (200, 'image/png', 8986), 'icon-32.png?v=9825648eef': (200, 'image/png', 1287), 'icon-512.png?v=2d722f64ce': (200, 'image/png', 31271), 'icon-maskable-192.png?v=9c90a28ea7': (200, 'image/png', 5885), 'icon-maskable-512.png?v=77d1de9f24': (200, 'image/png', 21245), 'icon-monochrome-512.png?v=02132b6021': (200, 'image/png', 7541), 'icon-monochrome.svg?v=1bb18d6179': (200, 'image/svg+xml', 503), 'icon.svg?v=0503ab6313': (200, 'image/svg+xml', 751), 'sho"
+      "detail": "{'apple-touch-icon.png?v=227e1124a3': (200, 'image/png', 5151), 'icon-16.png?v=0bd0bc897f': (200, 'image/png', 546), 'icon-192.png?v=86e7983226': (200, 'image/png', 9206), 'icon-32.png?v=ca2a13ce0a': (200, 'image/png', 1090), 'icon-512.png?v=0397896a2b': (200, 'image/png', 33113), 'icon-maskable-192.png?v=a6130bb35f': (200, 'image/png', 5100), 'icon-maskable-512.png?v=02425fab9c': (200, 'image/png', 19798), 'icon-monochrome-512.png?v=467ea62539': (200, 'image/png', 5767), 'icon-monochrome.svg?v=fd6b3b4c1b': (200, 'image/svg+xml', 343), 'icon.svg?v=acb68b9ea2': (200, 'image/svg+xml', 699), 'sho"
     },
     {
       "name": "state.plugin_version_epoch",
@@ -63,7 +63,7 @@
     {
       "name": "receipts.dismiss_one",
       "ok": true,
-      "detail": "1798309119882"
+      "detail": "1798314489523"
     },
     {
       "name": "receipts.dismiss_one_counts",
@@ -103,7 +103,7 @@
     {
       "name": "settings.bot_token_set_flag",
       "ok": true,
-      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:51293'}]"
+      "detail": "[{'enabled': True, 'id': 'mock', 'module': 'satori_qq', 'protocol': 'satori', 'token_set': True, 'url': 'http://127.0.0.1:50831'}]"
     },
     {
       "name": "settings.paths_and_backups_present",
@@ -128,12 +128,12 @@
     {
       "name": "settings.save_ok",
       "ok": true,
-      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798309119932-update.toml'}"
+      "detail": "{'code': 200, 'changed': ['channels', 'command_prefix', 'global_filter', 'instance_name', 'update'], 'backup': '1798314489605-update.toml'}"
     },
     {
       "name": "settings.saved_to_disk",
       "ok": true,
-      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:51293\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
+      "detail": "instance_name = \"知微测试\"\ncommand_prefix = [\n    \"!\",\n    \"/\",\n]\n\n[[bots]]\nid = \"mock\"\nenabled = true\nprotocol = \"satori\"\nurl = \"http://127.0.0.1:50831\"\ntoken = \"devtoken\"\nmodule = \"satori_qq\"\n\n[global_f"
     },
     {
       "name": "settings.bot_token_preserved_on_empty",
@@ -143,7 +143,7 @@
     {
       "name": "settings.backup_created_before_save",
       "ok": true,
-      "detail": "1798309119932-update.toml"
+      "detail": "1798314489605-update.toml"
     },
     {
       "name": "settings.live_prefix_reload",
@@ -163,7 +163,7 @@
     {
       "name": "backup.detail_redacted",
       "ok": true,
-      "detail": "{'created_at': 1798309119932, 'id': '1798309119932-update.toml', 'reason': 'update', 'size': 784}"
+      "detail": "{'created_at': 1798314489605, 'id': '1798314489605-update.toml', 'reason': 'update', 'size': 784}"
     },
     {
       "name": "backup.diff_shows_changes",
@@ -183,17 +183,17 @@
     {
       "name": "backup.manual_create",
       "ok": true,
-      "detail": "1798309120024-manual.toml"
+      "detail": "1798314489742-manual.toml"
     },
     {
       "name": "backup.restore",
       "ok": true,
-      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798309119932-update.toml'}}"
+      "detail": "{'code': 200, 'res': {'ok': True, 'reason': 'pre-restore backup created', 'restored': '1798314489605-update.toml'}}"
     },
     {
       "name": "backup.pre_restore_saved",
       "ok": true,
-      "detail": "['1798309120030-pre-restore.toml', '1798309120024-manual.toml', '1798309119932-update.toml']"
+      "detail": "['1798314489752-pre-restore.toml', '1798314489742-manual.toml', '1798314489605-update.toml']"
     },
     {
       "name": "backup.restore_hot_reconnect",
@@ -283,7 +283,7 @@
     {
       "name": "settings.reconnect",
       "ok": true,
-      "detail": "{'backups': [{'created_at': 1798309120198, 'id': '1798309120198-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 784}, {'created_at': 1798309120030, 'id': '1798309120030-pre-restore.toml', 'reason': 'pre-restore', 'size': 1027}, {'created_at': 1798309120024, 'id': '1798309120024-manual.toml', 'reason': 'manual', 'size': 1027}, {'created_at': 1798309119932, 'id': '1798309119932-update.toml', 'reason': 'update', 'size': 784}], 'changed': [], 'ok': True, 'reconnected': True, 'restart_required': False, 'satori_restarted': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'sa"
+      "detail": "{'backups': [{'created_at': 1798314490046, 'id': '1798314490046-plugin-echo.toml', 'reason': 'plugin-echo', 'size': 784}, {'created_at': 1798314489752, 'id': '1798314489752-pre-restore.toml', 'reason': 'pre-restore', 'size': 1027}, {'created_at': 1798314489742, 'id': '1798314489742-manual.toml', 'reason': 'manual', 'size': 1027}, {'created_at': 1798314489605, 'id': '1798314489605-update.toml', 'reason': 'update', 'size': 784}], 'changed': [], 'ok': True, 'reconnected': True, 'restart_required': False, 'satori_restarted': True, 'settings': {'bots': [{'enabled': True, 'id': 'mock', 'module': 'sa"
     },
     {
       "name": "settings.reconnect_online",
@@ -308,7 +308,7 @@
     {
       "name": "ambient.persona_reloaded",
       "ok": true,
-      "detail": "测试人格 PANEL_PERSONA_f9c0cc"
+      "detail": "测试人格 PANEL_PERSONA_c06226"
     },
     {
       "name": "ambient.persona_reset_template",
@@ -318,12 +318,12 @@
     {
       "name": "oai.panel_view",
       "ok": true,
-      "detail": "{'api_base': 'http://127.0.0.1:50835', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
+      "detail": "{'api_base': 'http://127.0.0.1:37129', 'key_set': True, 'models': ['demo-seed'], 'models_count': 1, 'name': 'demo', 'source': '配置'}"
     },
     {
       "name": "oai.refresh_models",
       "ok": true,
-      "detail": "{'count': 2, 'latency_ms': 28, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+      "detail": "{'count': 2, 'latency_ms': 17, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
     },
     {
       "name": "oai.models_persisted",
@@ -333,7 +333,7 @@
     {
       "name": "oai.ping",
       "ok": true,
-      "detail": "{'count': 2, 'latency_ms': 36, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
+      "detail": "{'count': 2, 'latency_ms': 17, 'models': ['demo-a', 'demo-b'], 'name': 'demo', 'ok': True, 'preview': 'demo-a、demo-b'}"
     },
     {
       "name": "logs.sse_connected",
@@ -343,7 +343,7 @@
     {
       "name": "logs.sse_pushes_new_line",
       "ok": true,
-      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798309121 SSE_MARKER_line_from_test\"}]}']"
+      "detail": "['{\"ok\":true}', '{\"entries\":[{\"file\":\"plugin-host.log\",\"level\":\"info\",\"text\":\"1798314491 SSE_MARKER_line_from_test\"}]}']"
     },
     {
       "name": "power.flags_in_state",
@@ -383,7 +383,7 @@
     {
       "name": "gallery.list_assets",
       "ok": true,
-      "detail": "(200, {'assets': [{'height': 1, 'mtime': 1798309124, 'name': '欢迎图1-c414cd0e.png', 'size': 70, 'width': 1}], 'plugin': 'welcome'})"
+      "detail": "(200, {'assets': [{'height': 1, 'mtime': 1798314494, 'name': '欢迎图1-c414cd0e.png', 'size': 70, 'width': 1}], 'plugin': 'welcome'})"
     },
     {
       "name": "gallery.asset_original",
@@ -438,7 +438,7 @@
     {
       "name": "oai.room_create",
       "ok": true,
-      "detail": "(200, {'created': True, 'ok': True, 'room': {'created_at': 1798309124, 'description': '集成测试', 'model': 'demo/custom', 'model_custom': True, 'name': '测试房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 7, 'thinking': 'high', 'tools': 'web'}})"
+      "detail": "(200, {'created': True, 'ok': True, 'room': {'created_at': 1798314494, 'description': '集成测试', 'model': 'demo/custom', 'model_custom': True, 'name': '测试房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 7, 'thinking': 'high', 'tools': 'web'}})"
     },
     {
       "name": "oai.room_invalid_name_rejected",
@@ -453,7 +453,7 @@
     {
       "name": "oai.room_update",
       "ok": true,
-      "detail": "(200, {'created_at': 1798309124, 'description': '改过描述', 'model': 'deepseek/deepseek-flash', 'model_custom': False, 'name': '二房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 4, 'thinking': 'low', 'tools': 'full'})"
+      "detail": "(200, {'created_at': 1798314494, 'description': '改过描述', 'model': 'deepseek/deepseek-flash', 'model_custom': False, 'name': '二房', 'private_total': 0, 'private_users': [], 'public_count': 0, 'public_last_at': 0, 'system_prompt_chars': 4, 'thinking': 'low', 'tools': 'full'})"
     },
     {
       "name": "oai.room_history_public",
@@ -483,7 +483,7 @@
     {
       "name": "oai.inbox_listed",
       "ok": true,
-      "detail": "[{'mtime': 1798309124, 'name': 'report.txt', 'size': 11}]"
+      "detail": "[{'mtime': 1798314494, 'name': 'report.txt', 'size': 11}]"
     },
     {
       "name": "oai.inbox_clear_needs_confirm",
@@ -538,7 +538,7 @@
     {
       "name": "ui.gallery_e2e",
       "ok": true,
-      "detail": "{'count': 7, 'failed': [], 'out': '154\",\"cap\":\"配图 1 / 2 · keep-c414cd0e.png\"}\\nPASS gallery.ui_preview_closes :: true\\nPASS gallery.ui_remove_tile :: {\"tiles\":1,\"toast\":\"已移除，保存后生效\"}\\nPASS gallery.ui_library_pick :: 2\\nPASS gallery.ui_saved_images :: true\\n{\"ok\":true,\"count\":7,\"failed\":[]}\\n'}"
+      "detail": "{'count': 7, 'failed': [], 'out': 'f2d\",\"cap\":\"配图 1 / 2 · keep-c414cd0e.png\"}\\nPASS gallery.ui_preview_closes :: true\\nPASS gallery.ui_remove_tile :: {\"tiles\":1,\"toast\":\"已移除，保存后生效\"}\\nPASS gallery.ui_library_pick :: 2\\nPASS gallery.ui_saved_images :: true\\n{\"ok\":true,\"count\":7,\"failed\":[]}\\n'}"
     },
     {
       "name": "ui.oai_rooms_e2e",

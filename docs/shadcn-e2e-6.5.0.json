@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "count": 23,
+  "failed": [],
+  "results": {
+    "home_above_fold_complete": {
+      "ok": true,
+      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":452,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1245,\"topBadgesHidden\":true}"
+    },
+    "home_art_not_clipped": {
+      "ok": true,
+      "detail": "{\"hero\":true,\"title\":\"夜深了，知微在岗\",\"metrics\":3,\"quick\":4,\"accounts\":2,\"logRows\":5,\"heroBottom\":364,\"quickTop\":376,\"quickBottom\":452,\"visibleRows\":4,\"artInside\":true,\"artRightGap\":17,\"artSize\":{\"w\":78,\"h\":78},\"titleContrast\":19.06,\"subContrast\":7.76,\"heroBg\":\"rgb(9, 9, 11)\",\"overflow\":0,\"iconBad\":[],\"pageH\":1245,\"topBadgesHidden\":true}"
+    },
+    "home_hero_contrast": {
+      "ok": true,
+      "detail": "{\"title\":19.06,\"sub\":7.76,\"heroBg\":\"rgb(9, 9, 11)\"}"
+    },
+    "home_icon_plates_contrast": {
+      "ok": true,
+      "detail": "[]"
+    },
+    "topbar_scroll_state": {
+      "ok": true,
+      "detail": "{\"attr\":true,\"mini\":true}"
+    },
+    "dock_icons_only_equal": {
+      "ok": true,
+      "detail": "{\"count\":5,\"equal\":true,\"iconCenterGap\":0,\"pill\":{\"w\":53,\"h\":42},\"pillInside\":true,\"labelsHidden\":true,\"ariaNames\":\"首页,功能,记忆,任务,设置\",\"activeContrast\":17.18,\"itemsInViewport\":true,\"pillBg\":\"rgb(23, 23, 23)\"}"
+    },
+    "dock_scrub_peek_and_switch": {
+      "ok": true,
+      "detail": "{\"scrub\":{\"scrubbing\":true,\"peekShow\":true,\"peekText\":\"任务\",\"peekAbove\":true,\"peekInView\":true,\"peekIcon\":\"#i-clock\",\"labelsStillHidden\":true},\"scrubAfter\":{\"tab\":\"jobs\",\"peek\":false,\"gap\":0.003753662109375,\"leave\":0}}"
+    },
+    "appearance_default_shadcn_neutral": {
+      "ok": true,
+      "detail": "{\"paper\":\"white\",\"style\":\"tonal\",\"theme\":\"light\",\"bg\":\"rgb(250, 250, 250)\",\"card\":\"light-dark(#ffffff, #fafafa)\",\"primary\":\"#171717\",\"sheet\":false,\"summary\":\"Neutral · 玄墨 · 平衡 · 明暗跟随系统 · 字号标准\",\"papers\":3,\"variants\":3,\"swatches\":5,\"settings\":5,\"title\":\"外观与主题\",\"engine\":true,\"themeJsLoaded\":true,\"themeJsKb\":12,\"overflow\":0}"
+    },
+    "appearance_stone_base": {
+      "ok": true,
+      "detail": "{\"paper\":\"cream\",\"bg\":\"rgb(250, 250, 249)\",\"sheet\":true,\"summary\":\"Stone · 玄墨 · 平衡 · 明暗跟随系统 · 字号标准\",\"stored\":{\"seed\":\"#18181b\",\"variant\":\"tonal\",\"paper\":\"cream\",\"mode\":\"system\",\"contrast\":\"system\"}}"
+    },
+    "appearance_accent_and_style": {
+      "ok": true,
+      "detail": "{\"style\":\"fidelity\",\"primary\":\"#005c3e\",\"stored\":{\"seed\":\"#10b981\",\"variant\":\"fidelity\",\"paper\":\"cream\",\"mode\":\"system\",\"contrast\":\"system\"},\"summary\":\"Stone · 翡翠 · 鲜明 · 明暗跟随系统 · 字号标准\"}"
+    },
+    "appearance_reading_controls": {
+      "ok": true,
+      "detail": "{\"theme\":\"dark\",\"contrast\":\"high\",\"fs\":\"112.5%\",\"max\":\"1340px\",\"overflow\":0,\"stored\":{\"prefs\":{\"seed\":\"#10b981\",\"variant\":\"fidelity\",\"paper\":\"cream\",\"mode\":\"dark\",\"contrast\":\"high\"},\"css\":\":root[data-theme=\\\"light\\\"]:root{color-scheme:light;--md-sys-color-primary:#005c3e;--md-sys-color-on-primary:#f3fdf8;--md-sys-color-primary-container:#c9edda;--md-sys-color-on-primary-container:#00301f;--md-sys-color-secondary:#33624c;--md-sys-color-on-secondary:#f4fcf8;--md-sys-color-secondary-container:#d2ee"
+    },
+    "appearance_persists_reload": {
+      "ok": true,
+      "detail": "{\"theme\":\"dark\",\"sheet\":true,\"fs\":\"112.5%\",\"paper\":\"cream\",\"style\":\"fidelity\",\"primary\":\"#53ebad\",\"summary\":\"Stone · 翡翠 · 鲜明 · 深色 · 字号大\"}"
+    },
+    "appearance_reset_default": {
+      "ok": true,
+      "detail": "{\"theme\":\"light\",\"sheet\":false,\"fs\":\"\",\"paper\":\"white\",\"style\":\"tonal\",\"primary\":\"#171717\",\"stored\":{\"prefs\":{\"seed\":\"#18181b\",\"variant\":\"tonal\",\"paper\":\"white\",\"mode\":\"system\",\"contrast\":\"system\"},\"css\":\"\",\"surface\":null,\"engine\":5,\"scale\":1,\"reading\":{\"line\":\"standard\",\"width\":\"standard\"}}}"
+    },
+    "legacy_appearance_migrated": {
+      "ok": true,
+      "detail": "{\"paper\":\"white\",\"style\":\"tonal\",\"primary\":\"#171717\",\"sheetCss\":false}"
+    },
+    "desktop_layout": {
+      "ok": true,
+      "detail": "{\"brand\":true,\"side\":216,\"hero\":true,\"art\":true,\"cols\":2}"
+    },
+    "responsive_no_overflow": {
+      "ok": true,
+      "detail": "checked 3 widths × 2 themes × 9 pages"
+    },
+    "reduced_motion_instant": {
+      "ok": true,
+      "detail": "{\"tab\":\"installed\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
+    },
+    "page_switch_clean": {
+      "ok": true,
+      "detail": "{\"ms\":374,\"tab\":\"memory\",\"leave\":0,\"enter\":false,\"anim\":\"none\",\"opacity\":1}"
+    },
+    "theme_switch_fast": {
+      "ok": true,
+      "detail": "{\"ms\":70,\"paper\":\"fog\",\"sheet\":true}"
+    },
+    "settings_tool_hub": {
+      "ok": true,
+      "detail": "{\"tiles\":8,\"hasLogs\":true,\"hasBackups\":true,\"menu\":false,\"drawer\":false}"
+    },
+    "help_sheet": {
+      "ok": true,
+      "detail": "{\"open\":true,\"cmds\":52,\"overflow\":0}"
+    },
+    "home_ready_under_1s": {
+      "ok": true,
+      "detail": "234"
+    },
+    "zero_js_errors": {
+      "ok": true,
+      "detail": "0/0"
+    }
+  },
+  "metrics": {
+    "home": {
+      "readyNow": 1737,
+      "dcl": 168,
+      "load": 170,
+      "requests": 11,
+      "transferKb": 317,
+      "themeLoaded": false,
+      "domNodes": 511,
+      "cssBytes": 62276
+    },
+    "pageSwitch": {
+      "ms": 374,
+      "tab": "memory",
+      "leave": 0,
+      "enter": false,
+      "anim": "none",
+      "opacity": 1
+    },
+    "themeSwitch": {
+      "ms": 70,
+      "paper": "fog",
+      "sheet": true
+    },
+    "homeReadyMs": 234
+  }
+}

@@ -195,7 +195,7 @@ async function probe({ send }, entry) {
     if (!ic || !lb) return false;
     const cr = ic.getBoundingClientRect(), lr = lb.getBoundingClientRect();
     const labelsHidden = items.every((i) => { const l = i.querySelector('.nav-label').getBoundingClientRect(); return l.width <= 1 && l.height <= 1; });
-    return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 24 && st.backdropFilter !== 'none' &&
+    return st.position === 'fixed' && parseFloat(st.borderTopLeftRadius) >= 12 && parseFloat(st.borderTopLeftRadius) <= 24 && st.backdropFilter !== 'none' &&
       Math.max(...widths) - Math.min(...widths) <= 1 && labelsHidden &&
       xr.width >= 40 && xr.width <= 54 && xr.height >= 36 && xr.height <= 46 &&
       Math.abs((xr.left + xr.width/2) - (cr.left + cr.width/2)) < 2.5 && Math.abs((xr.top + xr.height/2) - (cr.top + cr.height/2)) < 2.5 &&
@@ -212,7 +212,7 @@ async function probe({ send }, entry) {
     const manifest = await (await fetch(manifestHref)).json();
     const start = new URL(manifest.start_url, manifestHref);
     if (start.origin !== location.origin || start.searchParams.has('t') || manifest.display !== 'standalone') return false;
-    if (manifest.theme_color.toLowerCase() !== '#f3f1ec' || manifest.background_color.toLowerCase() !== '#f3f1ec') return false;
+    if (manifest.theme_color.toLowerCase() !== '#fafafa' || manifest.background_color.toLowerCase() !== '#fafafa') return false;
     const images = [[favicon, 0], [apple, 180]];
     for (const size of [16, 32]) {
       const link = document.querySelector('link[rel~="icon"][sizes="' + size + 'x' + size + '"]');
@@ -393,7 +393,7 @@ async function probe({ send }, entry) {
   await ready(() => document.querySelector('.home-page'));
   await inspect('home_desktop', home, 'dark');
   await inspect('theme', () => {
-    const expected = document.documentElement.dataset.theme === 'dark' ? '#121314' : '#f3f1ec';
+    const expected = document.documentElement.dataset.theme === 'dark' ? '#09090b' : '#fafafa';
     return [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === expected);
   });
 }

@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const SRC = path.join(ROOT, 'res/console-src');
 const OUT = path.join(ROOT, 'res/console');
 const ESBUILD_VERSION = '0.28.2';
-const CSS_ORDER = ['tokens.css','app.css','pro.css','redesign.css','workspace.css','library.css','dock.css','editor.css','ui.css','logs.css','polish.css','expressive.css','studio.css','refine.css'];
+const CSS_ORDER = ['tokens.css','app.css','pro.css','workspace.css','library.css','editor.css','ui.css','logs.css','studio.css','shadcn.css'];
 function findEsbuild() {
   if (process.env.ESBUILD_BIN) return process.env.ESBUILD_BIN;
   const local = path.join(ROOT, 'node_modules/.bin/esbuild');

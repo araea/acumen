@@ -1,52 +1,52 @@
-/* 知微外观引擎 v4 · 石墨纸感（无外部依赖）
-   生成完整 M3 语义色：纸色 / 风格 / 点缀色 × 明暗 × 标准/增强对比度。
+/* 知微外观引擎 v5 · shadcn/ui 语义令牌（无外部依赖）
+   生成完整背景/前景语义色：基底（Neutral / Stone / Slate）× 强调样式 × 强调色 × 明暗 × 对比度。
    公开接口保持精简：build(prefs) -> { css, surface, colors, prefs }，sample()，fromImage()，normalize()。 */
 (function (root) {
   'use strict';
 
-  const DEFAULT_SEED = '#4b5563';
+  const DEFAULT_SEED = '#18181b';
   const DEFAULT_PREFS = { seed: DEFAULT_SEED, variant: 'tonal', paper: 'white', mode: 'system', contrast: 'system' };
   const VARIANTS = ['fidelity', 'tonal', 'vibrant', 'expressive', 'neutral', 'monochrome'];
   const PAPERS = ['white', 'cream', 'fog'];
   const MODES = ['system', 'light', 'dark'];
   const CONTRASTS = ['system', 'standard', 'medium', 'high'];
 
-  // 纸面只做纸：不加主题色染色，保证长时间阅读时背景稳定、舒适。
+  // shadcn/ui 基底色板：Neutral（zinc）/ Stone（暖石）/ Slate（冷板岩）。
   const PAPER = {
     white: {
       light: {
-        canvas: '#f3f1ec', plate: '#fdfbf7', container: '#ebe7df', high: '#e3ded4', highest: '#dad4c8',
-        dim: '#e6e2da', ink: '#1f1e1b', variant: '#5c574e', outline: '#8c8579', line: '#d3ccc0',
-        logBg: '#efede7', logFg: '#282621', logDim: '#615d55', logLine: '#d8d2c7'
+        canvas: '#fafafa', plate: '#ffffff', container: '#f4f4f5', high: '#e4e4e7', highest: '#d4d4d8',
+        dim: '#f4f4f5', ink: '#09090b', variant: '#52525b', outline: '#a1a1aa', line: '#e4e4e7',
+        logBg: '#fafafa', logFg: '#18181b', logDim: '#71717a', logLine: '#e4e4e7'
       },
       dark: {
-        canvas: '#121314', plate: '#1b1c1e', container: '#232528', high: '#2b2e32', highest: '#35393e',
-        dim: '#0d0e0f', ink: '#eeeae1', variant: '#b9b4a9', outline: '#908b81', line: '#3c3d3f',
-        logBg: '#0f1011', logFg: '#e8e4da', logDim: '#9f9a90', logLine: '#303236'
+        canvas: '#09090b', plate: '#111113', container: '#18181b', high: '#27272a', highest: '#3f3f46',
+        dim: '#050506', ink: '#fafafa', variant: '#a1a1aa', outline: '#71717a', line: '#27272a',
+        logBg: '#0b0b0d', logFg: '#e4e4e7', logDim: '#71717a', logLine: '#27272a'
       }
     },
     cream: {
       light: {
-        canvas: '#f2e9d4', plate: '#fcf6e7', container: '#ece0c7', high: '#e3d4b7', highest: '#d8c7a5',
-        dim: '#e6dcc5', ink: '#2a2418', variant: '#645845', outline: '#918269', line: '#d4c3a2',
-        logBg: '#ede3cd', logFg: '#332b1c', logDim: '#6e614c', logLine: '#d6c6a8'
+        canvas: '#fafaf9', plate: '#ffffff', container: '#f5f5f4', high: '#e7e5e4', highest: '#d6d3d1',
+        dim: '#f5f5f4', ink: '#0c0a09', variant: '#57534e', outline: '#a8a29e', line: '#e7e5e4',
+        logBg: '#fafaf9', logFg: '#1c1917', logDim: '#78716c', logLine: '#e7e5e4'
       },
       dark: {
-        canvas: '#16130d', plate: '#211c13', container: '#2a2317', high: '#342b1d', highest: '#403524',
-        dim: '#100e09', ink: '#f0e7d4', variant: '#c6b89f', outline: '#978a72', line: '#463d2d',
-        logBg: '#110f0a', logFg: '#ece2cc', logDim: '#a8997f', logLine: '#3a3123'
+        canvas: '#0c0a09', plate: '#1c1917', container: '#292524', high: '#44403c', highest: '#57534e',
+        dim: '#050505', ink: '#fafaf9', variant: '#a8a29e', outline: '#78716c', line: '#292524',
+        logBg: '#0a0908', logFg: '#e7e5e4', logDim: '#a8a29e', logLine: '#292524'
       }
     },
     fog: {
       light: {
-        canvas: '#edf0f2', plate: '#fbfcfc', container: '#e5eaee', high: '#dce2e7', highest: '#d1d9df',
-        dim: '#e0e6ea', ink: '#1c2025', variant: '#53606a', outline: '#7d8a94', line: '#c4cdd4',
-        logBg: '#e9edf0', logFg: '#23282e', logDim: '#5d6872', logLine: '#cdd5db'
+        canvas: '#f8fafc', plate: '#ffffff', container: '#f1f5f9', high: '#e2e8f0', highest: '#cbd5e1',
+        dim: '#f1f5f9', ink: '#020617', variant: '#475569', outline: '#94a3b8', line: '#e2e8f0',
+        logBg: '#f8fafc', logFg: '#0f172a', logDim: '#64748b', logLine: '#e2e8f0'
       },
       dark: {
-        canvas: '#0f1316', plate: '#181d22', container: '#20272d', high: '#293239', highest: '#333e46',
-        dim: '#0a0d10', ink: '#e6edf1', variant: '#b5c1c9', outline: '#84929c', line: '#3a4650',
-        logBg: '#0c0f12', logFg: '#dfe8ee', logDim: '#97a6b0', logLine: '#2e3942'
+        canvas: '#020617', plate: '#0f172a', container: '#1e293b', high: '#334155', highest: '#475569',
+        dim: '#01040f', ink: '#f8fafc', variant: '#94a3b8', outline: '#64748b', line: '#1e293b',
+        logBg: '#020617', logFg: '#e2e8f0', logDim: '#94a3b8', logLine: '#1e293b'
       }
     }
   };
@@ -54,14 +54,14 @@
   // 状态色固定且高对比，不随点缀色漂移。
   const STATUS = {
     light: {
-      error: '#9f2a20', onError: '#fffaf8', errorContainer: '#f7ded9', onErrorContainer: '#61170f',
-      warning: '#7a4c00', onWarning: '#fffaf0', warningContainer: '#f4e4bf', onWarningContainer: '#4a2e00',
-      success: '#0d6048', onSuccess: '#f7fffb', successContainer: '#d5ecdf', onSuccessContainer: '#0a3d2d'
+      error: '#dc2626', onError: '#fafafa', errorContainer: '#fee2e2', onErrorContainer: '#7f1d1d',
+      warning: '#b45309', onWarning: '#fffbeb', warningContainer: '#fef3c7', onWarningContainer: '#78350f',
+      success: '#047857', onSuccess: '#f0fdf4', successContainer: '#d1fae5', onSuccessContainer: '#064e3b'
     },
     dark: {
-      error: '#ffb4a8', onError: '#5a110b', errorContainer: '#4c1813', onErrorContainer: '#ffd9d3',
-      warning: '#efc36f', onWarning: '#402b00', warningContainer: '#463516', onWarningContainer: '#f9e2b5',
-      success: '#8dd9be', onSuccess: '#073a2c', successContainer: '#173f33', onSuccessContainer: '#b6efd9'
+      error: '#f87171', onError: '#450a0a', errorContainer: '#450a0a', onErrorContainer: '#fecaca',
+      warning: '#fbbf24', onWarning: '#451a03', warningContainer: '#451a03', onWarningContainer: '#fde68a',
+      success: '#34d399', onSuccess: '#022c22', successContainer: '#064e3b', onSuccessContainer: '#a7f3d0'
     }
   };
 
@@ -72,7 +72,7 @@
   function hexToRgb(hex) {
     let h = String(hex || '').replace('#', '').trim();
     if (h.length === 3) h = h.split('').map((x) => x + x).join('');
-    if (!/^[0-9a-f]{6}$/i.test(h)) h = '4b5563';
+    if (!/^[0-9a-f]{6}$/i.test(h)) h = '18181b';
     return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
   }
   function rgbToHex(rgb) {
@@ -145,8 +145,9 @@
     const p = input && typeof input === 'object' ? input : {};
     let seed = /^#[0-9a-f]{6}$/i.test(String(p.seed || '')) ? String(p.seed).toLowerCase() : DEFAULT_SEED;
     let variant = VARIANTS.includes(p.variant) ? p.variant : DEFAULT_PREFS.variant;
-    // 旧版默认（靛青 · Fidelity）平滑迁移到新的石墨纸感，不覆盖用户主动选过的其他颜色。
+    // 旧版默认（靛青 · Fidelity / 石墨纸感 #4b5563）平滑迁移到 shadcn 中性默认，不覆盖用户主动选过的其他颜色。
     if (!p.paper && seed === '#5346c7' && variant === 'fidelity') { seed = DEFAULT_SEED; variant = DEFAULT_PREFS.variant; }
+    if ((!p.paper || p.paper === 'white') && seed === '#4b5563' && variant === 'tonal') { seed = DEFAULT_SEED; }
     return {
       seed,
       variant,
@@ -184,29 +185,30 @@
     const warning = high ? ensureContrast(st.warning, plate, 7.0, dark ? 1 : -1) : st.warning;
     const success = high ? ensureContrast(st.success, plate, 7.0, dark ? 1 : -1) : st.success;
 
-    // 主色：亮色压暗、暗色提亮；始终保证对纸面的文字级对比度。
-    const lP = clamp((dark ? 0.79 : 0.435) + lift, 0.28, 0.9);
-    let primary = t(lP, clamp(c * (high ? 1.05 : 1), 0, 0.17), hue);
+    // shadcn/ui primary：近黑（亮色）/ 近白（暗色）为主操作；有色强调保留色相并保证文字级对比度。
+    const neutral = base.c < 0.015;
+    const lP = neutral ? (dark ? 0.985 : 0.205) : clamp((dark ? 0.78 : 0.42) + lift, 0.28, 0.9);
+    let primary = t(lP, neutral ? 0 : clamp(c * (high ? 1.05 : 1), 0, 0.17), hue);
     primary = ensureContrast(primary, plate, high ? 7.0 : 4.8, dark ? 1 : -1);
-    const onPrimary = dark ? t(0.17, Math.min(c * 0.25, 0.03), hue) : (high ? '#ffffff' : t(0.985, Math.min(c * 0.1, 0.012), hue));
-    let primaryContainer = t(dark ? 0.27 : 0.915, clamp(c * (dark ? 0.38 : 0.30), 0, 0.045), hue);
-    if (high) primaryContainer = t(dark ? 0.24 : 0.93, clamp(c * 0.26, 0, 0.035), hue);
-    let onPrimaryContainer = t(dark ? 0.90 : 0.275, clamp(c * 0.45, 0, 0.065), hue);
+    const onPrimary = neutral ? (dark ? '#09090b' : '#fafafa') : (dark ? t(0.17, Math.min(c * 0.25, 0.03), hue) : (high ? '#ffffff' : t(0.985, Math.min(c * 0.1, 0.012), hue)));
+    let primaryContainer = neutral ? (dark ? '#27272a' : '#f4f4f5') : t(dark ? 0.27 : 0.915, clamp(c * (dark ? 0.38 : 0.30), 0, 0.045), hue);
+    if (high) primaryContainer = neutral ? (dark ? '#1f1f23' : '#ebebee') : t(dark ? 0.24 : 0.93, clamp(c * 0.26, 0, 0.035), hue);
+    let onPrimaryContainer = neutral ? (dark ? '#fafafa' : '#18181b') : t(dark ? 0.90 : 0.275, clamp(c * 0.45, 0, 0.065), hue);
     onPrimaryContainer = ensureContrast(onPrimaryContainer, primaryContainer, high ? 9.0 : 7.0, dark ? 1 : -1);
 
-    const secondary = dark ? t(0.79, clamp(c * 0.36, 0, 0.055), hue) : t(0.455, clamp(c * 0.42, 0, 0.07), hue);
-    const onSecondary = dark ? t(0.17, Math.min(c * 0.15, 0.02), hue) : t(0.985, Math.min(c * 0.08, 0.01), hue);
-    const secondaryContainer = t(dark ? 0.25 : 0.925, clamp(c * (dark ? 0.28 : 0.24), 0, 0.04), hue);
-    let onSecondaryContainer = t(dark ? 0.89 : 0.29, clamp(c * 0.38, 0, 0.055), hue);
+    const secondary = neutral ? (dark ? '#e4e4e7' : '#3f3f46') : (dark ? t(0.79, clamp(c * 0.36, 0, 0.055), hue) : t(0.455, clamp(c * 0.42, 0, 0.07), hue));
+    const onSecondary = neutral ? (dark ? '#18181b' : '#fafafa') : (dark ? t(0.17, Math.min(c * 0.15, 0.02), hue) : t(0.985, Math.min(c * 0.08, 0.01), hue));
+    const secondaryContainer = neutral ? (dark ? '#27272a' : '#f4f4f5') : t(dark ? 0.25 : 0.925, clamp(c * (dark ? 0.28 : 0.24), 0, 0.04), hue);
+    let onSecondaryContainer = neutral ? (dark ? '#f4f4f5' : '#18181b') : t(dark ? 0.89 : 0.29, clamp(c * 0.38, 0, 0.055), hue);
     onSecondaryContainer = ensureContrast(onSecondaryContainer, secondaryContainer, 7.0, dark ? 1 : -1);
 
     const hT = (hue + profile.tertiaryShift + 360) % 360;
     const cT = c * 0.82;
-    let tertiary = dark ? t(0.80, clamp(cT * 0.75, 0, 0.12), hT) : t(0.455, clamp(cT * 0.82, 0, 0.14), hT);
+    let tertiary = neutral ? (dark ? '#a1a1aa' : '#52525b') : (dark ? t(0.80, clamp(cT * 0.75, 0, 0.12), hT) : t(0.455, clamp(cT * 0.82, 0, 0.14), hT));
     tertiary = ensureContrast(tertiary, plate, 4.8, dark ? 1 : -1);
-    const onTertiary = dark ? t(0.18, 0.02, hT) : t(0.985, 0.01, hT);
-    const tertiaryContainer = t(dark ? 0.25 : 0.92, clamp(cT * 0.32, 0, 0.05), hT);
-    let onTertiaryContainer = t(dark ? 0.89 : 0.28, clamp(cT * 0.45, 0, 0.07), hT);
+    const onTertiary = neutral ? (dark ? '#09090b' : '#fafafa') : (dark ? t(0.18, 0.02, hT) : t(0.985, 0.01, hT));
+    const tertiaryContainer = neutral ? (dark ? '#27272a' : '#f4f4f5') : t(dark ? 0.25 : 0.92, clamp(cT * 0.32, 0, 0.05), hT);
+    let onTertiaryContainer = neutral ? (dark ? '#fafafa' : '#18181b') : t(dark ? 0.89 : 0.28, clamp(cT * 0.45, 0, 0.07), hT);
     onTertiaryContainer = ensureContrast(onTertiaryContainer, tertiaryContainer, 7.0, dark ? 1 : -1);
 
     const roles = {
@@ -241,19 +243,19 @@
       roles.outline = ensureContrast(p.outline, p.plate, 4.0, dark ? 1 : -1);
       roles.outlineVariant = ensureContrast(p.line, p.plate, 2.6, dark ? 1 : -1);
     }
-    const toneChatBg = dark ? '#1c3a34' : '#dcebe3';
-    const toneChatFg = dark ? '#a5e3d0' : '#1c5a48';
-    const toneGroupBg = dark ? '#3d2a20' : '#f5e1d3';
-    const toneGroupFg = dark ? '#f0b79a' : '#7c3b1c';
-    const toneFeedBg = dark ? '#3a3020' : '#f5ebd2';
-    const toneFeedFg = dark ? '#efd394' : '#6b4a11';
-    const toneMediaBg = dark ? '#3b2432' : '#f3dfe7';
-    const toneMediaFg = dark ? '#efaccb' : '#7e3259';
-    const toneSystemBg = dark ? '#203140' : '#dfe8f2';
-    const toneSystemFg = dark ? '#accbe8' : '#2c4d70';
-    // AI 图标使用主题色容器，保证 7:1 以上对比度。
-    roles.aiBg = primaryContainer;
-    roles.aiFg = onPrimaryContainer;
+    const toneChatBg = dark ? '#172554' : '#eff6ff';
+    const toneChatFg = dark ? '#93c5fd' : '#1d4ed8';
+    const toneGroupBg = dark ? '#431407' : '#fff7ed';
+    const toneGroupFg = dark ? '#fdba74' : '#c2410c';
+    const toneFeedBg = dark ? '#422006' : '#fefce8';
+    const toneFeedFg = dark ? '#fde047' : '#a16207';
+    const toneMediaBg = dark ? '#500724' : '#fdf2f8';
+    const toneMediaFg = dark ? '#f9a8d4' : '#be185d';
+    const toneSystemBg = dark ? '#082f49' : '#f0f9ff';
+    const toneSystemFg = dark ? '#7dd3fc' : '#0369a1';
+    // AI 图标：中性基底使用翡翠信号色，有色强调沿用主色容器。
+    roles.aiBg = neutral ? (dark ? '#022c22' : '#ecfdf5') : primaryContainer;
+    roles.aiFg = neutral ? (dark ? '#6ee7b7' : '#047857') : onPrimaryContainer;
     return {
       roles,
       extra: {

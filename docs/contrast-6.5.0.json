@@ -1,0 +1,194 @@
+{
+  "generated_at": "2026-12-26T19:36:04.489Z",
+  "pages": {
+    "light:home": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:installed": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:memory": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:jobs": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:settings": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:appearance": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:logs": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:config": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:recovery": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:available": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:updates": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:ambient": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:oai": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:home": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:installed": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:memory": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:jobs": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:settings": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:appearance": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:logs": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:config": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:recovery": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:available": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:updates": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:ambient": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:oai": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:filter_open": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:settings_system": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:palette": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:filter_open": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:settings_system": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:palette": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:config_sheet": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_panel:overview": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_panel:subs": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_panel:settings": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_panel:find": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_panel:preview": {
+      "ok": true,
+      "violations": 0
+    },
+    "light:gles_picker": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:config_sheet": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_panel:overview": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_panel:subs": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_panel:settings": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_panel:find": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_panel:preview": {
+      "ok": true,
+      "violations": 0
+    },
+    "dark:gles_picker": {
+      "ok": true,
+      "violations": 0
+    }
+  },
+  "violations": {},
+  "ok": true,
+  "total": 46,
+  "violations_total": 0,
+  "js_errors": 0
+}

@@ -9,45 +9,45 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f3f1ec",
-  "theme_color": "#f3f1ec",
+  "background_color": "#fafafa",
+  "theme_color": "#fafafa",
   "color_scheme_dark": {
-    "background_color": "#121314",
-    "theme_color": "#121314"
+    "background_color": "#09090b",
+    "theme_color": "#09090b"
   },
   "icons": [
     {
-      "src": "icon-192.png?v=b33a8ef108",
+      "src": "icon-192.png?v=86e7983226",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png?v=2d722f64ce",
+      "src": "icon-512.png?v=0397896a2b",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-maskable-192.png?v=9c90a28ea7",
+      "src": "icon-maskable-192.png?v=a6130bb35f",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon-maskable-512.png?v=77d1de9f24",
+      "src": "icon-maskable-512.png?v=02425fab9c",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon.svg?v=0503ab6313",
+      "src": "icon.svg?v=acb68b9ea2",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "icon-monochrome-512.png?v=02132b6021",
+      "src": "icon-monochrome-512.png?v=467ea62539",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"
@@ -60,7 +60,7 @@
       "description": "按关键词查找聊天记录",
       "icons": [
         {
-          "src": "shortcut-memory.png?v=0ceb630573",
+          "src": "shortcut-memory.png?v=489ddb8679",
           "type": "image/png",
           "sizes": "192x192"
         }
@@ -72,7 +72,7 @@
       "description": "查看和调整已安装的功能",
       "icons": [
         {
-          "src": "shortcut-installed.png?v=66f4511635",
+          "src": "shortcut-installed.png?v=f1e6dad7f6",
           "type": "image/png",
           "sizes": "192x192"
         }
@@ -84,7 +84,7 @@
       "description": "查找机器人指令和使用示例",
       "icons": [
         {
-          "src": "shortcut-help.png?v=de4883da1c",
+          "src": "shortcut-help.png?v=6241522207",
           "type": "image/png",
           "sizes": "192x192"
         }

@@ -126,21 +126,21 @@
   const connLive = (c) => !!(c && (c.connected || c.events_live || c.online));
   const fmtEvery = (sec) => { let s = Number(sec || 0); if (!s) return '—'; if (s < 60) return '每 ' + s + ' 秒'; if (s < 3600) return '每 ' + (Math.round(s / 60 * 10) / 10) + ' 分钟'; if (s < 86400) return '每 ' + (Math.round(s / 3600 * 10) / 10) + ' 小时'; return '每 ' + (Math.round(s / 86400 * 10) / 10) + ' 天'; };
 
-  /* ==================== 外观与阅读 ====================
-     Material 3 Expressive 主题引擎：种子色 → 整套 2025 规范角色；
+  /* ==================== 外观与主题 ====================
+     shadcn/ui 语义令牌引擎：基底色板 + 强调色 → 整套背景/前景令牌；
      配色缓存写进 localStorage，首帧由 index.html 的脚本直接贴回，不闪默认色。 */
   const APPEARANCE_KEY = 'acumen.appearance.v1';
-  const THEME_ENGINE = 4;
-  const THEME_DEFAULT = { seed: '#4b5563', variant: 'tonal', paper: 'white', mode: 'system', contrast: 'system' };
-  const THEME_SEEDS = [['#4b5563', '石墨'], ['#4353a8', '靛青'], ['#2f6f5f', '松绿'], ['#9f3f32', '朱砂'], ['#356187', '海蓝']];
-  const THEME_VARIANTS = [['fidelity', '原色', '保留颜色性格，醒目清楚'], ['tonal', '柔和', '降低彩度，纸面安静耐看'], ['neutral', '素雅', '近乎黑白，只把颜色留给状态']];
-  const PAPER_TONES = [['white', '白纸', '明亮纸白 · 日常首选'], ['cream', '米黄', '暖调纸黄 · 久读不累'], ['fog', '雾灰', '冷静浅灰 · 专注安静']];
+  const THEME_ENGINE = 5;
+  const THEME_DEFAULT = { seed: '#18181b', variant: 'tonal', paper: 'white', mode: 'system', contrast: 'system' };
+  const THEME_SEEDS = [['#18181b', '玄墨'], ['#10b981', '翡翠'], ['#3b82f6', '湛蓝'], ['#8b5cf6', '鸢尾'], ['#e11d48', '绯红']];
+  const THEME_VARIANTS = [['fidelity', '鲜明', '保留高饱和强调色'], ['tonal', '平衡', '降低彩度，日常耐看'], ['neutral', '克制', '近乎单色，只把颜色留给状态']];
+  const PAPER_TONES = [['white', 'Neutral', '中性锌灰 · shadcn 默认'], ['cream', 'Stone', '暖石基底 · 久读舒适'], ['fog', 'Slate', '冷板岩基底 · 专注冷静']];
   const THEME_MODES = [['system', '跟随系统', 'auto'], ['light', '浅色', 'light_mode'], ['dark', '深色', 'dark_mode']];
   const THEME_CONTRASTS = [['system', '跟随系统'], ['high', '增强对比度']];
   const SCALES = [[1, '标准'], [1.125, '大'], [1.25, '特大']];
   const READING_LINES = [['compact', '紧凑', 1.52], ['standard', '标准', 1.66], ['relaxed', '舒展', 1.84]];
   const READING_WIDTHS = [['narrow', '窄', 980], ['standard', '适中', 1180], ['wide', '宽', 1340]];
-  const THEME_BASE_SURFACE = { light: '#f3f1ec', dark: '#121314' };
+  const THEME_BASE_SURFACE = { light: '#fafafa', dark: '#09090b' };
   let themePreview = (params.get('theme') === 'dark' || params.get('theme') === 'light') ? params.get('theme') : '';
 
   const appearance = {
@@ -182,6 +182,7 @@
       let paper = PAPER_TONES.some((x) => x[0] === p.paper) ? p.paper : THEME_DEFAULT.paper;
       let useSeed = seed, useVariant = variant;
       if (!p.paper && seed === '#5346c7' && variant === 'fidelity') { useSeed = THEME_DEFAULT.seed; useVariant = THEME_DEFAULT.variant; paper = THEME_DEFAULT.paper; }
+      if ((!p.paper || p.paper === 'white') && seed === '#4b5563' && variant === 'tonal') useSeed = THEME_DEFAULT.seed;
       return {
         seed: useSeed,
         variant: useVariant,
@@ -2426,10 +2427,10 @@
         '<div class="prefix-quick" id="prefix-quick"></div>' +
         '<div class="field-error" id="prefix-error" role="alert" hidden></div>' +
         '<div class="hint-inline" id="prefix-help">聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。</div></div></div>' +
-        '<div class="card settings-card"><h3>外观与阅读</h3>' +
+        '<div class="card settings-card"><h3>外观与主题</h3>' +
         '<button type="button" class="appearance-card" data-action="go-appearance">' +
           '<span class="tile-large" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span>' +
-          '<span class="appearance-copy"><strong>主题、配色与阅读习惯</strong><span>' + esc(appearance.summary()) + ' · 行距 ' + esc((READING_LINES.find((x) => x[0] === appearance.reading().line) || ['', '标准'])[1]) + '</span></span>' +
+          '<span class="appearance-copy"><strong>主题、强调色与阅读习惯</strong><span>' + esc(appearance.summary()) + ' · 行距 ' + esc((READING_LINES.find((x) => x[0] === appearance.reading().line) || ['', '标准'])[1]) + '</span></span>' +
           '<span class="appearance-swatches" aria-hidden="true"><i></i><i></i><i></i></span>' +
           '<span class="appearance-action">自定义<svg class="ico" aria-hidden="true"><use href="#i-next"/></svg></span>' +
         '</button></div></div>' +
@@ -2585,7 +2586,7 @@
         [['default', '默认排序'], ['name', '按名称'], ['fields', '配置项多优先']]) + '</div>' +
       '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
   }
-  /* ==================== 外观与阅读页 ==================== */
+  /* ==================== 外观与主题页 ==================== */
   function appearanceSwatch(hex, label, checked, engine) {
     const s = engine ? engine.sample(hex, 'tonal') : { primary: hex, secondary: '#e4e6e9', tertiary: '#8e8a83' };
     return '<label class="swatch" style="--_seed:' + hex + ';--_a:' + s.primary + ';--_b:' + s.secondary + ';--_c:' + s.tertiary + '">' +
@@ -2627,31 +2628,31 @@
     return '<div class="page appearance-page" id="appearance">' +
       '<header class="page-head"><div class="page-head-text">' +
         '<button type="button" class="appearance-back" data-action="go-settings"><svg class="ico" aria-hidden="true"><use href="#i-next"/></svg>设置</button>' +
-        '<h1 class="page-title" tabindex="-1">外观与阅读</h1>' +
-        '<p class="page-sub">选一张读着舒服的纸，再挑一点喜欢的颜色。只改这台设备上的控制台，立刻生效并自动记住。</p>' +
+        '<h1 class="page-title" tabindex="-1">外观与主题</h1>' +
+        '<p class="page-sub">以 shadcn/ui 的语义令牌为底座：选择基底色、强调色与阅读习惯，只改这台设备上的控制台，立刻生效并自动记住。</p>' +
       '</div></header>' +
       '<section class="card look-preview" aria-labelledby="look-preview-title">' +
         '<div class="look-preview-head"><h2 class="look-label" id="look-preview-title">实时预览</h2><span class="look-tag" id="appearance-summary">' + esc(appearance.summary()) + '</span></div>' +
         '<div class="look-sheet" aria-hidden="true"><div class="look-sheet-main"><span class="look-kicker">运行中</span><b class="look-value">3 天 4 小时</b><p class="look-copy">把复杂留给系统，把清爽留给你。</p></div><span class="look-dot"></span></div>' +
-        '<div class="look-row" aria-hidden="true"><span class="task-icon tone-ai"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span><span class="look-lines"><b>纸面与文字</b><span>正文 ' + Math.round(15 * scale) + 'px · 行距 ' + esc((READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2]) + ' · 对比度自动达标</span></span><span class="look-switch"></span></div>' +
+        '<div class="look-row" aria-hidden="true"><span class="task-icon tone-ai"><svg class="ico" aria-hidden="true"><use href="#i-palette"/></svg></span><span class="look-lines"><b>前景与表面</b><span>正文 ' + Math.round(14 * scale) + 'px · 行距 ' + esc((READING_LINES.find((x) => x[0] === reading.line) || READING_LINES[1])[2]) + ' · WCAG 2.2 AA</span></span><span class="look-switch"></span></div>' +
         '<div class="look-actions" aria-hidden="true"><span class="btn-filled">主要</span><span class="btn-tonal">次要</span><span class="status">已选</span><span class="status status-success">成功</span><span class="status status-warning">提醒</span></div>' +
       '</section>' +
       '<section class="appearance-section" aria-labelledby="paper-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="paper-title">纸感主题</h2><span class="appearance-section-meta">三种纸色，明暗自动适配</span></div>' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="paper-title">基底色板</h2><span class="appearance-section-meta">Neutral / Stone / Slate · 明暗自动适配</span></div>' +
         '<fieldset class="paper-grid" aria-labelledby="paper-title">' + paperCards + '</fieldset>' +
       '</section>' +
       '<section class="appearance-section" aria-labelledby="variant-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="variant-title">风格</h2><span class="appearance-section-meta">同一颗点缀色，三种克制程度</span></div>' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="variant-title">强调风格</h2><span class="appearance-section-meta">同一颗强调色，三种饱和程度</span></div>' +
         '<fieldset class="variants" aria-labelledby="variant-title">' + variantCards + '</fieldset>' +
       '</section>' +
       '<section class="appearance-section" aria-labelledby="seed-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="seed-title">点缀色</h2><span class="appearance-section-meta">只用在按钮、链接与选中状态，不染纸面</span></div>' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="seed-title">强调色</h2><span class="appearance-section-meta">只用在主操作、链接与选中状态，不染基底</span></div>' +
         '<fieldset class="swatches" aria-labelledby="seed-title">' + seedSwatches + '</fieldset>' +
       '</section>' +
       '<section class="appearance-section" aria-labelledby="look-title">' +
-        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="look-title">阅读与明暗</h2><span class="appearance-section-meta">字号只影响这台设备</span></div>' +
+        '<div class="appearance-section-head"><h2 class="appearance-section-title" id="look-title">阅读与明暗</h2><span class="appearance-section-meta">密度与字号只影响这台设备</span></div>' +
         '<div class="appearance-settings">' +
-          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="mode-title">明暗</b><span>可跟随系统自动切换</span></div><fieldset class="segmented" aria-labelledby="mode-title">' + THEME_MODES.map(([id, label, icon]) => radio('mode', id, id === prefs.mode, label, icon)).join('') + '</fieldset></div>' +
+          '<div class="appearance-setting"><div class="appearance-setting-label"><b id="mode-title">明暗</b><span>浅色、深色或跟随系统</span></div><fieldset class="segmented" aria-labelledby="mode-title">' + THEME_MODES.map(([id, label, icon]) => radio('mode', id, id === prefs.mode, label, icon)).join('') + '</fieldset></div>' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="scale-title">字号</b><span>整页按比例放大，排版不挤</span></div><fieldset class="segmented" aria-labelledby="scale-title">' + SCALES.map(([value, label]) => '<label class="segment"><input type="radio" name="scale" value="' + value + '" data-appa="scale"' + (Math.abs(value - scale) < 0.0001 ? ' checked' : '') + '>' + esc(label) + '</label>').join('') + '</fieldset></div>' +
         '</div>' +
       '</section>' +
@@ -2661,7 +2662,7 @@
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="line-title">行距</b><span>正文与列表的呼吸感</span></div><fieldset class="segmented" aria-labelledby="line-title">' + READING_LINES.map(([id, label]) => radio('reading-line', id, id === reading.line, label, 'line-height')).join('') + '</fieldset></div>' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="width-title">版心宽度</b><span>宽屏上每行放多少字</span></div><fieldset class="segmented" aria-labelledby="width-title">' + READING_WIDTHS.map(([id, label]) => radio('reading-width', id, id === reading.width, label, 'width')).join('') + '</fieldset></div>' +
         '</div>' +
-        '<div class="appearance-custom-row"><label class="appearance-color"><span>自选点缀色</span><input type="color" name="seed-custom" id="seed-custom" value="' + esc(prefs.seed) + '" aria-label="自选点缀色"><span class="num" id="seed-custom-hex">' + (custom ? esc(prefs.seed.toUpperCase()) : '') + '</span></label>' +
+        '<div class="appearance-custom-row"><label class="appearance-color"><span>自选强调色</span><input type="color" name="seed-custom" id="seed-custom" value="' + esc(prefs.seed) + '" aria-label="自选强调色"><span class="num" id="seed-custom-hex">' + (custom ? esc(prefs.seed.toUpperCase()) : '') + '</span></label>' +
           '<label class="tonal-btn outline file-btn"><svg class="ico" aria-hidden="true"><use href="#i-image"/></svg>从图片取色<input type="file" name="seed-image" accept="image/*" class="visually-hidden" aria-label="从图片取色"></label>' +
           '<button type="button" class="tonal-btn outline" data-action="appearance-reset"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>恢复默认</button></div>' +
       '</div></details>' +
@@ -3649,7 +3650,7 @@
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
   function pageTitleFor(tab) {
-    return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与阅读', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', migrate: '迁移与核验', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
+    return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与主题', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', migrate: '迁移与核验', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
   }
   function updateTopbarTitle() {
     const el = $('#topbar-title');
@@ -3703,7 +3704,7 @@
   function animatePageEnter(stageEl) {
     if (!stageEl) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // M3 Expressive fade-through：新旧页不叠层、不做覆盖式横移或长页缩放；只在页面容器上做短促透明度淡入，
+    // shadcn 风格短淡入：新旧页不叠层、不做覆盖式横移或长页缩放；只在页面容器上做短促透明度淡入，
     // 首帧始终可见（从 45% 起），主线程排版期间也不会出现空白闪帧。
     stageEl.classList.remove('enter');
     try { stageEl.getAnimations().forEach((a) => { if (a.animationName === 'zw-page-enter') a.cancel(); }); } catch {}
@@ -9608,7 +9609,7 @@
     dock.addEventListener('focusin', () => setMini(false));
   })();
 
-  /* ==================== 6.0 命令面板：搜索即行动（M3 Expressive search / command palette） ==================== */
+  /* ==================== 6.0 命令面板：搜索即行动（command palette） ==================== */
   let paletteIndexCache = null;
   function paletteOpen() { const el = $('#palette'); return !!el && !el.hidden; }
   function paletteBuildItems() {
@@ -9623,7 +9624,7 @@
     page('搜索聊天记忆', '按关键词与成员检索聊天记录', 'history', 'memory', '', '记录 搜索 历史');
     page('实时日志', '消息与事件、系统日志', 'terminal', 'logs', '', '事件 调试 debug');
     page('后台任务', '查看排队、运行与失败任务', 'clock', 'jobs', '', '任务 队列');
-    page('外观与阅读', '纸感主题、配色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距');
+    page('外观与主题', 'shadcn 基底色、强调色、字号与行距', 'palette', 'appearance', '', '主题 配色 暗色 亮色 字体 字号 行距 中性 基底 shadcn');
     page('系统设置', '指令前缀、自动更新与系统工具', 'gear', 'settings', '', '设置 前缀 更新 工具');
     page('AI 供应商与房间', '连接模型、管理群聊 AI 房间', 'sparkle', 'oai', '', 'oai 模型 api 房间 对话 智能');
     page('角色与记录', '搭话人格、规则、手记与表情', 'chat', 'ambient', '', '人格 陪聊 角色 记录 表情');
@@ -9953,7 +9954,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.4.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.5.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

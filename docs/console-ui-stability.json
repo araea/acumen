@@ -14,7 +14,7 @@
         "cards": 0,
         "home": true,
         "anim": "none",
-        "favicon": "icon.svg?v=0503ab6313"
+        "favicon": "icon.svg?v=acb68b9ea2"
       }
     },
     "open_no_warnings": {
@@ -48,8 +48,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 106,
-        "y1": 106,
+        "y0": 19,
+        "y1": 19,
         "toast": "toast",
         "overflow": 0,
         "text": "我的功能  5 个功能 · 5 个已启用  已安装 发现新功能 筛选与排序 按用"
@@ -61,8 +61,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 500,
-        "y1": 500,
+        "y0": 422,
+        "y1": 422,
         "toast": "toast",
         "overflow": 0,
         "text": "运行状态  已稳定运行 1 分钟 · 1/1 个账号在线 · 消息送达、后台任务"
@@ -74,11 +74,11 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 500,
-        "y1": 500,
+        "y0": 248,
+        "y1": 248,
         "toast": "toast",
         "overflow": 0,
-        "text": "实时日志 刷新 复制 导出 消息与事件 系统日志 全部 信息 警告 错误 调试 "
+        "text": "实时日志  合并宿主与插件运行日志，最新的在最上面并自动跟随；可搜索、按级别与来"
       }
     },
     "tab_config_stable": {
@@ -87,8 +87,8 @@
         "anim": "none",
         "mut": 0,
         "child": 0,
-        "y0": 430,
-        "y1": 430,
+        "y0": 330,
+        "y1": 330,
         "toast": "toast",
         "overflow": 0,
         "text": "全部插件配置  5 个功能 · 109 项设置；常用项直接调，高级项已折叠；保存"

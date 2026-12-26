@@ -143,7 +143,7 @@ try {
   await ev("(() => { const i = document.querySelector('#palette-input'); i.value = '设置'; i.dispatchEvent(new Event('input', { bubbles: true })); })()"); await sleep(180);
   const palSearch = await ev(`(() => { const groups = [...document.querySelectorAll('.palette-group')].map((g) => g.textContent); const labels = [...document.querySelectorAll('.palette-item-copy b')].map((b) => b.textContent); return { groups, unique: new Set(groups).size === groups.length, labels, active: document.querySelectorAll('.palette-item.active').length }; })()`);
   check('palette_search_grouped_unique', palSearch.unique && palSearch.labels.includes('系统设置') && palSearch.groups.includes('设置') && palSearch.active === 1, palSearch);
-  await ev("(() => { const i = document.querySelector('#palette-input'); i.value = '外观与阅读'; i.dispatchEvent(new Event('input', { bubbles: true })); })()"); await sleep(150);
+  await ev("(() => { const i = document.querySelector('#palette-input'); i.value = '外观与主题'; i.dispatchEvent(new Event('input', { bubbles: true })); })()"); await sleep(150);
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sid);
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 }, sid);
   await sleep(1100);

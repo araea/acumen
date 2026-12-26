@@ -1,3 +1,14 @@
+## 6.5.0 shadcn/ui 设计系统（当前）
+
+- 最终视觉与组件层：`res/console-src/shadcn.css`（new-york 语义令牌、Radix 数据属性选择器、零 React/Tailwind 运行时依赖）；主题引擎 `theme.js` v5 与 `scripts/make-console-tokens.py` 生成 `tokens.css` 默认牌面（Neutral / 玄墨 / 平衡）。
+- 壳：桌面 216px 侧栏（780–1079px 为 64px 图标轨）、56px 顶栏；移动 58px 纯图标浮层 Dock（primary 指示器、横滑预览/切换）；页面最大宽度仍由 `--zw-content-max` 控制。
+- 组件：Card 12px / 控件 8px / 浮层 16px；Button（default/primary、outline、ghost、destructive，移动端 ≥44px）；Input/Select/Textarea（8px 描边 + 翡翠焦点环）；Tabs/Segmented 使用 muted 轨道 + card 滑块；Badge/Chip 6px 语义色；Switch 38×22；Dialog/Sheet/Command 使用统一遮罩、圆角与阴影。
+- 首页：深色 Zinc 950 Hero（新芽芯片雷达艺术图 + 三列指标 + 细线分隔）、四枚中性快捷卡、最近功能/账号列表、终端式实时动态；登录态与状态色保持语义。
+- 外观页：基底 Neutral/Stone/Slate、强调风格 鲜明/平衡/克制、强调色 玄墨/翡翠/湛蓝/鸢尾/绯红；宽屏 sticky 双栏预览；自定义与旧版默认迁移到 `#18181b`；`localStorage` 键与持久化保持兼容（engine 5）。
+- 性能：CSS 构建顺序 `tokens/app/pro/workspace/library/editor/ui/logs/studio/shadcn`；已删除 `dock/expressive/polish/redesign/refine` 五层历史文件；`console.css` gzip 约 61.5 KB；`theme.js` 仅外观页懒加载。构建 `node scripts/build_console.mjs`。
+- 验收脚本：`scripts/ui_shadcn_e2e.mjs`（23 项）、`scripts/ui_audit.mjs`、`scripts/ui_contrast_v6.mjs`（46 状态）、`scripts/ui_prod_check.mjs`（30 项）；图标/令牌 `scripts/make-icons.py --check`、`scripts/make-console-tokens.py --check`。
+- GLES 推送台（插件 gles 2.4.1）：`crates/plugins/gles/res/gles.html` 独立页面同步 shadcn 令牌与组件视觉；资源摘要随重新签名的 2.4.1 包发布。
+
 # 知微 Web 控制台（6.4.0）
 
 ## 6.4.0 更新：无侧栏「克制」外壳、纯合成器底部导航与 GLES 令牌恢复

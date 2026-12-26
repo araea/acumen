@@ -1,3 +1,11 @@
+## 6.5.0（2026-12-26）：WebUI 切换 shadcn/ui、性能精简与 GLES 2.4.1
+
+- 用户要求停止 M3E，改以 shadcn/ui 为核心设计系统。完成 `res/console-src/shadcn.css` 最终设计层、`theme.js` v5 语义令牌引擎与 3 基底 × 3 强调风格 × 5 强调色 × 明暗/字号/行距/版心配置；主控制台、外观页、功能库、设置、日志、回执/任务与 GLES 推送台统一为 Zinc 中性表面 + 单一翡翠信号色。
+- 新几何双叶新芽 Logo 与像素版、maskable/monochrome/shortcut 图标重生成；首页深色 Hero + 新芽芯片雷达艺术图；移动 Dock primary 胶囊；移动端所有可见按钮与表单控件 ≥44px。
+- 删除不再加载的 `dock.css`、`expressive.css`、`polish.css`、`redesign.css`、`refine.css` 五层历史 CSS；console.css gzip 约 61.5 KB，主题引擎懒加载，首页就绪 133–190ms。
+- 验收：`ui_shadcn_e2e` 23/23、`ui_audit` 通过、`ui_contrast_v6` 46 状态 0 违规、`tests/console.py` 111 项、`tests/gles.py` 148/148、`cargo test --workspace` 213 passed/11 ignored、生产 `ui_prod_check` 30/30；`make-icons.py --check` 与 `make-console-tokens.py --check` 通过。
+- 发布：宿主/控制台 6.5.0 + gles 2.4.1；TUF v49→v50（395 目标，43 文件上传、926 跳过），线上哈希与本地一致；本机生产原子升级（备份 `architecture-upgrade-20261226T195736Z`，PID 16357，双 Satori 在线、worker_errors=[]、回执未决 0）；GitHub Release v6.5.0。详见 `docs/design-6.5.0.md`、`docs/RELEASE.md`、`docs/release-6.5.0.json`、`docs/production-6.5.0.json`。
+
 # 知微 Acumen 进展
 
 ## 6.4.0（2026-12-27）GLES 令牌鉴权恢复、漏单/PDF/打印包补推与控制台「克制」精修

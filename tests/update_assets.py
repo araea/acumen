@@ -133,7 +133,7 @@ def main():
         st = http(url.replace("/?t=", "/api/state?t="))[1]
         ok("console.state_version_updated", st.get("console_version") == console_ver, st.get("console_version"))
         code, page = http(url)
-        ok("console.served_new_assets", code == 200 and "redesign.css" in page and "i-logo" in page, len(page))
+        ok("console.served_new_assets", code == 200 and "shadcn.css" in page and "i-logo" in page, len(page))
         core_gz = next((repo / "core" / core_ver).glob("*.gz"))
         good_gz = core_gz.read_bytes(); core_gz.write_bytes(good_gz + b"x")
         code, r = http(url.replace("/?t=", "/api/update/core?t="), {})

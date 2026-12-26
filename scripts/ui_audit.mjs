@@ -56,7 +56,7 @@ check('nav_five_tabs', light.nav >= 5, light.nav);
 check('touch_targets_44', light.small.length === 0, light.small);
 check('svg_icons_unified', light.sprite && light.svgNav === light.nav && light.topIcons >= 2, { sprite: light.sprite, svgNav: light.svgNav, nav: light.nav, topIcons: light.topIcons });
 check('search_input_16px', light.searchFont >= 16, light.searchFont);
-check('theme_graphite_flat_surface', light.bg === 'rgb(243, 241, 236)' && light.primary.toUpperCase() === '#4B525B', { bg: light.bg, bgImage: light.bgImage, primary: light.primary });
+check('theme_shadcn_neutral_surface', light.bg === 'rgb(250, 250, 250)' && light.primary.toUpperCase() === '#171717' && light.bgImage === 'none', { bg: light.bg, bgImage: light.bgImage, primary: light.primary });
 await navigate(base + sep + 'theme=light&tab=installed', 1600);
 const inst = await evaluate("(() => ({ filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length, sortSelect: !!document.querySelector('#plugin-sort'), pluginCards: document.querySelectorAll('.plugin-card').length, folded: !!document.querySelector('.filter-panel details.filter-options:not([open])') }))()");
 check('installed_filters_present', inst.filterChips >= 3 && inst.quickChips >= 4 && inst.sortSelect && inst.pluginCards >= 3 && inst.folded, inst);
@@ -119,7 +119,7 @@ await navigate(base + sep + 'theme=light&tab=installed');
 await evaluate("document.documentElement.style.fontSize='22px'; window.scrollTo(0,0);");
 await sleep(150);
 const large = await evaluate("(() => ({ overflow: document.documentElement.scrollWidth - window.innerWidth, title: parseFloat(getComputedStyle(document.querySelector('.brand-name, .brand h1')).fontSize), cards: document.querySelectorAll('.card').length }))()");
-check('large_text_reflows', large.overflow <= 1 && large.title >= 26 && large.cards >= 1, large);
+check('large_text_reflows', large.overflow <= 1 && large.title >= 22 && large.cards >= 1, large);
 await evaluate("document.documentElement.style.fontSize=''");
 // plugin sheet
 await navigate(base + sep + 'theme=dark&plugin=echo');

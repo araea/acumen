@@ -1,0 +1,45 @@
+{
+  "recorded_at": 1798315317,
+  "host": "6.5.0",
+  "pid": 16357,
+  "console": "6.5.0",
+  "gles": "2.4.1",
+  "packages": 28,
+  "enabled": 21,
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "connected": true,
+      "events_live": true
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "connected": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "receipts_summary": {
+    "failed": 0,
+    "failed_dismissed": 49,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "console_bundle": "6.5.0",
+  "console_assets_files": 34,
+  "backup": "~/dev/acumen3/backups/architecture-upgrade-20261226T195736Z",
+  "rollback": "宿主/控制台回退：恢复 ~/dev/backups/acumen3-pre-6.4.0-20261227-020411（6.4.0 宿主、资源与配置）；或使用 ~/dev/acumen3/backups/architecture-upgrade-20261226T195736Z 的 acumen.previous 与 dist/build-6.4.0/console-assets。gles 可用 acumen rollback gles --root ~/dev/acumen3 回 2.3.0。",
+  "checks": {
+    "ui_shadcn_e2e": "23/23",
+    "ui_contrast_v6": "46 states / 0 violations",
+    "ui_prod_check": "30/30",
+    "gles_panel": "served 2.4.1 shadcn page, no digest mismatch"
+  },
+  "cloud": {
+    "console_latest": "6.5.0",
+    "core_latest": "6.5.0",
+    "timestamp_version": 50,
+    "https_hashes_verified": true
+  },
+  "deployed_at": "2026-12-26T19:57:36Z"
+}

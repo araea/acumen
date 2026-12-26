@@ -79,9 +79,9 @@ async function shot(name) {
   fs.writeFileSync(dir.replace(/\/$/, '') + '/' + name, Buffer.from(r.data, 'base64'));
 }
 
-const u0 = await ev("(() => { const sec = document.querySelector('#unresolved-section'); if (!sec) return { missing: true }; return { reconcile: sec.querySelectorAll('[data-action=receipt-reconcile]').length, quiet: sec.querySelectorAll('[data-action=receipt-quiet]').length, text: sec.innerText, hasFile: sec.innerText.includes('演示视频样本.mp4'), rawMarker: sec.innerText.includes('__file__:'), btnHeights: [...sec.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().height)) }; })()");
+const u0 = await ev("(() => { const sec = document.querySelector('#unresolved-section'); if (!sec) return { missing: true }; return { reconcile: sec.querySelectorAll('[data-action=receipt-reconcile]').length, quiet: sec.querySelectorAll('[data-action=receipt-quiet]').length, text: sec.innerText, hasFile: sec.innerText.includes('演示视频样本.mp4'), rawMarker: sec.innerText.includes('__file__:'), btnHeights: [...sec.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().height)), btnInfo: [...sec.querySelectorAll('button')].map(b => ({ h: Math.round(b.getBoundingClientRect().height), cls: b.className, t: b.textContent.trim().slice(0,12) })) }; })()");
 check('rcpt.unresolved_lists_unknown_and_pending_with_preview', !u0.missing && u0.reconcile === 2 && u0.quiet === 2 && u0.hasFile && !u0.rawMarker && u0.text.includes('待核对文本样本') && u0.text.includes('无需你手动确认'), { reconcile: u0.reconcile, quiet: u0.quiet, hasFile: u0.hasFile, rawMarker: u0.rawMarker });
-check('rcpt.unresolved_buttons_touch_44px', Array.isArray(u0.btnHeights) && u0.btnHeights.length >= 4 && u0.btnHeights.every((h) => h >= 44), u0.btnHeights);
+check('rcpt.unresolved_buttons_touch_44px', Array.isArray(u0.btnHeights) && u0.btnHeights.length >= 4 && u0.btnHeights.every((h) => h >= 44), u0.btnInfo || u0.btnHeights);
 await ev("window.scrollTo({top: Math.max(0, window.scrollY + document.querySelector('#unresolved-section').getBoundingClientRect().top - 76), behavior: 'auto'})");
 await sleep(250);
 await shot('receipts-unresolved-light.png');

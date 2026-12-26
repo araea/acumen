@@ -514,7 +514,7 @@ enabled = true
         code, html = http_req(f"http://127.0.0.1:{console_port}/api/plugins/gles/panel/gles_console/page?t={h.token}")
         html_text = html.decode("utf-8", "replace") if isinstance(html, bytes) else str(html)
         ok("panel.resource_page", code == 200 and "GLES 推送台" in html_text and "GLES_PANEL_MARKER" not in html_text and len(html_text) > 10000, (code, len(html_text)))
-        ok("panel.resource_graphite_touch", all(x in html_text for x in ["--primary:#4b525b", "--bg:#f3f1ec", "viewport-fit=cover", "touch-action:manipulation", "min-height:44px", "env(safe-area-inset-bottom"]), "graphite paper tokens + touch ergonomics")
+        ok("panel.resource_shadcn_touch", all(x in html_text for x in ["--primary:#18181b", "--bg:#fafafa", "shadcn/ui surface override", "viewport-fit=cover", "touch-action:manipulation", "min-height:44px", "env(safe-area-inset-bottom"]), "shadcn neutral tokens + touch ergonomics")
         ok("panel.resource_token_field", "只读令牌" in html_text and 'id="access_token"' in html_text and 'autocomplete="new-password"' in html_text, "token field restored")
         ok("panel.resource_tabs_and_picker", all(x in html_text for x in ["tab-overview", "tab-subs", "pickerTabs", "position:sticky", "订阅与接收人"]), "tabbed panel + recipient picker + sticky header")
         ok("panel.manifest_manages_config", bool(ov) and any(p.get("manages_config") for p in json.loads((ROOT / "crates/plugins/gles/manifest.json").read_text(encoding="utf-8")).get("panels", [])), "manifest marks config panel")

@@ -15,59 +15,50 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
+# shadcn/ui Zinc 950 深色底板 + 单一翡翠信号色
 GRADIENT = (
     '<defs><linearGradient id="acumen-bg" x2="1" y2="1">'
-    '<stop stop-color="#5E6A79"/><stop offset=".52" stop-color="#3C4652"/>'
-    '<stop offset="1" stop-color="#222830"/></linearGradient></defs>'
+    '<stop stop-color="#3F3F46"/><stop offset=".48" stop-color="#18181B"/>'
+    '<stop offset="1" stop-color="#09090B"/></linearGradient></defs>'
 )
-# One silhouette with two eye cutouts, so it works in a single ink, too.
-BUBBLE = (
-    "M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50"
-    "L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34Z"
-    "M24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"
-    "M40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"
-)
-LEAF = "M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"
-# The favicon uses the pixel grid directly. Keep the 2 × 3 eyes apart
-# and a one-pixel gap under the sprout even in a 16px browser tab.
+LEAF_LEFT = "M30 48C30 37 24 27 14 20C13 33 19 44 30 48Z"
+LEAF_RIGHT = "M34 48C34 35 40 24 51 17C52 31 45 43 34 48Z"
+STEM = "M32 47V55"
+# 16px 像素版：保留两片叶子与中轴，不依赖细线。
 SMALL = (
-    '<g transform="scale(4)"><path fill="#FFFEFF" d="M2 8.75C2 6 4.25 4.75 7.25 4.5'
-    'C10.5 4.25 13.75 5 13.75 8C14 10 13 11.5 11.25 12.25L11 13.5'
-    'C10.95 14.375 10.25 14.475 9.75 14.05L8 13C4.75 13.25 2.25 12 2 8.75Z"'
-    ' fill-rule="evenodd"/>'
-    '<rect x="5" y="7" width="2" height="3" rx="1" fill="#3F4853"/>'
-    '<rect x="9" y="6" width="2" height="3" rx="1" fill="#3F4853"/>'
-    '<path fill="#8FDFC7" d="M6.25 3.5C6.375 1.5 7.75.75 10 1C10.5 1 10.625 1.375 10.5 1.75'
-    'C9.75 3 8.5 3.75 6.25 3.5Z"/></g>'
+    '<g transform="scale(4)">'
+    '<path fill="#FFFFFF" d="M7.4 12.2C7.5 9.2 6 6.8 3.2 5.2C3 8.5 4.6 11.2 7.4 12.2Z"/>'
+    '<path fill="#34D399" d="M8.6 12.2C8.6 8.9 10.3 6.4 12.9 4.8C13.2 8.1 11.4 11.1 8.6 12.2Z"/>'
+    '<rect x="7.6" y="12" width="1.4" height="2.6" rx=".7" fill="#A1A1AA"/>'
+    '</g>'
 )
-
-
-# 旋转 -7° 后标记的包围盒中心约在 (32.25, 30.25)，最远点（芽尖）到中心 28.08。
-# 把包围盒中心对齐画布中心，并按用途留足安全区：Android 自适应图标只保证中央
-# 约 61%（半径 30.5%）可见，所以 maskable/monochrome 用 0.68；普通图标留 15% 边。
-MARK_CENTER = (32.25, 30.25)
-MARK_SCALES = {"any": 0.86, "maskable": 0.68, "monochrome": 0.68, "apple": 0.82}
-
-
-def mark_transform(purpose):
-    scale = MARK_SCALES.get(purpose, 0.86)
-    tx = 32 - scale * MARK_CENTER[0]
-    ty = 32 - scale * MARK_CENTER[1]
-    return f"translate({tx:.2f} {ty:.2f}) scale({scale})"
 
 
 def drawing(purpose="any"):
     mono = purpose == "monochrome"
     radius = 15 if purpose in ("any", "favicon") else 0
     tile = "" if mono else GRADIENT + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
+    if not mono:
+        tile = tile.replace(f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>', f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>')
     if purpose == "favicon":
         return tile + SMALL
-    face, sprout = ("#000", "#000") if mono else ("#F8F3E7", "#9FE4CC")
-    return (
-        tile + f'<g transform="{mark_transform(purpose)} rotate(-7 32 32)">'
-        f'<path fill="{face}" fill-rule="evenodd" d="{BUBBLE}"/>'
-        f'<path fill="{sprout}" d="{LEAF}"/></g>'
+    if mono:
+        left, right, stem = "#000", "#000", "#000"
+    else:
+        left, right, stem = "#FAFAFA", "#34D399", "#A1A1AA"
+    scale = 0.68 if purpose in ("maskable", "monochrome") else 0.82 if purpose == "apple" else 0.86
+    tx = 32 - scale * 32
+    ty = 32 - scale * 32 - 1
+    mark = (
+        f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale})">'
+        f'<path fill="{left}" d="{LEAF_LEFT}"/>'
+        f'<path fill="{right}" d="{LEAF_RIGHT}"/>'
+        f'<path d="{STEM}" fill="none" stroke="{stem}" stroke-width="2.4" stroke-linecap="round"/>'
+        '</g>'
     )
+    if purpose not in ("monochrome",) and not mono:
+        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
+    return tile + mark
 
 
 def vector(purpose):
@@ -98,9 +89,9 @@ def outputs():
     # Keep launcher actions recognizable by sharing the console's symbols.
     html = (OUT / "index.html").read_text(encoding="utf-8")
     for name, symbol, bg, ink in (
-        ("memory", "search", "#DCEBE3", "#1C5A48"),
-        ("installed", "grid", "#E1E3E7", "#25282C"),
-        ("help", "book", "#F5EBD2", "#6B4A11"),
+        ("memory", "search", "#ECFDF5", "#047857"),
+        ("installed", "grid", "#F4F4F5", "#18181B"),
+        ("help", "book", "#FEFCE8", "#A16207"),
     ):
         body = re.search(fr'<symbol id="i-{symbol}"[^>]*>(.*?)</symbol>', html).group(1)
         source = (

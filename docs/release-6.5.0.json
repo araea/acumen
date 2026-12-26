@@ -1,0 +1,142 @@
+{
+  "version": "6.5.0",
+  "recorded_at": 1798315317,
+  "host": "6.5.0",
+  "console": "6.5.0",
+  "proto": "3.8.0",
+  "sdk": "6.0.0",
+  "plugins_changed": {
+    "gles": "2.4.1"
+  },
+  "plugins_unchanged_other": 27,
+  "summary": "WebUI 切换 shadcn/ui 设计系统（Neutral/Stone/Slate + 单一翡翠信号色、新芽几何 Logo、纯图标 Dock、宽屏双栏外观、5 层历史 CSS 删除）、GLES 2.4.1 同步 shadcn 视觉与 WCAG AA 修正",
+  "host_binary": {
+    "sha256": "8f9fe05125e1c0ca90f2685a7a4e5082c3c6c5f9850c829dfad312e044c9bf7f",
+    "size": 32290032
+  },
+  "gles_package": {
+    "filename": "gles-2.4.1-e1-android-aarch64-termux.apkg",
+    "id": "gles",
+    "sha256": "ec7ff75a10466f1e566662c9725422adcc70bd7673433ee40e4331763a0e8a7a",
+    "size": 4765246,
+    "version": "2.4.1",
+    "version_epoch": 1,
+    "old_size": 4758876
+  },
+  "console_bundle": {
+    "sha256": "484b1723f0c3909189c80be1e4e8dfbb6bea8660c91b64095ecca01c3aaaf0a9",
+    "files": 34,
+    "download_files": 35,
+    "version": "6.5.0",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_gzip_bytes": 62338
+  },
+  "core": {
+    "binary_size": 32290032,
+    "binary_sha256": "8f9fe05125e1c0ca90f2685a7a4e5082c3c6c5f9850c829dfad312e044c9bf7f",
+    "filename": "acumen-6.5.0-android-aarch64.gz",
+    "kind": "core",
+    "published": true,
+    "sha256": "6f3dc67de45857553152d2eaac1750631fac31f88b0c4c13f9558516e9fc061c",
+    "size": 13281287,
+    "version": "6.5.0"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 49,
+    "timestamp_version": 50,
+    "targets_version": 50,
+    "snapshot_version": 50,
+    "timestamp_sha256": "f3f3a5868e465822d811495d7b2d3311ec67852c8a124066a484ce1ee045dc5b",
+    "targets_total": 395,
+    "targets_sha256": "b74a4d01c9181b9a18f91c626f24a0bb3d42891c46f2b374548e62399c6864f5",
+    "snapshot_sha256": "440c884ed1cfb896c78bceac82a1496ea105a11e90fc800dea4d4aacc6c60ee4",
+    "published_files": 43,
+    "skipped_base_files": 926,
+    "targets_changed": 1
+  },
+  "artifacts": {
+    "acumen-6.5.0-android-aarch64.gz": {
+      "size": 13267939,
+      "sha256": "a82f1f7af86e482dcc4957980ff71f3bbbfca9753cfc9dd410ca6434c0ec42f5"
+    },
+    "acumen-v3-6.5.0-offline.tar.gz": {
+      "size": 58616652,
+      "sha256": "6a9b41aca497bcec5d4fcdf14e57f23b48e74cb172015b478d10fdbfc077a34f"
+    },
+    "acumen-v3-6.5.0-repo.tar.gz": {
+      "size": 44737956,
+      "sha256": "ea739db8b2f00859afd87071a08d23861d05b803b099d3251abace8001e46cd9"
+    },
+    "acumen-sdk-6.0.0.tar.gz": {
+      "size": 31267,
+      "sha256": "52d29de0cc45ce561ade36cf3893329ece82529b5a08165d347bfdb3ec0882e2"
+    }
+  },
+  "ui": {
+    "design": "shadcn/ui new-york · Neutral/Stone/Slate · 单一翡翠信号色 · 纯图标 Dock · 新芽几何 Logo · GLES 推送台统一 shadcn 视觉",
+    "sources": [
+      "res/console-src/shadcn.css",
+      "res/console-src/theme.js",
+      "res/console-src/app.js",
+      "res/console-src/workspace.js",
+      "res/console-src/tokens.css",
+      "scripts/make-icons.py",
+      "crates/plugins/gles/res/gles.html"
+    ],
+    "design_doc": "docs/design-6.5.0.md",
+    "screenshots": "docs/screenshots/v650/"
+  },
+  "performance": {
+    "console_css_gzip_bytes": 62338,
+    "console_css_min_bytes": 382022,
+    "app_js_gzip_bytes": 151733,
+    "theme_js_bytes": 12789,
+    "home_ready_ms": 133,
+    "page_switch_ms": 368,
+    "theme_switch_ms": 65,
+    "deleted_css_layers": 5,
+    "source": "docs/shadcn-e2e-6.5.0.json"
+  },
+  "tests": {
+    "cargo_workspace": "213 passed / 0 failed / 11 ignored",
+    "gles": "148/148",
+    "console": "111 passed",
+    "ui_shadcn_e2e": "23/23",
+    "ui_audit": "pass",
+    "ui_contrast_v6": "46 states / 0 violations",
+    "prod_ui_check": "30/30",
+    "evidence": {
+      "shadcn": "docs/shadcn-e2e-6.5.0.json",
+      "contrast": "docs/contrast-6.5.0.json",
+      "console": "docs/console-results.json",
+      "gles": "docs/gles-results.json",
+      "prod_ui": "docs/prod-ui-results-6.5.0.json"
+    }
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_immutable_cache": true,
+    "gzip": true,
+    "console_core_latest": "6.5.0",
+    "gles_latest": "2.4.1",
+    "timestamp_version": 50,
+    "published_files": 43,
+    "skipped_base_files": 926,
+    "ssh_bot_channel": "bot (atomic publish verified; 43 files uploaded, 926 unchanged skipped)",
+    "note": "Caddy active；阿里云仅承载只读更新仓库与 Caddy 边缘缓存，ssh bot 为原子发布通道，不部署微信/QQ 内核或 bot 进程。"
+  },
+  "local_production": {
+    "record": "docs/production-6.5.0.json",
+    "host": "6.5.0",
+    "console": "6.5.0",
+    "gles": "2.4.1",
+    "backup": "~/dev/acumen3/backups/architecture-upgrade-20261226T195736Z",
+    "rollback_6_4_0_backup": "~/dev/backups/acumen3-pre-6.4.0-20261227-020411"
+  },
+  "commits": {
+    "acumen": ""
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v6.5.0"
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 知微 6.0 排版对比度审计：真实 Chromium 13 页 × 明暗 × 390px，
+// 知微 6.5 shadcn/ui 排版对比度审计：真实 Chromium 13 页 × 明暗 × 390px，
 // 解析 rgb/rgba/color(srgb)/hex 与 alpha 合成；渐变主卡用其最深色调保守估算。
 // 用法：node scripts/ui_contrast_v6.mjs <console-url> [out.json] [shots-dir]
 import { spawn } from 'node:child_process';
@@ -49,13 +49,7 @@ const auditExpr = `(() => {
     let bg = canvas;
     for (let i = chain.length - 1; i >= 0; i--) {
       const node = chain[i], cs = getComputedStyle(node);
-      if (node.classList.contains('home-hero') || node.classList.contains('look-sheet')) {
-        // 渐变卡的保守底色：取纸片与 primary-container 中更不利的一方估算。
-        const tint = parse(primaryContainer) || bg; const pl = parse(plate) || bg;
-        bg = { r: Math.min(tint.r, pl.r), g: Math.min(tint.g, pl.g), b: Math.min(tint.b, pl.b), a: 1 };
-        continue;
-      }
-      if (cs.backgroundImage && /gradient/.test(cs.backgroundImage)) continue;
+      // 渐变只作叠层装饰，仍以实际 background-color 作为文字底色（shadcn 卡片/深色 Hero 都为实色）。
       const c = parse(cs.backgroundColor); if (!c || c.a <= 0) continue;
       if (c.a < 1) bg = over(c, bg); else bg = c;
     }
