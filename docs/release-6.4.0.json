@@ -138,6 +138,7 @@
     "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-6.4.0-20261227-020411"
   },
   "commits": {
-    "acumen": "pending"
-  }
+    "acumen": "2b6125a29158f582a23b8672e5aa4f8692a37e26"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v6.4.0"
 }
