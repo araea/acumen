@@ -99,6 +99,6 @@
   "cloud_verify": "docs/cloud-verify-11.0.1.json",
   "design": "docs/design-11.0.1.md",
   "screenshots": "docs/screenshots/v1100/",
-  "github_release": "",
-  "commit": ""
+  "github_release": "https://github.com/araea/acumen/releases/tag/v11.0.1",
+  "commit": "87ef57a36e673475085d238e24a0b4c23c1a704e"
 }
