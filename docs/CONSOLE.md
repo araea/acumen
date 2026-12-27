@@ -1,3 +1,12 @@
+## 6.8.0 更新：Acumen A 品牌重构与左上角回首页
+
+- **回首页入口**：`#brand-home` 补齐点击逻辑（图标/名称子元素点击、关闭弹层/脏检查、回顶、URL 同步、按下反馈）；桌面 ≥1080px 新增侧栏刊头 `#side-brand-home`（logo + 知微 + ACUMEN + 在线状态），顶栏重复品牌隐藏、`#topbar-title` 常显当前页名；平板与移动继续用顶栏品牌。
+- **Acumen A · 种子 Logo**：几何 A + 翡翠种子圆点，3 个矢量元素 / 925–994 B；`make-icons.py` 同步 16 项图标（含 16px 像素网格 favicon、maskable 0.864 安全缩放、monochrome 透明底、apple 0.95），manifest 与 HTML 内容哈希自动更新；`scripts/make-icons.py --check` 16/16。
+- **首页快照缓存**：home/installed/available/config/updates 离开时保存 `.page` 节点，返回 sig 一致即 `replaceChildren`；空闲/悬停/聚焦/触摸预热首页；`animatePageEnter`/导航胶囊/焦点迁移减少同步布局；`ui_brand_home_e2e` 19/19，生产点击 handler 6.5ms、冷直达 10.3ms。
+- **密度修复**：在 `usability.css` 最终层恢复插件卡片 `.task-copy small` 两行截断，长摘要不再把卡片撑到 155px。
+- **验收**：`ui_shadcn_e2e` 27/27、`ui_contrast_v6` 46 状态 0 违规、`ui_usability_67_e2e` 23/23、`ui_prod_check` 32/32、`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`cargo test -p acumen-host` 21 passed/6 ignored；`console.css.gz` 68,905 B、`app.js.gz` 153,895 B；设计对比 `docs/design-6.8.0.md`、`docs/console-design-options-6.8.0.json`。
+
+
 ## 6.7.0 更新：排版精修与全站分页手势
 
 - **功能页筛选**：`.filter-panel` 收口为 12px 卡片；移动端用途/快速筛选 3 列等宽 44px 网格（桌面两列 + 全宽底栏），摘要显示「全部用途 · 全部状态 · 排序方式」，排序/清除归位底栏；筛选原位显隐与节点保留不变。

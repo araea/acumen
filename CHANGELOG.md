@@ -1,3 +1,14 @@
+## 6.8.0
+
+**Acumen A 品牌重构与左上角回首页：几何 A + 翡翠种子新 Logo、移动顶栏/桌面侧栏刊头双入口、首页 DOM 快照复用与空闲/悬停预热、桌面顶栏去重显页名、插件长摘要两行截断修复与云边缘 precompressed gzip 特化（宿主/控制台 6.8.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变）。**
+
+- **左上角回首页**：补齐 `#brand-home` 缺失的点击逻辑，图标或名称子元素点击均调用 `goHome()`：非首页关闭弹层/走既有未保存守卫后 `enterTab('home')` 并滚动到顶，URL 去掉 `tab=`；已首页回顶；按下触发 460ms logo 按压 + 光环反馈（仅 transform/opacity，减少动效直切）。桌面 ≥1080px 新增侧栏刊头 `#side-brand-home`（logo + 知微 + ACUMEN + 在线状态，52px 高），顶栏重复品牌移除并常显当前页名；<1080px 保留顶栏品牌。侧栏品牌明暗对比度 7.36–19.9:1。
+- **Acumen A · 种子新 Logo**：几何 A（Acumen 首字母）+ A 内部翡翠种子/瞳孔（见微 + 生长）；Zinc 渐变墨块 + 右上翡翠光晕 + 内描边，3 个矢量元素、左右对称 99.9%，16px favicon 独立像素网格重绘；`scripts/make-icons.py` 重生 16 项资产（16/32/192/512、maskable、monochrome、apple-touch、3 shortcut、manifest 与 HTML 内容哈希）。3 套完整方案实测对比见 `docs/console-design-options-6.8.0.json` 与 `docs/screenshots/v680/logo-options.png`。
+- **性能**：新增主页面快照缓存（home/installed/available/config/updates）：离开时保存 `.page` 节点，返回 sig 一致即 `replaceChildren` 复用节点；非首页空闲（`requestIdleCallback` 320ms）或品牌 `pointerenter`/`focus`/`touchstart` 预热首页快照；`animatePageEnter` 常规路径不再强制 reflow，`content.focus()` 延后到下一帧，底部导航胶囊合并 rAF，顶栏滚动状态用目标位置判断。生产只读实测点击品牌 handler 6.5ms（冷直达 10.3ms、侧栏 7.9ms；6.7.0 基线点击无响应、首页切页到 rAF 35.8–40.2ms），首页节点身份保持不重建；模板构建与 HTML 解析降为 O(1) 节点切换。
+- **密度修复**：shadcn 高优先级 `.task-copy small { display:block }` 覆盖插件行两行截断，长摘要卡片撑到 155px；在 `usability.css` 最终层恢复 `.plugin-card` / `.avail-row` 两行省略（卡片回到 ≤90px），`tests/ui_prod_check.py` 夹具与长摘要场景通过。
+- **验收**：`scripts/ui_brand_home_e2e.mjs` **19/19**（新几何/图标与名称点击/快照复用/回顶/弹层关闭/冷直达/桌面侧栏/平板/三档响应式/减少动效/侧栏对比度/零异常）；`ui_shadcn_e2e` **27/27**、`ui_contrast_v6` **46 状态 0 违规**、`ui_usability_67_e2e` **23/23**、`ui_prod_check` **32/32**、`tests/console.py` **111/111**、`tests/console_pro.py` **86/86**、`update_assets.py` **22/22**、`cargo test -p acumen-host` **21 passed / 6 ignored**、`make-icons.py --check` **16/16**。证据 `docs/design-6.8.0.md`、`docs/console-design-options-6.8.0.json`、`docs/brand-home-e2e-6.8.0.json`、`docs/shadcn-e2e-6.8.0.json`、`docs/contrast-6.8.0.json`、`docs/usability-6.8.0.json`、`docs/prod-ui-results-6.8.0.json`、`docs/screenshots/v680/`。
+- **发布与生产**：宿主/控制台 6.8.0；TUF 保持 v50（395 目标，39 文件上传 / 1,041 基线跳过）；阿里云 HTTPS 哈希一致，版本化资源 immutable、latest no-cache；云端特化 Caddy 2.11.9 `@acumenV3Immutable` 启用 `precompressed zstd gzip` 直出构建期 `.gz` 侧车（68,905 B 与本地字节一致，`Content-Encoding: gzip` + `Vary: Accept-Encoding`）。本机生产原子升级 PID 8448（备份 `~/dev/backups/acumen3-pre-6.8.0-20261227-091718`，回滚点 `architecture-upgrade-20261227T091720Z`），28 包/21 启用、双 Satori online+events_live、worker_errors=[]、doctor ok、`update check` 收敛 console/core 6.8.0；GitHub Release v6.8.0。
+
 ## 6.7.0
 
 **WebUI 排版精修与全站分页手势：功能筛选等宽网格、最近使用 2×2 对齐、任务页渐进加载替代展开全部、配置工作台对齐与去噪、功能页/设置四分区左右滑手势（宿主/控制台 6.7.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变）。**

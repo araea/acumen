@@ -325,10 +325,6 @@ html { background: var(--background); scrollbar-color: var(--md-sys-color-outlin
 @media (min-width: 1080px) {
   :root body .app-shell { --side: 216px; }
   :root body .nav-dock { width: 216px; padding: 14px 10px 16px; gap: 2px; background: var(--sidebar); }
-  :root body .nav-dock::before {
-    content: "ACUMEN / WORKSPACE"; display: block; margin: 0; padding: 6px 8px 14px;
-    color: var(--muted-foreground); font: 600 10px var(--font-mono); letter-spacing: .14em;
-  }
   :root body .nav-dock .nav-item,
   :root body .nav-dock .nav-item.active,
   :root body .nav-dock .nav-item[aria-current="page"] {

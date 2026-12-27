@@ -181,6 +181,14 @@ async function probe({ send }, entry) {
     return cs.boxShadow !== 'none' && dr.width >= 6 && haloLeft >= tr.left - 0.5 && haloRight <= tr.right + 0.5 &&
       haloLeft >= rr.left - 0.5 && haloRight <= rr.right + 0.5;
   });
+  await test(() => { const btn = document.querySelector('.nav-item[data-tab="installed"]'); if (!btn) return false; btn.click(); return true; });
+  await ready(() => document.body.dataset.tab === 'installed' && !!document.querySelector('.installed-page'));
+  await inspect('brand_home_mobile', () => {
+    const b = document.querySelector('#brand-home');
+    if (!b || b.getBoundingClientRect().height < 44 || !b.querySelector('.brand-logo')) return false;
+    b.click();
+    return document.body.dataset.tab === 'home' && !!document.querySelector('.hero-title') && !new URL(location.href).searchParams.has('tab');
+  });
 
   const dockGlassSettled = () => {
     const dock = document.querySelector('.nav-dock');
@@ -395,6 +403,17 @@ async function probe({ send }, entry) {
   await inspect('theme', () => {
     const expected = document.documentElement.dataset.theme === 'dark' ? '#09090b' : '#fafafa';
     return [...document.querySelectorAll('meta[name="theme-color"]')].some(tag => tag.content.toLowerCase() === expected);
+  });
+  await test(() => { const btn = document.querySelector('.nav-item[data-tab="installed"]'); if (!btn) return false; btn.click(); return true; });
+  await ready(() => document.body.dataset.tab === 'installed' && !!document.querySelector('.installed-page'));
+  await inspect('brand_home_desktop', () => {
+    const side = document.querySelector('#side-brand-home');
+    const top = document.querySelector('#brand-home');
+    const title = document.querySelector('#topbar-title');
+    if (!side || getComputedStyle(side).display === 'none' || side.getBoundingClientRect().height < 44) return false;
+    if (!top || getComputedStyle(top).display !== 'none' || !title || getComputedStyle(title).opacity !== '1') return false;
+    side.click();
+    return document.body.dataset.tab === 'home' && !!document.querySelector('.hero-title') && title.textContent.length > 0;
   });
 }
 

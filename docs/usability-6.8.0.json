@@ -1,0 +1,99 @@
+{
+  "ok": true,
+  "count": 23,
+  "failed": [],
+  "results": {
+    "recent_strip_aligned_grid": {
+      "ok": true,
+      "detail": "{\"count\":4,\"heights\":[44,44,44,44],\"widths\":[166,166,166,166],\"cols\":\"grid:166px 166px\",\"uniqueX\":2,\"rowCount\":2,\"aligned\":true,\"inside\":true,\"totalH\":144,\"overflow\":0}"
+    },
+    "filter_panel_aligned_grid": {
+      "ok": true,
+      "detail": "{\"summaryH\":54,\"centers\":0.0078125,\"bodyDisplay\":\"grid\",\"rowInfo\":[{\"y\":335,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":385,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":435,\"n\":1,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":520,\"n\":3,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44},{\"y\":570,\"n\":2,\"equal\":true,\"left\":25,\"minH\":44,\"maxH\":44}],\"chips\":12,\"chipH\":[44,44,44,44,44,44,44,44,44,44,44,44],\"inside\":true,\"sortH\":44,\"sortInsideFoot\":true,\"footSpan\":true,\"badge\":\"28 项\",\"hint\":\"全部用途 · 全部状态 · 按用途分组\",\"panelSame\":true,\"overflow\":0}"
+    },
+    "filter_interaction_in_place": {
+      "ok": true,
+      "detail": "{\"same\":true,\"active\":true,\"hint\":\"图片与视频\",\"badge\":\"8 项\",\"clearShown\":true,\"restoredHint\":\"全部用途 · 全部状态 · 按用途分组\",\"clearHidden\":true}"
+    },
+    "jobs_layout_aligned_and_no_toggle": {
+      "ok": true,
+      "detail": "{\"n\":24,\"toggleGone\":true,\"metricCount\":6,\"metricCols\":3,\"metricRows\":2,\"metricEqual\":true,\"filterCount\":6,\"filterCols\":3,\"filterRows\":2,\"filterEqual\":true,\"filterH\":[44,44,44,44,44,44],\"filterActive\":[\"全部4972\"],\"titleAligned\":true,\"timeAligned\":true,\"cardH\":102,\"techH\":44,\"contentVisibility\":\"visible\",\"countText\":\"显示 24 / 共 120 条 · 进行中 14\",\"moreText\":\"再显示 24 条剩余 96 条\",\"overflow\":0}"
+    },
+    "jobs_load_more_append_no_jump": {
+      "ok": true,
+      "detail": "{\"opened\":true,\"metaBefore\":\"显示 24 / 共 120 条 · 进行中 14\",\"metaAfter\":\"显示 48 / 共 120 条 · 进行中 14\",\"n\":48,\"yDelta\":0,\"moreText\":\"再显示 24 条剩余 72 条\",\"techChips\":8}"
+    },
+    "jobs_filter_failed": {
+      "ok": true,
+      "detail": "{\"n\":13,\"allFailed\":true,\"active\":\"失败7\",\"meta\":\"显示 13 / 共 13 条 · 进行中 14\",\"overflow\":0}"
+    },
+    "config_welcome_mobile_layout": {
+      "ok": true,
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":241,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":86,\"sh\":84,\"ch\":84},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":86,\"sh\":84,\"ch\":84}],\"fields\":40,\"savebarH\":62}"
+    },
+    "config_welcome_toolbar_pins": {
+      "ok": true,
+      "detail": "{\"gap\":0,\"hit\":true,\"scrolled\":true}"
+    },
+    "config_lurker_mobile_layout": {
+      "ok": true,
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":10,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":2.25},\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[{\"h\":134,\"sh\":132,\"ch\":132},{\"h\":110,\"sh\":108,\"ch\":108},{\"h\":134,\"sh\":132,\"ch\":132}],\"fields\":39,\"savebarH\":62}"
+    },
+    "config_lurker_toolbar_pins": {
+      "ok": true,
+      "detail": "{\"gap\":0,\"hit\":true,\"scrolled\":true}"
+    },
+    "config_anti_recall_mobile_layout": {
+      "ok": true,
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":10,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":null,\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[],\"fields\":8,\"savebarH\":62}"
+    },
+    "config_anti_recall_toolbar_pins": {
+      "ok": true,
+      "detail": "{\"gap\":0,\"hit\":true,\"scrolled\":true}"
+    },
+    "config_ai_news_mobile_layout": {
+      "ok": true,
+      "detail": "{\"open\":true,\"bodyOverflow\":0,\"pageOverflow\":0,\"heroH\":130,\"heroToggleRow\":true,\"navStatic\":true,\"navToolbarGap\":10,\"toolbarSticky\":true,\"masterRow\":{\"dir\":\"row\",\"right\":true,\"centerGap\":0},\"nestedRow\":null,\"resets\":0,\"dirty\":0,\"outOfBounds\":0,\"tplTextareas\":[],\"fields\":56,\"savebarH\":62}"
+    },
+    "config_ai_news_toolbar_pins": {
+      "ok": true,
+      "detail": "{\"gap\":0,\"hit\":true,\"scrolled\":true}"
+    },
+    "config_desktop_two_column_workbench": {
+      "ok": true,
+      "detail": "{\"cols\":2,\"firstTwoSameRow\":true,\"wideFull\":true,\"subCols\":2,\"railVisible\":true,\"overflow\":0,\"bodyOverflow\":0}"
+    },
+    "gesture_installed_available_and_home": {
+      "ok": true,
+      "detail": "{\"g1\":{\"show\":true,\"label\":\"发现新功能\",\"icon\":\"#i-compass\"},\"s1\":{\"tab\":\"available\",\"settingsTab\":\"\",\"settingsLabel\":\"\"},\"g2\":{\"show\":true,\"label\":\"已安装\",\"icon\":\"#i-grid\"},\"s2\":{\"tab\":\"installed\",\"settingsTab\":\"\",\"settingsLabel\":\"\"}}"
+    },
+    "gesture_installed_right_to_home": {
+      "ok": true,
+      "detail": "{\"g3\":{\"show\":true,\"label\":\"首页\",\"icon\":\"#i-home\"},\"s3\":{\"tab\":\"home\",\"settingsTab\":\"\",\"settingsLabel\":\"\"}}"
+    },
+    "gesture_available_edges_cycle": {
+      "ok": true,
+      "detail": "{\"g4\":{\"show\":true,\"label\":\"发现新功能\",\"icon\":\"#i-compass\"},\"g5\":{\"show\":true,\"label\":\"记忆\",\"icon\":\"#i-history\"},\"s5\":{\"tab\":\"memory\",\"settingsTab\":\"\",\"settingsLabel\":\"\"},\"g6\":{\"show\":true,\"label\":\"发现新功能\",\"icon\":\"#i-compass\"},\"s6\":{\"tab\":\"available\",\"settingsTab\":\"\",\"settingsLabel\":\"\"}}"
+    },
+    "gesture_settings_four_tabs_then_home": {
+      "ok": true,
+      "detail": "{\"st0\":{\"tab\":\"settings\",\"settingsTab\":\"general\",\"settingsLabel\":\"日常\"},\"gt1\":{\"show\":true,\"label\":\"账号\",\"icon\":\"#i-plug\"},\"st1\":{\"tab\":\"settings\",\"settingsTab\":\"connections\",\"settingsLabel\":\"账号\"},\"gt2\":{\"show\":true,\"label\":\"范围\",\"icon\":\"#i-shield\"},\"st2\":{\"tab\":\"settings\",\"settingsTab\":\"scopes\",\"settingsLabel\":\"范围\"},\"gt3\":{\"show\":true,\"label\":\"维护\",\"icon\":\"#i-gear\"},\"st3\":{\"tab\":\"settings\",\"settingsTab\":\"system\",\"settingsLabel\":\"维护\"},\"gt4\":{\"show\":true,\"label\":\"首页\",\"icon\":\"#i-home\"},\"st4\":{\"tab\":\"home\",\"settingsTab\":\"\",\"settingsLabel\":\"\"}}"
+    },
+    "gesture_settings_general_right_to_jobs": {
+      "ok": true,
+      "detail": "{\"gt5\":{\"show\":true,\"label\":\"后台任务\",\"icon\":\"#i-clock\"},\"st5\":{\"tab\":\"jobs\",\"settingsTab\":\"\",\"settingsLabel\":\"\"}}"
+    },
+    "gesture_cancel_reverts": {
+      "ok": true,
+      "detail": "{\"cancel\":{\"show\":true,\"label\":\"账号\",\"icon\":\"#i-plug\"},\"stCancel\":{\"tab\":\"settings\",\"settingsTab\":\"general\",\"settingsLabel\":\"日常\"},\"transformCleared\":\"none\"}"
+    },
+    "gesture_keyboard_alt_arrow_tabs": {
+      "ok": true,
+      "detail": "{\"tab\":\"settings\",\"settingsTab\":\"connections\",\"settingsLabel\":\"账号\"}"
+    },
+    "zero_js_errors": {
+      "ok": true,
+      "detail": "{\"jsErrors\":0,\"consoleErrors\":0}"
+    }
+  }
+}

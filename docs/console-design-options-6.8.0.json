@@ -1,0 +1,263 @@
+{
+  "version": "6.8.0",
+  "question": "机器人框架 WebUI 左上角品牌标识应如何重构，并让名称/图标成为可预期、零等待的回到首页入口？",
+  "references": [
+    {
+      "name": "Material 3 Expressive",
+      "url": "https://m3.material.io/blog/building-with-m3-expressive",
+      "takeaways": [
+        "动效承担情绪与反馈：按下有回应、弹簧/强调曲线、减少动效直切",
+        "形状与容器要表达状态，避免只做装饰性动效"
+      ]
+    },
+    {
+      "name": "shadcn/ui Sidebar & Header patterns",
+      "url": "https://ui.shadcn.com/docs/components/sidebar",
+      "takeaways": [
+        "侧栏刊头承载产品品牌，主内容顶栏承载当前页标题，避免同一视觉区域出现两套品牌",
+        "图标/名称作为语义化首页链接，保留键盘与触摸可达性"
+      ]
+    },
+    {
+      "name": "Logo construction & favicon legibility principles",
+      "url": "https://github.com/tryopendata/skills/blob/HEAD/plugins/opendesign/skills/svg-design/references/logo-techniques.md",
+      "takeaways": [
+        "几何构造、1–3 色、单色可识别、16px favicon 必须仍能读出轮廓",
+        "负空间与少量元素优于复杂插画；先保证小尺寸，再添加色彩"
+      ]
+    }
+  ],
+  "options": [
+    {
+      "id": "a-acumen-seed",
+      "name": "Acumen A · 种子",
+      "selected": true,
+      "idea": "几何 A（Acumen 首字母）+ 悬在 A 内部的翡翠种子/瞳孔：一画双关「见微（洞察）」与「生长（常驻机器人）」",
+      "strengths": [
+        "16px 仍能读出 A 与绿色种子；3 个矢量元素，结构最简单",
+        "左右镜像对称 99.9%，居中光学平衡",
+        "与 shadcn/ui Zinc + 单一翡翠信号色天然一致；单色版只靠轮廓即可识别"
+      ],
+      "risks": [
+        "字母标需要配合「知微」字标出现，避免只有 A 时语意过泛"
+      ],
+      "metrics": {
+        "cream_px_128": 2042,
+        "emerald_px_128": 197,
+        "lr_symmetry": 0.854,
+        "bbox_128": [
+          8,
+          8,
+          119,
+          119
+        ],
+        "mark_radius_128": 0.612,
+        "paths": 3,
+        "svg_bytes": 925,
+        "contrast_cream_tile": 16.97,
+        "contrast_emerald_tile": 9.22,
+        "ink_coverage_16": 0.109,
+        "ink_coverage_32": 0.123,
+        "ink_coverage_128": 0.137,
+        "ink_bbox_pct": [
+          24,
+          19,
+          76,
+          81
+        ],
+        "lr_symmetry_ink": 0.999,
+        "cream_share": 0.911,
+        "svg_elements": 3
+      }
+    },
+    {
+      "id": "b-aperture-eye",
+      "name": "Aperture Eye · 微瞳",
+      "selected": false,
+      "idea": "杏仁形镜头/眼睛 + 翡翠虹膜：强调「观察、监控、消息洞察」",
+      "strengths": [
+        "识别性强，17px 以上形态独特",
+        "与监控/感知定位直接相关"
+      ],
+      "risks": [
+        "更像相机/监控产品，缺少「框架、生长」的柔和感",
+        "16px 下眼睑与虹膜容易粘连成一块；相机类品牌联想大于知微"
+      ],
+      "metrics": {
+        "cream_px_128": 2194,
+        "emerald_px_128": 1037,
+        "lr_symmetry": 0.856,
+        "bbox_128": [
+          8,
+          8,
+          119,
+          119
+        ],
+        "mark_radius_128": 0.612,
+        "paths": 3,
+        "svg_bytes": 928,
+        "contrast_cream_tile": 16.97,
+        "contrast_emerald_tile": 9.22,
+        "ink_coverage_16": 0.133,
+        "ink_coverage_32": 0.175,
+        "ink_coverage_128": 0.199,
+        "ink_bbox_pct": [
+          12,
+          24,
+          88,
+          79
+        ],
+        "lr_symmetry_ink": 0.997,
+        "cream_share": 0.683,
+        "svg_elements": 3
+      }
+    },
+    {
+      "id": "c-ink-sprout",
+      "name": "Ink Sprout · 初芽进化",
+      "selected": false,
+      "idea": "保留旧版双叶初芽，但改为更锐利的几何叶片与中轴",
+      "strengths": [
+        "延续历史资产，情绪温和",
+        "绿白平衡直观"
+      ],
+      "risks": [
+        "双叶嫩芽在工具/机器人应用中高度同质化，缺乏框架身份",
+        "左右不对称，在 16px 易退化为斜线与圆点；用户明确要求重构而非微调"
+      ],
+      "metrics": {
+        "cream_px_128": 949,
+        "emerald_px_128": 1110,
+        "lr_symmetry": 0.832,
+        "bbox_128": [
+          8,
+          8,
+          119,
+          119
+        ],
+        "mark_radius_128": 0.612,
+        "paths": 3,
+        "svg_bytes": 941,
+        "contrast_cream_tile": 16.97,
+        "contrast_emerald_tile": 9.22,
+        "ink_coverage_16": 0.105,
+        "ink_coverage_32": 0.117,
+        "ink_coverage_128": 0.126,
+        "ink_bbox_pct": [
+          22,
+          26,
+          80,
+          78
+        ],
+        "lr_symmetry_ink": 0.838,
+        "cream_share": 0.463,
+        "svg_elements": 3
+      }
+    }
+  ],
+  "selection": {
+    "chosen": "a-acumen-seed",
+    "why": "在真实 Chromium 16/32/40/64/128px 与明暗底、16px 像素放大对比中，A · 种子是唯一在 16px 仍同时保留「字母轮廓 + 单色可读 + 信号色点缀」的方案；对称性最高、元素最少（3 个），且与知微「见微知著」和 Acumen 首字母形成双重语义。",
+    "final_geometry": {
+      "viewBox": "0 0 64 64",
+      "tile_radius": 15,
+      "tile_gradient": [
+        "#3A3A42",
+        "#1D1D21",
+        "#0B0B0D"
+      ],
+      "glow": "radial #34D399 28% at 80%/14%",
+      "a_path": "M18 49 L32 15 L46 49",
+      "a_stroke_width": 6.4,
+      "crossbar": "M24 38.4 H40",
+      "crossbar_width": 5.2,
+      "seed": {
+        "cx": 32,
+        "cy": 27.4,
+        "r": 4,
+        "fill": "#34D399"
+      },
+      "optical_scale": 1.08
+    },
+    "final_assets_measured": {
+      "icon-16": {
+        "size": 16,
+        "ink_coverage": 0.109,
+        "cream_share": 0.857
+      },
+      "icon-32": {
+        "size": 32,
+        "ink_coverage": 0.151,
+        "cream_share": 0.91
+      },
+      "icon-512": {
+        "size": 512,
+        "ink_coverage": 0.163,
+        "cream_share": 0.912,
+        "ink_bbox_pct": [
+          21,
+          16,
+          79,
+          84
+        ],
+        "lr_symmetry_ink": 1.0
+      }
+    },
+    "raster_assets": {
+      "icon_16_323b": 680,
+      "icon_32": 1682,
+      "icon_192": 18125,
+      "icon_512": 63335,
+      "maskable_192": 13803,
+      "maskable_512": 49883,
+      "monochrome_512": 6897,
+      "apple_touch_180": 12700,
+      "shortcuts": 3
+    },
+    "variants": {
+      "any": "#3A3A42 → #1D1D21 → #0B0B0D 圆角墨块 + 翡翠光晕 + 14.5 内描边",
+      "maskable": "满版墨块 + 0.864 光学缩放，标记落在 80% 安全圆内",
+      "monochrome": "透明底纯黑 A+种子，0.864 缩放",
+      "favicon_16": "16 单位像素网格独立绘制 A 骨架 + 种子，16px 下 A 仍占 10.9% 墨覆盖",
+      "apple_touch": "0.95 光学缩放保留四周呼吸空间"
+    }
+  },
+  "interaction": {
+    "behavior": [
+      "移动/平板：顶栏品牌按钮（图标+知微+状态）点击回首页",
+      "桌面 ≥1080：侧栏刊头品牌（图标+知微+ACUMEN+在线状态）点击回首页，顶栏重复品牌移除、改显当前页名",
+      "已首页：回顶 + 400ms 图标按压/光环反馈；已弹层：关闭弹层（未保存修改仍走原确认）；其他页：同步切换首页并滚动到顶"
+    ],
+    "a11y": [
+      "真实 <button>，aria-label=「知微，回到首页」，title=「回到首页」，≥44px 触摸目标",
+      "侧栏品牌名/标签/状态对比度 7.36–19.9:1（明暗双主题）",
+      "prefers-reduced-motion 下按压/切页动画禁用但功能不变",
+      "桌面顶栏品牌隐藏后保留 .topbar-title 可见文本作为页名"
+    ],
+    "feedback_motion": "仅动画 transform / opacity（logo 按压 460ms、光环 480ms、按钮悬停 200ms），零布局属性；减少动效直接关闭"
+  },
+  "performance": {
+    "baseline_6_7_0": {
+      "brand_click": "无事件处理，点击后仍停留原页面（tab=installed）",
+      "home_rebuild_ms": 35.8,
+      "home_revisit_ms": 40.2,
+      "browser": "Chromium headless aarch64 Android/Termux"
+    },
+    "new_6_8_0": {
+      "brand_click_cached_handler_ms": "生产只读实测 6.5ms；沙箱 5 次往返 4.1–9.4ms（中位 4.7ms）",
+      "cold_deeplink_handler_ms": "生产只读实测 10.3ms；沙箱 6.4–9.4ms",
+      "desktop_side_brand_click_ms": "生产只读实测 7.9ms",
+      "strategy": "main tabs 快照 DOM 复用（节点身份保持）+ 空闲/悬停/触摸预热 + 首帧 rAF 焦点迁移 + 合成器导航胶囊更新；点击路径零 renderHome() 字符串构建/HTML 解析",
+      "test_evidence": "docs/brand-home-e2e-6.8.0.json（19/19 通过）"
+    },
+    "honesty_note": "以同步事件处理与 DOM 就绪衡量，较 6.7.0 首页全量重建（35.8–40.2ms 到 rAF）与旧品牌无响应，提升到 4–10ms 且模板构建/ HTML 解析降为 O(1) 节点切换；整页绘制仍由浏览器完成一次布局，不把局部微基准包装成全局 100×。"
+  },
+  "screenshots": [
+    "docs/screenshots/v680/logo-options.png",
+    "docs/screenshots/v680/logo-scale.png",
+    "docs/screenshots/v680/logo-favicon-16.png",
+    "docs/screenshots/v680/home-mobile-light.png",
+    "docs/screenshots/v680/home-desktop-dark.png",
+    "docs/screenshots/v680/installed-desktop-light.png"
+  ]
+}

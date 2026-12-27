@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Draw 知微 (初芽) icons, then sync HTML and manifest URLs with the output.
+"""Draw 知微 (Acumen A · 微瞳) icons, then sync HTML and manifest URLs with the output.
 
-Run `python scripts/make-icons.py` after artwork changes or add --check to
-verify. Only regenerating assets requires rsvg-convert (Termux: pkg install
-librsvg). --out DIR exports the images alone, leaving the console untouched.
+The mark is a geometric "A" (Acumen) with an emerald seed/iris floating in its counter:
+insight (see the small) + growth (a living bot), reduced to three vector elements so it
+stays crisp from a 16 px favicon to a 512 px maskable icon. Run
+`python scripts/make-icons.py` after artwork changes or add --check to verify. Only
+regenerating assets requires rsvg-convert (Termux: pkg install librsvg). --out DIR
+exports the images alone, leaving the console untouched.
 """
 import argparse
 import hashlib
@@ -15,21 +18,32 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
-# shadcn/ui Zinc 950 深色底板 + 单一翡翠信号色
+# shadcn/ui Zinc 950 ink tile + single emerald signal seed.
 GRADIENT = (
-    '<defs><linearGradient id="acumen-bg" x2="1" y2="1">'
-    '<stop stop-color="#3F3F46"/><stop offset=".48" stop-color="#18181B"/>'
-    '<stop offset="1" stop-color="#09090B"/></linearGradient></defs>'
+    '<defs>'
+    '<linearGradient id="acumen-bg" x2="1" y2="1">'
+    '<stop stop-color="#3A3A42"/><stop offset=".5" stop-color="#1D1D21"/>'
+    '<stop offset="1" stop-color="#0B0B0D"/></linearGradient>'
+    '<radialGradient id="acumen-glow" cx=".8" cy=".14" r=".62">'
+    '<stop stop-color="#34D399" stop-opacity=".28"/>'
+    '<stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>'
+    '</defs>'
 )
-LEAF_LEFT = "M30 48C30 37 24 27 14 20C13 33 19 44 30 48Z"
-LEAF_RIGHT = "M34 48C34 35 40 24 51 17C52 31 45 43 34 48Z"
-STEM = "M32 47V55"
-# 16px 像素版：保留两片叶子与中轴，不依赖细线。
+CREAM = "#FAFAFA"
+EMERALD = "#34D399"
+A_BODY = (
+    '<path d="M18 49 L32 15 L46 49" fill="none" stroke="{ink}" stroke-width="6.4" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    '<path d="M24 38.4 H40" fill="none" stroke="{ink}" stroke-width="5.2" stroke-linecap="round"/>'
+    '<circle cx="32" cy="27.4" r="4" fill="{seed}"/>'
+)
+# 16 px pixel-optimised mark on a 16-unit grid, scaled 4× into the 64-unit tile.
 SMALL = (
     '<g transform="scale(4)">'
-    '<path fill="#FFFFFF" d="M7.4 12.2C7.5 9.2 6 6.8 3.2 5.2C3 8.5 4.6 11.2 7.4 12.2Z"/>'
-    '<path fill="#34D399" d="M8.6 12.2C8.6 8.9 10.3 6.4 12.9 4.8C13.2 8.1 11.4 11.1 8.6 12.2Z"/>'
-    '<rect x="7.6" y="12" width="1.4" height="2.6" rx=".7" fill="#A1A1AA"/>'
+    '<path d="M4.35 11.7 L8 4.55 L11.65 11.7" fill="none" stroke="#FAFAFA" stroke-width="2.05" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    '<path d="M5.95 9.55 H10.05" fill="none" stroke="#FAFAFA" stroke-width="1.65" stroke-linecap="round"/>'
+    '<circle cx="8" cy="7.05" r="1" fill="#34D399"/>'
     '</g>'
 )
 
@@ -37,27 +51,33 @@ SMALL = (
 def drawing(purpose="any"):
     mono = purpose == "monochrome"
     radius = 15 if purpose in ("any", "favicon") else 0
-    tile = "" if mono else GRADIENT + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
-    if not mono:
-        tile = tile.replace(f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>', f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>')
     if purpose == "favicon":
-        return tile + SMALL
+        tile = (
+            f'<rect width="64" height="64" rx="{radius}" fill="#17171B"/>'
+            f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
+        )
+        rim = f'<rect x=".5" y=".5" width="63" height="63" rx="{radius - 0.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".16"/>'
+        return GRADIENT + tile + SMALL + rim
     if mono:
-        left, right, stem = "#000", "#000", "#000"
+        tile = ""
     else:
-        left, right, stem = "#FAFAFA", "#34D399", "#A1A1AA"
-    scale = 0.68 if purpose in ("maskable", "monochrome") else 0.82 if purpose == "apple" else 0.86
-    tx = 32 - scale * 32
-    ty = 32 - scale * 32 - 1
+        tile = (
+            GRADIENT
+            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
+            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
+        )
+    ink = "#000" if mono else CREAM
+    seed = "#000" if mono else EMERALD
+    # Optical scale per purpose: regular icons fill the tile; maskable/monochrome stay
+    # inside the 80% safe circle; Apple touch leaves a little more breathing room.
+    scale = 0.864 if purpose in ("maskable", "monochrome") else 0.95 if purpose == "apple" else 1.08
     mark = (
-        f'<g transform="translate({tx:.2f} {ty:.2f}) scale({scale})">'
-        f'<path fill="{left}" d="{LEAF_LEFT}"/>'
-        f'<path fill="{right}" d="{LEAF_RIGHT}"/>'
-        f'<path d="{STEM}" fill="none" stroke="{stem}" stroke-width="2.4" stroke-linecap="round"/>'
-        '</g>'
+        f'<g transform="translate(32 32) scale({scale:.4f}) translate(-32 -32)">'
+        + A_BODY.format(ink=ink, seed=seed)
+        + '</g>'
     )
-    if purpose not in ("monochrome",) and not mono:
-        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
+    if not mono:
+        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".16"/>'
     return tile + mark
 
 

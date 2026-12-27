@@ -17,37 +17,37 @@
   },
   "icons": [
     {
-      "src": "icon-192.png?v=86e7983226",
+      "src": "icon-192.png?v=a2e5b18dba",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png?v=0397896a2b",
+      "src": "icon-512.png?v=da5e8ab1a6",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-maskable-192.png?v=a6130bb35f",
+      "src": "icon-maskable-192.png?v=10bfed26b2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon-maskable-512.png?v=02425fab9c",
+      "src": "icon-maskable-512.png?v=c1d9689f07",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon.svg?v=acb68b9ea2",
+      "src": "icon.svg?v=87a8fa9621",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "icon-monochrome-512.png?v=467ea62539",
+      "src": "icon-monochrome-512.png?v=46f983f70b",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"

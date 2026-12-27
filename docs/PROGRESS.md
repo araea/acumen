@@ -1,3 +1,11 @@
+## 6.8.0（2026-12-27）Acumen A 品牌重构与左上角回首页
+
+- 宿主/控制台 6.8.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变（gles 2.4.1）。
+- 品牌与交互：补齐 `#brand-home` 点击回首页（图标/名称、弹层关闭、回顶、URL 同步、按压/光环反馈）；桌面 ≥1080px 侧栏刊头 `#side-brand-home` 承担品牌与在线状态，顶栏移除重复品牌改显当前页名；新 Acumen A + 翡翠种子 logo，3 套方案真实渲染对比择优，`make-icons.py` 重生 16 项资产并同步 manifest/HTML 哈希（16/16）。
+- 性能：main tabs 快照 DOM 复用 + 空闲/悬停/触摸首页预热 + 首帧焦点迁移 + 导航胶囊 rAF + 动画不再强制 reflow；生产只读点击 handler 6.5ms、冷直达 10.3ms、侧栏 7.9ms（6.7.0 基线点击无响应、首页切页 35.8–40.2ms），首页模板构建/HTML 解析降为 O(1) 节点切换。修复 shadcn 覆盖造成插件长摘要卡片 155px（最终层恢复两行截断）。
+- 验收：新增 `ui_brand_home_e2e` 19/19；`ui_shadcn_e2e` 27/27；`ui_contrast_v6` 46 状态 0 违规；`ui_usability_67_e2e` 23/23；`ui_prod_check` 32/32；`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`update_assets.py` 22/22、`cargo test -p acumen-host` 21 passed/6 ignored。
+- 发布与生产：TUF 保持 v50（395 目标，39 文件上传/1041 跳过）；阿里云 Caddy 2.11.9 `@acumenV3Immutable` 启用 `precompressed zstd gzip` 直出 `.gz` 侧车（68,905 B 字节一致，immutable + Vary），HTTPS 哈希全部一致；本机生产原子升级 PID 8448（备份 `~/dev/backups/acumen3-pre-6.8.0-20261227-091718`，回滚点 `architecture-upgrade-20261227T091720Z`），28 包/21 启用、双 Satori online+events_live、worker_errors=[]、doctor ok、回执 failed 1（升级前 video_parse 历史）/dismissed 49/unresolved 0、`update check` 收敛 console/core 6.8.0；GitHub Release v6.8.0。证据 `docs/design-6.8.0.md`、`docs/release-6.8.0.json`、`docs/production-6.8.0.json`、`docs/brand-home-e2e-6.8.0.json`、`docs/shadcn-e2e-6.8.0.json`、`docs/contrast-6.8.0.json`、`docs/usability-6.8.0.json`、`docs/prod-ui-results-6.8.0.json`、`docs/screenshots/v680/`。
+
 ## 6.7.0（2026-12-27）WebUI 排版精修与全站分页手势
 
 - 宿主/控制台 6.7.0；SDK 6.0.0；proto 3.8.0；28 个插件包不变（gles 2.4.1）。

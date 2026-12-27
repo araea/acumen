@@ -1,0 +1,94 @@
+{
+  "recorded_at": 1798363503,
+  "host": "6.8.0",
+  "pid": 8448,
+  "console": "6.8.0",
+  "gles": "2.4.1",
+  "packages": 28,
+  "enabled": 21,
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "connected": true,
+      "events_live": true
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "connected": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "receipts_summary": {
+    "failed": 1,
+    "failed_dismissed": 49,
+    "unresolved": 0
+  },
+  "update_status": {
+    "console_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/6.8.0",
+      "version": "6.8.0"
+    },
+    "core_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-6.8.0-android-aarch64.gz",
+      "notes": "",
+      "path": "core/6.8.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "704b092694f9d92984dc6e9c34e84e6fe307c757183738b890afa430eb2771fd",
+      "size": 11357685,
+      "version": "6.8.0"
+    },
+    "last_check_at": 1798363482
+  },
+  "update_remote": {
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/6.8.0",
+      "version": "6.8.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-6.8.0-android-aarch64.gz",
+      "notes": "",
+      "path": "core/6.8.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "704b092694f9d92984dc6e9c34e84e6fe307c757183738b890afa430eb2771fd",
+      "size": 11357685,
+      "version": "6.8.0"
+    }
+  },
+  "console_assets_files": 35,
+  "backup": "~/dev/backups/acumen3-pre-6.8.0-20261227-091718",
+  "rollback": "dev/acumen3/backups/architecture-upgrade-20261227T091720Z",
+  "doctor_ok": true
+}

@@ -424,3 +424,10 @@
   #settings-body.settings-subtab-in[data-subdir] { animation: none !important; }
   :root body .drag-peek { transition: none; }
 }
+
+/* 6.8.0 · shadcn 的 `.task-copy small { display:block }` 会盖掉插件行的两行截断；
+   长摘要会撑高卡片（实测 155px）。在最终层恢复两行省略，保证行高与同屏密度。 */
+:root body .plugin-card .task-copy small,
+:root body .avail-row .task-copy small {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}

@@ -34,7 +34,7 @@
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, dataRev: 0, chromeCache: {},
-    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '',
+    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '', pageCache: new Map(),
   };
   const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
   const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' };
@@ -394,22 +394,30 @@
     if (!res.ok) throw new Error(text || ('HTTP ' + res.status));
     try { return JSON.parse(text); } catch { return { ok: true, raw: text }; }
   }
+  const hostStatusEls = () => document.querySelectorAll('#host-status, [data-host-status]');
+  const connDotEls = () => document.querySelectorAll('#conn-dot, [data-conn-dot]');
+  function setHostStatus(text) {
+    hostStatusEls().forEach((el) => { if (el.textContent !== text) el.textContent = text; });
+  }
+  function setConnState(state) {
+    connDotEls().forEach((dot) => { if (dot.dataset.state !== state) dot.dataset.state = state; });
+  }
   function renderTopStatus() {
     const d = store.data;
-    const el = $('#host-status');
-    const dot = $('#conn-dot');
     if (!d) {
-      el.textContent = token ? '宿主未连接' : '缺少访问口令（用控制台 URL 打开）';
-      if (dot) dot.dataset.state = token ? 'error' : '';
+      setHostStatus(token ? '宿主未连接' : '缺少访问口令（用控制台 URL 打开）');
+      setConnState(token ? 'error' : '');
       return;
     }
     const conns = (d.satori && d.satori.connections) || [];
     const online = conns.filter(connLive).length;
     const statusText = online ? online + ' 个账号在线' : d.host.satori_accounts === 0 ? '待添加账号' : '等待连接';
-    if (el.textContent !== statusText) el.textContent = statusText;
     const titleText = '实例目录：' + (d.host.instance_root || '');
-    if (el.title !== titleText) el.title = titleText;
-    if (dot && dot.dataset.state !== (online ? 'online' : 'offline')) dot.dataset.state = online ? 'online' : 'offline';
+    hostStatusEls().forEach((el) => {
+      if (el.textContent !== statusText) el.textContent = statusText;
+      if (el.title !== titleText) el.title = titleText;
+    });
+    setConnState(online ? 'online' : 'offline');
   }
   function setBadgeFace(btn, label) {
     if (!btn) return;
@@ -452,7 +460,7 @@
       setCls(bf, 'err-badge', failed > 0);
       setHidden(bf, failed === 0);
     }
-    const srow = document.querySelector('.brand-status-row'); if (srow) srow.classList.toggle('has-alert', unresolved > 0 || failed > 0);
+    document.querySelectorAll('.brand-status-row').forEach((srow) => srow.classList.toggle('has-alert', unresolved > 0 || failed > 0));
   }
   function updateEntries() {
     const d = store.data; if (!d) return [];
@@ -3701,6 +3709,7 @@
   }
   function renderConnectionIssue() {
     document.body.dataset.boot = 'offline';
+    if (store.pageCache) store.pageCache.clear();
     const unauthorized = !!store.connUnauthorized || /unauthorized/i.test(store.connError || '');
     const title = unauthorized ? '需要控制台访问口令' : '暂时无法连接宿主';
     const body = unauthorized
@@ -3736,7 +3745,7 @@
       if (active) { if (b.getAttribute('aria-current') !== 'page') b.setAttribute('aria-current', 'page'); } else if (b.hasAttribute('aria-current')) b.removeAttribute('aria-current');
     });
     if (dock) dock.dataset.activeTab = destination;
-    if (previous !== destination || !$('#dock-indicator')?.dataset.painted) paintNavPill(!!previous && previous !== destination);
+    if (previous !== destination || !$('#dock-indicator')?.dataset.painted) scheduleNavPill(!!previous && previous !== destination);
   }
   function updateVolatile() {
     const d = store.data; if (!d) return;
@@ -3768,10 +3777,13 @@
     if (!stageEl) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     // shadcn 风格短淡入：新旧页不叠层、不做覆盖式横移或长页缩放；只在页面容器上做短促透明度淡入，
-    // 首帧始终可见（从 45% 起），主线程排版期间也不会出现空白闪帧。
-    stageEl.classList.remove('enter');
-    try { stageEl.getAnimations().forEach((a) => { if (a.animationName === 'zw-page-enter') a.cancel(); }); } catch {}
-    void stageEl.offsetWidth;
+    // 首帧始终可见（从 45% 起）。上一轮已收尾时直接加类即可触发动画，不再强制同步布局
+    // （强制 reflow 是切页路径里最贵的一步）；仅极速连点时重启动画。
+    if (stageEl.classList.contains('enter')) {
+      stageEl.classList.remove('enter');
+      try { stageEl.getAnimations().forEach((a) => { if (a.animationName === 'zw-page-enter') a.cancel(); }); } catch {}
+      void stageEl.offsetWidth;
+    }
     stageEl.classList.add('enter');
     const cleanup = () => {
       stageEl.classList.remove('enter');
@@ -3841,6 +3853,50 @@
     } catch (e) { console.warn('console tab preload failed', tab, e); }
   }
 
+  const PAGE_CACHE_TABS = new Set(['home', 'installed', 'available', 'config', 'updates']);
+  const PAGE_CACHE_LIMIT = 5;
+  function cachePageNode(tab, node, sig) {
+    if (!node || !node.classList || !node.classList.contains('page') || !PAGE_CACHE_TABS.has(tab)) return;
+    if (!sig || sig.startsWith('issue:') || sig.startsWith('none:')) return;
+    if (store.pageCache.has(tab)) store.pageCache.delete(tab);
+    store.pageCache.set(tab, { node, sig });
+    while (store.pageCache.size > PAGE_CACHE_LIMIT) store.pageCache.delete(store.pageCache.keys().next().value);
+  }
+  function takeCachedPage(tab, sig) {
+    const hit = store.pageCache.get(tab);
+    if (!hit) return null;
+    if (hit.sig !== sig) { store.pageCache.delete(tab); return null; }
+    store.pageCache.delete(tab);
+    return hit.node;
+  }
+  let homePrewarmPending = false;
+  function buildHomeCacheNow() {
+    if (!store.data || !store.booted || navPreload > 0 || store.tab === 'home' || store.query.trim() || store.pageCache.has('home')) return false;
+    if (document.body.dataset.boot !== 'ready' || !$('#content .page')) return false;
+    const prevTab = store.tab;
+    try {
+      store.tab = 'home';
+      const sig = contentSignature();
+      if (!store.pageCache.has('home')) {
+        const tpl = document.createElement('template');
+        tpl.innerHTML = workspace.renderHome();
+        const node = tpl.content.firstElementChild;
+        if (node) cachePageNode('home', node, sig);
+      }
+      return store.pageCache.has('home');
+    } catch { return false; }
+    finally { store.tab = prevTab; }
+  }
+  function scheduleHomePrewarm() {
+    if (homePrewarmPending || !store.data || !store.booted || store.tab === 'home' || store.query.trim() || store.pageCache.has('home')) return;
+    homePrewarmPending = true;
+    const run = () => {
+      homePrewarmPending = false;
+      buildHomeCacheNow();
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 320 });
+    else setTimeout(run, 120);
+  }
   function render(force = false, opts = {}) {
     if (navPreload > 0 && !opts.navCommit) return false;
     const content = $('#content');
@@ -3856,9 +3912,15 @@
       if (active.id) focusSel = '#' + CSS.escape(active.id);
       else if (active.dataset && active.dataset.action && active.dataset.id) focusSel = '[data-action="' + active.dataset.action + '"][data-id="' + CSS.escape(active.dataset.id) + '"]';
     }
-    const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+    const reuseNode = opts.reuse && tabChanged ? takeCachedPage(store.tab, sig) : null;
+    if (tabChanged && store.lastTab && store.lastSig) cachePageNode(store.lastTab, content.firstElementChild, store.lastSig);
     content.classList.remove('quiet');
-    content.innerHTML = html;
+    if (reuseNode) {
+      content.replaceChildren(reuseNode);
+    } else {
+      const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+      content.innerHTML = html;
+    }
     updateTopbarTitle();
     if (store.tab === 'logs') {
       if (store.logsMode === 'events') updateEventView({ reset: true });
@@ -3879,6 +3941,7 @@
     }
     if (sameTab && scrollY && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo(0, scrollY);
     if (focusSel) { const el = content.querySelector(focusSel); if (el) { try { el.focus({ preventScroll: true }); } catch {} } }
+    if (store.tab !== 'home') scheduleHomePrewarm();
     return true;
   }
   function renderIfChanged() {
@@ -4115,12 +4178,12 @@
         const unauth = /unauthorized/i.test(raw) || /HTTP 401/.test(raw);
         const reason = raw.includes('Failed to fetch') ? '无法访问宿主（离线时保留上次内容）' : (unauth ? '口令缺失或已过期' : raw.slice(0, 90));
         store.connError = reason; store.connUnauthorized = unauth;
-        const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error';
+        setConnState('error');
         if (quiet && store.data) {
-          const st = $('#host-status'); if (st) setText(st, '连接中断 · 自动重试中');
+          setHostStatus('连接中断 · 自动重试中');
           return;
         }
-        const st = $('#host-status'); if (st) setText(st, unauth ? '需要访问口令' : '连接失败：' + reason);
+        setHostStatus(unauth ? '需要访问口令' : '连接失败：' + reason);
         if (!store.data) renderConnectionIssue();
         if (!quiet && !initial) toast('连接宿主失败：' + reason, true);
         if (!initial) throw e;
@@ -4869,6 +4932,37 @@
       el.classList.add('error'); store.fieldErrors[errKey] = '不是合法 JSON';
     }
   }
+  // 品牌标识：点击左上角图标/名称随时回到首页（已弹层先关弹层，已首页则回顶并给按下反馈）
+  let homePulseTimer = 0;
+  function pulseBrand(el) {
+    const glyph = el && el.querySelector ? el.querySelector('.brand-glyph, .side-brand-glyph') : null;
+    if (!glyph || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (glyph.classList.contains('home-pulse')) {
+      glyph.classList.remove('home-pulse');
+      void glyph.offsetWidth;
+    }
+    glyph.classList.add('home-pulse');
+    clearTimeout(homePulseTimer);
+    homePulseTimer = setTimeout(() => glyph.classList.remove('home-pulse'), 560);
+  }
+  async function goHome(el) {
+    pulseBrand(el);
+    if (store.tab !== 'home' || store.sheet) {
+      await enterTab('home');
+      if (store.tab === 'home' && !store.sheet) window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+  ['#brand-home', '#side-brand-home'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.addEventListener('click', () => goHome(el));
+    // 悬停/聚焦/触摸时提前构建首页快照，点击即可同步换页（不打断当前操作）。
+    el.addEventListener('pointerenter', () => { if (store.tab !== 'home' && !store.sheet) buildHomeCacheNow(); });
+    el.addEventListener('focus', () => { if (store.tab !== 'home' && !store.sheet && !document.body.classList.contains('gesture-drag')) buildHomeCacheNow(); });
+    el.addEventListener('touchstart', () => { if (store.tab !== 'home' && !store.sheet) buildHomeCacheNow(); }, { passive: true });
+  });
   // 导航
   document.querySelectorAll('.nav-item').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4981,7 +5075,7 @@
     handle.addEventListener('pointercancel', end);
     handle.addEventListener('lostpointercapture', end);
   })();
-  window.addEventListener('offline', () => { const st = $('#host-status'); if (st) st.textContent = '网络已断开 · 显示上次内容'; const dot = $('#conn-dot'); if (dot) dot.dataset.state = 'error'; });
+  window.addEventListener('offline', () => { setHostStatus('网络已断开 · 显示上次内容'); setConnState('error'); });
   window.addEventListener('online', () => { refresh(true).catch(() => {}); });
   refresh(false, true).then(() => appearance.pull()).catch(() => {});
   document.addEventListener('change', async (e) => {
@@ -8278,17 +8372,23 @@
         finally { navPreload -= 1; }
         if (seq !== navSeq) return;
       }
-      render(true, { noEnter: true, navCommit: true });
+      render(true, { noEnter: true, navCommit: true, reuse: true });
       const stage = $('#content');
       const content = stage;
       let focused = false;
       if (opts.section) focused = scrollToSectionInstant(opts.section, true);
       if (!focused) {
         window.scrollTo(0, targetScroll);
-        if (!opts.fromPop && content) { try { content.focus({ preventScroll: true }); } catch {} }
+        if (!opts.fromPop && content) {
+          // 焦点迁移放到下一帧，避免点击事件里强制同步布局；画面仍在同一帧提交。
+          requestAnimationFrame(() => {
+            if (seq !== navSeq || store.tab !== tab) return;
+            try { content.focus({ preventScroll: true }); } catch {}
+          });
+        }
       }
       if (bar) {
-        bar.toggleAttribute('data-scrolled', window.scrollY > 10);
+        bar.toggleAttribute('data-scrolled', focused ? window.scrollY > 10 : targetScroll > 10);
         requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove('no-scroll-anim')));
       }
       if (!opts.fromPop) proSyncUrl({ tab }, true);
@@ -9479,6 +9579,19 @@
     pill.style.transform = 'translate3d(' + (cxp - w / 2).toFixed(2) + 'px,' + (cyp - h / 2).toFixed(2) + 'px,0) scale(' + sx.toFixed(3) + ',' + sy.toFixed(3) + ')';
   }
   function placePill(box) { paintFree(box.x, box.y, box.w, box.h, 1); }
+  let navPillRaf = 0, navPillWantsAnim = false;
+  function scheduleNavPill(animate = false) {
+    const pill = $('#dock-indicator');
+    if (!pill) return;
+    if (!pill.dataset.painted) { paintNavPill(animate); return; }
+    navPillWantsAnim = navPillWantsAnim || animate;
+    if (navPillRaf) return;
+    navPillRaf = requestAnimationFrame(() => {
+      navPillRaf = 0;
+      const wants = navPillWantsAnim; navPillWantsAnim = false;
+      paintNavPill(wants);
+    });
+  }
   function paintNavPill(animate = false, force = false) {
     const nav = $('.nav-dock'), pill = $('#dock-indicator'), item = nav && nav.querySelector('.nav-item.active');
     if (!nav || !pill || !item) return;
