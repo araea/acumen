@@ -1,79 +1,79 @@
-/* 知微 oai 卡片视觉系统 v2：Material 3 Expressive × 靛蓝薄荷，480px 手机优先版心。
-   设计原则：手机全屏（390dp）查看时正文等效 ≥11.5dp；1px 清晰轮廓 + 扁平 tonal surface 分离层级；
-   内部组件统一对称 14–20px 圆角，仅外卡保留一处微切角签名；内嵌直条强调取代沿圆角弯曲的 border-left。 */
+/* 知微 oai 卡片视觉系统 v3：shadcn/ui Zinc + 单一翡翠信号 × M3 Expressive 圆角。
+   与 WebUI / PWA 共用 Zinc + emerald 色板；手机全屏（390dp）正文等效 ≥11.5dp；
+   1px 清晰轮廓 + 扁平 tonal surface 分离层级；外卡保留一处微切角签名；内嵌直条强调取代沿圆角弯曲的 border-left。 */
 
 :root {
   color-scheme: light;
   --font-sans: "MiSans", "Noto Sans CJK SC", "HarmonyOS Sans SC", system-ui, -apple-system, sans-serif;
   --font-mono: "Droid Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace;
 
-  --page-bg: #e3e2f1;
-  --surface: #fbfbff;
-  --surface-low: #ecebf7;
-  --surface-mid: #e1dff2;
+  --page-bg: #f4f4f5;
+  --surface: #ffffff;
+  --surface-low: #fafafa;
+  --surface-mid: #f4f4f5;
   --surface-top: #ffffff;
 
-  --ink: #18182c;
-  --ink-muted: #47475f;
-  --ink-faint: #5d5c76;
+  --ink: #09090b;
+  --ink-muted: #52525b;
+  --ink-faint: #71717a;
 
-  --primary: #4a3cc0;
-  --primary-strong: #3d30ad;
-  --primary-soft: #ece9ff;
-  --primary-container: #e5e2ff;
-  --on-primary-container: #24186b;
-  --primary-fill: #4a3cc0;
-  --on-primary-fill: #ffffff;
+  --primary: #047857;
+  --primary-strong: #065f46;
+  --primary-soft: #ecfdf5;
+  --primary-container: #d1fae5;
+  --on-primary-container: #064e3b;
+  --primary-fill: #18181b;
+  --on-primary-fill: #fafafa;
 
-  --mint: #08695f;
-  --mint-container: #d2f4eb;
-  --on-mint-container: #003d36;
-  --mint-tint: rgba(8, 105, 95, .10);
+  --mint: #047857;
+  --mint-container: #d1fae5;
+  --on-mint-container: #064e3b;
+  --mint-tint: rgba(16, 185, 129, .10);
 
-  --success: #0f6b41;
-  --warn: #855400;
-  --error: #b3261e;
+  --success: #047857;
+  --warn: #b45309;
+  --error: #dc2626;
 
-  --line: #c6c3e0;
-  --line-soft: rgba(76, 62, 194, .16);
-  --code-bg: #1b1b2e;
-  --code-fg: #ecebfa;
-  --card-shadow: 0 2px 8px rgba(39, 28, 98, .06);
+  --line: #e4e4e7;
+  --line-soft: rgba(24, 24, 27, .12);
+  --code-bg: #18181b;
+  --code-fg: #fafafa;
+  --card-shadow: 0 2px 8px rgba(9, 9, 11, .06);
 }
 
 body.dark {
   color-scheme: dark;
-  --page-bg: #0b0c15;
-  --surface: #151625;
-  --surface-low: #202136;
-  --surface-mid: #2b2c44;
-  --surface-top: #1d1e30;
+  --page-bg: #09090b;
+  --surface: #18181b;
+  --surface-low: #1f1f23;
+  --surface-mid: #27272a;
+  --surface-top: #1c1c21;
 
-  --ink: #eeedf9;
-  --ink-muted: #c3c2d9;
-  --ink-faint: #a9a8c1;
+  --ink: #fafafa;
+  --ink-muted: #a1a1aa;
+  --ink-faint: #8b8b94;
 
-  --primary: #c4beff;
-  --primary-strong: #d4ceff;
-  --primary-soft: rgba(193, 187, 255, .13);
-  --primary-container: #3e3688;
-  --on-primary-container: #e8e3ff;
-  --primary-fill: #c4beff;
-  --on-primary-fill: #24176e;
+  --primary: #34d399;
+  --primary-strong: #6ee7b7;
+  --primary-soft: rgba(52, 211, 153, .14);
+  --primary-container: #064e3b;
+  --on-primary-container: #a7f3d0;
+  --primary-fill: #34d399;
+  --on-primary-fill: #022c22;
 
-  --mint: #80e3cf;
-  --mint-container: #144f47;
-  --on-mint-container: #baf6ea;
-  --mint-tint: rgba(128, 227, 207, .12);
+  --mint: #6ee7b7;
+  --mint-container: #064e3b;
+  --on-mint-container: #a7f3d0;
+  --mint-tint: rgba(52, 211, 153, .12);
 
-  --success: #92dcae;
-  --warn: #f3c878;
-  --error: #ffb4ab;
+  --success: #6ee7b7;
+  --warn: #fbbf24;
+  --error: #f87171;
 
-  --line: #3f4160;
-  --line-soft: rgba(193, 187, 255, .18);
-  --code-bg: #0b0c14;
-  --code-fg: #e8e7f8;
+  --line: #3f3f46;
+  --line-soft: rgba(250, 250, 250, .14);
+  --code-bg: #09090b;
+  --code-fg: #e4e4e7;
   --card-shadow: 0 4px 16px rgba(0, 0, 0, .24);
 }
 
@@ -209,7 +209,7 @@ body.dark .cmd-note code.ic, body.dark .callout code.ic { color: var(--primary);
 .tag.tool-off { background: var(--surface-mid); color: var(--ink-muted); }
 .tag.tool-web { background: var(--mint-container); color: var(--on-mint-container); border-color: transparent; }
 .tag.tool-full { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
-.tone-0 { background: #5b49d8; } .tone-1 { background: #0f8a7b; } .tone-2 { background: #2f68b5; } .tone-3 { background: #7c4bb5; }
+.tone-0 { background: #18181b; } .tone-1 { background: #047857; } .tone-2 { background: #1d4ed8; } .tone-3 { background: #b45309; }
 
 /* —— 模型与芯片：2 列对齐网格，完整 ID 不省略 —— */
 .prov-group { display: flex; flex-direction: column; gap: 8px; }

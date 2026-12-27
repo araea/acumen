@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "display_name": "点歌",
   "summary": "多音源点歌（B 站 / 网易云，可直链、可带登录 Cookie）、挑一条最贴近的结果取片或下载音频进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
@@ -126,9 +126,9 @@
     {
       "key": "llm_api_key",
       "label": "模型接口密钥",
-      "kind": "string",
+      "kind": "secret",
       "default": "",
-      "description": "llm_api_base 的 Bearer 密钥"
+      "description": "llm_api_base 的 Bearer 密钥，只存本机配置，不回显"
     },
     {
       "key": "sources",
@@ -157,14 +157,15 @@
     {
       "key": "bilibili_cookie",
       "label": "B 站登录 Cookie",
-      "kind": "string",
+      "kind": "secret",
       "default": "",
-      "description": "可选：B 站登录 Cookie（如 SESSDATA=...），只存本机配置，不回显"
+      "description": "可选：B 站登录 Cookie（如 SESSDATA=...），只存本机配置，不回显；可点下方「从视频解析同步」一键复制视频解析的 B 站 Cookie 并保存",
+      "sync_from": "video_parse.cookie"
     },
     {
       "key": "netease_cookie",
       "label": "网易云登录 Cookie",
-      "kind": "string",
+      "kind": "secret",
       "default": "",
       "description": "可选：网易云登录 Cookie（如 MUSIC_U=...），只存本机配置，不回显"
     },
@@ -200,6 +201,6 @@
   "entry": "bin/acumen-song",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.1.0：多音源点歌——网易云搜索并直连下载音频（非音频/失败自动回退 B 站取片）、B 站/网易云可选登录 Cookie、网易云与视频直链点歌；点歌 登录 查看音源与登录状态（不回显 Cookie）",
+  "release_notes": "1.2.0：B 站 Cookie 支持一键从「视频解析」插件的 B 站 Cookie 同步并立即保存（密钥不回显）；Cookie 与接口密钥改用密码框输入。",
   "version_epoch": 1
 }

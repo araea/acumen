@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Draw the 知微 (Acumen · 微芽气泡) icon family, then sync HTML and manifest URLs.
+"""Draw the 知微 (Acumen · 明眸微芽) icon family, then sync HTML and manifest URLs.
 
-The mark is a friendly chat bubble with two bright eyes and an emerald sprout — the
-same mark rendered on oai reply cards, refined here into a balanced brand tile:
-- 64-unit vector artwork: violet-indigo tile + white bubble + mint sprout (3 colours)
-- dedicated 16px pixel-grid drawing so favicons stay crisp, not blurry
-- maskable / monochrome / apple-touch variants kept inside their safe areas
-
-Run `python scripts/make-icons.py` after artwork changes or add --check to verify.
-Only regenerating assets requires rsvg-convert (Termux: pkg install librsvg). --out DIR
-exports the images alone, leaving the console untouched.
+The mark is a single-stroke「eye」with an emerald seed pupil and a sprout leaf — insight
+(see the subtle) + growth (a living bot), in the shadcn/ui Zinc tile + single emerald
+signal palette so the icon belongs to the same design system as the console. The mark
+sits comfortably inside the tile (no edge-to-edge fill) and the 16 px favicon is drawn on
+its own integer pixel grid. Run `python scripts/make-icons.py` after artwork changes or
+add --check to verify. Only regenerating assets requires rsvg-convert (Termux: pkg
+install librsvg). --out DIR exports the images alone, leaving the console untouched.
 """
 import argparse
 import hashlib
@@ -22,36 +20,32 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
 
-# Brand palette shared with the oai reply cards (crates/plugins/oai/src/card.rs).
+# shadcn/ui Zinc tile + single emerald signal (matches console --primary / --signal).
 GRADIENT = (
     '<defs>'
     '<linearGradient id="acumen-bg" x1="0" y1="0" x2="1" y2="1">'
-    '<stop stop-color="#7C6BFF"/><stop offset=".52" stop-color="#573BDD"/>'
-    '<stop offset="1" stop-color="#332196"/></linearGradient>'
-    '<radialGradient id="acumen-glow" cx=".82" cy=".1" r=".68">'
-    '<stop stop-color="#7CFFD9" stop-opacity=".26"/>'
-    '<stop offset="1" stop-color="#7CFFD9" stop-opacity="0"/></radialGradient>'
-    '<linearGradient id="acumen-leaf" x1="0" y1="1" x2="1" y2="0">'
-    '<stop stop-color="#2BD7A2"/><stop offset="1" stop-color="#9BFFE4"/></linearGradient>'
+    '<stop stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/>'
+    '<stop offset="1" stop-color="#09090B"/></linearGradient>'
+    '<radialGradient id="acumen-glow" cx=".78" cy=".12" r=".72">'
+    '<stop stop-color="#34D399" stop-opacity=".22"/>'
+    '<stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>'
+    '<linearGradient id="acumen-seed" x1="0" y1="1" x2="1" y2="0">'
+    '<stop stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient>'
     '</defs>'
 )
-BUBBLE = (
-    'M10.2 34.2C10.2 23.3 19.1 18.2 32 18.2C44.9 18.2 53.8 23.3 53.8 34.2'
-    'C53.8 44.9 45 50.2 32.4 50.2C29.1 50.2 26 49.7 23.4 48.8'
-    'L13.8 55.4C12.4 56.4 10.6 55.4 10.6 53.7V45.8C9.6 42.3 9.4 38.4 10.2 34.2Z'
+EYE = (
+    'M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2'
+    'C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z'
 )
-EYE_L = 'M24.2 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1Z'
-EYE_R = 'M39.8 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1Z'
-LEAF = 'M31 18.3C31.6 11.4 36.8 6.7 45.2 6.6C45.7 13.3 40.7 18 33.2 18.9Z'
+LEAF = 'M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z'
 
 # Dedicated 16px pixel-grid mark (drawn on a 16-unit grid, scaled 4× into 64).
 PIXEL = (
     '<g transform="scale(4)">'
-    '<rect x="2" y="4" width="12" height="9" rx="4" fill="#FFFFFF"/>'
-    '<path d="M4.5 11.5 2.5 15V12Z" fill="#FFFFFF"/>'
-    '<rect x="5" y="7" width="2" height="3" rx="1" fill="#552FCC"/>'
-    '<rect x="9" y="7" width="2" height="3" rx="1" fill="#552FCC"/>'
-    '<path d="M8 4C8.3 2.2 9.5 1 12 1C12 3 10.5 4.6 8.4 4.8Z" fill="#5BE8C0"/>'
+    '<path d="M2.55 8Q4.7 4.7 8 4.7Q11.3 4.7 13.45 8Q11.3 11.3 8 11.3Q4.7 11.3 2.55 8Z" '
+    'fill="none" stroke="#FAFAFA" stroke-width="1.55" stroke-linejoin="round"/>'
+    '<circle cx="8" cy="8" r="2.15" fill="#34D399"/>'
+    '<path d="M9.5 5.15Q10.2 3.15 12.5 2.85Q12.25 5.15 10.15 5.6Z" fill="#34D399"/>'
     '</g>'
 )
 
@@ -61,10 +55,10 @@ def drawing(purpose="any"):
     radius = 15 if purpose in ("any", "favicon") else 0
     if purpose == "favicon":
         tile = (
-            f'<rect width="64" height="64" rx="{radius}" fill="#5B43E0"/>'
+            f'<rect width="64" height="64" rx="{radius}" fill="#18181B"/>'
             f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
         )
-        rim = f'<rect x=".5" y=".5" width="63" height="63" rx="{radius - 0.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".16"/>'
+        rim = f'<rect x=".5" y=".5" width="63" height="63" rx="{radius - 0.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
         return GRADIENT + tile + PIXEL + rim
     if mono:
         tile = ""
@@ -74,19 +68,20 @@ def drawing(purpose="any"):
             + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
             + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
         )
-    ink = "#000" if mono else "#FFFEFF"
-    leaf = "#000" if mono else "url(#acumen-leaf)"
-    # Optical scale per purpose: regular icons fill the tile; maskable/monochrome stay
-    # inside the 80% safe circle; Apple touch leaves a little more breathing room.
-    scale = 0.84 if purpose in ("maskable", "monochrome") else 0.94 if purpose == "apple" else 1.0
+    ink = "#000" if mono else "#FAFAFA"
+    seed = "#000" if mono else "url(#acumen-seed)"
+    # Optical scale per purpose: the mark no longer fills the whole tile; maskable/monochrome
+    # stay comfortably inside the 80% safe circle and Apple touch keeps a little breathing room.
+    scale = 0.86 if purpose in ("maskable", "monochrome") else 0.94 if purpose == "apple" else 1.0
     mark = (
-        f'<g transform="rotate(-7 32 32) translate(32 32) scale({scale:.4f}) translate(-32 -32)">'
-        f'<path fill="{ink}" fill-rule="evenodd" d="{BUBBLE} {EYE_L} {EYE_R}"/>'
-        f'<path fill="{leaf}" d="{LEAF}"/>'
+        f'<g transform="translate(32 32) scale({scale:.4f}) translate(-32 -32)">'
+        f'<path d="{EYE}" fill="none" stroke="{ink}" stroke-width="4.2" stroke-linejoin="round"/>'
+        f'<circle cx="32" cy="33.3" r="6.2" fill="{seed}"/>'
+        f'<path d="{LEAF}" fill="{seed}"/>'
         '</g>'
     )
     if not mono:
-        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".18"/>'
+        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
     return tile + mark
 
 
@@ -152,6 +147,8 @@ def sync_references(files):
                   lambda m: m[1] + versioned(m[2], files[m[2].split("?")[0]]) + '"', html)
     html = re.sub(r'(<link rel="manifest" href=")[^"]+"',
                   lambda m: m[1] + manifest_url + '"', html)
+    html = html.replace('rel="mask-icon"', 'rel="mask-icon"')
+    html = re.sub(r'(<link rel="mask-icon" href="[^"]+" color=")[^"]+"', r'\1#18181b"', html)
     symbol = f'<symbol id="i-logo" {VIEWBOX}>{drawing()}</symbol>'
     html, replaced = re.subn(r'<symbol id="i-logo".*?</symbol>', symbol, html)
     if replaced != 1:

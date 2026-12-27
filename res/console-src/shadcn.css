@@ -1044,6 +1044,8 @@ input[type="text"], input[type="number"], input[type="password"], input[type="ti
 :root body .kv-key { color: var(--muted-foreground); }
 :root body .kv-val { color: var(--foreground); }
 :root body .recovery-alert { border-radius: 10px; padding: 10px 12px; border: 1px solid var(--border); background: var(--card); }
+:root body .recovery-alert.recovery-ok .recovery-alert-head { align-items: center; }
+:root body .recovery-alert.recovery-ok .recovery-alert-icon { margin-top: 0; }
 :root body .recovery-alert.recovery-ok { background: var(--md-sys-color-success-container); border-color: color-mix(in oklab, var(--md-sys-color-success) 24%, transparent); color: var(--md-sys-color-on-success-container); }
 :root body .receipt-card { padding: 12px; margin: 0; }
 :root body .audit-item { padding: 10px 0; border-bottom: 1px solid var(--border); }

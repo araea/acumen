@@ -1,0 +1,188 @@
+{
+  "ok": true,
+  "base": "https://120.26.241.127/bot-updates/acumen-v3",
+  "checks": {
+    "metadata/timestamp.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "81543270d1fb67495c49e32dfbcb0194051c6f1ff6833e549ffaa7a305e9633f",
+      "size": 471,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "metadata/54.targets.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "e67363dcef9379ec90a6095f17581baa2aded7c7a8741ecde3513fcf3f64f09c",
+      "size": 367712,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "metadata/54.snapshot.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "6527c3ee26e07985765a44b697f7e18a8de6a1d38b15ff34a1ddcd483ce77a80",
+      "size": 472,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "9e5a0dbb9fddab254f54eeb907118538ad7dde24e5ad25b4d4199e24f763ca96",
+      "size": 51,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "core/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "64de4c11f87f7661956d9d9047335aab2f15ef821f1d9e6b08ed02533f37f678",
+      "size": 48,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/bundle.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "208d70a529a19c663bff50335153ddff98d350914a06663792b7accfb2bb50ad",
+      "size": 5012,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/index.html": {
+      "status": 200,
+      "match": true,
+      "sha256": "db73cba14d337b29bd2eaaf35377411984bc0222b68e3dddc268a510add64dfd",
+      "size": 23815,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/app.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "41252acb38b7e15e730bbb78b9d299364d82be4a413a96938808a6d8602b31bb",
+      "size": 554353,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/sw.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "24e5ea58ca68a8c5a3ab368fdd533d4f8ff9904d0360465acfe470b9579b73f6",
+      "size": 1695,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/icon.svg": {
+      "status": 200,
+      "match": true,
+      "sha256": "e6f8c6d7d2cbcb8e267c3161f9d07e04829bf7d944f0fc544cb163ad6849b913",
+      "size": 1254,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/icon-16.png": {
+      "status": 200,
+      "match": true,
+      "sha256": "e4f12f271de3f80076a07ed756b18b1396535bc49d5f572db4084aeadb369aa8",
+      "size": 733,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/manifest.webmanifest": {
+      "status": 200,
+      "match": true,
+      "sha256": "ce70e1cf205e2104fc8c62d63517647723c9830ec9e1799fd4ec1e6b6201325e",
+      "size": 2163,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "console/9.0.0/console.css": {
+      "status": 200,
+      "match": true,
+      "sha256": "f37ab7eda4c861f96ce403368f50446dc62e09913ee4badcfb610c87d743c955",
+      "size": 443546,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "core/9.0.0/core.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "13c91a66fa964121578f1f3a5ad97b56676009758b5d77f93164d76899c2784a",
+      "size": 966,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "core/9.0.0/acumen-9.0.0-android-aarch64.gz": {
+      "status": 200,
+      "match": true,
+      "sha256": "7d23b1259e3368a69a3ce307c31d1506f603606c6c5c806c255c1c918a1da7c3",
+      "size": 13594076,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "targets/52de06e2de872ed3ea7db0cbb2378bda4270ce13e9fa220788eba0a53a779d4b.oai-2.2.0-e1-android-aarch64-termux.apkg": {
+      "status": 200,
+      "match": true,
+      "sha256": "52de06e2de872ed3ea7db0cbb2378bda4270ce13e9fa220788eba0a53a779d4b",
+      "size": 8575993,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    },
+    "targets/c3b66a8a5f57d3ac45f39593be2c7f939eddee75bec08fba8a395796e0beb9c2.song-1.2.0-e1-android-aarch64-termux.apkg": {
+      "status": 200,
+      "match": true,
+      "sha256": "c3b66a8a5f57d3ac45f39593be2c7f939eddee75bec08fba8a395796e0beb9c2",
+      "size": 2097082,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding",
+      "cache_ok": true
+    }
+  },
+  "precompressed_evidence": {
+    "path": "console/9.0.0/console.css",
+    "accept_encoding": "gzip",
+    "content_encoding": "gzip",
+    "vary": "Accept-Encoding",
+    "sidecar_bytes": 70736,
+    "byte_identical_local_gz": true,
+    "remote_sha256": "5685c95a528f5c1f641d00f2d9c9b216a12e16d8f4ef9d5c8b8068f7d4d42e0b",
+    "local_gz_sha256": "5685c95a528f5c1f641d00f2d9c9b216a12e16d8f4ef9d5c8b8068f7d4d42e0b",
+    "status": 200
+  },
+  "verified_at": 1798382705
+}

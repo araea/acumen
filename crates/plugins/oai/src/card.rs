@@ -739,15 +739,15 @@ fn icon_svg(name: &str) -> &'static str {
 
 fn brand_svg_defs() -> &'static str {
     r##"<svg width="0" height="0" style="position:absolute;left:-999px" aria-hidden="true"><defs>
-    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C6BFF"/><stop offset=".52" stop-color="#573BDD"/><stop offset="1" stop-color="#332196"/></linearGradient>
-    <radialGradient id="zwglow" cx=".82" cy=".1" r=".68"><stop offset="0" stop-color="#7CFFD9" stop-opacity=".26"/><stop offset="1" stop-color="#7CFFD9" stop-opacity="0"/></radialGradient>
-    <linearGradient id="zwleaf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2BD7A2"/><stop offset="1" stop-color="#9BFFE4"/></linearGradient>
+    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/><stop offset="1" stop-color="#09090B"/></linearGradient>
+    <radialGradient id="zwglow" cx=".78" cy=".12" r=".72"><stop offset="0" stop-color="#34D399" stop-opacity=".22"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>
+    <linearGradient id="zwseed" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient>
     </defs></svg>"##
 }
 
 fn brand_tile(class: &str) -> String {
     format!(
-        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><rect width="64" height="64" rx="15" fill="url(#zwglow)"/><g transform="rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M10.2 34.2C10.2 23.3 19.1 18.2 32 18.2C44.9 18.2 53.8 23.3 53.8 34.2C53.8 44.9 45 50.2 32.4 50.2C29.1 50.2 26 49.7 23.4 48.8L13.8 55.4C12.4 56.4 10.6 55.4 10.6 53.7V45.8C9.6 42.3 9.4 38.4 10.2 34.2ZM24.2 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1ZM39.8 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1Z"/><path fill="url(#zwleaf)" d="M31 18.3C31.6 11.4 36.8 6.7 45.2 6.6C45.7 13.3 40.7 18 33.2 18.9Z"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".18"/></svg>"##,
+        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><rect width="64" height="64" rx="15" fill="url(#zwglow)"/><g transform="translate(32 32) scale(1.0) translate(-32 -32)"><path d="M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z" fill="none" stroke="#FAFAFA" stroke-width="4.2" stroke-linejoin="round"/><circle cx="32" cy="33.3" r="6.2" fill="url(#zwseed)"/><path d="M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z" fill="url(#zwseed)"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/></svg>"##,
         class = class
     )
 }

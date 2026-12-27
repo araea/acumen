@@ -1,3 +1,14 @@
+## 9.0.0 更新：配置导航与回到顶部、OAI 专页修复、明眸微芽 Logo、Cookie 一键同步与图标居中
+
+- **OAI 专页导航**：修复从插件配置弹层点击「打开 AI 供应商专页」无效（异步 `history.back()` + `popstate` 把页签切回旧页）；弹层直达页签改用 `replaceState`，返回键不再回到旧弹层。
+- **配置定位系统**：移动端吸顶两行（搜索/只看已修改 + 横向分区定位条/顶部/进度线），桌面左侧 sticky 分区索引加顶部按钮；滚过 260px 出现 44px 浮动「顶部」；滚动高亮基于缓存偏移 + rAF，仅变化时写 DOM；筛选/展开高级设置/resize 自动重算偏移。
+- **B 站 Cookie 一键同步**：`ConfigField.sync_from` 声明式来源；宿主 `POST /api/plugins/{id}/config/sync-field` 只在密钥字段间服务端同步并保存，响应/审计不回显密钥；点歌配置显示来源状态、一键同步、重复同步幂等与缺源「去配置视频解析」。
+- **Logo 与 PWA**：Zinc + 单一翡翠「明眸微芽」新 Logo（眼睛 + 种子瞳孔 + 嫩芽），主体占 icon 59.1% / maskable 50.8%（旧 68.1% / 57.2%），16px 独立像素网格；`make-icons.py` 同步 16 项资产与 manifest/HTML 内容哈希，OAI 卡片同源（oai 2.2.0，卡片色板同步 Zinc + 翡翠）。
+- **运行状态空态**：绿色状态图标与文案块垂直居中对齐（误差 0.01px）。
+- **缓存与精简**：SW 升 `acumen-console-9.0.0` 与外壳 `?v=9.0.0`，移除未使用的 `sprout.svg` 与 `.home-lead` 死样式；`console.css` raw 443,546 B / gzip 70,736 B。
+- **性能**：1200 段长配置滚动定位微基准 7.997→0.061 ms/帧（**131.5×**）；真实 OAI 配置筛选中位 1.5ms、跳转 3.2ms、回顶 handler 1.4–4.3ms。
+- **验收**：`ui_v9_e2e` 19/19、`cookie_sync.py` 16/16、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_v69_e2e` 26/26、`ui_brand_home_e2e` 19/19、`ui_audit` 42/42、`ui_contrast_v6` 46 状态 0 违规、`tests/console_pro.py` 86/86、`tests/plugins.py` 306/306、`tests/redesign.py` 60/60。
+
 ## 6.9.0 更新：技术详情保活、微芽气泡 Logo、晨光在岗卡、紧凑徽标与放射灯主题开关
 
 - **技术详情不再自动收起**：恢复页/任务页轮询更新改为 `data-mkey` keyed DOM morph，稳定 `data-dkey` 记录并恢复所有 `<details>` 展开状态（含已忽略历史/已停止核对、设置范围折叠、高级诊断）；同一回执/任务卡片节点、焦点、滚动位置与文本选择保持不变，失败区轮询子节点增删为 0。`tests/ui_v69_e2e.mjs` 覆盖跨轮询/收起保持/跨页面返回/历史折叠/任务详情。

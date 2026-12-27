@@ -207,6 +207,10 @@ models = ["demo-seed"]
         ok("pwa.html_meta_ready", 'content="#fafafa"' in index_html and 'content="#09090b"' in index_html
            and {"icon.svg", "icon-16.png", "icon-32.png", "icon-192.png", "apple-touch-icon.png", "icon-monochrome.svg"}
            <= {urllib.parse.urlsplit(href).path for href in links}, links)
+        sw_source = urllib.request.urlopen(base_url + "/sw.js").read().decode("utf-8", "replace")
+        ok("pwa.sw_shell_version_matches", f"acumen-console-{expected_host_version}" in sw_source
+           and all(f"{name}?v={expected_host_version}" in index_html for name in ("console.css", "app.js", "workspace.js"))
+           and f"console.css?v={expected_host_version}" in sw_source, expected_host_version)
         urls = set(links) | {i["src"] for item in [manifest, *manifest["shortcuts"]] for i in item["icons"]}
         served = {}
         for url in sorted(urls):

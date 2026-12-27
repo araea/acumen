@@ -1,3 +1,15 @@
+## 9.0.0
+
+**WebUI 五项体验修复与升级：OAI 专页直达修复、插件配置定位栏与回到顶部、点歌 B 站 Cookie 从视频解析一键同步、Zinc + 翡翠「明眸微芽」新 Logo（更小 PWA 主体）、运行状态成功图标垂直居中；配置滚动定位 2000 段压力基准 144.5×（宿主/控制台 9.0.0；SDK 6.1.0；proto 3.10.0；song 1.2.0；oai 2.2.0，其余 26 包不变）。**
+
+- **OAI 专页直达修复**：打开插件配置弹层后点「打开 AI 供应商专页」此前触发异步 `history.back()`，`popstate` 又把页签切回旧页，必须重进功能页才生效。现在从弹层直达页签/切换页签用 `replaceState` 关闭并替换当前历史条目，`go-oai`/`go-ambient` 同步立即生效，返回键也不会回到旧弹层；覆盖功能页与配置页两条入口。
+- **配置定位系统与回到顶部**：移动端配置弹层吸顶第二行常驻横向分区定位条（顶部按钮 + 分区芯片 + 计数 + 已改脏点 + 2px 进度线），桌面保留 sticky 左侧分区索引并增加顶部按钮；滚过 260px 显示 44px 浮动「顶部」。滚动高亮用缓存分区偏移 + rAF + 仅切换时写 DOM，筛选/展开高级设置/resize 自动重算；所有新触控目标移动端 44px、隐藏态移出焦点陷阱。
+- **点歌 B 站 Cookie 一键同步**：`ConfigField` 新增可选 `sync_from`（`song.bilibili_cookie` → `video_parse.cookie`）；宿主新增 `POST /api/plugins/{id}/config/sync-field`，只允许密钥字段间同步，服务端读取视频解析真实 Cookie 并通过既有校验保存，响应/日志/审计均不回显密钥，重复同步幂等，源为空返回 409 中文引导。控制台密码框下方显示来源状态、「从视频解析同步」与缺源时的「去配置视频解析」；`bilibili_cookie`/`netease_cookie`/`llm_api_key` 改为 `secret` 密码框。
+- **「明眸微芽」新 Logo 与更小 PWA 图标**：替换与 shadcn 调性不符的紫靛气泡为 Zinc 渐变底板 + 乳白单线条眼睛 + 翡翠种子瞳孔 + 嫩芽（见微 + 生长）；主体宽 59.1%（旧 68.1%）、maskable 50.8%（旧 57.2%），16px 独立像素网格 favicon；`make-icons.py` 重生 16 项资产、manifest 与 HTML 内容哈希；OAI 卡片（oai 2.2.0）同源 Logo 并切换 Zinc + 翡翠色板；移除未使用 `sprout.svg` 与 `.home-lead` 死样式。
+- **运行状态空态居中**：`.recovery-alert.recovery-ok .recovery-alert-head` 改 `align-items:center`，绿色成功图标与文案块中心偏差 0.008px。
+- **缓存与性能**：SW 升 `acumen-console-9.0.0`、外壳资源 `?v=9.0.0`，修复旧 CSS 缓存；2000 段配置滚动定位压力基准 8.669→0.060 ms/帧（**144.5×**，3 轮中位），真实 OAI 配置筛选 0.9ms / 跳转 2.0ms / 回顶 handler 1.2–2.4ms（`docs/performance/console-9.0.0.json`）。
+- **验收**：`scripts/ui_v9_e2e.mjs` 19/19、`tests/cookie_sync.py` 16/16、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_v69_e2e` 26/26、`ui_brand_home_e2e` 19/19、`ui_audit` 42/42、`ui_contrast_v6` 46 状态 0 违规、`tests/console.py`、`console_pro.py` 86/86、`plugins.py` 306/306、`config_truth.py` 17/17、`update_assets.py` 22/22；`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过。
+
 ## 8.0.0
 
 **Agent 运行时集中化与恢复页语义修复：OAI 成为唯一 Agent 能力层，搭话插件复用 OAI「管家大人」房间并保留世界人格特化策略；运行状态空状态的成功图标改用绿色语义色。**

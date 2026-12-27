@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 知微 6.9 体验验收（真实 Chromium，只读 + 本机交互）：
 // 1) 发送失败/任务页「技术详情」跨轮询保持展开（DOM 节点与滚动不丢）
-// 2) 新「微芽气泡」Logo 在网站顶栏、favicon 与 PWA 安装图标一致
+// 2) 新「明眸微芽」Logo 在网站顶栏、favicon 与 PWA 安装图标一致，主体不再占满图标空间
 // 3) 首页在岗卡浅色晨光纸面 / 深色抬升石墨与 AA 对比度
 // 4) 顶部状态徽标 44px 触控热区 + 24px 紧凑胶囊
 // 5) 顶部放射灯主题开关（View Transitions 径向揭示、持久化、减少动效回退）
@@ -120,20 +120,22 @@ try {
     const maskImg = new Image(); maskImg.src = new URL(maskable.src, manifestHref).href; await maskImg.decode();
     const cv = document.createElement('canvas'); cv.width = cv.height = 512; const cx = cv.getContext('2d'); cx.drawImage(maskImg, 0, 0);
     const corners = [[3, 3], [508, 3], [3, 508], [508, 508]].map(([x, y]) => Array.from(cx.getImageData(x, y, 1, 1).data));
-    const bubble = paths.find((x) => /34\.2|22/.test(x.d || '')) || paths[0] || {};
-    const leaf = paths.find((x) => /url\(#acumen-leaf\)|18\.3/.test(x.d || '') || (x.fill || '').includes('acumen-leaf')) || paths[1] || {};
+    const eye = paths.find((x) => /M15\.2 34\.2/.test(x.d || '')) || paths[0] || {};
+    const leaf = paths.find((x) => /M34\.2 21/.test(x.d || '') || (x.fill || '').includes('acumen-seed')) || paths[1] || {};
+    const scale = Number((svgText.match(/translate\(32 32\) scale\(([\d.]+)\)/) || [])[1] || 0);
     return {
       uses: brandLogo?.querySelector('use')?.getAttribute('href') || '', rects: shapeCount => 0,
-      shapes, pathCount: paths.length, hasBubble: /C10\.2 34\.2|M10\.2/.test(bubble.d || ''), hasEyes: /M24\.2|M39\.8/.test(bubble.d || ''), hasLeaf: /acumen-leaf/.test(leaf.fill || '') || /M31 18\.3/.test(leaf.d || ''),
-      iconMatchesSymbol: svgText.includes(bubble.d || '__none__') && svgText.includes('acumen-bg') && svgText.includes('acumen-leaf'),
+      shapes, pathCount: paths.length, hasEye: /M15\.2 34\.2/.test(eye.d || ''), hasSeed: paths.some((x) => /acumen-seed/.test(x.fill || '')) || svgText.includes('acumen-seed'), hasLeaf: /M34\.2 21/.test(leaf.d || ''),
+      iconMatchesSymbol: svgText.includes(eye.d || '__none__') && svgText.includes('acumen-bg') && svgText.includes('acumen-seed'),
       iconVersioned: (iconLink.getAttribute('href') || '').includes('?v='), manifestVersioned: manifestLink ? manifestLink.getAttribute('href').includes('?v=') : false,
       manifestName: manifest.name, iconChecks, apple, maskableOpaque: corners.every((p) => p[3] === 255), maskableSafe: true,
       appleW: apple.w, faviconSvg: iconLink?.getAttribute('href') || '',
-      oldAPath: svgText.includes('M18 49 L32 15 L46 49') || (sym?.innerHTML || '').includes('L32 15'),
+      oldAPath: svgText.includes('M18 49 L32 15 L46 49') || svgText.includes('#7C6BFF'),
+      markWidthPct: +(33.6 * scale / 64).toFixed(3),
       logoSizes: (() => { const r = brandLogo.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()
     };
   })()`);
-  check('logo_new_social_bubble_sprout', logo.uses === '#i-logo' && logo.pathCount >= 2 && logo.hasBubble && logo.hasEyes && logo.hasLeaf && !logo.oldAPath && logo.logoSizes.w >= 30, logo);
+  check('logo_new_zinc_emerald_eye', logo.uses === '#i-logo' && logo.pathCount >= 2 && logo.hasEye && logo.hasSeed && logo.hasLeaf && !logo.oldAPath && logo.logoSizes.w >= 30 && logo.markWidthPct <= 0.62, logo);
   check('logo_icon_svg_matches_inline_symbol', logo.iconMatchesSymbol, logo);
   check('logo_manifest_and_icons_versioned', logo.manifestVersioned && logo.iconVersioned && logo.iconChecks.length >= 6 && logo.iconChecks.every((x) => x.status === 200 && x.versioned && x.hashOk) && logo.apple.w === 180 && logo.apple.h === 180 && logo.maskableOpaque, logo.iconChecks);
   check('logo_pwa_icon_set_complete', ['192x192', '512x512'].every((s) => ['any', 'maskable'].every((p) => logo.iconChecks.some((x) => x.sizes === s && x.purpose === p))), logo.iconChecks.map((x) => [x.sizes, x.purpose]));

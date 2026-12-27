@@ -90,14 +90,6 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
 }
 
 /* Status and tasks */
-.home-lead {
-  background: url("sprout.svg?v=3.13.0") no-repeat right center / auto 100%, linear-gradient(113deg,#4934af,#6051d8 52%,#7d70ee);
-  border-radius: 26px; color: #fff; padding: 22px 20px; min-height: 178px; display: flex; align-items: center;
-  isolation: isolate; position: relative; overflow: hidden;
-}
-.lead-copy { max-width: 59%; }
-.lead-copy h2 { margin: 0; font-size: clamp(1.375rem,5vw,1.625rem); line-height: 1.3; font-weight: 720; letter-spacing: .01em; }
-.lead-copy p { margin: 7px 0 16px; font-size: .875rem; line-height: 1.55; color: #f1f0ff; overflow-wrap: anywhere; }
 .lead-action {
   display: inline-flex; min-height: 48px; align-items: center; gap: 10px; border-radius: 100px; color: #342580; font-weight: 700; font-size: .875rem;
   background: #fff; padding: 0 16px 0 19px; border: 0; transition: transform var(--zw-dur-fast) var(--zw-ease), box-shadow var(--zw-dur-fast);
@@ -163,19 +155,11 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
 .work-info .task-icon { width: 32px; height: 32px; }
 .work-info .task-copy b { font-size: .90625rem; font-weight: 650; }
 .work-info .task-next { color: var(--md-outline); }
-@media (max-width: 560px) {
-  .home-lead { background-size: 90% auto, cover; background-position: right -6vw bottom, center; }
-}
 @media (max-width: 360px) {
-  .home-lead { padding: 18px 16px; }
-  .lead-copy { max-width: 65%; }
   .task-row { gap: 9px; padding-inline: 12px; }
   .work-alert { gap: 5px; }
 }
 @media (min-width: 640px) {
-  .home-lead { min-height: 210px; padding: 28px 32px; border-radius: 32px; }
-  .lead-copy h2 { font-size: 1.875rem; }
-  .lead-copy p { font-size: 1rem; margin: 10px 0 22px; }
   .lead-action { padding-inline: 24px; font-size: .9375rem; }
   .task-row { padding: 14px 18px; min-height: 80px; gap: 14px; }
   .home-columns { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
@@ -186,8 +170,6 @@ body[data-tab=home] .brand-status-row .status-badge { display: none; }
   .work-alert { min-height: 56px; padding-block: 8px; }
 }
 @media (min-width: 1080px) {
-  .home-lead { min-height: 232px; padding-left: 44px; }
-  .lead-copy h2 { font-size: 2.125rem; }
   .task-row .task-copy :is(b,h3) { font-size: 1.03125rem; }
   .task-row .task-copy small { font-size: .875rem; }
 }

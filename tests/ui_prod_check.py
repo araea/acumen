@@ -23,7 +23,7 @@ CATALOG = [dict(id=p['id'], display_name=p['display_name'], summary=p.get('summa
 STATE = {
     'host': {'instance_root': '/' + PRIVATE, 'version': '3.14.0', 'pid': 41, 'uptime_seconds': 900},
     'satori': {'connections': [{'login_id': PRIVATE, 'online': True, 'events_live': True}]},
-    'plugins': [dict(p, features=[{'id': p['id'], 'enabled': True}]) for p in CATALOG],
+    'plugins': [dict(p, config_schema=manifest.get('config', []), features=[{'id': p['id'], 'enabled': True, 'config': {}}]) for p, manifest in zip(CATALOG, PLUGINS)],
     'catalog': CATALOG, 'update': {}, 'doctor': {'ok': True}, 'jobs': {'counts': {}},
     'logs': [PRIVATE], 'workers': [], 'receipts_summary': {'failed': 2},
 }

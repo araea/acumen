@@ -557,3 +557,133 @@ html[data-theme-vt="active"]::view-transition-new(root) {
 /* 记忆搜索框：shadcn 通用 input[type=search] 规则以更高优先级压成 13px，统一回到 16px（避免移动端缩放并保持可读）。 */
 :root body .mem-search-field .mem-input,
 :root body input.mem-input[type=search] { font-size: 16px; }
+
+/* —— 配置字段：从其他插件一键同步密钥 —— */
+:root body #sheet-body .p-sync-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 7px; min-width: 0;
+}
+:root body #sheet-body .p-sync-btn {
+  min-height: 36px; padding: 0 11px; border-radius: 8px; gap: 6px;
+  font-size: .71875rem; font-weight: 500; color: var(--foreground); background: var(--card);
+}
+:root body #sheet-body .p-sync-btn .ico { width: 14px; height: 14px; flex: none; }
+:root body #sheet-body .p-sync-btn.is-busy .ico { animation: acumen-spin 900ms linear infinite; }
+:root body #sheet-body .p-sync-btn.is-ok { border-color: color-mix(in oklab, var(--signal) 45%, var(--border)); color: var(--signal-strong); }
+:root body #sheet-body .p-sync-status {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  font-size: .6875rem; line-height: 1.4; color: var(--muted-foreground);
+}
+:root body #sheet-body .p-sync-status i {
+  width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--muted-foreground); opacity: .55;
+}
+:root body #sheet-body .p-sync-status.ok { color: var(--signal-strong); }
+:root body #sheet-body .p-sync-status.ok i { background: var(--signal); opacity: 1; }
+:root body #sheet-body .p-sync-open { min-height: 32px; padding: 0 4px; font-size: .6875rem; }
+@keyframes acumen-spin { to { transform: rotate(360deg); } }
+@media (max-width: 779.98px) {
+  :root body #sheet-body .p-sync-btn { min-height: 44px; }
+  :root body #sheet-body .p-sync-open { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root body #sheet-body .p-sync-btn.is-busy .ico { animation: none; }
+}
+
+/* —— 配置工作台：吸顶工具栏 + 定位栏 + 回到顶部 —— */
+:root body #sheet-body .cfg-toolbar {
+  position: sticky; top: -12px; z-index: 9;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  flex-wrap: nowrap; margin: 0 -16px 10px; padding: 10px 16px 8px;
+  background: color-mix(in oklab, var(--background) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--border);
+}
+:root body #sheet-body .cfg-toolbar-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+:root body #sheet-body .cfg-toolbar-row .cfg-search { flex: 1 1 120px; min-width: 0; }
+:root body #sheet-body .cfg-toolbar .cfg-toolbar-actions { flex: none; }
+:root body #sheet-body .cfg-progress-line {
+  position: absolute; left: 16px; right: 16px; bottom: -1px; height: 2px; overflow: hidden;
+  border-radius: 2px; background: transparent; pointer-events: none;
+}
+:root body #sheet-body .cfg-progress-line i {
+  display: block; width: 100%; height: 100%; background: var(--signal);
+  transform-origin: 0 50%; transform: scaleX(0); transition: transform 120ms linear;
+}
+:root body #sheet-body .cfg-locator { display: flex; align-items: center; gap: 5px; min-width: 0; }
+:root body #sheet-body .cfg-locator-top {
+  display: inline-flex; align-items: center; gap: 3px; flex: none; min-height: 34px; padding: 0 8px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--card);
+  color: var(--muted-foreground); font: inherit; font-size: .671875rem; font-weight: 500; cursor: pointer;
+  transition: background-color 130ms var(--zw-ease), color 130ms var(--zw-ease);
+}
+:root body #sheet-body .cfg-locator-top:hover { background: var(--accent); color: var(--foreground); }
+:root body #sheet-body .cfg-locator-top .ico { width: 13px; height: 13px; }
+:root body #sheet-body .cfg-locator-track {
+  display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  padding: 1px; scroll-behavior: smooth;
+}
+:root body #sheet-body .cfg-locator-track::-webkit-scrollbar { display: none; }
+:root body #sheet-body .cfg-locator-link {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 9px;
+  border: 1px solid var(--border); border-radius: 999px; background: transparent;
+  color: var(--muted-foreground); font: inherit; font-size: .6875rem; font-weight: 500;
+  white-space: nowrap; cursor: pointer;
+  transition: background-color 130ms var(--zw-ease), color 130ms var(--zw-ease), border-color 130ms var(--zw-ease);
+}
+:root body #sheet-body .cfg-locator-link:hover { background: var(--accent); color: var(--foreground); }
+:root body #sheet-body .cfg-locator-link b {
+  font: 500 .59375rem var(--font-mono); opacity: .62; font-variant-numeric: tabular-nums;
+}
+:root body #sheet-body .cfg-locator-link.active {
+  background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 600;
+}
+:root body #sheet-body .cfg-locator-link.active b { opacity: .86; }
+:root body #sheet-body .cfg-locator-link .cfg-nav-dot { width: 5px; height: 5px; }
+:root body #sheet-body .cfg-locator-link.active .cfg-nav-dot { background: var(--primary-foreground); }
+:root body #sheet-body .cfg-locator-link[hidden] { display: none !important; }
+
+:root body #sheet-body .cfg-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+:root body #sheet-body .cfg-rail-top {
+  display: inline-flex; align-items: center; gap: 3px; flex: none; min-height: 26px; padding: 0 6px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted-foreground);
+  font: inherit; font-size: .625rem; font-weight: 500; cursor: pointer;
+}
+:root body #sheet-body .cfg-rail-top:hover { background: var(--accent); color: var(--foreground); }
+:root body #sheet-body .cfg-rail-top .ico { width: 12px; height: 12px; }
+:root body #sheet-body .cfg-section-link.is-advanced .cfg-section-name::before { content: '' !important; }
+@media (min-width: 861px) {
+  :root body #sheet-body .cfg-locator { display: none; }
+}
+@media (max-width: 779.98px) {
+  :root body #sheet-body .cfg-locator-top,
+  :root body #sheet-body .cfg-locator-link { min-height: 44px; }
+  :root body #sheet-body .cfg-toolbar { padding-top: 8px; gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root body #sheet-body .cfg-locator-track { scroll-behavior: auto; }
+  :root body #sheet-body .cfg-progress-line i { transition: none; }
+}
+
+.sheet-backtop[hidden] { display: none !important; }
+.sheet-backtop {
+  position: absolute; right: 16px; bottom: 16px; z-index: 14;
+  display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: color-mix(in oklab, var(--card) 92%, transparent); color: var(--foreground);
+  box-shadow: 0 8px 24px -10px rgb(0 0 0 / .28), 0 1px 2px rgb(0 0 0 / .06);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
+  font: inherit; font-size: .75rem; font-weight: 500; cursor: pointer;
+  visibility: hidden; opacity: 0; transform: translateY(8px) scale(.96); pointer-events: none;
+  transition: opacity .16s var(--zw-ease), transform .18s var(--zw-ease), visibility .16s;
+}
+.sheet-backtop.show { visibility: visible; opacity: 1; transform: none; pointer-events: auto; }
+.sheet-backtop .ico { width: 15px; height: 15px; }
+.sheet-backtop:hover { background: var(--accent); }
+.sheet-backtop:active { transform: scale(.96); }
+#sheet:has(#sheet-savebar:not([hidden])) .sheet-backtop { bottom: calc(72px + env(safe-area-inset-bottom)); }
+@media (max-width: 779.98px) {
+  .sheet-backtop { min-height: 44px; padding: 0 13px; right: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backtop { transition: none; }
+}

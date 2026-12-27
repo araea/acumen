@@ -1,3 +1,12 @@
+## 9.0.0（2026-12-27）WebUI 五项体验修复、配置导航、明眸微芽 Logo 与 Cookie 一键同步
+
+- 宿主/控制台 9.0.0；SDK 6.1.0；proto 3.10.0；song 1.2.0、oai 2.2.0，其余 26 个插件包不变。
+- 修复与体验：① OAI 插件配置弹层点「打开 AI 供应商专页」无效（异步 `history.back()`/`popstate` 回退）→ 弹层直达页签改 `replaceState`，返回键不回到旧弹层；② 插件配置定位系统：移动吸顶定位条（顶部/分区/计数/脏点/进度线）、桌面左侧 sticky 索引 + 顶部按钮、滚动 260px 浮动「顶部」；缓存偏移 + rAF 滚动高亮，筛选/高级设置/resize 自动重算；③ 点歌 B 站 Cookie 从视频解析一键同步（`ConfigField.sync_from` + 宿主 `/api/plugins/{id}/config/sync-field`，只同步密钥字段、不回显、幂等、源空 409 引导；Cookie/API 密钥改密码框）；④ Zinc + 翡翠「明眸微芽」新 Logo（59.1% / maskable 50.8%，16px 像素网格；站点/PWA/OAI 卡片同源，oai 卡片色板同步）；⑤ 运行状态空态绿色图标垂直居中（偏差 0.01px）；SW 升 9.0.0 修复旧 CSS 缓存；移除 `sprout.svg` 与 `.home-lead` 死样式。
+- 性能：2000 段配置滚动定位压力基准 8.669→0.060 ms/帧（**144.5×**，3 轮中位）；真实 OAI 配置筛选 0.9ms / 跳转 2.0ms / 回顶 handler 1.2–2.4ms；生产首屏冷 361ms / 暖 123ms / FCP 160ms。
+- 验收：`cargo test --locked --offline --workspace` **220 passed / 0 failed / 11 ignored**；新增 `scripts/ui_v9_e2e.mjs` **19/19**、`tests/cookie_sync.py` **16/16**；`ui_prod_check` 38/38、`ui_shadcn` 27/27、`ui_usability` 23/23、`ui_v69` 26/26、`ui_brand_home` 19/19、`ui_audit` 42/42、`ui_contrast` 46 状态 0 违规、`tests/console.py` 112/112、`console_pro.py` 86/86、`plugins.py` 306/306、`redesign.py` 60/60、`config_truth.py` 17/17、`update_assets.py` 22/22；`scripts/run_suite.py --jobs 2` 44/45（唯一失败 `plugins.py` 为并行时序抖动，单独重跑 **306/306**）；`make-icons.py --check` 16/16。
+- 发布与生产：TUF v53→v54（401 目标，42 文件上传/1,201 基线跳过，song 1.2.0 2,097,082 B / oai 2.2.0 8,575,993 B）；阿里云 HTTPS 哈希一致（17/17）、immutable + precompressed gzip（console.css 70,736 B 字节一致）；本机生产 `~/dev/acumen3` 原子升级 PID 1081（备份 `~/dev/backups/acumen3-pre-9.0.0-20261227-224512`，回滚点 `architecture-upgrade-20261227T144516Z`），28 包/21 启用、双 Satori online+events_live+connected、worker_errors=[]、doctor/config validate ok、回执 failed 0/dismissed 51/unresolved 0、`update check` 收敛 v54/9.0.0；GitHub Release v9.0.0。证据 `docs/design-9.0.0.md`、`docs/console-design-options-9.0.0.json`、`docs/release-9.0.0.json`、`docs/production-9.0.0.json`、`docs/cloud-verify-9.0.0.json`、`docs/prod-ui-results-9.0.0.json`、`docs/v9-e2e-9.0.0.json`、`docs/cookie-sync-results.json`、`docs/screenshots/v900/`。
+
+
 ## 6.9.0（2026-12-27）五项体验修复、微芽气泡品牌与轮询零重建
 
 - 宿主/控制台 6.9.0；SDK 6.0.0；proto 3.8.0；oai 1.15.0（卡片 Logo 同源），其余 27 个插件包不变。

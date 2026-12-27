@@ -73,19 +73,19 @@ try {
     const logo = b.querySelector('.brand-logo'); const lr = logo.getBoundingClientRect();
     const sym = document.querySelector('#i-logo');
     const shapes = sym ? [...sym.querySelectorAll('path,circle,rect')].map(e => e.tagName.toLowerCase()) : [];
-    const paths = sym ? [...sym.querySelectorAll('path')].map(e => ({ d: e.getAttribute('d') || '', fill: e.getAttribute('fill') || '' })) : [];
-    const bubble = paths.find(p => /M10\.2 34\.2/.test(p.d));
-    const leaf = paths.find(p => /M31 18\.3/.test(p.d));
+    const paths = sym ? [...sym.querySelectorAll('path')].map(e => ({ d: e.getAttribute('d') || '', fill: e.getAttribute('fill') || '', stroke: e.getAttribute('stroke') || '' })) : [];
+    const eye = paths.find(p => /M15\.2 34\.2/.test(p.d));
+    const leaf = paths.find(p => /M34\.2 21/.test(p.d));
     const name = b.querySelector('.brand-name');
     const dot = document.querySelector('#conn-dot'); const cs = dot ? getComputedStyle(dot) : null;
     return { tag: b.tagName, label: b.getAttribute('aria-label'), title: b.getAttribute('title'), w: br.width, h: br.height,
       logoW: lr.width, logoH: lr.height, logoViewBox: logo.getAttribute('viewBox'), uses: logo.querySelector('use')?.getAttribute('href'),
-      shapes, hasBubble: !!bubble, bubbleEyes: /M24\.2|M39\.8/.test(bubble?.d || ''), leafGradient: /acumen-leaf/.test(leaf?.fill || ''),
+      shapes, hasEye: !!eye, eyeStroke: eye?.stroke || '', leafGradient: /acumen-seed/.test((paths.find(p => /M34\.2 21/.test(p.d)) || leaf || {}).fill || ''),
       name: name?.textContent, nameW: name ? Math.round(name.getBoundingClientRect().width) : 0,
       dotState: dot?.dataset.state, dotHalo: cs?.boxShadow !== 'none', overflow: document.documentElement.scrollWidth - innerWidth };
   })()`);
   check('brand_is_home_button_with_name_and_icon', brand.tag === 'BUTTON' && brand.label === '知微，回到首页' && brand.title === '回到首页' && brand.name === '知微' && brand.nameW > 10 && brand.w >= 44 && brand.h >= 44 && brand.overflow <= 1, JSON.stringify(brand));
-  check('brand_new_bubble_sprout_logo', brand.uses === '#i-logo' && brand.logoW >= 30 && brand.logoH >= 30 && brand.shapes.filter(x => x === 'path').length >= 2 && brand.hasBubble && brand.bubbleEyes && brand.leafGradient, JSON.stringify(brand));
+  check('brand_new_zinc_emerald_eye_logo', brand.uses === '#i-logo' && brand.logoW >= 30 && brand.logoH >= 30 && brand.shapes.filter(x => x === 'path').length >= 2 && brand.hasEye && brand.eyeStroke === '#FAFAFA' && brand.leafGradient, JSON.stringify(brand));
   check('brand_status_dot_visible', brand.dotState === 'online' && brand.dotHalo, JSON.stringify(brand));
   await shot('brand-mobile-light');
 

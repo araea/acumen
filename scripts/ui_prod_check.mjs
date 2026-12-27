@@ -360,9 +360,10 @@ async function probe({ send }, entry) {
     if (!iconLink || !manifestLink || !sym) return false;
     if (!manifestLink.getAttribute('href').includes('?v=')) return false;
     const source = await (await fetch(iconLink.href)).text();
-    if (!source.includes('M10.2 34.2') || !source.includes('acumen-leaf')) return false;
+    if (!source.includes('M15.2 34.2') || !source.includes('acumen-seed') || source.includes('#7C6BFF')) return false;
     const paths = [...sym.querySelectorAll('path')].map(p => p.getAttribute('d') || '');
-    return paths.some(d => d.includes('M10.2 34.2')) && paths.length >= 2;
+    const scale = Number((source.match(/scale\(([\d.]+)\)/) || [])[1] || 0);
+    return paths.some(d => d.includes('M15.2 34.2')) && paths.some(d => d.includes('M34.2 21')) && paths.length >= 2 && scale > 0 && (33.6 * scale / 64) <= 0.62;
   });
 
   await visit('recovery');
@@ -450,6 +451,25 @@ async function probe({ send }, entry) {
     check('shortcut_' + label, await ready(s => document.querySelector(s), selector));
   }
 
+  await call('Page.navigate', { url: new URL('/?plugin=oai&t=' + encodeURIComponent(entry.searchParams.get('t')), entry.origin).href });
+  await ready(() => document.querySelector('#sheet')?.classList.contains('open') && !!document.querySelector('#sheet-body .cfg-locator'));
+  await inspect('config_nav_locator_and_backtop', async () => {
+    const body = document.querySelector('#sheet-body');
+    const toolbar = body?.querySelector('.cfg-toolbar');
+    const fab = document.querySelector('#sheet-backtop');
+    const links = [...(body?.querySelectorAll('.cfg-locator-link') || [])];
+    if (!body || !toolbar || !fab || links.length < 5) return false;
+    if (getComputedStyle(toolbar).position !== 'sticky' || getComputedStyle(body.querySelector('.cfg-locator')).display === 'none') return false;
+    body.scrollTop = Math.round((body.scrollHeight - body.clientHeight) * 0.5);
+    await new Promise(r => setTimeout(r, 350));
+    const midOk = body.scrollTop > 100 && document.querySelectorAll('.cfg-locator-link.active').length === 1 &&
+      document.querySelectorAll('.cfg-section-link.active').length === 1 && fab.classList.contains('show');
+    body.querySelector('.cfg-locator-top')?.click();
+    await new Promise(r => setTimeout(r, 1600));
+    return midOk && body.scrollTop <= 2 && !fab.classList.contains('show');
+  });
+  await call('Page.navigate', { url: new URL('/?tab=installed&t=' + encodeURIComponent(entry.searchParams.get('t')), entry.origin).href });
+  await ready(() => document.body.dataset.tab === 'installed');
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await visit('home', 'dark');

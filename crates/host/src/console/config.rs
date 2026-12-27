@@ -464,6 +464,198 @@ pub(crate) async fn api_help(
     ))
 }
 
+pub(crate) async fn api_plugin_config_sync_field(
+    State(st): State<Arc<ConsoleState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) {
+        return Err(unauthorized());
+    }
+    let key = body
+        .get("key")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| (StatusCode::BAD_REQUEST, "缺少要同步的配置字段".to_string()))?
+        .to_string();
+    let requested_feature = body
+        .get("feature")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let state = st
+        .app
+        .state
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let pkg = state
+        .packages
+        .get(&id)
+        .cloned()
+        .or_else(|| state.package_for_feature(&id).cloned())
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("插件 {id} 尚未安装")))?;
+    let features = pkg.manifest.feature_ids();
+    let feature = match requested_feature {
+        Some(f) if features.iter().any(|x| x == &f) => f,
+        Some(f) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!("插件 {} 不包含功能 {f}", pkg.manifest.display_name),
+            ));
+        }
+        None if features.len() == 1 => features[0].clone(),
+        None => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "缺少 feature，无法确定要同步到哪个功能".to_string(),
+            ));
+        }
+    };
+    let field = pkg
+        .manifest
+        .config
+        .iter()
+        .find(|f| f.key == key)
+        .cloned()
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("配置项 {key} 不存在")))?;
+    if field.sync_from.trim().is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "这个配置项没有声明可同步的来源".to_string(),
+        ));
+    }
+    if !(field.kind == "secret" || acumen_proto::secret_like_key(&key)) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "只有密钥类配置项支持从其他插件同步".to_string(),
+        ));
+    }
+    let (source_feature, source_key) = field
+        .sync_from
+        .split_once('.')
+        .or_else(|| field.sync_from.split_once(':'))
+        .map(|(a, b)| (a.trim(), b.trim()))
+        .filter(|(a, b)| !a.is_empty() && !b.is_empty())
+        .ok_or_else(|| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "同步来源格式无效".to_string(),
+            )
+        })?;
+    let source_pkg = state
+        .packages
+        .get(source_feature)
+        .cloned()
+        .or_else(|| state.package_for_feature(source_feature).cloned())
+        .ok_or_else(|| {
+            (
+                StatusCode::CONFLICT,
+                format!("同步来源插件 {source_feature} 尚未安装"),
+            )
+        })?;
+    let source_field = source_pkg
+        .manifest
+        .config
+        .iter()
+        .find(|f| f.key == source_key)
+        .ok_or_else(|| {
+            (
+                StatusCode::CONFLICT,
+                format!("同步来源配置项 {source_feature}.{source_key} 不存在"),
+            )
+        })?;
+    if !(source_field.kind == "secret" || acumen_proto::secret_like_key(source_key)) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "只能从密钥类配置项同步".to_string(),
+        ));
+    }
+    let source_label = source_pkg.manifest.display_name.clone();
+    let source_field_label = if source_field.label.trim().is_empty() {
+        source_key.to_string()
+    } else {
+        source_field.label.clone()
+    };
+    let cfg_path = st.app.instance.config_path();
+    let (source_value, current_value) = {
+        let cfg = crate::config::HostConfig::load(&cfg_path)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        let read = |feature_id: &str, field_key: &str| -> String {
+            let table = cfg.plugin_table(feature_id);
+            let json = crate::index::toml_to_json(&toml::Value::Table(table));
+            json.get(field_key)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string()
+        };
+        (read(source_feature, source_key), read(&feature, &key))
+    };
+    if source_value.is_empty() || source_value == "********" {
+        return Err((
+            StatusCode::CONFLICT,
+            format!(
+                "「{source_label}」里还没有配置「{source_field_label}」，请先到该插件里填写并保存"
+            ),
+        ));
+    }
+    if current_value == source_value {
+        return Ok(Json(json!({
+            "ok": true,
+            "synced": true,
+            "changed": false,
+            "feature": feature,
+            "key": key,
+            "sync_from": format!("{source_feature}.{source_key}"),
+            "message": format!("当前「{}」已与「{source_label}」一致，无需更改", field.label),
+        })));
+    }
+    let mut report = st
+        .app
+        .update_plugin_config_mode(&feature, json!({ key.clone(): source_value }), &[], &[])
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if !report.ok {
+        let detail = report
+            .errors
+            .first()
+            .map(|e| format!("{}：{}", e.key, e.message))
+            .unwrap_or_else(|| "配置校验未通过".to_string());
+        return Err((StatusCode::BAD_REQUEST, format!("同步失败：{detail}")));
+    }
+    report.config = report.redacted.clone();
+    let detail = json!({
+        "feature": feature,
+        "field": key,
+        "sync_from": format!("{source_feature}.{source_key}")
+    })
+    .to_string();
+    let _ = st.app.db.execute(
+        "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+        &[
+            crate::db::SqlVal::Int(now_secs()),
+            crate::db::SqlVal::Text("console".into()),
+            crate::db::SqlVal::Text("config:sync".into()),
+            crate::db::SqlVal::Text(detail),
+        ],
+    );
+    Ok(Json(json!({
+        "ok": true,
+        "synced": true,
+        "changed": true,
+        "feature": feature,
+        "key": key,
+        "sync_from": format!("{source_feature}.{source_key}"),
+        "message": format!("已从「{source_label}」同步「{}」并保存", field.label),
+        "report": report,
+    })))
+}
+
 pub(crate) async fn api_plugin_config_reset(
     State(st): State<Arc<ConsoleState>>,
     Path(id): Path<String>,

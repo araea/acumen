@@ -110,3 +110,10 @@
   - 提速 **372.6×**（同查询、同数据库、只读）。
 - 复现：`python3 scripts/bench_agent_db.py --root ~/dev/acumen3 --out docs/agent-db-bench.json`；底层示例 `crates/storage/examples/agent_db_bench.rs`；证据 `docs/agent-db-bench.json`。
 - 同时修复记忆页搜索框被通用 `input[type=search]` 规则压到 13px 的样式回归（`usability.css` 最终层固定 16px），真实 Chromium `mem.page_layout` 恢复通过；`tests/memory_search.py` 37/37。
+
+## 12. 9.0.0 控制台配置定位与回到顶部（真实 Chromium / 2000 段压力基准）
+
+- 背景：插件配置项多（OAI/搭话等 7+ 分区、几十字段），移动端需要常驻定位条、滚动高亮与一键回顶。常规实现每帧读取所有分区 `getBoundingClientRect()` 并重写全部链接状态；新实现只在渲染/筛选/展开/resize 时缓存分区偏移，滚动事件用 rAF 合并，仅当前分区变化时写 `active/aria-current`，进度线用 `transform: scaleX()`。
+- 2000 段配置压力基准（同 `.cfg-group` + 定位链接结构，120 帧 × 3 轮取中位）：常规 **8.669 ms/帧**（work 1,040.3 ms）→ 缓存偏移 + 二分 + 仅变化写 DOM **0.060 ms/帧**（work 7.2 ms），**144.5×**（`docs/performance/console-9.0.0.json`，复现 `node scripts/bench_config_nav.mjs <console-url>`）。
+- 真实控制台 OAI 配置（10 个可见分组 / 7 个定位 chip，390×844）：筛选输入同步处理中位 **0.9 ms**、分区跳转中位 **2.0 ms**、回顶 handler **1.2–2.4 ms**（~32 帧平滑滚动完成）；工具栏吸顶 `top gap = 0px`，定位跳转目标落在工具栏下方 10px。
+- 资源：`console.css` raw 443,546 B、gzip 约 70.6 KB；`app.js` raw 554,353 B、gzip 约 158 KB；删除未使用 `sprout.svg` 与 `.home-lead` 死样式；SW 9.0.0 外壳查询串 `?v=9.0.0` 修复旧 CSS 缓存。

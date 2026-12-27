@@ -4923,6 +4923,11 @@
       const hist = t.dataset ? (t.dataset.history || '') : '';
       if (hist === 'failed') { store.failedDismissedOpen = t.open; if (t.open && !t.querySelector('.grid')) render(true); }
       if (hist === 'unverified') { store.unverifiedOpen = t.open; if (t.open && !t.querySelector('.grid')) render(true); }
+      if (t.closest && t.closest('#sheet-body')) {
+        const body = $('#sheet-body');
+        if (body) { void body.offsetHeight; }
+        if (PRO.cfgNav) proScheduleCfgNav(true);
+      }
     }
     const d = e.target && e.target.closest ? e.target.closest('.appearance-more') : null;
     if (d) store.appearanceMoreOpen = d.open;
@@ -5275,6 +5280,9 @@
     handle.addEventListener('pointercancel', end);
     handle.addEventListener('lostpointercapture', end);
   })();
+  const sheetBodyScroll = $('#sheet-body');
+  if (sheetBodyScroll) sheetBodyScroll.addEventListener('scroll', proOnCfgScroll, { passive: true });
+  window.addEventListener('resize', () => { if (PRO.cfgNav) proScheduleCfgNav(true); }, { passive: true });
   window.addEventListener('offline', () => { setHostStatus('网络已断开 · 显示上次内容'); setConnState('error'); });
   window.addEventListener('online', () => { refresh(true).catch(() => {}); });
   refresh(false, true).then(() => appearance.pull()).catch(() => {});
@@ -5334,7 +5342,7 @@
     tLabels: new Map(), tStatus: new Map(), tInflight: false,
     picker: null, dirCache: {}, helpOpenIds: {}, cmdFilterCache: {}, cfgHay: new WeakMap(),
     suppressPop: false, fromPop: false,
-    migWiz: null, recallSaving: false, draftSaving: false,
+    migWiz: null, recallSaving: false, draftSaving: false, syncBusy: '',
   };
   function proClone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
   function proSchemaMergedConfig(schema, config) {
@@ -5900,6 +5908,25 @@
     return '<div class="p-desc">' + fmt(d) + '</div>';
   }
   function proIsDirtyVal(cur, orig) { return proStable(cur === undefined ? null : cur) !== proStable(orig === undefined ? null : orig); }
+  function proSyncSourceMeta(field) {
+    const spec = String(field && field.sync_from || '').trim();
+    if (!spec) return null;
+    const m = spec.match(/^([^.:]+)[.:](.+)$/);
+    if (!m) return null;
+    const srcId = m[1], srcKey = m[2];
+    const pkgs = (store.data && store.data.plugins) || [];
+    const srcPkg = pkgs.find((p) => p.id === srcId) || pkgs.find((p) => (p.features || []).some((f) => f.id === srcId));
+    const srcFeat = srcPkg && ((srcPkg.features || []).find((f) => f.id === srcId) || (srcPkg.features || [])[0]);
+    const srcField = srcPkg && (srcPkg.config_schema || []).find((f) => f.key === srcKey);
+    const val = srcFeat && srcFeat.config ? srcFeat.config[srcKey] : undefined;
+    const isSet = val === '********' || (typeof val === 'string' && val.trim() !== '');
+    return {
+      spec, srcId, srcKey, available: !!srcPkg,
+      srcName: (srcPkg && srcPkg.display_name) || srcId,
+      srcFieldLabel: (srcField && srcField.label) || srcKey,
+      isSet,
+    };
+  }
 
   function proRenderField(pkgId, feature, field, val, origVal, path, extraClass) {
     const draft = (store.drafts[pkgId] || {})[feature] || {};
@@ -5939,6 +5966,17 @@
         '<label class="switch"><input type="checkbox"' + attrs + (cur ? ' checked' : '') + ' aria-label="' + esc(label) + '"><span class="track"></span><span class="thumb"></span></label></div></div>';
     }
     inner = proControlInner(pkgId, feature, field, cur, path, wt);
+    const syncMeta = isTop ? proSyncSourceMeta(field) : null;
+    if (syncMeta) {
+      const syncStatus = syncMeta.available
+        ? (syncMeta.isSet ? syncMeta.srcName + '已配置，可一键同步并保存' : syncMeta.srcName + '还没有配置「' + syncMeta.srcFieldLabel + '」')
+        : '同步来源插件未安装';
+      inner += '<div class="p-sync-row">' +
+        '<button type="button" class="tonal-btn outline p-sync-btn" data-action="pro-sync-field" data-feature="' + esc(feature) + '" data-key="' + esc(topKey) + '"' + (syncMeta.available ? '' : ' disabled') + '>' + workspace.svg('refresh') + '<span>' + (syncMeta.available ? ('从' + esc(syncMeta.srcName) + '同步') : esc(syncMeta.srcName) + '未安装') + '</span></button>' +
+        '<span class="p-sync-status' + (syncMeta.isSet ? ' ok' : '') + '" data-sync-status><i aria-hidden="true"></i>' + esc(syncStatus) + '</span>' +
+        (syncMeta.available && !syncMeta.isSet ? '<button type="button" class="link-btn p-sync-open" data-action="open-plugin" data-id="' + esc(syncMeta.srcId) + '">去配置' + esc(syncMeta.srcName) + '</button>' : '') +
+        '</div>';
+    }
     const tag = wt === 'enum' && (field.choices || []).length <= 6 ? 'div' : 'div';
     const clsExtra = (extraClass ? ' ' + extraClass : '') + (['sub-object', 'kv-override'].includes(wt) ? ' is-object' : '') + (wt === 'templates' ? ' is-templates' : '') + (wt === 'obj-list' ? ' is-objlist' : '') + (wt === 'rules' ? ' is-rules' : '') + (wt === 'targets' || wt === 'live-targets' ? ' is-targets' : '');
     return '<' + tag + ' class="p-field' + clsExtra + '"' + settingAttr + ' data-widget="' + esc(wt) + '" data-path="' + esc(pathStr) + '" data-feature="' + esc(feature) + '" data-field-key="' + esc(topKey) + '">' +
@@ -6585,8 +6623,12 @@
       const dirty = fields.filter((el) => el.querySelector('.p-dirty')).length;
       const badge = group.querySelector('[data-cfg-group-dirty]');
       if (badge) { badge.hidden = dirty === 0; badge.textContent = dirty ? ('已改 ' + dirty) : ''; }
-      const link = group.id ? body.querySelector('[data-cfg-section-link="' + CSS.escape(group.id) + '"]') : null;
-      if (link) { const dot = link.querySelector('.cfg-nav-dot'); if (dot) dot.hidden = dirty === 0; }
+      if (group.id) {
+        const sel = CSS.escape(group.id);
+        body.querySelectorAll('[data-cfg-section-link="' + sel + '"], [data-cfg-locator-link="' + sel + '"]').forEach((link) => {
+          const dot = link.querySelector('.cfg-nav-dot'); if (dot) dot.hidden = dirty === 0;
+        });
+      }
     });
   }
   function proApplyConfigFilter(pkgId) {
@@ -6618,8 +6660,12 @@
         group.hidden = vis === 0;
         const cnt = group.querySelector('[data-cfg-count]');
         if (cnt) cnt.textContent = active ? (vis + ' / ' + fields.length + ' 项') : (fields.length + ' 项');
-        const link = group.id ? body.querySelector('[data-cfg-section-link="' + CSS.escape(group.id) + '"]') : null;
-        if (link) link.hidden = vis === 0;
+        if (group.id) {
+          const sel = CSS.escape(group.id);
+          body.querySelectorAll('[data-cfg-section-link="' + sel + '"], [data-cfg-locator-link="' + sel + '"]').forEach((link) => {
+            if (link.hidden !== (vis === 0)) link.hidden = vis === 0;
+          });
+        }
       });
       const adv = form.querySelector('details.cfg-advanced');
       if (adv) {
@@ -6640,6 +6686,153 @@
       const search = form.querySelector('[data-cfg-search]');
       if (search && search.value !== (store.cfgQuery || '')) search.value = store.cfgQuery || '';
     });
+    if (PRO.cfgNav) proScheduleCfgNav(true);
+  }
+  let cfgNavRaf = 0;
+  let cfgBackTopTimer = 0;
+  function proCfgSyncBackTop(show) {
+    const btn = $('#sheet-backtop');
+    if (!btn) return;
+    const on = !!show;
+    clearTimeout(cfgBackTopTimer);
+    if (on) {
+      if (btn.hidden) btn.hidden = false;
+      btn.setAttribute('aria-hidden', 'false');
+      btn.removeAttribute('tabindex');
+      if (!btn.classList.contains('show')) requestAnimationFrame(() => {
+        if (btn.getAttribute('aria-hidden') === 'false') btn.classList.add('show');
+      });
+    } else {
+      btn.classList.remove('show');
+      btn.setAttribute('aria-hidden', 'true');
+      btn.setAttribute('tabindex', '-1');
+      cfgBackTopTimer = setTimeout(() => {
+        if (!btn.classList.contains('show')) btn.hidden = true;
+      }, 200);
+    }
+  }
+  function proCfgActiveLinks(root, activeId) {
+    if (!root) return;
+    root.querySelectorAll('[data-cfg-section-link]').forEach((b) => {
+      const on = b.dataset.cfgSectionLink === activeId;
+      if (b.classList.contains('active') !== on) b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    root.querySelectorAll('[data-cfg-locator-link]').forEach((b) => {
+      const on = b.dataset.cfgLocatorLink === activeId;
+      if (b.classList.contains('active') !== on) b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+    const nav = PRO.cfgNav;
+    if (nav && nav.locator && activeId) {
+      const track = nav.locator.querySelector('[data-cfg-locator-track]');
+      const chip = nav.locator.querySelector('[data-cfg-locator-link="' + CSS.escape(activeId) + '"]');
+      if (track && chip) {
+        const target = Math.max(0, Math.min(track.scrollWidth - track.clientWidth, chip.offsetLeft - track.clientWidth / 2 + chip.clientWidth / 2));
+        if (Math.abs(track.scrollLeft - target) > 6) {
+          const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+          try { track.scrollTo({ left: target, behavior: reduce ? 'auto' : 'smooth' }); } catch { track.scrollLeft = target; }
+        }
+      }
+    }
+  }
+  function proMeasureCfgNav() {
+    const nav = PRO.cfgNav;
+    if (!nav) return;
+    const { body, form, toolbar } = nav;
+    if (!body.isConnected || !form.isConnected) { PRO.cfgNav = null; proCfgSyncBackTop(false); return; }
+    const br = body.getBoundingClientRect();
+    nav.stickH = toolbar ? toolbar.getBoundingClientRect().height : 0;
+    const items = [];
+    form.querySelectorAll('.cfg-group').forEach((g) => {
+      if (g.hidden || g.closest('[hidden]')) return;
+      const cs = getComputedStyle(g);
+      if (cs.display === 'none') return;
+      const r = g.getBoundingClientRect();
+      if (r.width <= 0 && r.height <= 0) return;
+      items.push({ id: g.id, el: g, top: Math.max(0, r.top - br.top + body.scrollTop) });
+    });
+    nav.items = items;
+    nav.measured = true;
+  }
+  function proUpdateCfgNav(force = false) {
+    const nav = PRO.cfgNav;
+    if (!nav || !store.sheet || store.sheet.type !== 'plugin') { proCfgSyncBackTop(false); return; }
+    if (!nav.measured) proMeasureCfgNav();
+    if (!PRO.cfgNav) return;
+    const { body, form, items } = nav;
+    const y = body.scrollTop;
+    const max = Math.max(1, body.scrollHeight - body.clientHeight);
+    const ratio = Math.max(0, Math.min(1, y / max));
+    const progress = form.querySelector('[data-cfg-progress]');
+    if (progress) progress.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+    const threshold = y + (nav.stickH || 0) + 30;
+    let activeId = '';
+    for (const it of items) { if (it.top <= threshold) activeId = it.id; else break; }
+    if (!activeId && items.length) activeId = items[0].id;
+    if (activeId && (activeId !== nav.active || force)) {
+      nav.active = activeId;
+      proCfgActiveLinks(form, activeId);
+    }
+    const showTop = y > 260;
+    if (nav.showTop !== showTop || force) { nav.showTop = showTop; proCfgSyncBackTop(showTop); }
+    nav.tick = false;
+  }
+  function proScheduleCfgNav(measure = false) {
+    const nav = PRO.cfgNav;
+    if (!nav) { const b = $('#sheet-backtop'); if (b && b.classList.contains('show')) proCfgSyncBackTop(false); return; }
+    if (measure) nav.measured = false;
+    if (cfgNavRaf) return;
+    cfgNavRaf = requestAnimationFrame(() => { cfgNavRaf = 0; proUpdateCfgNav(false); });
+  }
+  function proInitCfgNav() {
+    if (cfgNavRaf) { cancelAnimationFrame(cfgNavRaf); cfgNavRaf = 0; }
+    if (!store.sheet || store.sheet.type !== 'plugin') { PRO.cfgNav = null; proCfgSyncBackTop(false); return; }
+    const body = $('#sheet-body');
+    const form = body && body.querySelector('[data-feature-form]');
+    if (!body || !form) { PRO.cfgNav = null; proCfgSyncBackTop(false); return; }
+    const nav = { body, form, toolbar: form.querySelector('.cfg-toolbar'), locator: form.querySelector('.cfg-locator'), items: [], measured: false, active: '', showTop: false, tick: false, stickH: 0 };
+    PRO.cfgNav = nav;
+    proMeasureCfgNav();
+    proUpdateCfgNav(true);
+    requestAnimationFrame(() => {
+      if (PRO.cfgNav !== nav) return;
+      nav.measured = false;
+      nav.active = '';
+      proUpdateCfgNav(true);
+    });
+  }
+  function proOnCfgScroll() {
+    const nav = PRO.cfgNav;
+    if (!nav) { const b = $('#sheet-backtop'); if (b && b.classList.contains('show')) proCfgSyncBackTop(false); return; }
+    if (nav.tick) return;
+    nav.tick = true;
+    requestAnimationFrame(() => { if (PRO.cfgNav === nav) proUpdateCfgNav(false); else nav.tick = false; });
+  }
+  function proCfgScrollTop() {
+    const body = $('#sheet-body'); if (!body) return;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try { body.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); } catch { body.scrollTop = 0; }
+    const nav = PRO.cfgNav; if (nav) nav.active = '';
+    proUpdateCfgNav(true);
+  }
+  function proCfgJump(targetId) {
+    const s = store.sheet; if (!s || s.type !== 'plugin') return;
+    const body = $('#sheet-body');
+    const target = document.getElementById(targetId || '');
+    if (!body || !target) return;
+    const det = target.closest('details');
+    if (det && !det.open) det.open = true;
+    const nav = PRO.cfgNav;
+    const tb = (nav && nav.toolbar) || body.querySelector('.cfg-toolbar');
+    const off = Math.max(12, (tb ? tb.getBoundingClientRect().height : 0) + 10);
+    const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - off;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try { body.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' }); } catch { body.scrollTop = Math.max(0, top); }
+    if (nav) { nav.active = target.id; nav.measured = false; }
+    const form = body.querySelector('[data-feature-form]');
+    proCfgActiveLinks(form || body, target.id);
+    requestAnimationFrame(() => { if (PRO.cfgNav) { PRO.cfgNav.measured = false; proUpdateCfgNav(false); } });
   }
   function proRefreshChrome(changedEl) {
     if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) return;
@@ -6985,6 +7178,43 @@
     PRO.saveChain = run.then(() => {}, () => {});
     return run;
   }
+  async function proSyncConfigField(pkgId, feature, key, btn) {
+    if (!store.sheet || store.sheet.type !== 'plugin') return;
+    const pkg = store.data && store.data.plugins.find((p) => p.id === pkgId);
+    const field = pkg && (pkg.config_schema || []).find((f) => f.key === key);
+    if (!pkg || !field) return;
+    const meta = proSyncSourceMeta(field);
+    if (!meta) return;
+    if (PRO.syncBusy) return;
+    PRO.syncBusy = pkgId + ':' + key;
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.classList.add('is-busy'); btn.innerHTML = workspace.svg('refresh') + '<span>同步中…</span>'; }
+    try {
+      const res = await api('/api/plugins/' + encodeURIComponent(pkgId) + '/config/sync-field', { method: 'POST', body: { feature, key } });
+      const draft = store.drafts[pkgId] && store.drafts[pkgId][feature];
+      const base = store.draftBase && store.draftBase[pkgId] && store.draftBase[pkgId][feature];
+      if (draft) draft[key] = '********';
+      if (base) base[key] = '********';
+      const feat = (pkg.features || []).find((x) => x.id === feature);
+      if (feat) { if (!feat.config || typeof feat.config !== 'object') feat.config = {}; feat.config[key] = '********'; }
+      if (store.fieldErrors) delete store.fieldErrors[pkgId + ':' + feature + ':' + key];
+      if (store.sheet && store.sheet.type === 'plugin' && store.sheet.id === pkgId) {
+        proRerenderFieldWrapper(pkgId, feature, [key]);
+        proRefreshChrome();
+      }
+      toast((res && res.message) || ('已从「' + meta.srcName + '」同步并保存'), false);
+      if (res && res.changed === false && store.sheet && store.sheet.type === 'plugin' && store.sheet.id === pkgId) {
+        const next = document.querySelector('#sheet-body .p-field[data-feature="' + CSS.escape(feature) + '"][data-path="' + CSS.escape(JSON.stringify([key])) + '"] .p-sync-btn');
+        if (next) { next.classList.add('is-ok'); setTimeout(() => next.classList.remove('is-ok'), 1200); }
+      }
+    } catch (err) {
+      if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); btn.innerHTML = prevHtml; }
+      toast((err && err.message) || String(err), true);
+    } finally {
+      PRO.syncBusy = '';
+    }
+  }
+
   function proScrollToFirstError() {
     setTimeout(() => {
       const el = document.querySelector('#sheet-body .field-error');
@@ -7120,32 +7350,35 @@
       if ((f.config_errors || []).length) html += '<div class="notice err">' + esc(f.config_errors.join('；')) + '</div>';
       if (pkg.id === 'welcome') html += renderWelcomeGallery(pkg.id, f.id, draft);
       if (schema.length || extraKeys.length) {
+        const cfgSections = groups.map((g, i) => ({ id: sectionId('n', i), label: g.sec, count: g.items.length, adv: false }));
+        if (advGroups.length) cfgSections.push({ id: sectionId('adv', 0), label: '高级设置', count: advanced.length, adv: true });
         html += '<div id="plugin-config-' + esc(f.id) + '" data-feature-form="' + esc(f.id) + '" class="plugin-editor">';
         html += '<div class="cfg-toolbar" data-cfg-toolbar="' + esc(f.id) + '">' +
+          '<div class="cfg-toolbar-row">' +
           '<label class="cfg-search">' + workspace.svg('search') +
           '<input class="input" type="search" data-cfg-search="' + esc(f.id) + '" placeholder="搜索设置项或说明" aria-label="搜索当前配置" value="' + esc(store.cfgQuery || '') + '" autocomplete="off">' +
           '<button type="button" class="cfg-search-clear" data-action="cfg-clear-search" aria-label="清空搜索"' + (store.cfgQuery ? '' : ' hidden') + '>×</button></label>' +
-          '<button type="button" class="cfg-sections-btn" data-action="cfg-toggle-sections" aria-expanded="false" aria-label="展开或收起配置分区">' + workspace.svg('grid') + '<span>分区</span></button>' +
           '<div class="cfg-toolbar-actions">' +
           '<button type="button" class="cfg-dirty-btn' + (store.cfgDirtyOnly ? ' on' : '') + '" data-action="cfg-dirty-only" aria-pressed="' + (!!store.cfgDirtyOnly) + '" title="只看有未保存改动的设置"><span class="cfg-dirty-label">只看已修改</span><span data-cfg-dirty-count>0</span></button>' +
-          '<span class="cfg-result-count" data-cfg-result-count>共 ' + schema.length + ' 项</span></div></div>';
+          '<span class="cfg-result-count" data-cfg-result-count>共 ' + schema.length + ' 项</span></div></div>' +
+          (cfgSections.length > 1 ? '<div class="cfg-locator" role="navigation" aria-label="配置分区定位" data-cfg-locator="' + esc(f.id) + '">' +
+            '<button type="button" class="cfg-locator-top" data-action="cfg-top" title="回到配置顶部" aria-label="回到配置顶部">' + workspace.svg('top') + '<span>顶部</span></button>' +
+            '<div class="cfg-locator-track" data-cfg-locator-track>' + cfgSections.map((it, idx) =>
+              '<button type="button" class="cfg-locator-link' + (idx === 0 ? ' active' : '') + '" data-action="cfg-jump" data-target="' + esc(it.id) + '" data-cfg-locator-link="' + esc(it.id) + '"' + (idx === 0 ? ' aria-current="true"' : '') + '><i class="cfg-nav-dot" hidden></i><span>' + esc(it.label) + '</span><b>' + it.count + '</b></button>').join('') + '</div></div>' : '') +
+          '<div class="cfg-progress-line" aria-hidden="true"><i data-cfg-progress></i></div>' +
+          '</div>';
         html += '<div class="cfg-workbench">';
-        html += '<aside class="cfg-rail" aria-label="配置分区"><div class="cfg-rail-title">设置分区</div><nav class="cfg-section-nav" data-cfg-nav="' + esc(f.id) + '">';
-        groups.forEach((g, i) => {
-          const id = sectionId('n', i);
-          html += '<button type="button" class="cfg-section-link" data-action="cfg-jump" data-target="' + esc(id) + '" data-cfg-section-link="' + esc(id) + '"><span class="cfg-section-name">' + esc(g.sec) + '</span><span class="cfg-section-tools"><i class="cfg-nav-dot" hidden></i><span class="cfg-nav-n">' + g.items.length + '</span></span></button>';
+        html += '<aside class="cfg-rail" aria-label="配置分区"><div class="cfg-rail-head"><div class="cfg-rail-title">设置分区</div><button type="button" class="cfg-rail-top" data-action="cfg-top" title="回到配置顶部">' + workspace.svg('top') + '<span>顶部</span></button></div><nav class="cfg-section-nav" data-cfg-nav="' + esc(f.id) + '">';
+        cfgSections.forEach((it, idx) => {
+          html += '<button type="button" class="cfg-section-link' + (it.adv ? ' is-advanced' : '') + (idx === 0 ? ' active' : '') + '" data-action="cfg-jump" data-target="' + esc(it.id) + '" data-cfg-section-link="' + esc(it.id) + '"' + (idx === 0 ? ' aria-current="true"' : '') + '><span class="cfg-section-name">' + esc(it.label) + '</span><span class="cfg-section-tools"><i class="cfg-nav-dot" hidden></i><span class="cfg-nav-n">' + it.count + '</span></span></button>';
         });
-        if (advGroups.length) {
-          const firstAdv = sectionId('adv', 0);
-          html += '<button type="button" class="cfg-section-link is-advanced" data-action="cfg-jump" data-target="' + esc(firstAdv) + '" data-cfg-section-link="' + esc(firstAdv) + '"><span class="cfg-section-name">高级设置</span><span class="cfg-section-tools"><i class="cfg-nav-dot" hidden></i><span class="cfg-nav-n">' + advanced.length + '</span></span></button>';
-        }
         html += '</nav><div class="cfg-rail-tip">点分区快速定位；配合「只看已修改」核对改动。</div></aside>';
         html += '<div class="cfg-main"><div class="cfg-groups" data-cfg-groups="' + esc(f.id) + '">';
         groups.forEach((g, i) => { html += proCfgGroupHtml(pkg.id, f.id, g, sectionId('n', i), draft, orig, false); });
         html += '</div>';
         if (advGroups.length) {
           const firstAdv = sectionId('adv', 0);
-          html += '<details class="adv-fields cfg-advanced" id="' + esc(firstAdv) + '"><summary><span class="cfg-adv-title">高级设置</span><span class="cfg-adv-meta">' + advanced.length + ' 项 · 一般保持默认</span></summary><div class="cfg-adv-body" data-feature-form-advanced="' + esc(f.id) + '">' +
+          html += '<details class="adv-fields cfg-advanced" id="cfg-' + esc(f.id) + '-advanced"><summary><span class="cfg-adv-title">高级设置</span><span class="cfg-adv-meta">' + advanced.length + ' 项 · 一般保持默认</span></summary><div class="cfg-adv-body" data-feature-form-advanced="' + esc(f.id) + '">' +
             advGroups.map((g, i) => proCfgGroupHtml(pkg.id, f.id, g, sectionId('adv', i), draft, orig, true)).join('') + '</div></details>';
         }
         if (extraKeys.length) {
@@ -7291,7 +7524,8 @@
     if (type === 'plugin') {
       // 初次渲染立即把 depends 联动与总开关状态同步到 DOM（不改字段值），避免一帧未降级态
       proRefreshChrome();
-    } else proRenderSaveBar();
+      proInitCfgNav();
+    } else { proRenderSaveBar(); proInitCfgNav(); }
     proScheduleTargetLabels();
   }
   /* ---------- 友好数据渲染（不再倾倒英文键与 JSON） ---------- */
@@ -7897,6 +8131,7 @@
     if (!sheet.hasAttribute('tabindex')) sheet.setAttribute('tabindex', '-1');
     void sheet.offsetHeight;
     sheet.classList.add('open'); scrim.classList.add('show');
+    if (store.sheet && store.sheet.type === 'plugin') requestAnimationFrame(() => proScheduleCfgNav(true));
     if (!wasOpen) setTimeout(() => {
       if (!sheet.classList.contains('open')) return;
       if (!sheet.contains(document.activeElement)) { try { sheet.focus({ preventScroll: true }); } catch {} }
@@ -8253,6 +8488,7 @@
     const next = tmp.firstElementChild;
     wrapper.replaceWith(next);
     proRefreshChrome();
+    if (PRO.cfgNav) proScheduleCfgNav(true);
     proScheduleTargetLabels();
   }
 
@@ -8453,6 +8689,8 @@
     scrim.classList.remove('show');
     sheet.classList.remove('sheet-wide');
     store.sheet = null;
+    PRO.cfgNav = null;
+    proCfgSyncBackTop(false);
     setTimeout(() => { if (!store.sheet) renderIfChanged(); }, 0);
     const bar = $('#sheet-savebar'); if (bar) bar.hidden = true;
     const back = store.focusReturn; store.focusReturn = null;
@@ -8508,6 +8746,7 @@
   async function enterTab(tab, opts = {}) {
     if (!TAB_IDS.includes(tab)) return;
     const prevTab = store.tab;
+    let closedSheet = false;
     if (store.sheet && !opts.keepSheet) {
       if (!opts.force && !PRO.fromPop && proSheetDirty()) {
         const ok = await confirmDialog({ title: '放弃未保存的设置修改？', body: '切换到其他页面前，当前插件有未保存的修改。', confirmLabel: '放弃并切换', cancelLabel: '留在当前页', danger: true });
@@ -8515,6 +8754,7 @@
         proDiscardDraftsForPlugin(store.sheet.id);
       }
       proCloseSheetNow(true);
+      closedSheet = true;
     }
     if (!opts.force && tab !== prevTab && !store.sheet && typeof settingsDirty === 'function' && settingsDirty()) {
       const ok = await confirmDialog({ title: '放弃系统设置改动？', body: '系统设置页面有尚未保存的修改。', confirmLabel: '放弃并离开', cancelLabel: '继续编辑', danger: true });
@@ -8591,7 +8831,7 @@
         bar.toggleAttribute('data-scrolled', focused ? window.scrollY > 10 : targetScroll > 10);
         requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove('no-scroll-anim')));
       }
-      if (!opts.fromPop) proSyncUrl({ tab }, true);
+      if (!opts.fromPop) proSyncUrl({ tab }, !(opts.replaceHistory || closedSheet));
       if (hadRendered && !reduceMotion) animatePageEnter(stage);
       if (cached && tabHasLoader(tab)) {
         const skipRecovery = tab === 'recovery' && store.recoveryLoadedAt && Date.now() - store.recoveryLoadedAt < 15000;
@@ -8769,10 +9009,10 @@
     const BASE_OVERRIDE_ACTIONS = new Set(['save-config', 'reload-config', 'reset-config', 'panel-run', 'panel-run-with-params', 'panel-confirm', 'panel-cancel-confirm', 'remove-plugin']);
     const PRO_ACTIONS = new Set([
       'pro-copy', 'help-cat', 'help-clear-q', 'help-toggle-all', 'help-pick-plugin', 'help-reset-filters', 'sheet-jump',
-      'go-ambient', 'go-oai', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-tpl-add', 'pro-tpl-del', 'pro-target-add',
+      'go-ambient', 'go-oai', 'pro-sync-field', 'pro-enum-pick', 'pro-toggle-choice', 'pro-list-add', 'pro-list-del', 'pro-tpl-add', 'pro-tpl-del', 'pro-target-add',
       'pro-add-self-target', 'pro-time-add', 'pro-validate-targets', 'pro-field-reset', 'pro-eye', 'pro-insert-var',
       'pro-rule-add', 'pro-obj-add', 'pro-obj-del', 'pro-lr-target-add', 'pro-lr-st-add', 'pro-lr-st-del', 'pro-lr-pick-group',
-      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect', 'pro-discard-all', 'cfg-clear-search', 'cfg-dirty-only', 'cfg-jump', 'cfg-toggle-sections', 'gate-enable-panel',
+      'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'cfg-top', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect', 'pro-discard-all', 'cfg-clear-search', 'cfg-dirty-only', 'cfg-jump', 'cfg-toggle-sections', 'gate-enable-panel',
       'mig-scan', 'mig-choose', 'mig-plan', 'mig-apply', 'mig-rollback',
       'recall-remove-target', 'recall-add-self-target', 'recall-add-manual-target', 'pro-validate-recall-dests',
     ]);
@@ -8801,23 +9041,8 @@
         el.setAttribute('aria-expanded', String(open));
         return;
       }
-      if (action === 'cfg-jump') {
-        const s = store.sheet; if (!s || s.type !== 'plugin') return;
-        const target = document.getElementById(el.dataset.target || '');
-        const body = $('#sheet-body'); if (!target || !body) return;
-        const rail = body.querySelector('.cfg-rail');
-        if (rail && rail.classList.contains('open')) {
-          rail.classList.remove('open');
-          const btn = body.querySelector('.cfg-sections-btn'); if (btn) btn.setAttribute('aria-expanded', 'false');
-        }
-        if (target.tagName === 'DETAILS' && !target.open) target.open = true;
-        const tb = body.querySelector('.cfg-toolbar');
-        const off = Math.max(12, (tb ? tb.getBoundingClientRect().height : 0) + 10);
-        const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - off;
-        body.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        body.querySelectorAll('.cfg-section-link').forEach((b) => { const on = b === el; b.classList.toggle('active', on); if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
-        return;
-      }
+      if (action === 'cfg-top') { proCfgScrollTop(); return; }
+      if (action === 'cfg-jump') { proCfgJump(el.dataset.target || ''); return; }
       if (action === 'pro-copy') { proCopyText(el.dataset.copy || '', el); return; }
       if (action === 'save-config') {
         if (!store.sheet || store.sheet.type !== 'plugin') return;
@@ -8965,8 +9190,13 @@
         document.querySelectorAll('.cfg-nav .cfg-nav-btn').forEach((b) => b.classList.toggle('active', b === el));
         return;
       }
-      if (action === 'go-ambient') { hideSheet(true); await enterTab('ambient', { force: true }); return; }
-      if (action === 'go-oai') { hideSheet(true); await enterTab('oai', { force: true }); return; }
+      if (action === 'go-ambient') { proCloseSheetNow(true); await enterTab('ambient', { force: true, replaceHistory: true }); return; }
+      if (action === 'go-oai') { proCloseSheetNow(true); await enterTab('oai', { force: true, replaceHistory: true }); return; }
+
+      if (action === 'pro-sync-field') {
+        await proSyncConfigField(store.sheet && store.sheet.id, el.dataset.feature || '', el.dataset.key || '', el);
+        return;
+      }
 
       const wrapper = el.closest('.p-field[data-path]');
       const ctx = wrapper ? proCtxFromWrapper(wrapper) : null;

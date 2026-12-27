@@ -1,3 +1,7 @@
+## 品牌与卡片视觉（OAI 2.2.0）
+
+- 卡片与 WebUI / PWA 共用新的 Zinc + 翡翠「明眸微芽」标记（`crates/plugins/oai/src/card.rs`），16px 像素 favicon 与 512px 同源；卡片色板由靛蓝薄荷切换为 shadcn/ui Neutral/Stone/Slate 语义色（浅色 `#f4f4f5/#ffffff/#09090b/#047857`，深色 `#09090b/#18181b/#fafafa/#6ee7b7`），保留 M3 Expressive 圆角与微切角签名。其余 Agent 能力与 2.1.0 一致。
+
 ## Agent 运行时与插件复用（OAI 2.1.0）
 
 OAI 是 Agent 能力的唯一实现层。`oai.agent_run` 接收 `messages`、`room`、`profile`、模型/思考参数和当前会话身份，返回最终文本、工具调用次数与取消/预算状态。指定 `room: "管家大人"` 时会加载 OAI 房间的模型与系统基座，再把调用方的专属规则叠加在后面。

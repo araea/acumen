@@ -35,7 +35,7 @@ pub(crate) use receipts::*;
 pub(crate) use search::*;
 pub(crate) use state::*;
 
-const FALLBACK_HTML: &str = "<!doctype html><html lang='zh-CN'><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微控制台</title><style>body{font-family:system-ui,sans-serif;background:#F7F8F9;color:#181C1F;padding:28px;line-height:1.6;display:flex;justify-content:center}main{max-width:520px}.card{background:#F1F3F5;border:1px solid #C2C8CE;border-radius:24px;padding:22px}.logo{width:56px;height:56px;border-radius:16px;margin-bottom:12px}code{background:#E5E8EC;padding:2px 6px;border-radius:6px;color:#3D5A6C}h1{color:#22343F;margin:0 0 8px;font-size:1.4rem}p{color:#40484E}</style><main><div class=card><svg class=logo viewBox='0 0 512 512'><rect width=512 height=512 rx=112 fill='#22343F'/><g fill=none stroke-width=27 stroke-linecap=round><path d='M140.7 183.9A136 136 0 0 1 390.7 274.9' stroke='#D3E7F3'/><path d='M371.3 328.1A136 136 0 0 1 121.3 237.1' stroke='#9FC1D4'/></g><path d='M256 158C264 197 315 248 354 256C315 264 264 315 256 354C248 315 197 264 158 256C197 248 248 197 256 158Z' fill='#F3C36D'/><path d='M256 210C264 228 284 248 302 256C284 264 264 284 256 302C248 284 228 264 210 256C228 248 248 228 256 210Z' fill='#FFE3AE'/></svg><h1>知微控制台</h1><p>控制台界面资源还没有安装，或签名校验未通过；机器人核心仍在正常运行。</p><p>可以稍后刷新重试，或在命令行运行 <code>acumen assets install --src &lt;目录&gt;</code> 安装已签名的控制台资源。</p></div></main></html>";
+const FALLBACK_HTML: &str = "<!doctype html><html lang='zh-CN'><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>知微控制台</title><style>body{font-family:system-ui,sans-serif;background:#fafafa;color:#09090b;padding:28px;line-height:1.6;display:flex;justify-content:center}main{max-width:520px}.card{background:#fff;border:1px solid #e4e4e7;border-radius:14px;padding:22px}.logo{width:56px;height:56px;border-radius:14px;margin-bottom:12px}code{background:#f4f4f5;padding:2px 6px;border-radius:6px;color:#18181b}h1{color:#09090b;margin:0 0 8px;font-size:1.4rem}p{color:#52525b}</style><main><div class=card><svg class=logo viewBox='0 0 64 64'><defs><linearGradient id='bg' x1='0' y1='0' x2='1' y2='1'><stop stop-color='#27272A'/><stop offset='.55' stop-color='#18181B'/><stop offset='1' stop-color='#09090B'/></linearGradient></defs><rect width='64' height='64' rx='15' fill='url(#bg)'/><g transform='translate(32 32) scale(1.06) translate(-32 -32)'><path d='M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z' fill='none' stroke='#FAFAFA' stroke-width='4.2' stroke-linejoin='round'/><circle cx='32' cy='33.3' r='6.2' fill='#34D399'/><path d='M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z' fill='#34D399'/></g></svg><h1>知微控制台</h1><p>控制台界面资源还没有安装，或签名校验未通过；机器人核心仍在正常运行。</p><p>可以稍后刷新重试，或在命令行运行 <code>acumen assets install --src &lt;目录&gt;</code> 安装已签名的控制台资源。</p></div></main></html>";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AssetEntry {
@@ -327,6 +327,10 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
         .route("/api/migrate/rollback", post(api_migrate_rollback))
         .route("/api/cache/clear", post(api_cache_clear))
         .route("/api/plugins/{id}/config", post(api_plugin_config))
+        .route(
+            "/api/plugins/{id}/config/sync-field",
+            post(api_plugin_config_sync_field),
+        )
         .route(
             "/api/plugins/{id}/config/reset",
             post(api_plugin_config_reset),

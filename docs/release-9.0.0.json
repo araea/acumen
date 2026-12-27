@@ -1,0 +1,233 @@
+{
+  "version": "9.0.0",
+  "recorded_at": 1798383088,
+  "host": "9.0.0",
+  "console": "9.0.0",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {
+    "song": "1.2.0",
+    "oai": "2.2.0"
+  },
+  "plugins_unchanged": 26,
+  "summary": "WebUI 五项体验修复与升级：OAI 专页直达修复、插件配置定位栏与回到顶部（2000 段压力基准 144.5×）、点歌 B 站 Cookie 从视频解析一键同步（服务端密钥不回显）、Zinc + 翡翠「明眸微芽」新 Logo（更小 PWA 主体）、运行状态成功图标垂直居中；OAI 卡片同源 Logo 与色板。",
+  "host_binary": {
+    "size": 33126080,
+    "sha256": "72953aea65e023d8bb7ca0aee7a3d9993cd44e8b720d804bc332b5a5c744dd11"
+  },
+  "packages": {
+    "song": {
+      "filename": "song-1.2.0-e1-android-aarch64-termux.apkg",
+      "size": 2097082,
+      "sha256": "c3b66a8a5f57d3ac45f39593be2c7f939eddee75bec08fba8a395796e0beb9c2"
+    },
+    "oai": {
+      "filename": "oai-2.2.0-e1-android-aarch64-termux.apkg",
+      "size": 8575993,
+      "sha256": "52de06e2de872ed3ea7db0cbb2378bda4270ce13e9fa220788eba0a53a779d4b"
+    }
+  },
+  "console_bundle": {
+    "sha256": "208d70a529a19c663bff50335153ddff98d350914a06663792b7accfb2bb50ad",
+    "version": "9.0.0",
+    "files": 32,
+    "download_files": 33,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_bytes": 443546,
+    "console_css_gzip_bytes": 70736,
+    "app_js_gzip_bytes": 158213,
+    "console_css_sha256": "f37ab7eda4c861f96ce403368f50446dc62e09913ee4badcfb610c87d743c955"
+  },
+  "core": {
+    "published": true,
+    "version": "9.0.0",
+    "filename": "acumen-9.0.0-android-aarch64.gz",
+    "size": 13594076,
+    "sha256": "7d23b1259e3368a69a3ce307c31d1506f603606c6c5c806c255c1c918a1da7c3",
+    "binary_size": 33126080,
+    "binary_sha256": "72953aea65e023d8bb7ca0aee7a3d9993cd44e8b720d804bc332b5a5c744dd11"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 53,
+    "timestamp_version": 54,
+    "targets_version": 54,
+    "snapshot_version": 54,
+    "timestamp_sha256": "81543270d1fb67495c49e32dfbcb0194051c6f1ff6833e549ffaa7a305e9633f",
+    "targets_sha256": "e67363dcef9379ec90a6095f17581baa2aded7c7a8741ecde3513fcf3f64f09c",
+    "snapshot_sha256": "6527c3ee26e07985765a44b697f7e18a8de6a1d38b15ff34a1ddcd483ce77a80",
+    "targets_total": 401,
+    "published_files": 42,
+    "skipped_base_files": 1201
+  },
+  "artifacts": {
+    "acumen-9.0.0-android-aarch64.gz": {
+      "size": 13581921,
+      "sha256": "556c8c6e6f52db22e6cda778f494a4f3f460d3ad5246c79fa58cfda0bd4eb507"
+    },
+    "acumen-v3-9.0.0-offline.tar.gz": {
+      "size": 59191113,
+      "sha256": "573a79705c1c958949ee3674cd4682630fb8a9ed519d24a011fa991c6f1a6e67"
+    },
+    "acumen-v3-9.0.0-repo.tar.gz": {
+      "size": 44871324,
+      "sha256": "f2d17d065e022117ef09efc0f97642f971ea26aca4228b717f740f3497bdf9e9"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31447,
+      "sha256": "a3535442a449377cf1976c187203caa7f19fd0b817b3c5e0b26bfc0f348ee732"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "220 passed / 0 failed / 11 ignored",
+    "cargo_host": "23 passed / 0 failed / 6 ignored",
+    "cargo_oai": "22 passed / 0 failed",
+    "cargo_ambient": "7 passed / 0 failed",
+    "ui_v9_e2e": "19/19",
+    "cookie_sync": "16/16",
+    "ui_prod_check": "38/38",
+    "ui_shadcn": "27/27",
+    "ui_usability": "23/23",
+    "ui_v69": "26/26",
+    "ui_brand_home": "19/19",
+    "ui_contrast": "46 状态 0 违规",
+    "console_pro": "86/86",
+    "console": "112/112",
+    "plugins": "306/306",
+    "config_truth": "17/17",
+    "update_assets": "22/22",
+    "redesign": "60/60",
+    "source": "docs/v9-e2e-9.0.0.json, docs/cookie-sync-results.json, docs/prod-ui-results-9.0.0.json, docs/console-results.json",
+    "suite": "scripts/run_suite.py --jobs 2: 44/45；plugins.py 并行时序抖动，单独重跑 306/306"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_active": true,
+    "os": "Debian 13 x86_64",
+    "console_core_latest": "9.0.0",
+    "timestamp_version": 54,
+    "published_files": 42,
+    "skipped_base_files": 1201,
+    "precompressed_evidence": {
+      "path": "console/9.0.0/console.css",
+      "accept_encoding": "gzip",
+      "content_encoding": "gzip",
+      "vary": "Accept-Encoding",
+      "sidecar_bytes": 70736,
+      "byte_identical_local_gz": true
+    },
+    "ssh_bot_channel": "bot (atomic publish + sha256 verification; 42 files uploaded, 1201 unchanged skipped)",
+    "note": "阿里云保持只读静态分发 + Caddy 边缘缓存；@acumenV3Immutable 继续 precompressed zstd/gzip 直出构建期 .gz 侧车，latest/metadata no-cache；ssh bot 为原子发布+校验通道，不部署 bot 进程（QQ/微信内核仅 Android）。"
+  },
+  "local_production": {
+    "recorded_at": 1798382916,
+    "host": "9.0.0",
+    "pid": 1081,
+    "host_sha256": "72953aea65e023d8bb7ca0aee7a3d9993cd44e8b720d804bc332b5a5c744dd11",
+    "console": "9.0.0",
+    "oai": "2.2.0",
+    "song": "1.2.0",
+    "video_parse": "1.2.0",
+    "ambient": "1.8.0",
+    "proto_note": "proto 3.10.0 / sdk 6.1.0",
+    "packages": 28,
+    "enabled": 21,
+    "connections": [
+      {
+        "login_id": "red:3373167460",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      },
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      }
+    ],
+    "worker_errors": [],
+    "receipts_summary": {
+      "failed": 0,
+      "failed_dismissed": 51,
+      "unresolved": 0
+    },
+    "workers_alive": [
+      {
+        "feature": "oai",
+        "version": "2.2.0",
+        "pid": 1516,
+        "alive": true
+      },
+      {
+        "feature": "ambient",
+        "version": "1.8.0",
+        "pid": 1152,
+        "alive": true
+      },
+      {
+        "feature": "repeater",
+        "version": "1.1.0",
+        "pid": 1511,
+        "alive": true
+      },
+      {
+        "feature": "sticker",
+        "version": "1.0.2",
+        "pid": 4825,
+        "alive": true
+      },
+      {
+        "feature": "anti_recall",
+        "version": "1.3.0",
+        "pid": 1158,
+        "alive": true
+      },
+      {
+        "feature": "gles",
+        "version": "2.4.1",
+        "pid": 1166,
+        "alive": true
+      },
+      {
+        "feature": "ai_news",
+        "version": "1.3.0",
+        "pid": 1147,
+        "alive": true
+      }
+    ],
+    "oai_worker": {
+      "feature": "oai",
+      "version": "2.2.0",
+      "pid": 1516,
+      "alive": true
+    },
+    "ambient_worker": {
+      "feature": "ambient",
+      "version": "1.8.0",
+      "pid": 1152,
+      "alive": true
+    },
+    "console_bundle_version": "9.0.0",
+    "console_assets_files": 32,
+    "console_bundle_sha256": "208d70a529a19c663bff50335153ddff98d350914a06663792b7accfb2bb50ad",
+    "remote_console": "9.0.0",
+    "remote_core": "9.0.0",
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-9.0.0-20261227-224512",
+    "rollback": "/data/data/com.termux/files/home/dev/acumen3/backups/architecture-upgrade-20261227T144516Z",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "update_check": {
+      "console": "9.0.0",
+      "core": "9.0.0",
+      "updated": true
+    },
+    "cloud_verify": "docs/cloud-verify-9.0.0.json (17/17)",
+    "ui_prod_check": "docs/prod-ui-results-9.0.0.json (38/38)",
+    "perf": "docs/performance/console-9.0.0-prod.json (cold 361ms / warm 123ms / FCP 160ms / errors 0)",
+    "notes": "生产 oai 2.2.0 / ambient 1.8.0 worker alive，song 1.2.0 / video_parse 1.2.0 已安装按需休眠；双 Satori online+events_live+connected；worker_errors=[]；回执 failed 0 / dismissed 51 / unresolved 0；update check 收敛 TUF v54 远端 console/core 9.0.0。"
+  },
+  "commits": {},
+  "github_release": "https://github.com/araea/acumen/releases/tag/v9.0.0"
+}

@@ -184,6 +184,9 @@ pub struct ConfigField {
     /// 可选 enum 候选中文标签映射：{"selected":"精选","all":"全部"}。
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub choice_labels: Value,
+    /// 可选配置同步来源 `"<插件>.<配置键>"`：控制台字段旁显示一键同步按钮，由宿主读取源配置真实值并直接保存到本字段（不回显密钥）。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_from: String,
 }
 
 impl Default for ConfigField {
@@ -206,6 +209,7 @@ impl Default for ConfigField {
             placeholder: String::new(),
             unit: String::new(),
             choice_labels: Value::Null,
+            sync_from: String::new(),
         }
     }
 }
@@ -233,6 +237,7 @@ mod optional_metadata_tests {
             "placeholder",
             "unit",
             "choice_labels",
+            "sync_from",
         ] {
             assert!(
                 ser.get(k).is_none(),
