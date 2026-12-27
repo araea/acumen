@@ -150,23 +150,25 @@ fn video_id(id: &str) -> Option<(Option<String>, Option<u64>)> {
 
 fn bangumi_id(id: &str) -> Option<(Option<u64>, Option<u64>)> {
     let lower = id.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("ep") {
-        if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            return rest
-                .parse::<u64>()
-                .ok()
-                .filter(|id| *id > 0)
-                .map(|ep| (Some(ep), None));
-        }
+    if let Some(rest) = lower.strip_prefix("ep")
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+    {
+        return rest
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|ep| (Some(ep), None));
     }
-    if let Some(rest) = lower.strip_prefix("ss") {
-        if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-            return rest
-                .parse::<u64>()
-                .ok()
-                .filter(|id| *id > 0)
-                .map(|ss| (None, Some(ss)));
-        }
+    if let Some(rest) = lower.strip_prefix("ss")
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+    {
+        return rest
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .map(|ss| (None, Some(ss)));
     }
     None
 }
@@ -221,18 +223,16 @@ pub fn reference(url: &Url) -> Option<VideoRef> {
     if let Some(index) = segments
         .iter()
         .position(|s| s.eq_ignore_ascii_case("video"))
+        && let Some(id) = segments.get(index + 1)
+        && let Some((bvid, aid)) = video_id(id)
     {
-        if let Some(id) = segments.get(index + 1) {
-            if let Some((bvid, aid)) = video_id(id) {
-                return Some(VideoRef {
-                    bvid,
-                    aid,
-                    page,
-                    ep: None,
-                    season: None,
-                });
-            }
-        }
+        return Some(VideoRef {
+            bvid,
+            aid,
+            page,
+            ep: None,
+            season: None,
+        });
     }
     if let Some(index) = segments
         .iter()
@@ -252,16 +252,16 @@ pub fn reference(url: &Url) -> Option<VideoRef> {
         });
     }
     let query = |name: &str| url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v);
-    if let Some(id) = query("bvid") {
-        if let Some((bvid, aid)) = video_id(&id) {
-            return Some(VideoRef {
-                bvid,
-                aid,
-                page,
-                ep: None,
-                season: None,
-            });
-        }
+    if let Some(id) = query("bvid")
+        && let Some((bvid, aid)) = video_id(&id)
+    {
+        return Some(VideoRef {
+            bvid,
+            aid,
+            page,
+            ep: None,
+            season: None,
+        });
     }
     if let Some(aid) = query("aid").and_then(|v| v.parse::<u64>().ok()) {
         return Some(VideoRef {
@@ -364,16 +364,16 @@ pub fn route(url: &Url) -> Option<Route> {
         if let ["video", id] = path {
             return Route::new(Toutiao, id);
         }
-        if let [token] = path {
-            if let Some(id) = token.strip_prefix('i').filter(|rest| number(rest)) {
-                return Route::new(Toutiao, id);
-            }
+        if let [token] = path
+            && let Some(id) = token.strip_prefix('i').filter(|rest| number(rest))
+        {
+            return Route::new(Toutiao, id);
         }
     }
-    if host == "adshare.toutiao.com" {
-        if let Some(token) = path.last() {
-            return Route::short(Toutiao, token);
-        }
+    if host == "adshare.toutiao.com"
+        && let Some(token) = path.last()
+    {
+        return Route::short(Toutiao, token);
     }
     let short = match host {
         "v.douyin.com" | "jx.douyin.com" => Some(Douyin),
@@ -631,34 +631,33 @@ pub fn unescape_xml(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == b'&' {
-            if let Some(end) = input[i..]
+        if bytes[i] == b'&'
+            && let Some(end) = input[i..]
                 .find(';')
                 .map(|d| i + d)
                 .filter(|end| *end - i <= 12)
-            {
-                let name = &input[i + 1..end];
-                let decoded = match name {
-                    "amp" => Some('&'),
-                    "lt" => Some('<'),
-                    "gt" => Some('>'),
-                    "quot" => Some('"'),
-                    "apos" => Some('\''),
-                    _ if name.starts_with("#x") || name.starts_with("#X") => {
-                        u32::from_str_radix(&name[2..], 16)
-                            .ok()
-                            .and_then(char::from_u32)
-                    }
-                    _ if name.starts_with('#') => {
-                        name[1..].parse::<u32>().ok().and_then(char::from_u32)
-                    }
-                    _ => None,
-                };
-                if let Some(ch) = decoded {
-                    out.push(ch);
-                    i = end + 1;
-                    continue;
+        {
+            let name = &input[i + 1..end];
+            let decoded = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                _ if name.starts_with("#x") || name.starts_with("#X") => {
+                    u32::from_str_radix(&name[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
                 }
+                _ if name.starts_with('#') => {
+                    name[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                i = end + 1;
+                continue;
             }
         }
         let ch = input[i..].chars().next().unwrap_or('\u{fffd}');
@@ -771,10 +770,10 @@ pub fn find_video_urls(text: &str) -> Vec<String> {
         for caps in BARE_RE.captures_iter(text) {
             if let Some(matched) = caps.get(1) {
                 let candidate = trim_url_tail(matched.as_str());
-                if let Some(url) = normalize_video_link(candidate) {
-                    if !urls.iter().any(|seen| seen == &url) {
-                        urls.push(url);
-                    }
+                if let Some(url) = normalize_video_link(candidate)
+                    && !urls.iter().any(|seen| seen == &url)
+                {
+                    urls.push(url);
                 }
             }
         }
@@ -867,12 +866,11 @@ fn decode_base64ish(value: &str) -> Option<String> {
         base64::engine::general_purpose::STANDARD_NO_PAD,
         base64::engine::general_purpose::URL_SAFE_NO_PAD,
     ] {
-        if let Ok(bytes) = engine.decode(trimmed) {
-            if let Ok(text) = String::from_utf8(bytes) {
-                if text.contains("http") || text.contains("://") || text.contains("?") {
-                    return Some(text);
-                }
-            }
+        if let Ok(bytes) = engine.decode(trimmed)
+            && let Ok(text) = String::from_utf8(bytes)
+            && (text.contains("http") || text.contains("://") || text.contains("?"))
+        {
+            return Some(text);
         }
     }
     None
@@ -964,11 +962,12 @@ fn collect_value_urls(
                     return;
                 }
             }
-            if (trimmed.starts_with('{') || trimmed.starts_with('[')) && trimmed.len() < 32_768 {
-                if let Ok(nested) = serde_json::from_str::<Value>(trimmed) {
-                    collect_value_urls(&nested, key, rank, depth + 1, seq, out);
-                    return;
-                }
+            if (trimmed.starts_with('{') || trimmed.starts_with('['))
+                && trimmed.len() < 32_768
+                && let Ok(nested) = serde_json::from_str::<Value>(trimmed)
+            {
+                collect_value_urls(&nested, key, rank, depth + 1, seq, out);
+                return;
             }
             if trimmed.starts_with("mqqapi://") {
                 for url in mqqapi_links(trimmed) {
@@ -1004,7 +1003,7 @@ fn ranked_value_urls(value: &Value) -> Vec<String> {
     let mut ranked = Vec::new();
     let mut seq = 0usize;
     collect_value_urls(value, None, None, 0, &mut seq, &mut ranked);
-    ranked.sort_by_key(|(score, order, _)| (score.clone(), *order));
+    ranked.sort_by_key(|(score, order, _)| (*score, *order));
     dedupe_urls(ranked.into_iter().map(|(_, _, url)| url).collect())
 }
 

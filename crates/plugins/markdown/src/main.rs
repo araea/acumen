@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use acumen_proto::Manifest;
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use pulldown_cmark::{Options, Parser, html};
@@ -218,17 +219,16 @@ impl Plugin for MarkdownRender {
             Some(event.message_id.as_str())
         };
         let mut source = cmd.args.trim().to_string();
-        if source.is_empty() {
-            if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                    source = value
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                }
-            }
+        if source.is_empty()
+            && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+            && let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+        {
+            source = value
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
         }
         if source.trim().is_empty() {
             reply(ctx, USAGE, quote).await;
@@ -297,8 +297,7 @@ impl Plugin for MarkdownRender {
             };
         }
         let mut sent = 0usize;
-        for idx in 0..send_pages {
-            let (parts, est) = &pages[idx];
+        for (idx, (parts, est)) in pages.iter().take(send_pages).enumerate() {
             let body = markdown_to_html(&parts.join("\n\n"), keep_breaks);
             let html = render_page(&body, &cfg, idx + 1, total_pages);
             let height = ((est * 1.18) + 120.0).min(page_height).max(320.0) as u32;

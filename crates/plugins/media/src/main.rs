@@ -22,10 +22,10 @@ fn media_in_segments(segments: &Value) -> Option<(String, String)> {
             if let Some(url) = pick(&["url", "file", "src"]) {
                 return Some((url, "image".into()));
             }
-        } else if kind == "video" {
-            if let Some(url) = pick(&["url", "file", "src"]) {
-                return Some((url, "video".into()));
-            }
+        } else if kind == "video"
+            && let Some(url) = pick(&["url", "file", "src"])
+        {
+            return Some((url, "video".into()));
         }
     }
     None
@@ -41,8 +41,7 @@ fn find_url(text: &str) -> Option<String> {
         })
         .map(|(i, _)| i)
         .unwrap_or(rest.len());
-    let raw =
-        rest[..end].trim_end_matches(|c: char| matches!(c, '.' | ',' | '!' | '?' | ';' | ':'));
+    let raw = rest[..end].trim_end_matches(['.', ',', '!', '?', ';', ':']);
     if raw.len() > 8 {
         Some(raw.to_string())
     } else {
@@ -142,14 +141,14 @@ impl Plugin for Media {
         };
         if name == "转链接" || name == "看链接" || name == "提取地址" || name == "url" {
             let mut found = media_in_segments(&event.segments);
-            if found.is_none() {
-                if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                    match ctx.message_get(reply, Some(&event.channel_id)).await {
-                        Ok(value) => {
-                            found = media_in_segments(&value["segments"]);
-                        }
-                        Err(error) => ctx.log("warn", &format!("message_get failed: {error}")),
+            if found.is_none()
+                && let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+            {
+                match ctx.message_get(reply, Some(&event.channel_id)).await {
+                    Ok(value) => {
+                        found = media_in_segments(&value["segments"]);
                     }
+                    Err(error) => ctx.log("warn", &format!("message_get failed: {error}")),
                 }
             }
             match found {
@@ -175,12 +174,11 @@ impl Plugin for Media {
         if name == "转图片" || name == "转视频" || name == "预览" {
             let want_video = name == "转视频";
             let mut url = find_url(&cmd.args).or_else(|| find_url(&event.text));
-            if url.is_none() {
-                if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                    if let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await {
-                        url = value.get("text").and_then(Value::as_str).and_then(find_url);
-                    }
-                }
+            if url.is_none()
+                && let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+                && let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await
+            {
+                url = value.get("text").and_then(Value::as_str).and_then(find_url);
             }
             let Some(url) = url else {
                 let _ = reply_text(

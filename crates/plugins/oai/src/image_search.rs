@@ -193,8 +193,7 @@ fn prepare_query_image(bytes: Vec<u8>, region: Option<&Region>) -> Result<Prepar
         let mut cursor = std::io::Cursor::new(Vec::new());
         {
             use image::ImageEncoder as _;
-            let mut encoder =
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, quality);
+            let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, quality);
             encoder
                 .write_image(
                     rgb.as_raw(),
@@ -465,7 +464,7 @@ async fn fetch_attach_data_url(ctx: &PluginContext, url: &str) -> Result<String,
     if ext_color == "png" {
         use image::ImageEncoder as _;
         let rgba = img.to_rgba8();
-        let mut encoder = image::codecs::png::PngEncoder::new(&mut out);
+        let encoder = image::codecs::png::PngEncoder::new(&mut out);
         encoder
             .write_image(
                 rgba.as_raw(),
@@ -477,7 +476,7 @@ async fn fetch_attach_data_url(ctx: &PluginContext, url: &str) -> Result<String,
     } else {
         use image::ImageEncoder as _;
         let rgb = img.to_rgb8();
-        let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85);
         encoder
             .write_image(
                 rgb.as_raw(),
@@ -608,22 +607,20 @@ fn parse_result_item(item: &Value, index: usize, need_content: bool) -> (Value, 
                             content_text.push_str(t);
                         }
                     }
-                    "image" => {
-                        if content_images.len() < 8 {
-                            let img_url = block
-                                .get("img_url")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim();
-                            let alt = block
-                                .get("img_alt")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim();
-                            if !img_url.is_empty() {
-                                content_images
-                                    .push(json!({"url": img_url, "alt": clip_chars(alt, 100)}));
-                            }
+                    "image" if content_images.len() < 8 => {
+                        let img_url = block
+                            .get("img_url")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        let alt = block
+                            .get("img_alt")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        if !img_url.is_empty() {
+                            content_images
+                                .push(json!({"url": img_url, "alt": clip_chars(alt, 100)}));
                         }
                     }
                     _ => {}
@@ -756,7 +753,7 @@ pub async fn run(
                 "以图搜图需要 source：http(s) 图片链接、收件箱附件名或工作区相对路径".into(),
             );
         }
-        let mut image_obj: Option<Value> = None;
+        let image_obj: Option<Value>;
         let mut meta = Map::new();
         if source.starts_with("http://") || source.starts_with("https://") {
             match crate::fetch::download_bytes(
@@ -835,10 +832,10 @@ pub async fn run(
     let mut parsed_results: Vec<Value> = Vec::new();
     for (i, item) in results_arr.iter().take(total).enumerate() {
         let (value, attach_url) = parse_result_item(item, i + 1, need_content);
-        if let Some(url) = attach_url {
-            if !attach_urls.iter().any(|(_, existing)| existing == &url) {
-                attach_urls.push((i + 1, url));
-            }
+        if let Some(url) = attach_url
+            && !attach_urls.iter().any(|(_, existing)| existing == &url)
+        {
+            attach_urls.push((i + 1, url));
         }
         parsed_results.push(value);
     }

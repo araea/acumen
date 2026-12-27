@@ -294,10 +294,10 @@ fn parse_request(ctx: &PluginContext, event: &EventEnvelope) -> Option<(String, 
         }
         // 也接受现代写法：词云 我的 近7天（空格已去除，与上面同理）；不认识就忽略
         for s in SCOPES {
-            if let Some(rest) = compact.strip_prefix(s) {
-                if let Some(t) = TIMES.iter().find(|t| rest == **t) {
-                    return Some((s.to_string(), t.to_string()));
-                }
+            if let Some(rest) = compact.strip_prefix(s)
+                && let Some(t) = TIMES.iter().find(|t| rest == **t)
+            {
+                return Some((s.to_string(), t.to_string()));
             }
         }
         for t in TIMES {
@@ -398,20 +398,20 @@ fn load_font(path: &str, family: &str) -> Result<Vec<u8>, String> {
         weight: fontdb::Weight::NORMAL,
         ..Default::default()
     };
-    if let Some(id) = db.query(&query) {
-        if let Some(data) = db.with_face_data(id, |data, _| data.to_vec()) {
-            return Ok(data);
-        }
+    if let Some(id) = db.query(&query)
+        && let Some(data) = db.with_face_data(id, |data, _| data.to_vec())
+    {
+        return Ok(data);
     }
     for file in [
         "/system/fonts/NotoSansCJK-Regular.ttc",
         "/system/fonts/DroidSansFallbackFull.ttf",
         "/system/fonts/DroidSansFallback.ttf",
     ] {
-        if std::path::Path::new(file).is_file() {
-            if let Ok(data) = std::fs::read(file) {
-                return Ok(data);
-            }
+        if std::path::Path::new(file).is_file()
+            && let Ok(data) = std::fs::read(file)
+        {
+            return Ok(data);
         }
     }
     Err("找不到可用 CJK 字体，请在配置里填写 font_path".into())

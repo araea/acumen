@@ -118,13 +118,13 @@ impl Plugin for Gles {
                 return EventResult::default();
             }
             let opts = json!({"op_key": "tick", "deadline_ms": 300_000, "max_attempts": 1});
-            if let Err(error) = ctx.submit_job("tick", json!({}), opts).await {
-                if error.code != "overloaded" {
-                    ctx.log(
-                        "warn",
-                        &format!("gles tick job submit failed: {}", error.message),
-                    );
-                }
+            if let Err(error) = ctx.submit_job("tick", json!({}), opts).await
+                && error.code != "overloaded"
+            {
+                ctx.log(
+                    "warn",
+                    &format!("gles tick job submit failed: {}", error.message),
+                );
             }
             return EventResult {
                 action: EventAction::Consume,

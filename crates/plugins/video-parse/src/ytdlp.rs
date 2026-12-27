@@ -11,10 +11,10 @@ use tokio::process::Command;
 use url::Url;
 
 fn program(env_key: &str, name: &str) -> String {
-    if let Some(bin) = env_fallback(env_key) {
-        if !bin.trim().is_empty() {
-            return bin;
-        }
+    if let Some(bin) = env_fallback(env_key)
+        && !bin.trim().is_empty()
+    {
+        return bin;
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
         let candidate = format!("{prefix}/bin/{name}");

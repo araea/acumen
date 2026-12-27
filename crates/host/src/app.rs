@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::config::HostConfig;
 use crate::crypto::TrustEnvelope;
 use crate::db::Db;
@@ -11,7 +12,6 @@ use crate::runtime::Supervisor;
 use crate::satori::SatoriManager;
 use crate::util::{now_secs, sha256_hex};
 use acumen_auth::GrantStore;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -232,7 +232,10 @@ impl App {
 
     pub fn revoke_all_grants(&self) {
         self.grants.revoke_all();
-        self.routes.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     /// Issue a process-local route handle.  Handles expire quickly and are scoped to the plugin
@@ -248,14 +251,13 @@ impl App {
         let mut routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
         let now = crate::util::now_ms();
         routes.retain(|_, value| now.saturating_sub(value.issued_at_ms) < 5 * 60 * 1000);
-        if routes.len() >= 4096 {
-            if let Some(oldest) = routes
+        if routes.len() >= 4096
+            && let Some(oldest) = routes
                 .iter()
                 .min_by_key(|(_, value)| value.issued_at_ms)
                 .map(|(key, _)| key.clone())
-            {
-                routes.remove(&oldest);
-            }
+        {
+            routes.remove(&oldest);
         }
         routes.insert(
             handle.clone(),
@@ -281,7 +283,10 @@ impl App {
         let now = crate::util::now_ms();
         routes.retain(|_, value| now.saturating_sub(value.issued_at_ms) < 5 * 60 * 1000);
         let value = routes.get(handle)?;
-        if value.feature == feature && value.worker_id == worker_id && value.generation == generation {
+        if value.feature == feature
+            && value.worker_id == worker_id
+            && value.generation == generation
+        {
             Some(value.target.clone())
         } else {
             None
@@ -681,10 +686,10 @@ impl App {
             let mut merged = merge_plugin_json(&existing, &input);
             if let Some(m) = merged.as_object_mut() {
                 for k in replace_keys {
-                    if let Some(v) = input.get(k) {
-                        if let Some(slot) = merge_json_replace(existing.get(k), v, k) {
-                            m.insert(k.clone(), slot);
-                        }
+                    if let Some(v) = input.get(k)
+                        && let Some(slot) = merge_json_replace(existing.get(k), v, k)
+                    {
+                        m.insert(k.clone(), slot);
                     }
                 }
                 for k in remove_keys {

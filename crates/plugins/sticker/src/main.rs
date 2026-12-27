@@ -284,14 +284,13 @@ impl Plugin for Sticker {
             return EventResult::default();
         }
         let mut urls = extract_image_urls(&event.segments);
-        if urls.is_empty() {
-            if let Some(content) = event
+        if urls.is_empty()
+            && let Some(content) = event
                 .payload
                 .pointer("/message/content")
                 .and_then(Value::as_str)
-            {
-                urls = extract_image_urls_from_content(content);
-            }
+        {
+            urls = extract_image_urls_from_content(content);
         }
         if !event.message_id.is_empty() {
             memory_record(&event.message_id, &urls);

@@ -8,7 +8,7 @@ use crate::configapi::LogsQuery;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
@@ -53,10 +53,10 @@ struct FileState {
 }
 
 impl LogStore {
-    pub fn new(dir: &PathBuf) -> Self {
+    pub fn new(dir: &Path) -> Self {
         Self {
             inner: Mutex::new(Inner {
-                dir: dir.clone(),
+                dir: dir.to_path_buf(),
                 entries: VecDeque::new(),
                 files: HashMap::new(),
                 file_metas: Vec::new(),
@@ -89,10 +89,10 @@ impl LogStore {
             q.level.trim().to_ascii_lowercase(),
             q.query.trim().to_ascii_lowercase()
         );
-        if let Some((rev, bytes)) = inner.cache.get(&key) {
-            if *rev == revision {
-                return bytes.clone();
-            }
+        if let Some((rev, bytes)) = inner.cache.get(&key)
+            && *rev == revision
+        {
+            return bytes.clone();
         }
         let value = inner.build(q);
         let bytes = Arc::new(serde_json::to_vec(&value).unwrap_or_else(|_| b"{}".to_vec()));
@@ -275,59 +275,59 @@ impl Inner {
             state.order = order;
             state.mtime_ns = *mtime_ns;
             state.inode = *inode;
-            if *len > state.offset {
-                if let Ok(mut file) = std::fs::File::open(path) {
-                    if file.seek(SeekFrom::Start(state.offset)).is_err() {
+            if *len > state.offset
+                && let Ok(mut file) = std::fs::File::open(path)
+            {
+                if file.seek(SeekFrom::Start(state.offset)).is_err() {
+                    continue;
+                }
+                let want = (*len - state.offset).min(READ_CHUNK) as usize;
+                let mut bytes = vec![0u8; want];
+                let Ok(n) = file.read(&mut bytes) else {
+                    continue;
+                };
+                bytes.truncate(n);
+                state.offset += n as u64;
+                let mut combined = std::mem::take(&mut state.pending);
+                combined.extend_from_slice(&bytes);
+                let mut start = 0usize;
+                for (i, b) in combined.iter().enumerate() {
+                    if *b != b'\n' {
                         continue;
                     }
-                    let want = (*len - state.offset).min(READ_CHUNK) as usize;
-                    let mut bytes = vec![0u8; want];
-                    let Ok(n) = file.read(&mut bytes) else {
+                    let raw = &combined[start..i];
+                    start = i + 1;
+                    let text = String::from_utf8_lossy(raw);
+                    let text = text.trim_end_matches('\r');
+                    if text.trim().is_empty() {
                         continue;
+                    }
+                    let text = crate::console::redact_log_line(text);
+                    let level = crate::configapi::line_level(&text);
+                    let ts = line_timestamp(&text);
+                    let entry = Entry {
+                        ts,
+                        order,
+                        file: name.clone(),
+                        idx: state.idx,
+                        level,
+                        text,
                     };
-                    bytes.truncate(n);
-                    state.offset += n as u64;
-                    let mut combined = std::mem::take(&mut state.pending);
-                    combined.extend_from_slice(&bytes);
-                    let mut start = 0usize;
-                    for (i, b) in combined.iter().enumerate() {
-                        if *b != b'\n' {
-                            continue;
-                        }
-                        let raw = &combined[start..i];
-                        start = i + 1;
-                        let text = String::from_utf8_lossy(raw);
-                        let text = text.trim_end_matches('\r');
-                        if text.trim().is_empty() {
-                            continue;
-                        }
-                        let text = crate::console::redact_log_line(text);
-                        let level = crate::configapi::line_level(&text);
-                        let ts = line_timestamp(&text);
-                        let entry = Entry {
-                            ts,
-                            order,
-                            file: name.clone(),
-                            idx: state.idx,
-                            level,
-                            text,
-                        };
-                        state.idx += 1;
-                        self.seq += 1;
-                        if self.entries.len() >= LOG_CAP {
-                            self.entries.pop_front();
-                        }
-                        if let Some(last) = self.entries.back() {
-                            if last.ts > entry.ts {
-                                self.sorted = false;
-                            }
-                        }
-                        self.entries.push_back(entry);
-                        changed = true;
+                    state.idx += 1;
+                    self.seq += 1;
+                    if self.entries.len() >= LOG_CAP {
+                        self.entries.pop_front();
                     }
-                    if start < combined.len() {
-                        state.pending = combined[start..].to_vec();
+                    if let Some(last) = self.entries.back()
+                        && last.ts > entry.ts
+                    {
+                        self.sorted = false;
                     }
+                    self.entries.push_back(entry);
+                    changed = true;
+                }
+                if start < combined.len() {
+                    state.pending = combined[start..].to_vec();
                 }
             }
         }

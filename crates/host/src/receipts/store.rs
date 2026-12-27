@@ -1,6 +1,7 @@
+#![allow(dead_code)]
 use super::*;
 
-pub(crate) fn row_str<'a>(row: &'a [SqlVal], i: usize) -> &'a str {
+pub(crate) fn row_str(row: &[SqlVal], i: usize) -> &str {
     acumen_outbox::row_str(row, i)
 }
 

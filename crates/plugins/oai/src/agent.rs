@@ -1,5 +1,6 @@
 //! oai 全量档智能体工具链：satori_* 群聊查询/动作、acumen_command 代办、schedule 提醒、note 手记、
 //! satori_memo 熟人记忆、view_image、delegate 子助手与 acumen_plugins 插件管理。
+#![allow(dead_code)]
 use acumen_sdk::{JobEnvelope, PluginContext};
 use base64::Engine as _;
 use chrono::TimeZone;
@@ -146,11 +147,11 @@ fn parse_time_text(raw: &str) -> Option<i64> {
                 .single()
                 .map(|d| d.timestamp());
         }
-        if fmt == "%Y-%m-%d" {
-            if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, fmt) {
-                let dt = date.and_hms_opt(0, 0, 0)?;
-                return off.from_local_datetime(&dt).single().map(|d| d.timestamp());
-            }
+        if fmt == "%Y-%m-%d"
+            && let Ok(date) = chrono::NaiveDate::parse_from_str(raw, fmt)
+        {
+            let dt = date.and_hms_opt(0, 0, 0)?;
+            return off.from_local_datetime(&dt).single().map(|d| d.timestamp());
         }
     }
     None
@@ -288,16 +289,14 @@ async fn satori_read(
         .get("reactions")
         .and_then(Value::as_bool)
         .unwrap_or(false)
-    {
-        if let Ok(v) = ctx
+        && let Ok(v) = ctx
             .satori_api(
                 "internal/reaction_summary",
                 json!({"channel_id": channel, "message_id": mid}),
             )
             .await
-        {
-            out["reactions"] = v.get("result").cloned().unwrap_or(v);
-        }
+    {
+        out["reactions"] = v.get("result").cloned().unwrap_or(v);
     }
     Ok(clip(&out.to_string(), 10000))
 }
@@ -338,23 +337,22 @@ async fn satori_history(
         }
         if matched.is_none() {
             let group = group_of(job);
-            if !group.is_empty() {
-                if let Ok(list) = ctx.member_list(&group, None, false).await {
-                    if let Some(rows) = list.get("data").and_then(Value::as_array) {
-                        for row in rows {
-                            let name = row
-                                .get("nick")
-                                .or_else(|| row.pointer("/user/name"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            if name.eq_ignore_ascii_case(wanted) {
-                                matched = row
-                                    .pointer("/user/id")
-                                    .and_then(Value::as_str)
-                                    .map(str::to_string);
-                                break;
-                            }
-                        }
+            if !group.is_empty()
+                && let Ok(list) = ctx.member_list(&group, None, false).await
+                && let Some(rows) = list.get("data").and_then(Value::as_array)
+            {
+                for row in rows {
+                    let name = row
+                        .get("nick")
+                        .or_else(|| row.pointer("/user/name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if name.eq_ignore_ascii_case(wanted) {
+                        matched = row
+                            .pointer("/user/id")
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
+                        break;
                     }
                 }
             }
@@ -514,13 +512,13 @@ async fn history_search_tool(ctx: &PluginContext, args: &Value) -> Result<String
     if let Some(s) = since {
         params.insert("since".into(), json!(s));
     }
-    if let Some(raw) = args.get("until").and_then(Value::as_str) {
-        if let Some(t) = parse_time_text(raw) {
-            params.insert(
-                "until".into(),
-                json!(if !raw.contains(':') { t + 86400 } else { t }),
-            );
-        }
+    if let Some(raw) = args.get("until").and_then(Value::as_str)
+        && let Some(t) = parse_time_text(raw)
+    {
+        params.insert(
+            "until".into(),
+            json!(if !raw.contains(':') { t + 86400 } else { t }),
+        );
     }
     let v = ctx
         .history_search(Value::Object(params))
@@ -650,7 +648,7 @@ async fn satori_group(
         }
         other => return Err(format!("不认识的 what：{other}")),
     }
-    .map_err(|e| format!("{}", e.message))?;
+    .map_err(|e| e.message.to_string())?;
     Ok(clip(&value.to_string(), 10000))
 }
 
@@ -666,15 +664,12 @@ async fn satori_api_tool(
             let caps = ctx
                 .capabilities(None, None)
                 .await
-                .map_err(|e| format!("{}", e.message))?;
-            let root = caps
-                .get("capabilities")
-                .cloned()
-                .unwrap_or(caps);
+                .map_err(|e| e.message.to_string())?;
+            let root = caps.get("capabilities").cloned().unwrap_or(caps);
             if action == "describe" {
                 let method = arg_str(args, "method");
-                if let Some(cat) = root.get("action_catalog").and_then(Value::as_array) {
-                    if let Some(found) = cat.iter().find(|e| {
+                if let Some(cat) = root.get("action_catalog").and_then(Value::as_array)
+                    && let Some(found) = cat.iter().find(|e| {
                         e.get("name")
                             .and_then(Value::as_str)
                             .map(|n| {
@@ -683,9 +678,9 @@ async fn satori_api_tool(
                                         == method.trim_start_matches("internal/")
                             })
                             .unwrap_or(false)
-                    }) {
-                        return Ok(found.to_string());
-                    }
+                    })
+                {
+                    return Ok(found.to_string());
                 }
                 return Ok(format!("目录里没有找到 {method}"));
             }
@@ -776,9 +771,8 @@ async fn satori_api_tool(
         }
         other => Err(format!("未知 satori_api action：{other}")),
     }
-    .map(|s| {
+    .inspect(|_s| {
         let _ = job;
-        s
     })
 }
 
@@ -836,18 +830,19 @@ async fn satori_action(
                                 receipts.push(json!({"kind": "text", "ids": sent.message_ids}));
                                 xml.clear();
                             }
-                            if kind == "sticker" {
-                                if let Some(raw_id) = part.get("id").filter(|v| !v.is_null()) {
-                                    let id_num = raw_id
-                                        .as_u64()
-                                        .and_then(|n| u32::try_from(n).ok())
-                                        .or_else(|| {
-                                            raw_id.as_str().and_then(|s| {
-                                                s.trim().trim_start_matches('#').parse::<u32>().ok()
-                                            })
-                                        });
-                                    if let Some(id) = id_num {
-                                        match ctx.call_timeout("sticker_export", json!({"id": id}), 10_000).await {
+                            if kind == "sticker"
+                                && let Some(raw_id) = part.get("id").filter(|v| !v.is_null())
+                            {
+                                let id_num = raw_id
+                                    .as_u64()
+                                    .and_then(|n| u32::try_from(n).ok())
+                                    .or_else(|| {
+                                        raw_id.as_str().and_then(|s| {
+                                            s.trim().trim_start_matches('#').parse::<u32>().ok()
+                                        })
+                                    });
+                                if let Some(id) = id_num {
+                                    match ctx.call_timeout("sticker_export", json!({"id": id}), 10_000).await {
                                             Ok(exported) => {
                                                 let params = json!({"path": exported.get("path"), "name": exported.get("name"), "mime": exported.get("mime"), "image": true, "sticker": true});
                                                 match ctx.call_timeout("send_file", params, 60_000).await {
@@ -857,8 +852,7 @@ async fn satori_action(
                                             }
                                             Err(e) => receipts.push(json!({"kind": "sticker", "id": id, "error": e.message})),
                                         }
-                                        continue;
-                                    }
+                                    continue;
                                 }
                             }
                             let source = part
@@ -934,13 +928,12 @@ async fn satori_action(
                                 "video" => ("video.mp4", "video/mp4", "video"),
                                 _ => ("file.bin", "application/octet-stream", "file"),
                             };
-                            if matches!(kind, "image" | "sticker") {
-                                if let Some((sniffed_name, sniffed_mime)) =
+                            if matches!(kind, "image" | "sticker")
+                                && let Some((sniffed_name, sniffed_mime)) =
                                     crate::fetch::sniff_image(&ctx.data_dir().join(&rel))
-                                {
-                                    name = sniffed_name;
-                                    mime = sniffed_mime;
-                                }
+                            {
+                                name = sniffed_name;
+                                mime = sniffed_mime;
                             }
                             let mut params = json!({"path": rel, "name": name, "mime": mime});
                             if flag == "image" {
@@ -1024,10 +1017,9 @@ async fn satori_action(
                 .get("user_id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
+                && !users.contains(&u.to_string())
             {
-                if !users.contains(&u.to_string()) {
-                    users.push(u.to_string());
-                }
+                users.push(u.to_string());
             }
             if users.is_empty() {
                 return Err(format!("{action} 需要 user_id 或 user_ids"));
@@ -1125,10 +1117,7 @@ async fn satori_action(
             Ok(json!({"ok": true, "action": "approve", "result": v.get("result").cloned().unwrap_or(v)}).to_string())
         }
         "capability" => {
-            let v = ctx
-                .capabilities(None, None)
-                .await
-                .map_err(|e| e.message)?;
+            let v = ctx.capabilities(None, None).await.map_err(|e| e.message)?;
             let keyword = req
                 .get("keyword")
                 .or_else(|| req.get("params").and_then(|p| p.get("keyword")))
@@ -1334,12 +1323,12 @@ async fn view_image(
         return Err("source 不能为空".into());
     }
     let bytes: Vec<u8>;
-    let mime: String;
-    if source.starts_with("http://") || source.starts_with("https://") {
+
+    let mime: String = if source.starts_with("http://") || source.starts_with("https://") {
         bytes = crate::fetch::download_bytes(ctx, source, "view", 8 * 1024 * 1024, 20_000)
             .await
             .map_err(|e| format!("下载图片失败：{e}"))?;
-        mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
             "image/png".into()
         } else if bytes.starts_with(&[0xFF, 0xD8]) {
             "image/jpeg".into()
@@ -1349,7 +1338,7 @@ async fn view_image(
             "image/webp".into()
         } else {
             "image/png".into()
-        };
+        }
     } else {
         let raw = source.trim();
         let path = if let Some(rest) = raw.strip_prefix("inbox/") {
@@ -1367,10 +1356,10 @@ async fn view_image(
                     break;
                 }
             }
-            if found.is_none() {
-                if let Some(p) = crate::attachments::inbox_path(ctx, raw) {
-                    found = Some(p);
-                }
+            if found.is_none()
+                && let Some(p) = crate::attachments::inbox_path(ctx, raw)
+            {
+                found = Some(p);
             }
             found.ok_or_else(|| {
                 format!("图片不存在：{raw}（可给公网链接、收件箱附件名或工作区相对路径）")
@@ -1382,7 +1371,7 @@ async fn view_image(
         }
         bytes = std::fs::read(&path).map_err(|e| format!("读图失败：{e}"))?;
         let lower = raw.to_lowercase();
-        mime = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
             "image/jpeg".into()
         } else if lower.ends_with(".gif") {
             "image/gif".into()
@@ -1390,8 +1379,8 @@ async fn view_image(
             "image/webp".into()
         } else {
             "image/png".into()
-        };
-    }
+        }
+    };
     if bytes.is_empty() {
         return Err("图片是空的".into());
     }

@@ -227,12 +227,11 @@ async fn fresh_buvid(ctx: &PluginContext, cfg: &Config) -> Result<String, String
 }
 
 async fn buvid(ctx: &PluginContext, cfg: &Config) -> Result<String, String> {
-    if let Ok(guard) = BUVID.lock() {
-        if let Some((value, at)) = guard.as_ref() {
-            if at.elapsed() < BUVID_TTL {
-                return Ok(value.clone());
-            }
-        }
+    if let Ok(guard) = BUVID.lock()
+        && let Some((value, at)) = guard.as_ref()
+        && at.elapsed() < BUVID_TTL
+    {
+        return Ok(value.clone());
     }
     fresh_buvid(ctx, cfg).await
 }
@@ -837,10 +836,9 @@ fn sanitize_name(title: &str) -> String {
 fn ffmpeg_program() -> String {
     if let Ok(bin) =
         std::env::var("ACUMEN_FFMPEG_BIN").or_else(|_| std::env::var("ACUMEN2_FFMPEG_BIN"))
+        && !bin.trim().is_empty()
     {
-        if !bin.trim().is_empty() {
-            return bin;
-        }
+        return bin;
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
         let candidate = format!("{prefix}/bin/ffmpeg");

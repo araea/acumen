@@ -7,9 +7,7 @@ use acumen_proto::canonical_json;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-pub use acumen_package::trust::{
-    EMBEDDED_TRUST, embedded_trust, parse_bundle, verify_signed_metadata,
-};
+pub use acumen_package::trust::{embedded_trust, parse_bundle};
 
 pub fn key_dir() -> std::path::PathBuf {
     if let Ok(dir) = crate::util::env_var("ACUMEN_KEYS") {

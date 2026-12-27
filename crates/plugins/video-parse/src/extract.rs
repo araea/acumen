@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::links;
 use serde_json::Value;
 
@@ -43,11 +44,9 @@ pub fn message_links(event_text: &str, segments: &Value) -> Vec<String> {
             }
         }
     }
-    if !has_segments || links_out.is_empty() {
-        if !event_text.is_empty() {
-            for url in find_video_urls(event_text) {
-                push_unique(&mut links_out, url);
-            }
+    if (!has_segments || links_out.is_empty()) && !event_text.is_empty() {
+        for url in find_video_urls(event_text) {
+            push_unique(&mut links_out, url);
         }
     }
     links_out

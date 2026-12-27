@@ -107,24 +107,22 @@ impl SearchConfig {
         }
         // DeepSeek 官方搜索借用同一把官方密钥（仅官方域名）。
         let deep_has_key = cfg.keys("deepseek").into_iter().any(|k| !k.is_empty());
-        if !deep_has_key {
-            if let Some(p) = v.get("providers").and_then(|p| p.get("deepseek")) {
-                let key = p
-                    .get("api_key")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let base = p
-                    .get("api_base")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                let official = base.is_empty() || base.contains("api.deepseek.com");
-                if !key.is_empty() && official {
-                    cfg.backends.entry("deepseek".into()).or_default().api_key = key;
-                }
+        if !deep_has_key && let Some(p) = v.get("providers").and_then(|p| p.get("deepseek")) {
+            let key = p
+                .get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let base = p
+                .get("api_base")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let official = base.is_empty() || base.contains("api.deepseek.com");
+            if !key.is_empty() && official {
+                cfg.backends.entry("deepseek".into()).or_default().api_key = key;
             }
         }
         cfg
@@ -164,7 +162,7 @@ impl SearchConfig {
 
     fn chain(&self) -> Vec<String> {
         let mut chain: Vec<String> = Vec::new();
-        let mut push = |name: &str, chain: &mut Vec<String>| {
+        let push = |name: &str, chain: &mut Vec<String>| {
             if !chain.iter().any(|x| x == name) {
                 chain.push(name.to_string());
             }
@@ -419,12 +417,12 @@ fn decode_entities(text: &str) -> String {
 pub fn html_to_text(html: &str) -> (String, String) {
     let lower = html.to_ascii_lowercase();
     let mut title = String::new();
-    if let Some(start) = lower.find("<title") {
-        if let Some(gt) = lower[start..].find('>') {
-            let body_start = start + gt + 1;
-            if let Some(end) = lower[body_start..].find("</title>") {
-                title = squash(&decode_entities(&html[body_start..body_start + end]));
-            }
+    if let Some(start) = lower.find("<title")
+        && let Some(gt) = lower[start..].find('>')
+    {
+        let body_start = start + gt + 1;
+        if let Some(end) = lower[body_start..].find("</title>") {
+            title = squash(&decode_entities(&html[body_start..body_start + end]));
         }
     }
     let mut stripped = html.to_string();
@@ -614,12 +612,13 @@ fn decode_query_component(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
         }
         if bytes[i] == b'+' {
             out.push(b' ');
@@ -912,14 +911,14 @@ async fn fetch_text(
             "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6"
         }), cfg.timeout_ms(), 1024 * 1024).await?;
-        if (300..400).contains(&status) {
-            if let Some(loc) = headers.get("location").and_then(Value::as_str) {
-                current = current
-                    .join(loc.trim())
-                    .or_else(|_| url::Url::parse(loc.trim()))
-                    .map_err(|e| format!("跳转地址无效：{e}"))?;
-                continue;
-            }
+        if (300..400).contains(&status)
+            && let Some(loc) = headers.get("location").and_then(Value::as_str)
+        {
+            current = current
+                .join(loc.trim())
+                .or_else(|_| url::Url::parse(loc.trim()))
+                .map_err(|e| format!("跳转地址无效：{e}"))?;
+            continue;
         }
         if !(200..300).contains(&status) {
             return Err(format!("页面返回 HTTP {status}"));
@@ -957,10 +956,10 @@ pub async fn web_search(
     if q.is_empty() {
         return Err("搜索词不能为空".into());
     }
-    if let Some(site) = site.map(str::trim).filter(|s| !s.is_empty()) {
-        if !q.to_ascii_lowercase().contains("site:") {
-            q = format!("site:{site} {q}");
-        }
+    if let Some(site) = site.map(str::trim).filter(|s| !s.is_empty())
+        && !q.to_ascii_lowercase().contains("site:")
+    {
+        q = format!("site:{site} {q}");
     }
     let chain = cfg.chain();
     if chain.is_empty() {

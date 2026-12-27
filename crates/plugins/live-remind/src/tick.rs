@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use crate::config::Config;
 use crate::probe;
 use crate::state::{self, MIN_POLL_SECONDS, Notice, RoomState, State};

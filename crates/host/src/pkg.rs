@@ -1,7 +1,8 @@
 //! 宿主包安装/卸载/回滚编排；包格式、签名与信任校验核心位于 acumen-package。
+#![allow(clippy::too_many_arguments, dead_code)]
 
 use crate::config::HostConfig;
-use crate::crypto::{self, TrustEnvelope};
+use crate::crypto::TrustEnvelope;
 use crate::instance::Instance;
 use crate::util::{atomic_write, ensure_dir, fsync_dir, now_secs, sha256_hex};
 use acumen_package::pkg::{self as core, PlatformEnv};
@@ -210,7 +211,7 @@ fn sync_tree(dir: &std::path::Path) {
             }
         }
     }
-    let _ = fsync_dir(dir);
+    fsync_dir(dir);
 }
 
 pub(crate) fn install_bytes_inner(
@@ -381,10 +382,10 @@ pub(crate) fn install_bytes_inner(
                 if value.is_null() {
                     continue;
                 }
-                if !table.contains_key(key) {
-                    if let Some(t) = json_to_toml(value) {
-                        table.insert(key.clone(), t);
-                    }
+                if !table.contains_key(key)
+                    && let Some(t) = json_to_toml(value)
+                {
+                    table.insert(key.clone(), t);
                 }
             }
         }
@@ -412,10 +413,11 @@ pub(crate) fn install_bytes_inner(
         .as_ref()
         .map(|o| o.previous_versions.clone())
         .unwrap_or_default();
-    if let Some(prev) = &old {
-        if prev.version != manifest.version && !previous_versions.contains(&prev.version) {
-            previous_versions.push(prev.version.clone());
-        }
+    if let Some(prev) = &old
+        && prev.version != manifest.version
+        && !previous_versions.contains(&prev.version)
+    {
+        previous_versions.push(prev.version.clone());
     }
     let pkg_id = manifest.id.clone();
     let pkg_version = manifest.version.clone();

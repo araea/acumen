@@ -299,8 +299,8 @@ impl Target {
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
             })
-            .or_else(|| group)
-            .or_else(|| user)
+            .or(group)
+            .or(user)
             .ok_or_else(|| "目标缺少 channel_id".to_string())?;
         let mut target = Self::new(platform, kind, channel)?;
         if let Some(login) = obj
@@ -399,7 +399,13 @@ mod tests {
         assert!(encoded.get("ref").is_some());
         assert!(encoded.get("platform").is_none());
         assert!(target.is_valid());
-        assert!(!TargetRef { handle: "qq:group:1".into(), ..target }.is_valid());
+        assert!(
+            !TargetRef {
+                handle: "qq:group:1".into(),
+                ..target
+            }
+            .is_valid()
+        );
     }
 
     #[test]

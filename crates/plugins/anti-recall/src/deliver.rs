@@ -599,15 +599,14 @@ async fn fetch_quote_data(ctx: &PluginContext, entry: &CacheEntry) -> Option<Quo
     let qid = entry.kept.reply_id()?;
     if let Some(c) =
         crate::store::find_cached_message(&entry.kept.login_id, &entry.kept.channel_id, &qid)
+        && (c.message_id == qid && !c.text.is_empty() || !c.segments.is_empty())
     {
-        if c.message_id == qid && !c.text.is_empty() || c.segments.len() > 0 {
-            return Some(QuoteData {
-                user_id: c.user_id,
-                name: c.name,
-                text: c.text,
-                segments: c.segments,
-            });
-        }
+        return Some(QuoteData {
+            user_id: c.user_id,
+            name: c.name,
+            text: c.text,
+            segments: c.segments,
+        });
     }
     let res = tokio::time::timeout(
         Duration::from_millis(3500),
@@ -1036,35 +1035,34 @@ async fn deliver_one(
     }
 
     // 2) 合并转发还原卡（如果被撤回的原消息本身是合并转发且开启 forward_records）
-    if let Some(card_xml) = &prepared.forward_card_xml {
-        if let Err(e) = send_xml(ctx, target, card_xml, &format!("{base_op}:fwd")).await {
-            if !is_uncertain(&e) {
-                if let Some(text_fallback) = &prepared.forward_card_only_text {
-                    if let Err(e2) = ctx
-                        .send_to_explicit(
-                            target,
-                            &text_fallback.chars().take(3800).collect::<String>(),
-                            None,
-                            &format!("{base_op}:fwd_text"),
-                        )
-                        .await
-                    {
-                        ctx.log(
-                            "warn",
-                            &format!("forward transcript fallback failed: {}", e2.message),
-                        );
-                    }
-                }
-                degraded = true;
-            } else {
+    if let Some(card_xml) = &prepared.forward_card_xml
+        && let Err(e) = send_xml(ctx, target, card_xml, &format!("{base_op}:fwd")).await
+    {
+        if !is_uncertain(&e) {
+            if let Some(text_fallback) = &prepared.forward_card_only_text
+                && let Err(e2) = ctx
+                    .send_to_explicit(
+                        target,
+                        &text_fallback.chars().take(3800).collect::<String>(),
+                        None,
+                        &format!("{base_op}:fwd_text"),
+                    )
+                    .await
+            {
                 ctx.log(
                     "warn",
-                    &format!(
-                        "forward card send outcome unknown, skip resend: {}",
-                        e.message
-                    ),
+                    &format!("forward transcript fallback failed: {}", e2.message),
                 );
             }
+            degraded = true;
+        } else {
+            ctx.log(
+                "warn",
+                &format!(
+                    "forward card send outcome unknown, skip resend: {}",
+                    e.message
+                ),
+            );
         }
     }
 

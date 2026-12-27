@@ -123,7 +123,7 @@ fn feature_section(feature: &Value) -> &str {
     feature.get("section").and_then(Value::as_str).unwrap_or("")
 }
 
-fn grouped<'a>(features: &'a [Value]) -> Vec<(String, Vec<&'a Value>)> {
+fn grouped(features: &[Value]) -> Vec<(String, Vec<&Value>)> {
     let order = section_order();
     let mut map: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     for f in features {
@@ -592,20 +592,20 @@ fn detail_text(prefix: &str, feature: &Value) -> String {
         out.push_str("\n\n指令：\n");
         out.push_str(&lines.join("\n"));
     }
-    if let Some(panels) = feature.get("panels").and_then(Value::as_array) {
-        if !panels.is_empty() {
-            let names: Vec<&str> = panels
-                .iter()
-                .filter_map(|p| p.get("title").and_then(Value::as_str))
-                .collect();
-            out.push_str(&format!("\n面板：{}（可在控制台打开）", names.join("、")));
-        }
+    if let Some(panels) = feature.get("panels").and_then(Value::as_array)
+        && !panels.is_empty()
+    {
+        let names: Vec<&str> = panels
+            .iter()
+            .filter_map(|p| p.get("title").and_then(Value::as_str))
+            .collect();
+        out.push_str(&format!("\n面板：{}（可在控制台打开）", names.join("、")));
     }
-    if let Some(provides) = feature.get("provides").and_then(Value::as_array) {
-        if !provides.is_empty() {
-            let names: Vec<&str> = provides.iter().filter_map(Value::as_str).collect();
-            out.push_str(&format!("\n提供服务：{}", names.join("、")));
-        }
+    if let Some(provides) = feature.get("provides").and_then(Value::as_array)
+        && !provides.is_empty()
+    {
+        let names: Vec<&str> = provides.iter().filter_map(Value::as_str).collect();
+        out.push_str(&format!("\n提供服务：{}", names.join("、")));
     }
     out
 }
@@ -696,12 +696,11 @@ async fn send_text_fallback(ctx: &PluginContext, text: &str) {
     let mut start = 0usize;
     while start < chars.len() {
         let mut end = (start + limit).min(chars.len());
-        if end < chars.len() {
-            if let Some(pos) = (start..end).rev().find(|i| chars[*i] == '\n') {
-                if pos > start + limit / 2 {
-                    end = pos + 1;
-                }
-            }
+        if end < chars.len()
+            && let Some(pos) = (start..end).rev().find(|i| chars[*i] == '\n')
+            && pos > start + limit / 2
+        {
+            end = pos + 1;
         }
         let chunk: String = chars[start..end].iter().collect();
         if let Err(error) = ctx.send_text(&chunk).await {

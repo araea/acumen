@@ -146,10 +146,11 @@ fn load_library(root: &Path) -> Library {
     }
     // 旧索引没有内容摘要：按原图补算一次，之后就能直接复用视觉缓存。
     for entry in &mut lib.entries {
-        if entry.digest.is_empty() && safe_file(&entry.file) {
-            if let Ok(bytes) = std::fs::read(root.join(&entry.file)) {
-                entry.digest = sha256_hex(&bytes);
-            }
+        if entry.digest.is_empty()
+            && safe_file(&entry.file)
+            && let Ok(bytes) = std::fs::read(root.join(&entry.file))
+        {
+            entry.digest = sha256_hex(&bytes);
         }
     }
     lib
@@ -547,7 +548,7 @@ pub fn list_entries(inst: &Instance) -> Vec<Sticker> {
     let (_, store) = lock_store(inst);
     let guard = store.lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = guard.entries.clone();
-    entries.sort_by(|a, b| b.id.cmp(&a.id));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.id));
     entries
 }
 
@@ -657,11 +658,11 @@ pub fn read_image(
         if let Ok(bytes) = std::fs::read(&cache) {
             return Ok((bytes, "image/png"));
         }
-        if let Ok(bytes) = std::fs::read(&source) {
-            if let Ok(prepared) = prepare(bytes) {
-                let _ = atomic_write(&cache, &prepared.thumb, 0o600);
-                return Ok((prepared.thumb, "image/png"));
-            }
+        if let Ok(bytes) = std::fs::read(&source)
+            && let Ok(prepared) = prepare(bytes)
+        {
+            let _ = atomic_write(&cache, &prepared.thumb, 0o600);
+            return Ok((prepared.thumb, "image/png"));
         }
     }
     let bytes = std::fs::read(&source)

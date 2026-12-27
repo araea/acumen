@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 mod aihot;
 mod card;
 mod cfg;
@@ -109,11 +110,11 @@ fn lookup_target_entry<'a>(map: &'a Map<String, Value>, target: &Target) -> Opti
 
 fn merged_pref(cfg: &Value, kv_prefs: &Map<String, Value>, target: &Target) -> Value {
     let mut out = Map::new();
-    if let Some(gp) = cfg.get("group_preferences").and_then(Value::as_object) {
-        if let Some(Value::Object(obj)) = lookup_target_entry(gp, target) {
-            for (k, v) in obj {
-                out.insert(k.clone(), v.clone());
-            }
+    if let Some(gp) = cfg.get("group_preferences").and_then(Value::as_object)
+        && let Some(Value::Object(obj)) = lookup_target_entry(gp, target)
+    {
+        for (k, v) in obj {
+            out.insert(k.clone(), v.clone());
         }
     }
     if let Some(Value::Object(obj)) = lookup_target_entry(kv_prefs, target) {
@@ -197,7 +198,7 @@ fn effective_targets(cfg: &Value) -> Vec<Target> {
             out.push(t);
         }
     }
-    out.sort_by(|a, b| a.key().cmp(&b.key()));
+    out.sort_by_key(|a| a.key());
     out.dedup_by(|a, b| a.key() == b.key());
     out
 }
@@ -990,7 +991,7 @@ async fn execute_slot(
                         let covers = period_covers_date(&v, &today);
                         let age_ok = if report.generated_at > 0 {
                             let age = now_ts - report.generated_at;
-                            age >= -3600 && age <= 3 * 86400
+                            (-3600..=3 * 86400).contains(&age)
                         } else {
                             false
                         };
@@ -1094,7 +1095,7 @@ async fn execute_slot(
         "brief" => {
             let window = cfg_str(cfg, "window", "24h");
             let prefs = load_prefs(ctx).await;
-            let cat = eff_category(&merged_pref(cfg, &prefs, &target), cfg);
+            let cat = eff_category(&merged_pref(cfg, &prefs, target), cfg);
             let limit = cfg_u64(cfg, "limit", 10).clamp(1, 50);
             match fetch_items(ctx, cfg, "selected", &window, &cat, "", limit, false).await {
                 Ok(Some(items)) => {
@@ -1160,41 +1161,41 @@ async fn execute_slot(
 
 fn slot_specs_for(cfg: &Value, include_disabled: bool) -> Vec<SlotSpec> {
     let mut specs = Vec::new();
-    if include_disabled || cfg_bool(cfg, "daily_enabled", true) {
-        if let Some(hms) = parse_hms(&cfg_str(cfg, "daily_time", "08:20:00")) {
-            specs.push(SlotSpec {
-                name: "daily".into(),
-                kind: "daily".into(),
-                hms,
-            });
-        }
+    if (include_disabled || cfg_bool(cfg, "daily_enabled", true))
+        && let Some(hms) = parse_hms(&cfg_str(cfg, "daily_time", "08:20:00"))
+    {
+        specs.push(SlotSpec {
+            name: "daily".into(),
+            kind: "daily".into(),
+            hms,
+        });
     }
-    if include_disabled || cfg_bool(cfg, "weekly_enabled", true) {
-        if let Some(hms) = parse_hms(&cfg_str(cfg, "weekly_time", "10:40:00")) {
-            specs.push(SlotSpec {
-                name: "weekly".into(),
-                kind: "weekly".into(),
-                hms,
-            });
-        }
+    if (include_disabled || cfg_bool(cfg, "weekly_enabled", true))
+        && let Some(hms) = parse_hms(&cfg_str(cfg, "weekly_time", "10:40:00"))
+    {
+        specs.push(SlotSpec {
+            name: "weekly".into(),
+            kind: "weekly".into(),
+            hms,
+        });
     }
-    if include_disabled || cfg_bool(cfg, "monthly_enabled", true) {
-        if let Some(hms) = parse_hms(&cfg_str(cfg, "monthly_time", "10:50:00")) {
-            specs.push(SlotSpec {
-                name: "monthly".into(),
-                kind: "monthly".into(),
-                hms,
-            });
-        }
+    if (include_disabled || cfg_bool(cfg, "monthly_enabled", true))
+        && let Some(hms) = parse_hms(&cfg_str(cfg, "monthly_time", "10:50:00"))
+    {
+        specs.push(SlotSpec {
+            name: "monthly".into(),
+            kind: "monthly".into(),
+            hms,
+        });
     }
-    if include_disabled || cfg_bool(cfg, "hot_topics_enabled", true) {
-        if let Some(hms) = parse_hms(&cfg_str(cfg, "hot_topics_time", "21:40:00")) {
-            specs.push(SlotSpec {
-                name: "hot".into(),
-                kind: "hot".into(),
-                hms,
-            });
-        }
+    if (include_disabled || cfg_bool(cfg, "hot_topics_enabled", true))
+        && let Some(hms) = parse_hms(&cfg_str(cfg, "hot_topics_time", "21:40:00"))
+    {
+        specs.push(SlotSpec {
+            name: "hot".into(),
+            kind: "hot".into(),
+            hms,
+        });
     }
     if include_disabled || cfg_bool(cfg, "brief_enabled", true) {
         for t in cfg_list(cfg, "brief_times") {
@@ -1403,8 +1404,6 @@ fn apply_reset_feed(
                 (confirmed, true)
             } else if confirmed {
                 (true, true)
-            } else if upcoming {
-                (false, true)
             } else {
                 (false, true)
             };
@@ -1848,7 +1847,6 @@ async fn handle_manual_command(
                         return Ok(());
                     }
                     if let Some(rank) = args
-                        .trim()
                         .split_whitespace()
                         .next()
                         .and_then(|w| w.parse::<usize>().ok())
@@ -1872,8 +1870,8 @@ async fn handle_manual_command(
                             return Ok(());
                         };
                         let mut story_val: Option<Value> = None;
-                        if !topic.story_public_id.is_empty() {
-                            if let Ok(Some(sv)) = get_json(
+                        if !topic.story_public_id.is_empty()
+                            && let Ok(Some(sv)) = get_json(
                                 ctx,
                                 cfg,
                                 &base,
@@ -1882,9 +1880,8 @@ async fn handle_manual_command(
                                 false,
                             )
                             .await
-                            {
-                                story_val = Some(sv);
-                            }
+                        {
+                            story_val = Some(sv);
                         }
                         if card_enabled(cfg) {
                             let op_id = unique_op_id("cmd_story");
@@ -1901,10 +1898,8 @@ async fn handle_manual_command(
                             .await
                             {
                                 Ok(out) if out.sent() => return Ok(()),
-                                Err(e) => {
-                                    if is_target_error(&e) {
-                                        return Err(format!("热点详情发送失败（{}）。", e.code));
-                                    }
+                                Err(e) if is_target_error(&e) => {
+                                    return Err(format!("热点详情发送失败（{}）。", e.code));
                                 }
                                 _ => {}
                             }
@@ -2247,7 +2242,7 @@ fn parse_push_target_with_kind(
         return Err("目标为空".into());
     }
     let def_kind = match kind {
-        Some(k) if matches!(k, "私聊" | "user" | "private") => "private",
+        Some("私聊" | "user" | "private") => "private",
         _ => "group",
     };
     parse_smart_target(value, &default_platform(cfg), def_kind)
@@ -2414,15 +2409,14 @@ async fn cmd_push(ctx: &PluginContext, cfg: &Value, args: &str, current: &Target
             let changed = new_t.len() != orig_t.len()
                 || new_g.len() != orig_g.len()
                 || new_u.len() != orig_u.len();
-            if changed {
-                if let Err(e) = self_config_patch(
+            if changed
+                && let Err(e) = self_config_patch(
                     ctx,
                     json!({"targets": new_t, "groups": new_g, "private_users": new_u}),
                 )
                 .await
-                {
-                    return format!("删除目标失败：{e}");
-                }
+            {
+                return format!("删除目标失败：{e}");
             }
             let new_cfg = ctx.config();
             ensure_schedules(ctx, &new_cfg).await;
@@ -2496,7 +2490,7 @@ async fn cmd_push(ctx: &PluginContext, cfg: &Value, args: &str, current: &Target
             category_label(&cat).to_string()
         };
         let rt_on = p.get("realtime").and_then(Value::as_bool).unwrap_or(true);
-        let mark = if target_base_key(target) == target_base_key(&current) {
+        let mark = if target_base_key(target) == target_base_key(current) {
             " ← 当前"
         } else {
             ""
@@ -2616,14 +2610,14 @@ async fn cmd_quiet(ctx: &PluginContext, cfg: &Value, args: &str, current: &Targe
         set_pref(ctx, &target, "quiet_end", None).await;
         return format!("{} 静默时段已清除。", target.key());
     }
-    if let Some((a, b)) = word.split_once('-') {
-        if let (Some((ah, am, _)), Some((bh, bm, _))) = (parse_hms(a), parse_hms(b)) {
-            let sa = format!("{ah:02}:{am:02}");
-            let sb = format!("{bh:02}:{bm:02}");
-            set_pref(ctx, &target, "quiet_start", Some(json!(sa))).await;
-            set_pref(ctx, &target, "quiet_end", Some(json!(sb))).await;
-            return format!("{} 静默时段 {sa}-{sb}。", target.key());
-        }
+    if let Some((a, b)) = word.split_once('-')
+        && let (Some((ah, am, _)), Some((bh, bm, _))) = (parse_hms(a), parse_hms(b))
+    {
+        let sa = format!("{ah:02}:{am:02}");
+        let sb = format!("{bh:02}:{bm:02}");
+        set_pref(ctx, &target, "quiet_start", Some(json!(sa))).await;
+        set_pref(ctx, &target, "quiet_end", Some(json!(sb))).await;
+        return format!("{} 静默时段 {sa}-{sb}。", target.key());
     }
     "用法：ai静默 HH:MM-HH:MM | 关闭 | 默认".into()
 }

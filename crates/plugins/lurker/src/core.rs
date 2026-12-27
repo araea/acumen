@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use acumen_sdk::PluginContext;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -759,12 +760,11 @@ pub async fn active_account(
     event_login: Option<&str>,
     event_platform: Option<&str>,
 ) -> Option<(String, String)> {
-    if let Ok(Some(Value::String(raw))) = ctx.kv_get(&format!("account:{group}")).await {
-        if let Some((login, platform)) = raw.split_once('|') {
-            if !login.is_empty() {
-                return Some((login.to_string(), platform.to_string()));
-            }
-        }
+    if let Ok(Some(Value::String(raw))) = ctx.kv_get(&format!("account:{group}")).await
+        && let Some((login, platform)) = raw.split_once('|')
+        && !login.is_empty()
+    {
+        return Some((login.to_string(), platform.to_string()));
     }
     if let (Some(login), Some(platform)) = (
         event_login.filter(|s| !s.is_empty()),
@@ -819,23 +819,23 @@ pub async fn ensure_tick(ctx: &PluginContext, login_id: &str, platform: &str) {
 }
 
 pub async fn register_existing_ticks(ctx: &PluginContext) {
-    if let Ok(v) = ctx.call("satori_logins", json!({})).await {
-        if let Some(list) = v.get("connections").and_then(Value::as_array) {
-            for c in list {
-                let login = c.get("login_id").and_then(Value::as_str).unwrap_or("");
-                let platform = c.get("platform").and_then(Value::as_str).unwrap_or("");
-                ensure_tick(ctx, login, platform).await;
-            }
+    if let Ok(v) = ctx.call("satori_logins", json!({})).await
+        && let Some(list) = v.get("connections").and_then(Value::as_array)
+    {
+        for c in list {
+            let login = c.get("login_id").and_then(Value::as_str).unwrap_or("");
+            let platform = c.get("platform").and_then(Value::as_str).unwrap_or("");
+            ensure_tick(ctx, login, platform).await;
         }
     }
 }
 
 async fn group_name(ctx: &PluginContext, login_id: &str, platform: &str, group: &str) -> String {
     let now = now_secs();
-    if let Some((name, at)) = CACHE.lock().unwrap().group_names.get(group).cloned() {
-        if now - at < 600 {
-            return name;
-        }
+    if let Some((name, at)) = CACHE.lock().unwrap().group_names.get(group).cloned()
+        && now - at < 600
+    {
+        return name;
     }
     if let Ok(v) = satori_call(
         ctx,
@@ -1066,14 +1066,14 @@ pub async fn recent_scans(ctx: &PluginContext) -> Vec<Scan> {
 
 fn warned_map(book: &Value, group: &str, now: i64) -> HashMap<String, i64> {
     let mut out = HashMap::new();
-    if let Some(groups) = book.get("groups").and_then(Value::as_object) {
-        if let Some(people) = groups.get(group).and_then(Value::as_object) {
-            for (id, at) in people {
-                if let Some(ts) = at.as_i64() {
-                    if now - ts < 30 * DAY {
-                        out.insert(id.clone(), ts);
-                    }
-                }
+    if let Some(groups) = book.get("groups").and_then(Value::as_object)
+        && let Some(people) = groups.get(group).and_then(Value::as_object)
+    {
+        for (id, at) in people {
+            if let Some(ts) = at.as_i64()
+                && now - ts < 30 * DAY
+            {
+                out.insert(id.clone(), ts);
             }
         }
     }
@@ -1094,12 +1094,12 @@ pub async fn verification_marks(
             1200,
         )
         .await;
-    if let Ok(v) = res {
-        if let Some(marks) = v.get("marks").and_then(Value::as_object) {
-            for (id, ts) in marks {
-                if let Some(t) = ts.as_i64() {
-                    out.insert(id.clone(), t);
-                }
+    if let Ok(v) = res
+        && let Some(marks) = v.get("marks").and_then(Value::as_object)
+    {
+        for (id, ts) in marks {
+            if let Some(t) = ts.as_i64() {
+                out.insert(id.clone(), t);
             }
         }
     }
@@ -1142,12 +1142,13 @@ pub async fn scan_group(
         .iter()
         .find(|m| !self_id.is_empty() && m.id == self_id)
         .is_some_and(|m| m.role != Role::Member);
-    if !can_kick && !self_id.is_empty() {
-        if let Some(me) = member_get(ctx, &login_id, &platform, group, &self_id).await {
-            can_kick = me.role != Role::Member;
-            if !members.iter().any(|m| m.id == self_id) {
-                members.push(me);
-            }
+    if !can_kick
+        && !self_id.is_empty()
+        && let Some(me) = member_get(ctx, &login_id, &platform, group, &self_id).await
+    {
+        can_kick = me.role != Role::Member;
+        if !members.iter().any(|m| m.id == self_id) {
+            members.push(me);
         }
     }
     let since = cutoff.min(if eff_rule.newcomer_days > 0 {
@@ -1479,19 +1480,17 @@ fn part_title(e: &Entry, now: i64) -> String {
 
 async fn avatar_base64(ctx: &PluginContext, id: &str, url: &str, platform: &str) -> Option<String> {
     let cached = ctx.data_dir().join("avatars").join(format!("{id}.jpg"));
-    if let Ok(meta) = std::fs::metadata(&cached) {
-        if let Ok(bytes) = std::fs::read(&cached) {
-            if bytes.len() > 100
-                && meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.elapsed().ok())
-                    .is_some_and(|d| d.as_secs() < 7 * 86400)
-            {
-                use base64::Engine;
-                return Some(base64::engine::general_purpose::STANDARD.encode(bytes));
-            }
-        }
+    if let Ok(meta) = std::fs::metadata(&cached)
+        && let Ok(bytes) = std::fs::read(&cached)
+        && bytes.len() > 100
+        && meta
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d.as_secs() < 7 * 86400)
+    {
+        use base64::Engine;
+        return Some(base64::engine::general_purpose::STANDARD.encode(bytes));
     }
     let fetch_url = if url.starts_with("http") {
         url.to_string()

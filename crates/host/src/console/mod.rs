@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity, dead_code)]
 use crate::app::App;
 use crate::instance::Instance;
 use crate::util::{atomic_write, now_secs, random_hex};
@@ -75,15 +76,15 @@ fn compressible_asset(path: &str) -> bool {
 
 impl Assets {
     pub fn load(instance: &Instance, cfg: &crate::config::ConsoleConfig) -> Self {
-        if let Some(dir) = cfg.dev_assets.as_deref().map(PathBuf::from) {
-            if dir.is_dir() {
-                return Self {
-                    dev_dir: Some(dir),
-                    cache: RwLock::new(HashMap::new()),
-                    signed: None,
-                    bundle_sig: std::sync::Mutex::new((0, 0)),
-                };
-            }
+        if let Some(dir) = cfg.dev_assets.as_deref().map(PathBuf::from)
+            && dir.is_dir()
+        {
+            return Self {
+                dev_dir: Some(dir),
+                cache: RwLock::new(HashMap::new()),
+                signed: None,
+                bundle_sig: std::sync::Mutex::new((0, 0)),
+            };
         }
         let cache = Self::load_signed(instance).unwrap_or_default();
         let bundle_path = instance.resources_dir().join("console/bundle.json");
@@ -422,21 +423,19 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
 }
 
 fn authorized(state: &ConsoleState, headers: &HeaderMap, query: &HashMap<String, String>) -> bool {
-    if let Some(value) = headers.get("authorization").and_then(|v| v.to_str().ok()) {
-        if value
+    if let Some(value) = headers.get("authorization").and_then(|v| v.to_str().ok())
+        && value
             .strip_prefix("Bearer ")
             .is_some_and(|t| t == state.token)
-        {
-            return true;
-        }
+    {
+        return true;
     }
-    if let Some(cookie) = headers.get("cookie").and_then(|v| v.to_str().ok()) {
-        if cookie
+    if let Some(cookie) = headers.get("cookie").and_then(|v| v.to_str().ok())
+        && cookie
             .split(';')
             .any(|part| part.trim() == format!("acumen_token={}", state.token))
-        {
-            return true;
-        }
+    {
+        return true;
     }
     query.get("t").is_some_and(|t| t == &state.token)
 }
@@ -469,10 +468,10 @@ fn cached_doctor(st: &ConsoleState) -> Value {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
+        && *cached_gen == generation
+        && now - *at < 300
     {
-        if *cached_gen == generation && now - *at < 300 {
-            return value.clone();
-        }
+        return value.clone();
     }
     let value = crate::doctor::report(&st.app.instance);
     *st.doctor_cache.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -505,12 +504,11 @@ pub(super) fn gzip_if_accepted(headers: &HeaderMap, bytes: Vec<u8>) -> (Vec<u8>,
     }
     use std::io::Write as _;
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(4));
-    if enc.write_all(&bytes).is_ok() {
-        if let Ok(gz) = enc.finish() {
-            if gz.len() < bytes.len() {
-                return (gz, true);
-            }
-        }
+    if enc.write_all(&bytes).is_ok()
+        && let Ok(gz) = enc.finish()
+        && gz.len() < bytes.len()
+    {
+        return (gz, true);
     }
     (bytes, false)
 }
@@ -561,7 +559,10 @@ fn serve_asset(st: &ConsoleState, path: &str, headers: &HeaderMap) -> Response {
             } else {
                 "private, max-age=31536000, immutable"
             };
-            let use_gz = !dev && blob.gz.is_some() && (blob.compressible || path.ends_with(".webmanifest")) && accepts_gzip(headers);
+            let use_gz = !dev
+                && blob.gz.is_some()
+                && (blob.compressible || path.ends_with(".webmanifest"))
+                && accepts_gzip(headers);
             let mut builder = Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, mime_for(path))
@@ -576,7 +577,10 @@ fn serve_asset(st: &ConsoleState, path: &str, headers: &HeaderMap) -> Response {
             }
             let bytes = if use_gz {
                 builder = builder.header(header::CONTENT_ENCODING, "gzip");
-                blob.gz.as_ref().map(|b| b.as_ref().clone()).unwrap_or_else(|| blob.raw.as_ref().clone())
+                blob.gz
+                    .as_ref()
+                    .map(|b| b.as_ref().clone())
+                    .unwrap_or_else(|| blob.raw.as_ref().clone())
             } else {
                 blob.raw.as_ref().clone()
             };
@@ -597,13 +601,13 @@ fn serve_asset(st: &ConsoleState, path: &str, headers: &HeaderMap) -> Response {
 }
 
 fn set_auth_cookie(resp: &mut Response, st: &ConsoleState, q: &HashMap<String, String>) {
-    if q.get("t").is_some_and(|t| t == &st.token) {
-        if let Ok(value) = HeaderValue::from_str(&format!(
+    if q.get("t").is_some_and(|t| t == &st.token)
+        && let Ok(value) = HeaderValue::from_str(&format!(
             "acumen_token={}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000",
             st.token
-        )) {
-            resp.headers_mut().insert(header::SET_COOKIE, value);
-        }
+        ))
+    {
+        resp.headers_mut().insert(header::SET_COOKIE, value);
     }
 }
 
@@ -617,10 +621,7 @@ async fn root_asset(
     resp
 }
 
-async fn favicon_asset(
-    State(st): State<Arc<ConsoleState>>,
-    headers: HeaderMap,
-) -> Response {
+async fn favicon_asset(State(st): State<Arc<ConsoleState>>, headers: HeaderMap) -> Response {
     let resp = serve_asset(&st, "icon.svg", &headers);
     if resp.status() == StatusCode::NOT_FOUND {
         StatusCode::NO_CONTENT.into_response()

@@ -43,24 +43,23 @@ impl Plugin for Probe {
         if sleep_ms > 0 {
             tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
         }
-        if config_bool(&cfg, "trace", false) {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
+        if config_bool(&cfg, "trace", false)
+            && let Ok(mut file) = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open("trace.log")
-            {
-                let line = format!(
-                    "{} {} {}\n",
-                    event.topic,
-                    event.event_id,
-                    event
-                        .command
-                        .as_ref()
-                        .map(|c| c.name.as_str())
-                        .unwrap_or("-")
-                );
-                let _ = file.write_all(line.as_bytes());
-            }
+        {
+            let line = format!(
+                "{} {} {}\n",
+                event.topic,
+                event.event_id,
+                event
+                    .command
+                    .as_ref()
+                    .map(|c| c.name.as_str())
+                    .unwrap_or("-")
+            );
+            let _ = file.write_all(line.as_bytes());
         }
         let rewrite_from = cfg
             .get("rewrite_from")
@@ -125,11 +124,15 @@ impl Plugin for Probe {
                 let kind = parts.next().unwrap_or("group");
                 let text = parts.next().unwrap_or("").trim();
                 if text.is_empty() {
-                    let _ = ctx.send_text("TARGET_ERR usage: send_target <spec> <kind> <text>").await;
+                    let _ = ctx
+                        .send_text("TARGET_ERR usage: send_target <spec> <kind> <text>")
+                        .await;
                 } else {
                     let reply = match ctx.resolve_target(spec, kind).await {
                         Ok(target) => match ctx.send_target(&target, text, None).await {
-                            Ok(receipt) => format!("TARGET_SENT {} {}", receipt.receipt_id, receipt.status),
+                            Ok(receipt) => {
+                                format!("TARGET_SENT {} {}", receipt.receipt_id, receipt.status)
+                            }
                             Err(error) => format!("TARGET_ERR {error}"),
                         },
                         Err(error) => format!("TARGET_ERR {error}"),
@@ -212,21 +215,20 @@ impl Plugin for Probe {
 
     async fn on_notify(&self, ctx: &PluginContext, event: &str, data: Value) {
         let cfg = ctx.config();
-        if config_bool(&cfg, "trace", false) {
-            if let Ok(mut file) = std::fs::OpenOptions::new()
+        if config_bool(&cfg, "trace", false)
+            && let Ok(mut file) = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open("notify.log")
-            {
-                let line = format!(
-                    "{} {}\n",
-                    event,
-                    data.get("receipt_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("-")
-                );
-                let _ = file.write_all(line.as_bytes());
-            }
+        {
+            let line = format!(
+                "{} {}\n",
+                event,
+                data.get("receipt_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("-")
+            );
+            let _ = file.write_all(line.as_bytes());
         }
     }
 }

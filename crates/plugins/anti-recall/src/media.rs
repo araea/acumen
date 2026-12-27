@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use acumen_sdk::{PluginContext, Target};
 use serde_json::{Value, json};
 
@@ -33,15 +34,13 @@ pub fn seg_url(seg: &Value) -> String {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-        {
-            if s.starts_with("internal:")
+            && (s.starts_with("internal:")
                 || s.starts_with("http://")
                 || s.starts_with("https://")
                 || s.starts_with("base64://")
-                || s.starts_with("data:")
-            {
-                return s.to_string();
-            }
+                || s.starts_with("data:"))
+        {
+            return s.to_string();
         }
     }
     data.get("src")
@@ -224,10 +223,10 @@ fn normalize_local(
         .map(|(_, e)| e.to_string())
         .unwrap_or_else(|| current_ext.to_string());
     let mut mime = seg_mime(kind, &final_ext);
-    if mime == "application/octet-stream" {
-        if let Some(m) = fallback_mime.filter(|m| !m.trim().is_empty()) {
-            mime = m.to_string();
-        }
+    if mime == "application/octet-stream"
+        && let Some(m) = fallback_mime.filter(|m| !m.trim().is_empty())
+    {
+        mime = m.to_string();
     }
     Some(LocalMedia {
         rel,
@@ -243,10 +242,10 @@ fn find_existing_local(
     preferred: &str,
 ) -> Option<LocalMedia> {
     for ext in candidate_exts(kind, preferred) {
-        if data_dir.join(format!("media/{hash}.{ext}")).is_file() {
-            if let Some(found) = normalize_local(data_dir, hash, kind, &ext, None) {
-                return Some(found);
-            }
+        if data_dir.join(format!("media/{hash}.{ext}")).is_file()
+            && let Some(found) = normalize_local(data_dir, hash, kind, &ext, None)
+        {
+            return Some(found);
         }
     }
     None
@@ -293,10 +292,10 @@ pub async fn ensure_local(ctx: &PluginContext, seg: &Value, timeout_ms: u64) -> 
         let mime_hint = fetched.get("mime").and_then(Value::as_str);
         normalize_local(&data_dir, &hash, kind, &preferred, mime_hint)
     };
-    match tokio::time::timeout(std::time::Duration::from_millis(timeout_ms + 1500), fut).await {
-        Ok(v) => v,
-        Err(_) => None,
-    }
+    tokio::time::timeout(std::time::Duration::from_millis(timeout_ms + 1500), fut)
+        .await
+        .ok()
+        .unwrap_or_default()
 }
 
 pub fn safe_display_name(seg: &Value, kind: &str, rel: &str) -> String {
@@ -318,7 +317,10 @@ pub fn safe_display_name(seg: &Value, kind: &str, rel: &str) -> String {
 static TRIM_TICK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub fn trim_media(data_dir: &std::path::Path, retention_minutes: i64) {
-    if TRIM_TICK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 16 != 0 {
+    if !TRIM_TICK
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        .is_multiple_of(16)
+    {
         return;
     }
     trim_media_force(data_dir, retention_minutes);
@@ -376,14 +378,13 @@ pub async fn upload_url_for_local(
         params["login_id"] = json!(target.login_id);
     }
     let res = ctx.call_timeout("upload_media", params, 30_000).await;
-    if let Ok(v) = res {
-        if let Some(url) = v
+    if let Ok(v) = res
+        && let Some(url) = v
             .get("url")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            return Some(url.to_string());
-        }
+    {
+        return Some(url.to_string());
     }
     None
 }

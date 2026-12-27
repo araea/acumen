@@ -24,10 +24,10 @@ fn find_ttwid(set_cookie: &str) -> Option<String> {
     for header in set_cookie.split('\n') {
         for cookie in header.split(';') {
             let cookie = cookie.trim();
-            if let Some(rest) = cookie.strip_prefix("ttwid=") {
-                if !rest.is_empty() {
-                    return Some(rest.to_string());
-                }
+            if let Some(rest) = cookie.strip_prefix("ttwid=")
+                && !rest.is_empty()
+            {
+                return Some(rest.to_string());
             }
         }
     }
@@ -39,12 +39,11 @@ async fn current_ttwid(
     cfg: &Config,
     force_refresh: bool,
 ) -> Result<String, String> {
-    if !force_refresh {
-        if let Ok(Some(Value::String(cached))) = ctx.kv_get("ttwid").await {
-            if !cached.is_empty() {
-                return Ok(cached);
-            }
-        }
+    if !force_refresh
+        && let Ok(Some(Value::String(cached))) = ctx.kv_get("ttwid").await
+        && !cached.is_empty()
+    {
+        return Ok(cached);
     }
     let url = format!("{}/", cfg.api_base);
     let headers = json!({"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9"});

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use serde_json::Value;
 
 pub fn normalize(s: &str) -> String {
@@ -84,15 +85,16 @@ pub fn parse_indices(s: &str) -> Vec<usize> {
         }
         let pieces: Vec<&str> = token.split('-').filter(|p| !p.is_empty()).collect();
         if pieces.len() == 2 {
-            if let (Ok(a), Ok(b)) = (pieces[0].parse::<usize>(), pieces[1].parse::<usize>()) {
-                if a <= b && b - a < 500 {
-                    out.extend(a..=b);
-                }
+            if let (Ok(a), Ok(b)) = (pieces[0].parse::<usize>(), pieces[1].parse::<usize>())
+                && a <= b
+                && b - a < 500
+            {
+                out.extend(a..=b);
             }
-        } else if pieces.len() == 1 {
-            if let Ok(a) = pieces[0].parse::<usize>() {
-                out.push(a);
-            }
+        } else if pieces.len() == 1
+            && let Ok(a) = pieces[0].parse::<usize>()
+        {
+            out.push(a);
         }
     }
     out.sort();
@@ -193,21 +195,21 @@ pub fn parse_global(raw: &str) -> Option<Global> {
         if let Some(spec) = tokens[0]
             .strip_prefix('用')
             .or_else(|| tokens[0].strip_prefix('换'))
+            && !spec.is_empty()
+            && tokens.len() <= 2
         {
-            if !spec.is_empty() && tokens.len() <= 2 {
-                let joined = if tokens.len() == 2 {
-                    format!("{spec} {}", tokens[1])
-                } else {
-                    spec.to_string()
-                };
-                return Some(Global::Connect {
-                    name: None,
-                    base: None,
-                    key: None,
-                    clear: false,
-                    use_spec: Some(joined),
-                });
-            }
+            let joined = if tokens.len() == 2 {
+                format!("{spec} {}", tokens[1])
+            } else {
+                spec.to_string()
+            };
+            return Some(Global::Connect {
+                name: None,
+                base: None,
+                key: None,
+                clear: false,
+                use_spec: Some(joined),
+            });
         }
         let clear_word = |w: &str| {
             matches!(

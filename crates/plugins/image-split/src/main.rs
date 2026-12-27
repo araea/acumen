@@ -1,4 +1,4 @@
-use acumen_proto::{Manifest, ProtoError};
+use acumen_proto::Manifest;
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use image::GenericImageView;
 use serde_json::{Value, json};
@@ -28,10 +28,10 @@ fn image_url_in_segments(segments: &Value) -> Option<String> {
         }
         let data = seg.get("data")?;
         for key in ["url", "file", "src"] {
-            if let Some(v) = data.get(key).and_then(Value::as_str) {
-                if !v.trim().is_empty() {
-                    return Some(v.trim().to_string());
-                }
+            if let Some(v) = data.get(key).and_then(Value::as_str)
+                && !v.trim().is_empty()
+            {
+                return Some(v.trim().to_string());
             }
         }
     }
@@ -165,12 +165,11 @@ impl Plugin for ImageSplit {
             };
         }
         let mut url = image_url_in_segments(&event.segments);
-        if url.is_none() {
-            if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                    url = image_url_in_segments(&value["segments"]);
-                }
-            }
+        if url.is_none()
+            && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+            && let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+        {
+            url = image_url_in_segments(&value["segments"]);
         }
         let Some(url) = url else {
             reply(ctx, "请在发送指令时附带图片，或引用一张图片。", quote).await;

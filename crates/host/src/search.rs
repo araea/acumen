@@ -1,13 +1,13 @@
 //! 宿主长期记忆检索接线：核心 FTS5 索引与查询缓存位于 acumen-history。
 
-use crate::db::{Db, SqlVal};
+use crate::db::Db;
 use crate::instance::Instance;
 use acumen_history::MAX_OFFSET;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-pub use acumen_history::{SearchIndex, SearchParams, SyncReport, context};
+pub use acumen_history::{SearchIndex, SearchParams, context};
 
 fn cli_flag(args: &[String], name: &str) -> Option<String> {
     args.iter()
@@ -45,10 +45,10 @@ fn parse_time_arg(raw: &str, is_until: bool) -> Result<i64, String> {
         "%Y-%m-%d %H:%M:%S",
         "%Y-%m-%d %H:%M",
     ] {
-        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
-            if let Some(dt) = tz.from_local_datetime(&naive).single() {
-                return Ok(dt.timestamp());
-            }
+        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw, fmt)
+            && let Some(dt) = tz.from_local_datetime(&naive).single()
+        {
+            return Ok(dt.timestamp());
         }
     }
     Err(format!(
@@ -147,7 +147,7 @@ fn format_thousands(n: i64) -> String {
     let raw = n.to_string();
     let mut out = String::new();
     for (i, ch) in raw.chars().enumerate() {
-        if i > 0 && (raw.len() - i) % 3 == 0 && ch.is_ascii_digit() {
+        if i > 0 && (raw.len() - i).is_multiple_of(3) && ch.is_ascii_digit() {
             out.push(',');
         }
         out.push(ch);

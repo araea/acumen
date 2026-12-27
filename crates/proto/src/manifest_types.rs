@@ -91,24 +91,13 @@ impl Default for PanelDecl {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
+#[derive(Default)]
 pub struct PanelAction {
     pub id: String,
     pub label: String,
     pub method: String,
     pub confirm: String,
     pub dangerous: bool,
-}
-
-impl Default for PanelAction {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            label: String::new(),
-            method: String::new(),
-            confirm: String::new(),
-            dangerous: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -155,20 +144,11 @@ impl Default for FileDecl {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
+#[derive(Default)]
 pub struct ServiceUse {
     pub name: String,
     pub optional: bool,
     pub fallback: String,
-}
-
-impl Default for ServiceUse {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            optional: false,
-            fallback: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -50,10 +50,8 @@ unsafe impl Send for Conn {}
 
 impl Conn {
     fn open(path: &Path, readonly: bool, aux: bool) -> Result<Self, String> {
-        if !readonly {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
+        if !readonly && let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
         }
         let cpath = CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "bad db path")?;
         let mut raw: *mut ffi::sqlite3 = ptr::null_mut();
@@ -791,9 +789,9 @@ impl Db {
         let backup = unsafe {
             ffi::sqlite3_backup_init(
                 dst.raw,
-                b"main\0".as_ptr().cast(),
+                c"main".as_ptr().cast(),
                 src_ptr,
-                b"main\0".as_ptr().cast(),
+                c"main".as_ptr().cast(),
             )
         };
         if backup.is_null() {

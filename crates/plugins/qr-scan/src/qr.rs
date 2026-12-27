@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, dead_code)]
 use image::{GrayImage, ImageFormat, Luma};
 use qrcode::bits::Bits;
 use qrcode::{Color, EcLevel, QrCode, Version};

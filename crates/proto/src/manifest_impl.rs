@@ -97,12 +97,12 @@ impl Manifest {
             ) {
                 e.push(format!("unknown config kind {} for {}", f.kind, f.key));
             }
-            if f.kind == "enum" && !f.choices.is_empty() {
-                if let Some(default) = f.default.as_str() {
-                    if !f.choices.iter().any(|c| c == default) {
-                        e.push(format!("default for {} not in choices", f.key));
-                    }
-                }
+            if f.kind == "enum"
+                && !f.choices.is_empty()
+                && let Some(default) = f.default.as_str()
+                && !f.choices.iter().any(|c| c == default)
+            {
+                e.push(format!("default for {} not in choices", f.key));
             }
         }
         let mut cmds = BTreeMap::new();
@@ -164,10 +164,10 @@ impl Manifest {
             check_list("exclude_keywords", &f.exclude_keywords, 32, 64, &mut e);
             check_list("platforms", &f.platforms, 16, 64, &mut e);
             check_list("logins", &f.logins, 16, 128, &mut e);
-            if let Some(key) = &f.config_groups_key {
-                if key.is_empty() || key.chars().count() > 64 {
-                    e.push("subscription config_groups_key empty or too long".into());
-                }
+            if let Some(key) = &f.config_groups_key
+                && (key.is_empty() || key.chars().count() > 64)
+            {
+                e.push("subscription config_groups_key empty or too long".into());
             }
         }
         if check_files {
@@ -187,10 +187,10 @@ impl Manifest {
                 }
             }
             for p in &self.panels {
-                if let Some(path) = &p.resource {
-                    if !self.files.iter().any(|f| &f.path == path) {
-                        e.push(format!("panel {} resource {} is not packaged", p.id, path));
-                    }
+                if let Some(path) = &p.resource
+                    && !self.files.iter().any(|f| &f.path == path)
+                {
+                    e.push(format!("panel {} resource {} is not packaged", p.id, path));
                 }
             }
             if !safe_relative_path(&self.entry)

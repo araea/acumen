@@ -66,17 +66,16 @@ pub(crate) fn require_grant(
             "worker generation is no longer active",
         ));
     }
-    if !grant.login_id.is_empty() && grant.session_epoch > 0 {
-        if let Some(conn) = app.satori.lookup_connection(&grant.login_id) {
-            if conn.session_epoch > grant.session_epoch
-                || (!grant.session_id.is_empty() && conn.session_id != grant.session_id)
-            {
-                return Err(ProtoError::new(
-                    "stale_session",
-                    "adapter session rotated; invocation grant from an old session rejected",
-                ));
-            }
-        }
+    if !grant.login_id.is_empty()
+        && grant.session_epoch > 0
+        && let Some(conn) = app.satori.lookup_connection(&grant.login_id)
+        && (conn.session_epoch > grant.session_epoch
+            || (!grant.session_id.is_empty() && conn.session_id != grant.session_id))
+    {
+        return Err(ProtoError::new(
+            "stale_session",
+            "adapter session rotated; invocation grant from an old session rejected",
+        ));
     }
     if let Some(job_id) = &grant.job_id {
         if crate::jobs::job_is_cancelled(app, job_id) {
@@ -107,7 +106,6 @@ pub(crate) fn require_grant(
 }
 
 /// 任务授权下的长外部调用可被打断：取消标志或截止时间到达即中止等待。
-
 async fn cancellable<F: std::future::Future>(
     app: &Arc<App>,
     grant: &Grant,
@@ -147,9 +145,9 @@ pub async fn handle_plugin_request(
     worker: &Arc<Worker>,
     method: &str,
     params: Value,
-    deadline_ms: u64,
+    _deadline_ms: u64,
 ) -> Result<Value, ProtoError> {
-    let result = match method {
+    match method {
         "send_message" => crate::receipts::send_message(app, worker, params).await,
         "send_file" => crate::receipts::send_file(app, worker, params).await,
         "upload_media" => upload_media(app, worker, params).await,
@@ -216,6 +214,5 @@ pub async fn handle_plugin_request(
             "unknown_method",
             format!("unknown service method {other}"),
         )),
-    };
-    result
+    }
 }

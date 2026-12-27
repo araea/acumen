@@ -153,7 +153,9 @@ pub fn normalize_event(
         || channel_id.starts_with("user:")
         || ch_type == Some(1)
         || prefix_private;
-    let has_parent = channel.get("parent_id").is_some_and(|v| !v.is_null() && id_val(v) != channel_id);
+    let has_parent = channel
+        .get("parent_id")
+        .is_some_and(|v| !v.is_null() && id_val(v) != channel_id);
     let is_group_hint = ch_type == Some(0)
         || has_parent
         || (!guild_id.is_empty() && !explicit_private && ch_type != Some(1));
@@ -259,9 +261,7 @@ pub fn normalize_event(
         .get("user_official")
         .and_then(Value::as_bool)
         .unwrap_or(false)
-        || profile
-            .map(|p| p.is_official(&user_id))
-            .unwrap_or(false);
+        || profile.map(|p| p.is_official(&user_id)).unwrap_or(false);
     Ok(InboundEvent {
         topic,
         event_id,

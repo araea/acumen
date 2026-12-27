@@ -931,7 +931,12 @@ pub fn item_copies(item: &PackItem, copies: u32) -> u32 {
     if is_delivery_item(item) { 1 } else { copies }
 }
 
-pub fn copies_text(copies: u32, single_page_two: bool, auto_two: usize, items: &[PackItem]) -> String {
+pub fn copies_text(
+    copies: u32,
+    single_page_two: bool,
+    auto_two: usize,
+    items: &[PackItem],
+) -> String {
     let delivery = items.iter().filter(|item| is_delivery_item(item)).count();
     let boards = items.len().saturating_sub(delivery);
     if copies <= 1 && auto_two > 0 {
@@ -1435,12 +1440,8 @@ pub async fn drain_pdfs(ctx: &PluginContext, c: &Config, route: &Subscription) -
                     let door = crate::watermark::door_label(&pending.part, delivery);
                     let single_page_two = c.print_single_page_two && !delivery;
                     if door.is_some() || single_page_two {
-                        match crate::merge_pdf::prepare_single_pdf(
-                            &bytes,
-                            1,
-                            door.as_deref(),
-                            single_page_two,
-                        ) {
+                        match crate::merge_pdf::prepare_single_pdf(&bytes, 1, door, single_page_two)
+                        {
                             Ok(prepared) => Some(prepared.bytes),
                             Err(error) => {
                                 eprintln!("[gles] warn: 纸单打印稿生成失败，先发原版：{error}");

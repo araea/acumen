@@ -622,14 +622,22 @@ mod tests {
             ..Default::default()
         };
         let mut packs = BTreeMap::new();
-        let mut sent = PackEntry::default();
-        sent.at = 200;
-        sent.items = vec![item("101", 777)];
-        packs.insert("sent.pdf".into(), sent);
-        let mut unsent = PackEntry::default();
-        unsent.at = 210;
-        unsent.items = vec![item("103", 888)];
-        packs.insert("unsent.pdf".into(), unsent);
+        packs.insert(
+            "sent.pdf".into(),
+            PackEntry {
+                at: 200,
+                items: vec![item("101", 777)],
+                ..Default::default()
+            },
+        );
+        packs.insert(
+            "unsent.pdf".into(),
+            PackEntry {
+                at: 210,
+                items: vec![item("103", 888)],
+                ..Default::default()
+            },
+        );
         let route = Subscription::default();
         let marks = packed_marks_from_packs(&state, &route, &packs);
         assert_eq!(marks["101"].mtime, 777);

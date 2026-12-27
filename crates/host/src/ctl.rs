@@ -14,10 +14,10 @@ fn prefix() -> PathBuf {
 }
 
 fn svs_root() -> PathBuf {
-    if let Ok(d) = std::env::var("SVDIR") {
-        if !d.trim().is_empty() {
-            return PathBuf::from(d);
-        }
+    if let Ok(d) = std::env::var("SVDIR")
+        && !d.trim().is_empty()
+    {
+        return PathBuf::from(d);
     }
     prefix().join("var/service")
 }
@@ -37,9 +37,7 @@ fn redact(s: &str) -> String {
         .map(|line| {
             if let Some(pos) = line.find("?t=") {
                 let tail = &line[pos + 3..];
-                let end = tail
-                    .find(|c: char| c == '&' || c == ' ' || c == '\n' || c == '"' || c == '\'')
-                    .unwrap_or(tail.len());
+                let end = tail.find(['&', ' ', '\n', '"', '\'']).unwrap_or(tail.len());
                 format!("{}?t=***{}", &line[..pos], &tail[end..])
             } else {
                 line.to_string()
@@ -65,7 +63,7 @@ async fn run_proc(program: &str, args: &[String]) -> Result<String, String> {
         String::from_utf8_lossy(&out.stderr)
     );
     if !out.status.success() {
-        return Err(redact(&text.trim().to_string()));
+        return Err(redact(text.trim()));
     }
     Ok(redact(text.trim()))
 }
@@ -74,10 +72,10 @@ fn service_name(rest: &[String]) -> String {
     if let Some(s) = crate::flag_value(rest, "--service") {
         return s;
     }
-    if let Ok(s) = crate::util::env_var("ACUMEN_SERVICE") {
-        if !s.trim().is_empty() {
-            return s;
-        }
+    if let Ok(s) = crate::util::env_var("ACUMEN_SERVICE")
+        && !s.trim().is_empty()
+    {
+        return s;
     }
     let root = svs_root();
     if root.join("acumen").exists() {
@@ -357,7 +355,7 @@ async fn cmd_logs(rest: &[String]) -> Result<u32, String> {
             }
         }
     }
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     files.truncate(4);
     if files.is_empty() {
         println!("暂无日志文件（{}）", dir.display());

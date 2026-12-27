@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, clippy::type_complexity, dead_code)]
 use super::*;
 
 #[derive(Debug, Clone)]
@@ -19,7 +20,6 @@ impl Target {
 }
 
 /// 解析目标并绑定显式发送账号：不跨账号隐式兜底；跨平台目标必须显式指定且唯一在线。
-
 pub fn resolve_target(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -65,19 +65,18 @@ pub fn resolve_target(
 
 pub fn check_broadcast_scope(app: &App, grant: &Grant, target: &Target) -> Result<(), ProtoError> {
     if target.cross {
-        if let Some(group) = &target.group_id {
-            if !app
+        if let Some(group) = &target.group_id
+            && !app
                 .config
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .global_filter
                 .allows_target(&target.platform, group)
-            {
-                return Err(ProtoError::new(
-                    "scope_denied",
-                    "target group is blocked by global filter",
-                ));
-            }
+        {
+            return Err(ProtoError::new(
+                "scope_denied",
+                "target group is blocked by global filter",
+            ));
         }
         let _ = grant;
     }
@@ -357,10 +356,10 @@ pub(crate) async fn reconcile_many_locked(
         .map_err(|e| e.to_string())?;
     let mut all_by_id: HashMap<String, Value> = HashMap::with_capacity(raw.len());
     for row in &raw {
-        if let Some(v) = row_to_json(row) {
-            if let Some(id) = v.get("receipt_id").and_then(Value::as_str) {
-                all_by_id.insert(id.to_string(), v);
-            }
+        if let Some(v) = row_to_json(row)
+            && let Some(id) = v.get("receipt_id").and_then(Value::as_str)
+        {
+            all_by_id.insert(id.to_string(), v);
         }
     }
 
@@ -772,10 +771,10 @@ pub(crate) async fn reconcile_many_locked(
     let mut out = Vec::new();
     let mut seen_out = HashSet::new();
     for id in sorted_ids {
-        if seen_out.insert(id) {
-            if let Some(v) = all_by_id.get(id) {
-                out.push(v.clone());
-            }
+        if seen_out.insert(id)
+            && let Some(v) = all_by_id.get(id)
+        {
+            out.push(v.clone());
         }
     }
     Ok(out)
@@ -877,7 +876,6 @@ pub(crate) fn id_string(value: &Value) -> String {
 }
 
 /// 单遍 XML 实体解码（&amp; 不会二次解码成标签，&quot; 正确还原为双引号）。
-
 pub(crate) fn xml_unescape(input: &str) -> String {
     if !input.contains('&') {
         return input.to_string();
@@ -924,13 +922,13 @@ pub(crate) fn strip_xml(content: &str) -> String {
     let mut last = 0usize;
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] == b'<' {
-            if let Some(end) = content[i..].find('>') {
-                out.push_str(&content[last..i]);
-                i += end + 1;
-                last = i;
-                continue;
-            }
+        if bytes[i] == b'<'
+            && let Some(end) = content[i..].find('>')
+        {
+            out.push_str(&content[last..i]);
+            i += end + 1;
+            last = i;
+            continue;
         }
         i += 1;
     }
@@ -1257,10 +1255,10 @@ pub(crate) fn candidate_matches(c: &Candidate, receipt: &Value, hint_trusted: bo
         if let (Some(a), Some(b)) = (
             xml_tag_attr(&c.raw_trim, "emoji_id"),
             xml_tag_attr(text, "emoji_id"),
-        ) {
-            if !a.is_empty() && a == b {
-                return true;
-            }
+        ) && !a.is_empty()
+            && a == b
+        {
+            return true;
         }
     }
     false
@@ -1739,10 +1737,9 @@ pub fn effective_grant(
     if !req_login.is_empty()
         && req_login == grant.login_id
         && (req_platform.is_empty() || req_platform == grant.platform)
+        && !grant.login_id.is_empty()
     {
-        if !grant.login_id.is_empty() {
-            return Ok(grant.clone());
-        }
+        return Ok(grant.clone());
     }
     let conn = app
         .satori
@@ -1779,11 +1776,7 @@ fn normalized_element(raw: &str) -> &str {
 }
 
 /// 上传前按适配器能力快照与 limits 预检；未缓存能力时由适配器做最终判定。
-pub fn check_upload_capability(
-    app: &App,
-    login_id: &str,
-    size: u64,
-) -> Result<(), ProtoError> {
+pub fn check_upload_capability(app: &App, login_id: &str, size: u64) -> Result<(), ProtoError> {
     let Some(cap) = app.satori.capability(login_id) else {
         return Ok(());
     };
@@ -1858,13 +1851,13 @@ pub fn check_message_capability(
             ),
         ));
     }
-    if let Some(max_images) = cap.limits.images_per_message {
-        if images > max_images {
-            return Err(ProtoError::new(
-                "bad_params",
-                format!("message has {images} images; adapter limit {max_images}"),
-            ));
-        }
+    if let Some(max_images) = cap.limits.images_per_message
+        && images > max_images
+    {
+        return Err(ProtoError::new(
+            "bad_params",
+            format!("message has {images} images; adapter limit {max_images}"),
+        ));
     }
     Ok(())
 }
@@ -2005,11 +1998,7 @@ pub(crate) fn settle_send_error(
 ) -> Result<Value, ProtoError> {
     // 部分成功：保留已送达 ID 与真实错误，不自动重发剩余分段（避免重复）。
     if !error.sent_ids.is_empty() && !error.ambiguous {
-        let detail = format!(
-            "partial: {} sent; {}",
-            error.sent_ids.len(),
-            error.message
-        );
+        let detail = format!("partial: {} sent; {}", error.sent_ids.len(), error.message);
         let _ = mark(
             app,
             receipt_id,
@@ -2021,15 +2010,12 @@ pub(crate) fn settle_send_error(
         );
         return Err(ProtoError::new("send_partial", detail));
     }
-    if error.retry_unsent_ms.is_some() {
-        if let Some(delay) = error.retry_unsent_ms {
-            if let Some(payload) = payload.as_ref() {
-                if let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message)?
-                {
-                    return Ok(value);
-                }
-            }
-        }
+    if error.retry_unsent_ms.is_some()
+        && let Some(delay) = error.retry_unsent_ms
+        && let Some(payload) = payload.as_ref()
+        && let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message)?
+    {
+        return Ok(value);
     }
     if error.ambiguous
         && error.category == acumen_contract::ErrorCategory::OutcomeUnknown
@@ -2399,11 +2385,23 @@ pub async fn send_file(
     let target = resolve_target(app, worker, &grant, &params)?;
     check_broadcast_scope(app, &grant, &target)?;
     let grant = bind_grant_to_target(app, &grant, &target);
-    let need_element = if params.get("video").and_then(Value::as_bool).unwrap_or(false) {
+    let need_element = if params
+        .get("video")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "video"
-    } else if params.get("audio").and_then(Value::as_bool).unwrap_or(false) {
+    } else if params
+        .get("audio")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "audio"
-    } else if params.get("image").and_then(Value::as_bool).unwrap_or(false) {
+    } else if params
+        .get("image")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         "img"
     } else {
         "file"

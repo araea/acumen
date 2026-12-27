@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::config::{BotConfig, ChannelPolicy, GlobalFilter, HostConfig};
 use crate::db::Db;
 use crate::instance::Instance;
@@ -166,7 +167,7 @@ pub(crate) fn free_bytes(path: &Path) -> u64 {
         if unsafe { libc::statvfs(cpath.as_ptr(), &mut stat) } == 0 {
             return (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64);
         }
-        return 0;
+        0
     }
     #[cfg(not(unix))]
     {
@@ -340,10 +341,10 @@ fn normalize_many(
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in strings_from_toml(v) {
-        if let Some(norm) = normalize_target_string(&raw, default_platform, default_kind) {
-            if !out.contains(&norm) {
-                out.push(norm);
-            }
+        if let Some(norm) = normalize_target_string(&raw, default_platform, default_kind)
+            && !out.contains(&norm)
+        {
+            out.push(norm);
         }
     }
     out
@@ -431,10 +432,10 @@ fn convert_plugin_targets(
             if merged.is_empty() {
                 if let Some(ch) = channels.get("stats") {
                     for w in &ch.white {
-                        if let Some(norm) = normalize_target_string(w, &default_platform, "group") {
-                            if !merged.contains(&norm) {
-                                merged.push(norm);
-                            }
+                        if let Some(norm) = normalize_target_string(w, &default_platform, "group")
+                            && !merged.contains(&norm)
+                        {
+                            merged.push(norm);
                         }
                     }
                 }
@@ -696,10 +697,9 @@ fn infer_bot_url(module: &str, explicit: &str, existing: &[BotConfig], idx: usiz
     if let Some(found) = existing.iter().find(|b| {
         (!module.is_empty() && b.module.as_deref() == Some(module))
             || (!module.is_empty() && b.id == module)
-    }) {
-        if !found.url.trim().is_empty() {
-            return found.url.clone();
-        }
+    }) && !found.url.trim().is_empty()
+    {
+        return found.url.clone();
     }
     if let Some(found) = existing.get(idx).filter(|b| {
         !b.url.trim().is_empty()
@@ -764,12 +764,13 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
         &std::fs::read_to_string(&plan_path).map_err(|e| format!("找不到计划 {plan_id}: {e}"))?,
     )
     .map_err(|e| format!("计划文件损坏: {e}"))?;
-    if let Some(state) = read_state(instance) {
-        if state.plan_id == plan.plan_id && state.status == "applied" {
-            return Ok(
-                json!({"ok": true, "already_applied": true, "plan_id": plan.plan_id, "report_dir": state.plan_dir}),
-            );
-        }
+    if let Some(state) = read_state(instance)
+        && state.plan_id == plan.plan_id
+        && state.status == "applied"
+    {
+        return Ok(
+            json!({"ok": true, "already_applied": true, "plan_id": plan.plan_id, "report_dir": state.plan_dir}),
+        );
     }
     let from = PathBuf::from(&plan.from);
     let config_text = std::fs::read_to_string(from.join("config.toml"))
@@ -1197,30 +1198,30 @@ pub fn verify(instance: &Instance) -> Result<Value, String> {
         let mut ok = false;
         let mut detail = "未找到迁移后的历史库备份".to_string();
         for cand in &candidates {
-            if let Ok(d) = Db::open_readonly(cand) {
-                if d.query("SELECT COUNT(*) FROM sqlite_master", &[]).is_ok() {
-                    let has_records = d.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='message_records'", &[])
+            if let Ok(d) = Db::open_readonly(cand)
+                && d.query("SELECT COUNT(*) FROM sqlite_master", &[]).is_ok()
+            {
+                let has_records = d.query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='message_records'", &[])
                         .ok()
                         .and_then(|r| r.first().and_then(|row| row.first()).map(|v| v.as_i64()))
                         .unwrap_or(0)
                         > 0;
-                    if has_records {
-                        match crate::history::verify_file(instance, cand.clone()) {
-                            Ok(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => {
-                                ok = true;
-                                detail = format!("{} 历史导入与归档核验一致", cand.display());
-                                break;
-                            }
-                            Ok(_) => {
-                                detail = format!("{} 历史核验未通过", cand.display());
-                            }
-                            Err(e) => detail = format!("历史核验出错: {e}"),
+                if has_records {
+                    match crate::history::verify_file(instance, cand.clone()) {
+                        Ok(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => {
+                            ok = true;
+                            detail = format!("{} 历史导入与归档核验一致", cand.display());
+                            break;
                         }
-                    } else {
-                        ok = true;
-                        detail = format!("{} 已归档（无 message_records 表）", cand.display());
-                        break;
+                        Ok(_) => {
+                            detail = format!("{} 历史核验未通过", cand.display());
+                        }
+                        Err(e) => detail = format!("历史核验出错: {e}"),
                     }
+                } else {
+                    ok = true;
+                    detail = format!("{} 已归档（无 message_records 表）", cand.display());
+                    break;
                 }
             }
         }

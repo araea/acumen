@@ -44,7 +44,6 @@ pub(crate) async fn self_config_update(
 
 /// acumen_command：把一条 acumen 插件指令当作授权范围内那位用户亲手发进当前会话，
 /// 走完整流水线，并收集这一趟插件真正发出的内容（文本/图片/文件）作为回执。
-
 pub(crate) async fn command_proxy(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -126,8 +125,8 @@ pub(crate) async fn command_proxy(
     if let Some(group) = grant.group_id.as_deref().filter(|s| !s.is_empty()) {
         raw_payload["guild"] = json!({"id": group});
         raw_payload["message"]["guild"] = json!({"id": group});
-        if !grant.login_id.is_empty() {
-            if let Ok(member) = app
+        if !grant.login_id.is_empty()
+            && let Ok(member) = app
                 .satori
                 .call_api(
                     &grant.login_id,
@@ -135,16 +134,14 @@ pub(crate) async fn command_proxy(
                     json!({"guild_id": group, "user_id": as_user}),
                 )
                 .await
+        {
+            raw_payload["member"] = member;
+            if let Some(roles) = raw_payload
+                .pointer("/member/roles")
+                .and_then(Value::as_array)
+                .cloned()
             {
-                raw_payload["member"] = member;
-                if let Some(roles) = raw_payload
-                    .pointer("/member/roles")
-                    .and_then(Value::as_array)
-                    .cloned()
-                {
-                    raw_payload["message"]["member"] =
-                        json!({"user": {"id": as_user}, "roles": roles});
-                }
+                raw_payload["message"]["member"] = json!({"user": {"id": as_user}, "roles": roles});
             }
         }
     }
@@ -223,7 +220,6 @@ pub(crate) fn sent_records(app: &Arc<App>, event_id: &str) -> Vec<Value> {
 
 /// 给智能体/管理工具用的插件管理接口：查看状态与配置（密钥脱敏）、启停、改配置、恢复默认。
 /// 需要 package 声明 plugin_admin 权限；能否对谁开放由调用插件（如 oai 的 admins）判断。
-
 pub(crate) async fn plugin_admin(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -452,7 +448,6 @@ pub(crate) async fn plugin_admin(
                 }
                 other => other,
             };
-            let mut incoming = Value::Object(serde_json::Map::new());
             let segs: Vec<&str> = path.split('.').collect();
             let mut leaf = value;
             // 逐层反向套成对象；数组下标形式如 list.0 暂不支持，直接整体替换顶层即可。
@@ -461,7 +456,7 @@ pub(crate) async fn plugin_admin(
                 map.insert((*seg).to_string(), leaf);
                 leaf = Value::Object(map);
             }
-            incoming = leaf;
+            let incoming = leaf;
             let report = app
                 .update_plugin_config(&feature, incoming)
                 .await

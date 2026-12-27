@@ -2,6 +2,7 @@
 //!
 //! 连接生命周期、平台描述、事件归一与发送实现都在 `acumen-adapter` crate；
 //! 本模块不再包含任何平台猜测或协议细节。
+#![allow(clippy::result_large_err, clippy::too_many_arguments, dead_code)]
 
 use crate::app::App;
 use crate::config::BotConfig;
@@ -53,14 +54,19 @@ impl SatoriManager {
         self.hub.capabilities_for_platform(platform)
     }
 
-    pub fn capability_for(&self, platform: &str, adapter: &str, login_id: &str) -> Option<Capability> {
+    pub fn capability_for(
+        &self,
+        platform: &str,
+        adapter: &str,
+        login_id: &str,
+    ) -> Option<Capability> {
         if !login_id.is_empty() {
             return self.capability(login_id);
         }
-        if let Ok(conn) = self.hub.resolve_connection(platform, adapter, "") {
-            if let Some(cap) = conn.capability {
-                return Some(cap);
-            }
+        if let Ok(conn) = self.hub.resolve_connection(platform, adapter, "")
+            && let Some(cap) = conn.capability
+        {
+            return Some(cap);
         }
         self.capability_for_platform(platform)
     }
@@ -192,7 +198,9 @@ impl SatoriManager {
         mime: &str,
         bytes: Vec<u8>,
     ) -> Result<MediaRef, SatoriError> {
-        self.hub.upload_media_bytes(login_id, name, mime, bytes).await
+        self.hub
+            .upload_media_bytes(login_id, name, mime, bytes)
+            .await
     }
 
     pub async fn send(

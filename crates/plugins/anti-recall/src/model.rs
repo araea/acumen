@@ -47,12 +47,7 @@ pub fn normalize_id(raw: &str) -> String {
 
 /// 一条配置里可能用逗号、空格、顿号写了多个 ID，拆成干净的条目（保留带 : 或 | 的显式 Target 写法）。
 pub fn split_entries(raw: &str) -> Vec<String> {
-    let normalized = raw
-        .replace('，', ",")
-        .replace('、', ",")
-        .replace('；', ",")
-        .replace(';', ",")
-        .replace('\n', ",");
+    let normalized = raw.replace(['，', '、', '；', ';', '\n'], ",");
     normalized
         .split(|c: char| c == ',' || c.is_whitespace())
         .map(str::trim)
@@ -158,13 +153,15 @@ impl Cfg {
                 }
             }
         }
-        if out.is_empty() && !self_id.is_empty() && !default_plat.is_empty() {
-            if let Ok(mut t) = Target::private(default_plat, self_id) {
-                if !source_login_id.is_empty() {
-                    t.login_id = source_login_id.to_string();
-                }
-                out.push(t);
+        if out.is_empty()
+            && !self_id.is_empty()
+            && !default_plat.is_empty()
+            && let Ok(mut t) = Target::private(default_plat, self_id)
+        {
+            if !source_login_id.is_empty() {
+                t.login_id = source_login_id.to_string();
             }
+            out.push(t);
         }
         out
     }
@@ -183,16 +180,16 @@ impl Cfg {
             if e.is_empty() {
                 continue;
             }
-            if let Ok(t) = Target::parse(e, platform, "group") {
-                if (t.kind == "group") == is_group {
-                    let want = if is_group {
-                        normalize_id(group.unwrap_or(""))
-                    } else {
-                        normalize_id(bare_ch)
-                    };
-                    if !want.is_empty() && normalize_id(&t.channel_id) == want {
-                        return true;
-                    }
+            if let Ok(t) = Target::parse(e, platform, "group")
+                && (t.kind == "group") == is_group
+            {
+                let want = if is_group {
+                    normalize_id(group.unwrap_or(""))
+                } else {
+                    normalize_id(bare_ch)
+                };
+                if !want.is_empty() && normalize_id(&t.channel_id) == want {
+                    return true;
                 }
             }
         }

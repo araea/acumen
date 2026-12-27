@@ -124,7 +124,7 @@ fn repeat_describe(v: &Value) -> String {
     match v.get("type").and_then(Value::as_str).unwrap_or("once") {
         "every" => {
             let m = v.get("minutes").and_then(Value::as_u64).unwrap_or(10);
-            if m % 60 == 0 {
+            if m.is_multiple_of(60) {
                 format!("每 {} 小时", m / 60)
             } else {
                 format!("每 {m} 分钟")
@@ -510,11 +510,11 @@ pub async fn tick(
     let mut fired = 0usize;
     let mut i = 0usize;
     while i < items.len() {
-        if let Some(want) = filter_key {
-            if items[i].get("target_key").and_then(Value::as_str) != Some(want) {
-                i += 1;
-                continue;
-            }
+        if let Some(want) = filter_key
+            && items[i].get("target_key").and_then(Value::as_str) != Some(want)
+        {
+            i += 1;
+            continue;
         }
         let due = items[i]
             .get("next")

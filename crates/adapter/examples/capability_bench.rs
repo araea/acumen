@@ -11,9 +11,15 @@ async fn main() {
         "../../../contracts/satori-link/v1/fixtures/ready-qq.json"
     ))
     .expect("ready fixture");
-    let payload = raw.pointer("/payload/capabilities").expect("capabilities").clone();
+    let payload = raw
+        .pointer("/payload/capabilities")
+        .expect("capabilities")
+        .clone();
     let cached: Capability = acumen_adapter::normalize_capability(&payload, None).expect("cap");
-    assert_eq!(capability_digest_value(&serde_json::to_value(&cached).unwrap()), cached.digest.clone().unwrap_or_default());
+    assert_eq!(
+        capability_digest_value(&serde_json::to_value(&cached).unwrap()),
+        cached.digest.clone().unwrap_or_default()
+    );
     let body = serde_json::to_string(&payload).unwrap();
 
     // A minimal adapter HTTP endpoint serving the capability snapshot.
@@ -23,7 +29,9 @@ async fn main() {
     let body_server = body.clone();
     tokio::spawn(async move {
         loop {
-            let Ok((mut stream, _)) = listener.accept().await else { break; };
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
             let body = body_server.clone();
             tokio::spawn(async move {
                 let mut buf = [0u8; 4096];
@@ -48,7 +56,12 @@ async fn main() {
             .header("Satori-Platform", "red")
             .header("Satori-User-ID", "10001")
             .json(&serde_json::json!({}))
-            .send().await.unwrap().text().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         let _: Value = serde_json::from_str(&text).unwrap();
     }
     let http_rounds = 120usize;
@@ -59,7 +72,12 @@ async fn main() {
             .header("Satori-Platform", "red")
             .header("Satori-User-ID", "10001")
             .json(&serde_json::json!({}))
-            .send().await.unwrap().text().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
         let parsed: Value = serde_json::from_str(&text).unwrap();
         let cap = acumen_adapter::normalize_capability(&parsed, None).expect("cap");
         std::hint::black_box(cap);

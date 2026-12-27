@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use super::*;
 
 pub(crate) fn blocked_ip(ip: std::net::IpAddr) -> bool {
@@ -269,13 +270,13 @@ pub(crate) async fn http_request(
         .map_err(|e| ProtoError::retryable("http", e.to_string()))?;
     let status = response.status().as_u16();
     let headers = header_map(&response);
-    if let Some(len) = response.content_length() {
-        if len > (max_bytes as u64) * 4 + 65536 {
-            return Err(ProtoError::new(
-                "too_large",
-                format!("response is {len} bytes"),
-            ));
-        }
+    if let Some(len) = response.content_length()
+        && len > (max_bytes as u64) * 4 + 65536
+    {
+        return Err(ProtoError::new(
+            "too_large",
+            format!("response is {len} bytes"),
+        ));
     }
     let bytes = cancellable(app, &grant, response.bytes())
         .await?
@@ -342,7 +343,6 @@ pub(crate) async fn http_get(
 
 /// 插件更新自身配置（只能改 worker.feature 对应的那一节），走宿主统一的校验、备份、热加载链路。
 /// 这样聊天指令、专用面板与 WebUI 改的是同一份 config.toml，不再用 KV 覆盖配置造成“改了不生效”。
-
 pub(crate) async fn http_download(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -387,10 +387,10 @@ pub(crate) async fn http_download(
         .get("body")
         .and_then(Value::as_str)
         .map(str::to_string);
-    if let Some(body) = &body {
-        if body.len() > 2 * 1024 * 1024 {
-            return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
-        }
+    if let Some(body) = &body
+        && body.len() > 2 * 1024 * 1024
+    {
+        return Err(ProtoError::new("bad_params", "request body exceeds 2 MiB"));
     }
     let mut current = url.clone();
     for _ in 0..6 {
@@ -426,13 +426,13 @@ pub(crate) async fn http_download(
                 json!({"status": status, "headers": headers, "saved": false, "url": current.as_str()}),
             );
         }
-        if let Some(len) = response.content_length() {
-            if len > max_bytes as u64 {
-                return Err(ProtoError::new(
-                    "too_large",
-                    format!("download is {len} bytes, limit {max_bytes}"),
-                ));
-            }
+        if let Some(len) = response.content_length()
+            && len > max_bytes as u64
+        {
+            return Err(ProtoError::new(
+                "too_large",
+                format!("download is {len} bytes, limit {max_bytes}"),
+            ));
         }
         let bytes = cancellable(app, &grant, response.bytes())
             .await?

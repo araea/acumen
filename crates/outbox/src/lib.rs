@@ -2,6 +2,7 @@
 //!
 //! 回执的每次状态迁移都通过存储事务写入 `receipts` 与 `receipt_audit`，形成可审计轨迹；
 //! 回声去重由独立 actor 持有近期发送指纹，不持锁、不跨 await，支持用回声确认 unknown 回执。
+#![allow(clippy::too_many_arguments)]
 
 use acumen_contract::{ReceiptAuditAction, SendStatus};
 use acumen_storage::{Db, SqlVal};
@@ -42,7 +43,7 @@ pub fn new_receipt_id() -> String {
     format!("rc-{mixed:016x}{seq:04x}")
 }
 
-pub fn row_str<'a>(row: &'a [SqlVal], i: usize) -> &'a str {
+pub fn row_str(row: &[SqlVal], i: usize) -> &str {
     row.get(i).map(SqlVal::as_str).unwrap_or("")
 }
 
@@ -651,9 +652,7 @@ impl OutboxStore {
 
     /// 读取近期可由回声确认/去重的回执，用于宿主启动时回填 EchoDedup actor。
     pub fn recent_echo_candidates(&self, since_secs: i64, limit: usize) -> Vec<EchoRecord> {
-        let sql = format!(
-            "SELECT receipt_id, login_id, channel_id, group_id, message_ids, text, media_kind, created_at, status FROM receipts WHERE status IN ('sent','pending','unknown','partial') AND created_at >= ? ORDER BY created_at DESC LIMIT ?"
-        );
+        let sql = "SELECT receipt_id, login_id, channel_id, group_id, message_ids, text, media_kind, created_at, status FROM receipts WHERE status IN ('sent','pending','unknown','partial') AND created_at >= ? ORDER BY created_at DESC LIMIT ?".to_string();
         let rows = self
             .db
             .query(
@@ -923,17 +922,16 @@ impl EchoState {
             return EchoDecision::NotEcho;
         }
         self.ignored_self += 1;
-        if !q.message_id.is_empty() {
-            if let Some(rid) = self.by_id.get(&format!("{}:{}", q.login_id, q.message_id)) {
-                if let Some(rec) = self.records.get(rid) {
-                    self.matched += 1;
-                    return EchoDecision::Echo {
-                        receipt_id: Some(rid.clone()),
-                        status: Some(rec.status.clone()),
-                        matched_by: "message_id",
-                    };
-                }
-            }
+        if !q.message_id.is_empty()
+            && let Some(rid) = self.by_id.get(&format!("{}:{}", q.login_id, q.message_id))
+            && let Some(rec) = self.records.get(rid)
+        {
+            self.matched += 1;
+            return EchoDecision::Echo {
+                receipt_id: Some(rid.clone()),
+                status: Some(rec.status.clone()),
+                matched_by: "message_id",
+            };
         }
         let content = q.text_key();
         if !content.is_empty() && !q.channel_id.is_empty() {

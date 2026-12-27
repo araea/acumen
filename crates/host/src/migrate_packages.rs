@@ -402,17 +402,15 @@ fn verify_target(instance: &Instance, plan: &V2Plan, allow_growth: bool) -> Resu
             errors.push(format!("缺少包入口 {} {}", pkg.id, pkg.version));
             continue;
         }
-        if let Ok(bytes) = std::fs::read(&entry) {
-            if let Some(decl) = pkg
+        if let Ok(bytes) = std::fs::read(&entry)
+            && let Some(decl) = pkg
                 .manifest
                 .files
                 .iter()
                 .find(|f| f.path == pkg.manifest.entry)
-            {
-                if sha256_hex(&bytes) != decl.sha256 {
-                    errors.push(format!("包入口摘要不符 {} {}", pkg.id, pkg.version));
-                }
-            }
+            && sha256_hex(&bytes) != decl.sha256
+        {
+            errors.push(format!("包入口摘要不符 {} {}", pkg.id, pkg.version));
         }
     }
     let db_path = target_db_path(instance);
@@ -514,13 +512,14 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
     if plan.kind != "v2" {
         return Err("不是旧版实例迁移计划".into());
     }
-    if let Some(state) = read_v2_state(instance) {
-        if state.plan_id == plan.plan_id && state.status == "applied" {
-            let check = verify_target(instance, &plan, true)?;
-            return Ok(
-                json!({"ok": check["ok"], "already_applied": true, "plan_id": plan.plan_id, "verify": check}),
-            );
-        }
+    if let Some(state) = read_v2_state(instance)
+        && state.plan_id == plan.plan_id
+        && state.status == "applied"
+    {
+        let check = verify_target(instance, &plan, true)?;
+        return Ok(
+            json!({"ok": check["ok"], "already_applied": true, "plan_id": plan.plan_id, "verify": check}),
+        );
     }
     let from = PathBuf::from(&plan.from);
     let (_, config_sha, packages_sha, _) = parse_source(&from)?;
@@ -595,9 +594,7 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
         .map_err(|e| e.to_string())?;
         Ok(())
     })();
-    if let Err(e) = backup_res {
-        return Err(e);
-    }
+    backup_res?;
 
     let mut state = V2State {
         plan_id: plan.plan_id.clone(),

@@ -84,16 +84,15 @@ fn mention_list(event: &EventEnvelope) -> Vec<(String, String)> {
             }
         }
     }
-    if out.is_empty() {
-        if let Some(content) = event
+    if out.is_empty()
+        && let Some(content) = event
             .payload
             .pointer("/message/content")
             .and_then(Value::as_str)
-        {
-            for (name, id) in parse_at_tags(content) {
-                if !out.iter().any(|(_, seen)| seen == &id) {
-                    out.push((name, id));
-                }
+    {
+        for (name, id) in parse_at_tags(content) {
+            if !out.iter().any(|(_, seen)| seen == &id) {
+                out.push((name, id));
             }
         }
     }

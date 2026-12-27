@@ -30,7 +30,6 @@ dependencies = [
  "acumen-sdk",
  "async-trait",
  "chrono",
- "quick-xml",
  "serde",
  "serde_json",
  "tokio",
@@ -94,7 +93,6 @@ name = "acumen-bus"
 version = "5.0.0"
 dependencies = [
  "async-trait",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -106,7 +104,6 @@ dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
- "chrono",
  "serde",
  "serde_json",
  "tokio",
@@ -140,7 +137,6 @@ dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
- "chrono",
  "serde",
  "serde_json",
  "tokio",
@@ -185,7 +181,6 @@ dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
- "chrono",
  "serde",
  "serde_json",
  "tokio",
@@ -208,12 +203,8 @@ dependencies = [
 name = "acumen-history"
 version = "5.0.0"
 dependencies = [
- "acumen-contract",
- "acumen-proto",
  "acumen-storage",
- "chrono",
  "jieba-rs",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -340,13 +331,8 @@ dependencies = [
 name = "acumen-media-core"
 version = "5.0.0"
 dependencies = [
- "acumen-contract",
- "acumen-proto",
- "acumen-storage",
- "base64 0.22.1",
  "hex",
  "image",
- "serde",
  "serde_json",
  "sha2",
  "tokio",
@@ -361,7 +347,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tokio-tungstenite 0.30.0",
 ]
 
 [[package]]
@@ -400,7 +385,6 @@ name = "acumen-package"
 version = "5.0.0"
 dependencies = [
  "acumen-proto",
- "chrono",
  "hex",
  "ring",
  "serde",
@@ -473,11 +457,8 @@ dependencies = [
 name = "acumen-scheduler"
 version = "5.0.0"
 dependencies = [
- "acumen-contract",
- "acumen-proto",
  "acumen-storage",
  "async-trait",
- "serde",
  "serde_json",
  "tokio",
 ]
@@ -527,7 +508,6 @@ dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
- "chrono",
  "serde",
  "serde_json",
  "tokio",

@@ -7,6 +7,7 @@
 //!
 //! 合并失败（加密、损坏、未知结构）时调用方会跳过这一个打印包并保留原版纸单，
 //! 绝不悄悄丢页。页数与输出大小都有上限，防止坏文件把手机内存吃光。
+#![allow(clippy::too_many_arguments)]
 
 use anyhow::{Result, anyhow, ensure};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -760,8 +761,8 @@ mod tests {
         .expect("配置 3 份");
         assert_eq!(configured.pages, 3);
         assert_eq!(configured.auto_two, 0);
-        let single = prepare_single_pdf(&one_page, 1, Some("4号门"), true)
-            .expect("单份直发单页自动两份");
+        let single =
+            prepare_single_pdf(&one_page, 1, Some("4号门"), true).expect("单份直发单页自动两份");
         assert_eq!(single.pages, 2);
         assert_eq!(single.auto_two, 1);
         let off = merge_pack(vec![PackInput {

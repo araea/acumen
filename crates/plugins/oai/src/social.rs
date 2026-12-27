@@ -95,15 +95,14 @@ async fn acquire_vision_lock(ctx: &PluginContext) -> Result<VisionFileLock, Stri
     let path = dir.join("vision.lock");
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
     loop {
-        if let Ok(meta) = std::fs::metadata(&path) {
-            if meta
+        if let Ok(meta) = std::fs::metadata(&path)
+            && meta
                 .modified()
                 .ok()
                 .and_then(|t| t.elapsed().ok())
                 .is_some_and(|age| age > std::time::Duration::from_secs(120))
-            {
-                let _ = std::fs::remove_file(&path);
-            }
+        {
+            let _ = std::fs::remove_file(&path);
         }
         match std::fs::OpenOptions::new()
             .write(true)
@@ -438,12 +437,11 @@ pub async fn avatar_note(
             }
         }
     }
-    if let Ok(map) = failures().lock() {
-        if let Some((at, message)) = map.get(key) {
-            if now - *at < 600 {
-                return fallback(&old_note, format!("{message}（稍后重试）"));
-            }
-        }
+    if let Ok(map) = failures().lock()
+        && let Some((at, message)) = map.get(key)
+        && now - *at < 600
+    {
+        return fallback(&old_note, format!("{message}（稍后重试）"));
     }
     let bytes =
         match crate::fetch::download_bytes(ctx, url, "avatar", AVATAR_MAX_BYTES, 20_000).await {
@@ -460,22 +458,23 @@ pub async fn avatar_note(
     {
         let _guard = social_lock().lock().map_err(|_| "头像缓存锁异常")?;
         let mut cache = load_cache(ctx);
-        if let Some(entry) = cache.entries.get(key) {
-            if entry.digest == digest && !entry.note.is_empty() {
-                let note = entry.note.clone();
-                if let Some(entry) = cache.entries.get_mut(key) {
-                    entry.url = url.to_string();
-                    entry.checked_at = now;
-                }
-                let _ = save_cache(ctx, &cache);
-                clear_failure(key);
-                return Ok(AvatarNote {
-                    note,
-                    cached: true,
-                    digest,
-                    warning: None,
-                });
+        if let Some(entry) = cache.entries.get(key)
+            && entry.digest == digest
+            && !entry.note.is_empty()
+        {
+            let note = entry.note.clone();
+            if let Some(entry) = cache.entries.get_mut(key) {
+                entry.url = url.to_string();
+                entry.checked_at = now;
             }
+            let _ = save_cache(ctx, &cache);
+            clear_failure(key);
+            return Ok(AvatarNote {
+                note,
+                cached: true,
+                digest,
+                warning: None,
+            });
         }
     }
     if let Some(note) = vision_cache_get(ctx, &vision_key, ttl) {
@@ -707,9 +706,7 @@ pub async fn vision_sticker(
     if !cfg.vision_enabled {
         return Err("视觉描述已关闭".into());
     }
-    if let Err(error) = consume_vision_budget(ctx, cfg, "sticker") {
-        return Err(error);
-    }
+    consume_vision_budget(ctx, cfg, "sticker")?;
     let staged = match ctx
         .call_timeout("sticker_stage", json!({ "id": id }), 15_000)
         .await
@@ -839,7 +836,7 @@ pub async fn vision_pending(
         .collect();
     ids.sort_unstable();
     let total = ids.len();
-    ids.truncate(limit.max(1).min(4));
+    ids.truncate(limit.clamp(1, 4));
     let mut results = Vec::new();
     let mut tagged = 0u32;
     let mut changed = 0u32;
@@ -1017,12 +1014,11 @@ fn sticker_score(entry: &Value, keyword: &str) -> i32 {
 
 fn pick_sticker_id(entries: &[Value], keyword: &str) -> Option<u32> {
     let kw = keyword.trim().trim_start_matches('#').trim();
-    if !kw.is_empty() {
-        if let Ok(num) = kw.parse::<u32>() {
-            if entries.iter().any(|e| value_id(&e["id"]) == Some(num)) {
-                return Some(num);
-            }
-        }
+    if !kw.is_empty()
+        && let Ok(num) = kw.parse::<u32>()
+        && entries.iter().any(|e| value_id(&e["id"]) == Some(num))
+    {
+        return Some(num);
     }
     let scored: Vec<(i64, i32, u64, u32)> = entries
         .iter()
@@ -1250,19 +1246,19 @@ pub async fn sticker_tool(
                 .and_then(|n| u32::try_from(n).ok());
             let mut final_label = sticker.get("label").cloned().unwrap_or(json!("表情"));
             let mut vision_value = Value::Null;
-            if note.trim().is_empty() {
-                if let Some(sid) = sticker_id {
-                    let oai_cfg = OaiCfg::from_value(&ctx.config());
-                    match vision_sticker(ctx, &oai_cfg, sid, false, "").await {
-                        Ok(value) => {
-                            if let Some(label) = value.get("label").and_then(Value::as_str) {
-                                final_label = json!(label);
-                            }
-                            vision_value = value;
+            if note.trim().is_empty()
+                && let Some(sid) = sticker_id
+            {
+                let oai_cfg = OaiCfg::from_value(&ctx.config());
+                match vision_sticker(ctx, &oai_cfg, sid, false, "").await {
+                    Ok(value) => {
+                        if let Some(label) = value.get("label").and_then(Value::as_str) {
+                            final_label = json!(label);
                         }
-                        Err(error) => {
-                            ctx.log("debug", &format!("收藏表情后自动视觉标签暂不可用：{error}"))
-                        }
+                        vision_value = value;
+                    }
+                    Err(error) => {
+                        ctx.log("debug", &format!("收藏表情后自动视觉标签暂不可用：{error}"))
                     }
                 }
             }

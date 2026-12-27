@@ -55,10 +55,9 @@ fn deepseek_endpoint(
 fn ffmpeg_program() -> String {
     if let Ok(bin) =
         std::env::var("ACUMEN_FFMPEG_BIN").or_else(|_| std::env::var("ACUMEN2_FFMPEG_BIN"))
+        && !bin.trim().is_empty()
     {
-        if !bin.trim().is_empty() {
-            return bin;
-        }
+        return bin;
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
         let candidate = format!("{prefix}/bin/ffmpeg");
@@ -172,7 +171,7 @@ pub async fn transcribe_file(
         )
         .await;
     let _ = std::fs::remove_file(ctx.data_dir().join(&req_rel));
-    let _ = temp.map(|p| std::fs::remove_file(p));
+    let _ = temp.map(std::fs::remove_file);
     let resp = result.map_err(|e| format!("ASR 请求失败：{}", e.message))?;
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
     let text_body = resp.get("body").and_then(Value::as_str).unwrap_or("");

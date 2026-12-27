@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity, dead_code)]
 use crate::app::App;
 use crate::util::{atomic_write, now_secs, sha256_hex};
 use acumen_proto::{Semver, canonical_json};
@@ -89,10 +90,10 @@ fn verify_meta(
         if crate::crypto::key_id(public) != keyid {
             continue;
         }
-        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str) {
-            if crate::crypto::verify_bytes(public, &payload, sig_hex).is_ok() {
-                valid.insert(keyid.to_string());
-            }
+        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str)
+            && crate::crypto::verify_bytes(public, &payload, sig_hex).is_ok()
+        {
+            valid.insert(keyid.to_string());
         }
     }
     if valid.len() >= threshold.max(1) {
@@ -127,10 +128,10 @@ pub(crate) fn repo_list(app: &App) -> Vec<String> {
     if !repos.is_empty() {
         return repos;
     }
-    if let Ok(env_repo) = crate::util::env_var("ACUMEN_REPO") {
-        if !env_repo.trim().is_empty() {
-            return vec![env_repo.trim().to_string()];
-        }
+    if let Ok(env_repo) = crate::util::env_var("ACUMEN_REPO")
+        && !env_repo.trim().is_empty()
+    {
+        return vec![env_repo.trim().to_string()];
     }
     Vec::new()
 }
@@ -172,10 +173,10 @@ pub(crate) async fn fetch_from(
     if !status.is_success() {
         return Err(format!("HTTP {} for {url}", status.as_u16()));
     }
-    if let Some(len) = response.content_length() {
-        if len > max as u64 {
-            return Err(format!("{url} too large ({len})"));
-        }
+    if let Some(len) = response.content_length()
+        && len > max as u64
+    {
+        return Err(format!("{url} too large ({len})"));
     }
     let bytes = response
         .bytes()
@@ -280,15 +281,15 @@ fn is_not_found(error: &str) -> bool {
 }
 
 fn check_meta_bytes(bytes: &[u8], meta: &Value, what: &str) -> Result<(), String> {
-    if let Some(len) = meta.get("length").and_then(Value::as_u64) {
-        if bytes.len() as u64 != len {
-            return Err(format!("{what}: length mismatch {} != {len}", bytes.len()));
-        }
+    if let Some(len) = meta.get("length").and_then(Value::as_u64)
+        && bytes.len() as u64 != len
+    {
+        return Err(format!("{what}: length mismatch {} != {len}", bytes.len()));
     }
-    if let Some(hash) = meta.pointer("/hashes/sha256").and_then(Value::as_str) {
-        if sha256_hex(bytes) != hash {
-            return Err(format!("{what}: sha256 mismatch"));
-        }
+    if let Some(hash) = meta.pointer("/hashes/sha256").and_then(Value::as_str)
+        && sha256_hex(bytes) != hash
+    {
+        return Err(format!("{what}: sha256 mismatch"));
     }
     Ok(())
 }
@@ -665,10 +666,11 @@ pub fn catalog(app: &App) -> Result<Vec<Value>, String> {
     let stamp = catalog_stamp(app);
     {
         let cache = catalog_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(hit) = cache.as_ref() {
-            if hit.stamp == stamp && hit.channel == channel {
-                return Ok(hit.entries.clone());
-            }
+        if let Some(hit) = cache.as_ref()
+            && hit.stamp == stamp
+            && hit.channel == channel
+        {
+            return Ok(hit.entries.clone());
         }
     }
     let raw = catalog_all(app)?;
@@ -787,10 +789,10 @@ pub async fn apply(
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        if let Some(filter) = id_filter {
-            if pkg_id != filter {
-                continue;
-            }
+        if let Some(filter) = id_filter
+            && pkg_id != filter
+        {
+            continue;
         }
         let version = entry
             .get("version")
@@ -809,13 +811,12 @@ pub async fn apply(
             skipped.push(json!({"id": pkg_id, "version": version, "reason": "channel_mismatch"}));
             continue;
         }
-        if let Some(platform) = entry.get("platform").filter(|v| !v.is_null()) {
-            if let Ok(req) = serde_json::from_value::<acumen_proto::PlatformReq>(platform.clone()) {
-                if let Err(detail) = crate::pkg::check_platform_req(&req) {
-                    skipped.push(json!({"id": pkg_id, "version": version, "reason": "platform_mismatch", "detail": detail}));
-                    continue;
-                }
-            }
+        if let Some(platform) = entry.get("platform").filter(|v| !v.is_null())
+            && let Ok(req) = serde_json::from_value::<acumen_proto::PlatformReq>(platform.clone())
+            && let Err(detail) = crate::pkg::check_platform_req(&req)
+        {
+            skipped.push(json!({"id": pkg_id, "version": version, "reason": "platform_mismatch", "detail": detail}));
+            continue;
         }
         if let Some(protocol) = entry.get("protocol").filter(|v| !v.is_null()) {
             let pmin = protocol.get("min").and_then(Value::as_u64).unwrap_or(1) as u32;
@@ -835,11 +836,11 @@ pub async fn apply(
                 minor: 0,
                 patch: 0,
             });
-            if let Some(need) = Semver::parse(min_host) {
-                if host < need {
-                    skipped.push(json!({"id": pkg_id, "version": version, "reason": "host_too_old", "detail": format!("requires host >= {min_host}")}));
-                    continue;
-                }
+            if let Some(need) = Semver::parse(min_host)
+                && host < need
+            {
+                skipped.push(json!({"id": pkg_id, "version": version, "reason": "host_too_old", "detail": format!("requires host >= {min_host}")}));
+                continue;
             }
         }
         if !seen.insert(pkg_id.clone()) {

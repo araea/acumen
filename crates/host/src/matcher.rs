@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::app::{App, Grant};
 use crate::event::InboundEvent;
 use crate::runtime::Worker;
@@ -90,15 +91,15 @@ impl Matcher {
         {
             return false;
         }
-        if let Some(prefix) = &waiter.text_prefix {
-            if !event.text.trim_start().starts_with(prefix.as_str()) {
-                return false;
-            }
+        if let Some(prefix) = &waiter.text_prefix
+            && !event.text.trim_start().starts_with(prefix.as_str())
+        {
+            return false;
         }
-        if let Some(needle) = &waiter.text_contains {
-            if !event.text.contains(needle.as_str()) {
-                return false;
-            }
+        if let Some(needle) = &waiter.text_contains
+            && !event.text.contains(needle.as_str())
+        {
+            return false;
         }
         true
     }
@@ -185,7 +186,7 @@ impl Matcher {
             reply_to: None,
             segments: Value::Null,
             raw: json!({}),
-            timestamp: crate::util::now_secs() as i64,
+            timestamp: crate::util::now_secs(),
             received_at: now_ms(),
             is_self: false,
             manual_self: false,

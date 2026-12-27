@@ -3,6 +3,7 @@
 //! 与系统日志分开存放（`logs/events.jsonl`），内存保留最近 5000 条供控制台即时过滤；
 //! 磁盘使用追加 JSONL + 8 MiB 轮转，重启后自动恢复最近记录。消息正文与敏感值沿用
 //! 与系统日志一致的脱敏口径，避免把口令写进时间线。
+#![allow(clippy::too_many_arguments, dead_code)]
 
 use crate::app::{App, Grant};
 use crate::event::InboundEvent;
@@ -283,10 +284,10 @@ impl EventLog {
             .to_string();
         if !gid.is_empty() && !gname.is_empty() && gname != gid {
             inner.group_names.insert(gid.clone(), gname);
-        } else if !gid.is_empty() {
-            if let Some(name) = inner.group_names.get(&gid) {
-                rec["group_name"] = json!(name);
-            }
+        } else if !gid.is_empty()
+            && let Some(name) = inner.group_names.get(&gid)
+        {
+            rec["group_name"] = json!(name);
         }
         let uid = rec
             .get("user_id")
@@ -300,10 +301,10 @@ impl EventLog {
             .to_string();
         if !uid.is_empty() && !uname.is_empty() && uname != uid {
             inner.user_names.insert(uid.clone(), uname);
-        } else if !uid.is_empty() {
-            if let Some(name) = inner.user_names.get(&uid) {
-                rec["user_name"] = json!(name);
-            }
+        } else if !uid.is_empty()
+            && let Some(name) = inner.user_names.get(&uid)
+        {
+            rec["user_name"] = json!(name);
         }
         for (id_key, name_key) in [
             ("target_id", "target_name"),
@@ -362,10 +363,10 @@ impl EventLog {
             }
             inner.file = open_append(&inner.path);
         }
-        if let Some(file) = inner.file.as_mut() {
-            if writeln!(file, "{line}").is_ok() {
-                inner.file_len += line.len() as u64 + 1;
-            }
+        if let Some(file) = inner.file.as_mut()
+            && writeln!(file, "{line}").is_ok()
+        {
+            inner.file_len += line.len() as u64 + 1;
         }
         drop(inner);
         let _ = self.tx.send(rec.clone());
@@ -404,10 +405,10 @@ impl EventLog {
                 let n = slot.as_u64().unwrap_or(0);
                 *slot = json!(n + 1);
             }
-            if let Some(after) = q.after_id {
-                if rec.get("id").and_then(Value::as_u64).unwrap_or(0) <= after {
-                    continue;
-                }
+            if let Some(after) = q.after_id
+                && rec.get("id").and_then(Value::as_u64).unwrap_or(0) <= after
+            {
+                continue;
             }
             if !kind.is_empty() && kind != "all" && k != kind {
                 continue;

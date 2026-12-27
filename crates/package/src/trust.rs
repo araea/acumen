@@ -28,10 +28,10 @@ pub fn verify_signed_metadata(
         let Some(keyid) = sig.get("keyid").and_then(Value::as_str) else {
             continue;
         };
-        if let Some(allowed) = allowed_key_ids {
-            if !allowed.iter().any(|k| k == keyid) {
-                continue;
-            }
+        if let Some(allowed) = allowed_key_ids
+            && !allowed.iter().any(|k| k == keyid)
+        {
+            continue;
         }
         let public = if let Some(keys) = keys {
             keys.get(keyid)
@@ -47,10 +47,10 @@ pub fn verify_signed_metadata(
         if crypto::key_id(&public) != keyid {
             continue;
         }
-        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str) {
-            if crypto::verify_bytes(&public, &payload, sig_hex).is_ok() {
-                valid += 1;
-            }
+        if let Some(sig_hex) = sig.get("sig").and_then(Value::as_str)
+            && crypto::verify_bytes(&public, &payload, sig_hex).is_ok()
+        {
+            valid += 1;
         }
     }
     if valid >= 1 {

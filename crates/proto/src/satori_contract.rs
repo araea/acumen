@@ -124,15 +124,15 @@ impl MediaRef {
         if !self.owner_login.contains(':') {
             return Err("media owner_login must be platform:self_id".into());
         }
-        if let Some(h) = &self.sha256 {
-            if h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err("invalid media sha256".into());
-            }
+        if let Some(h) = &self.sha256
+            && (h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("invalid media sha256".into());
         }
-        if let Some(max) = self.max_bytes {
-            if self.size_bytes > max {
-                return Err("media size exceeds max_bytes".into());
-            }
+        if let Some(max) = self.max_bytes
+            && self.size_bytes > max
+        {
+            return Err("media size exceeds max_bytes".into());
         }
         Ok(())
     }
@@ -235,10 +235,10 @@ impl Capability {
         if self.limits.upload_bytes == 0 || self.limits.message_elements == 0 {
             return Err("capability limits must be positive".into());
         }
-        if let Some(d) = &self.digest {
-            if d.len() != 64 || !d.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err("invalid capability digest".into());
-            }
+        if let Some(d) = &self.digest
+            && (d.len() != 64 || !d.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("invalid capability digest".into());
         }
         Ok(())
     }
@@ -252,19 +252,17 @@ impl Capability {
         self.elements.iter().any(|e| e == element)
     }
     pub fn supports_action(&self, action: &str) -> bool {
-        self.actions
-            .iter()
-            .any(|a| a == action || a.trim_start_matches("internal/") == action.trim_start_matches("internal/"))
+        self.actions.iter().any(|a| {
+            a == action
+                || a.trim_start_matches("internal/") == action.trim_start_matches("internal/")
+        })
     }
     pub fn is_unsupported(&self, name: &str) -> bool {
         self.unsupported.iter().any(|u| u == name)
     }
     pub fn summary(&self) -> CapabilitySummary {
         CapabilitySummary {
-            digest: self
-                .digest
-                .clone()
-                .unwrap_or_else(|| self.compute_digest()),
+            digest: self.digest.clone().unwrap_or_else(|| self.compute_digest()),
             version: self.version.unwrap_or(1),
             updated_at_ms: self.updated_at_ms.unwrap_or(0),
         }
@@ -356,7 +354,9 @@ impl SendReceipt {
         {
             return Err("unknown receipt needs outcome_unknown".into());
         }
-        if matches!(self.status.as_str(), "sent" | "accepted") && self.retry_class != RetryClass::Never {
+        if matches!(self.status.as_str(), "sent" | "accepted")
+            && self.retry_class != RetryClass::Never
+        {
             return Err("sent/accepted receipt must use retry_class=never".into());
         }
         if self.status == "failed" && self.error.is_none() {
@@ -528,7 +528,11 @@ mod tests {
         let payload = fixture("capability")["payload"].clone();
         let cap: Capability = serde_json::from_value(payload.clone()).unwrap();
         let digest = capability_digest_value(&payload);
-        assert_eq!(cap.digest.as_deref(), Some(digest.as_str()), "fixture digest");
+        assert_eq!(
+            cap.digest.as_deref(),
+            Some(digest.as_str()),
+            "fixture digest"
+        );
         assert_eq!(cap.compute_digest(), digest);
         assert!(cap.validate().is_ok());
         assert!(cap.limits.streaming() && cap.limits.range());

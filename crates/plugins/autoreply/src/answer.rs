@@ -44,10 +44,11 @@ pub async fn answer(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config) ->
         return false;
     }
     // 机器人代发回声不回；号主亲手发的由宿主归一为 manual_self，按 owner_triggers 决定。
-    if !event.self_id.is_empty() && event.user_id == event.self_id {
-        if !event.manual_self || !cfg.owner_triggers {
-            return false;
-        }
+    if !event.self_id.is_empty()
+        && event.user_id == event.self_id
+        && (!event.manual_self || !cfg.owner_triggers)
+    {
+        return false;
     }
     let text = event.text.as_str();
     if text.trim().is_empty() || event.user_id.is_empty() {

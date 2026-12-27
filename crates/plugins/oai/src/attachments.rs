@@ -98,12 +98,12 @@ fn clean_path(ctx: &PluginContext, name: &str) -> Option<PathBuf> {
     }
     let dir = ctx.data_dir().join("inbox");
     let path = dir.join(name);
-    if let Ok(canon) = path.canonicalize() {
-        if let Ok(base) = dir.canonicalize() {
-            if canon.starts_with(&base) && canon.is_file() {
-                return Some(canon);
-            }
-        }
+    if let Ok(canon) = path.canonicalize()
+        && let Ok(base) = dir.canonicalize()
+        && canon.starts_with(&base)
+        && canon.is_file()
+    {
+        return Some(canon);
     }
     None
 }
@@ -145,7 +145,7 @@ fn prune(ctx: &PluginContext) {
     }
 }
 
-fn segment_list(ctx: &PluginContext, event: &EventEnvelope) -> Vec<Value> {
+fn segment_list(_ctx: &PluginContext, event: &EventEnvelope) -> Vec<Value> {
     if let Some(arr) = event.segments.as_array().filter(|a| !a.is_empty()) {
         return arr.clone();
     }

@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, dead_code)]
 mod config;
 mod template;
 
@@ -33,10 +34,9 @@ fn state_text(v: &Value, pointers: &[&str]) -> String {
             .pointer(p)
             .and_then(Value::as_str)
             .or_else(|| v.pointer(p).and_then(Value::as_i64).map(|_| ""))
+            && !s.trim().is_empty()
         {
-            if !s.trim().is_empty() {
-                return s.to_string();
-            }
+            return s.to_string();
         }
         if let Some(n) = v.pointer(p).and_then(Value::as_i64) {
             return n.to_string();
@@ -296,7 +296,7 @@ fn prune_records(records: &mut Vec<Record>, cfg: &Config, at: i64) {
     let limit = cfg.verify.record_limit.clamp(10, 2000) as usize;
     let oldest = at - days * 86400;
     records.retain(|r| r.failed_at >= oldest);
-    records.sort_by(|a, b| b.failed_at.cmp(&a.failed_at));
+    records.sort_by_key(|r| std::cmp::Reverse(r.failed_at));
     let mut counts: HashMap<(String, String), usize> = HashMap::new();
     records.retain(|r| {
         let key = (r.self_id.clone(), r.group.clone());
@@ -421,10 +421,10 @@ async fn member_role(
     }
     let key = format!("{login_id}|{group}|{user_id}");
     let now = now_secs();
-    if let Some((role, at)) = CACHE.lock().unwrap().roles.get(&key).cloned() {
-        if now - at < 300 {
-            return role;
-        }
+    if let Some((role, at)) = CACHE.lock().unwrap().roles.get(&key).cloned()
+        && now - at < 300
+    {
+        return role;
     }
     let res = satori_call(
         ctx,
@@ -479,17 +479,17 @@ async fn group_info(
     }
     let now = now_secs();
     let cached = CACHE.lock().unwrap().groups.get(group).cloned();
-    if let Some((n, c, at)) = cached {
-        if now - at < 600 {
-            if name.is_empty() {
-                name = n;
-            }
-            if count.is_none() {
-                count = c;
-            }
-            if !name.is_empty() {
-                return (name, count);
-            }
+    if let Some((n, c, at)) = cached
+        && now - at < 600
+    {
+        if name.is_empty() {
+            name = n;
+        }
+        if count.is_none() {
+            count = c;
+        }
+        if !name.is_empty() {
+            return (name, count);
         }
     }
     if let Ok(v) = satori_call(
@@ -553,10 +553,10 @@ async fn display_name(
     }
     let key = format!("{login_id}|{group}|{user_id}");
     let now = now_secs();
-    if let Some((n, at)) = CACHE.lock().unwrap().names.get(&key).cloned() {
-        if now - at < 600 {
-            return n;
-        }
+    if let Some((n, at)) = CACHE.lock().unwrap().names.get(&key).cloned()
+        && now - at < 600
+    {
+        return n;
     }
     if let Ok(v) = satori_call(
         ctx,
@@ -617,13 +617,13 @@ async fn ensure_tick(ctx: &PluginContext, login_id: &str, platform: &str) {
 }
 
 async fn register_existing_ticks(ctx: &PluginContext) {
-    if let Ok(v) = ctx.call("satori_logins", json!({})).await {
-        if let Some(list) = v.get("connections").and_then(Value::as_array) {
-            for c in list {
-                let login = c.get("login_id").and_then(Value::as_str).unwrap_or("");
-                let platform = c.get("platform").and_then(Value::as_str).unwrap_or("");
-                ensure_tick(ctx, login, platform).await;
-            }
+    if let Ok(v) = ctx.call("satori_logins", json!({})).await
+        && let Some(list) = v.get("connections").and_then(Value::as_array)
+    {
+        for c in list {
+            let login = c.get("login_id").and_then(Value::as_str).unwrap_or("");
+            let platform = c.get("platform").and_then(Value::as_str).unwrap_or("");
+            ensure_tick(ctx, login, platform).await;
         }
     }
 }
@@ -739,10 +739,10 @@ async fn avatar_urls_for(
         if u.is_empty() {
             continue;
         }
-        if let Ok(Some(url)) = ctx.avatar_url(platform, u, None).await {
-            if !out.contains(&url) {
-                out.push(url);
-            }
+        if let Ok(Some(url)) = ctx.avatar_url(platform, u, None).await
+            && !out.contains(&url)
+        {
+            out.push(url);
         }
     }
     out
@@ -761,10 +761,10 @@ fn extract_message_ids(v: &Value) -> Vec<String> {
     }
     if let Some(arr) = v.get("message_ids").and_then(Value::as_array) {
         for id in arr {
-            if let Some(s) = id.as_str() {
-                if !ids.contains(&s.to_string()) {
-                    ids.push(s.to_string());
-                }
+            if let Some(s) = id.as_str()
+                && !ids.contains(&s.to_string())
+            {
+                ids.push(s.to_string());
             }
         }
     }
@@ -1074,38 +1074,37 @@ async fn send_prompt_and_welcome(
         images: Vec::new(),
         visible: false,
     };
-    if eff.join {
-        if let Some(template) = eff.join_text.pick() {
-            let vars = template_vars(
-                cfg,
-                &p.group,
-                group_name,
-                &p.group,
-                member_count,
-                &p.user_id,
-                &p.name,
-            );
-            comp = compose_pieces(
-                &template,
-                &vars,
-                std::slice::from_ref(&p.user_id),
-                &eff.images,
-                &avatars,
-            );
-        }
+    if eff.join
+        && let Some(template) = eff.join_text.pick()
+    {
+        let vars = template_vars(
+            cfg,
+            &p.group,
+            group_name,
+            &p.group,
+            member_count,
+            &p.user_id,
+            &p.name,
+        );
+        comp = compose_pieces(
+            &template,
+            &vars,
+            std::slice::from_ref(&p.user_id),
+            &eff.images,
+            &avatars,
+        );
     }
-    if eff.verify {
-        if let Some(prompt_tpl) = cfg.verify.prompt_text.pick() {
-            let pv = phrase_vars(cfg, p, group_name);
-            let prompt =
-                compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&p.user_id), &[], &[]);
-            if prompt.visible && !prompt.xml.is_empty() {
-                if !comp.xml.is_empty() {
-                    comp.xml.push('\n');
-                }
-                comp.xml.push_str(&prompt.xml);
-                comp.visible = true;
+    if eff.verify
+        && let Some(prompt_tpl) = cfg.verify.prompt_text.pick()
+    {
+        let pv = phrase_vars(cfg, p, group_name);
+        let prompt = compose_pieces(&prompt_tpl, &pv, std::slice::from_ref(&p.user_id), &[], &[]);
+        if prompt.visible && !prompt.xml.is_empty() {
+            if !comp.xml.is_empty() {
+                comp.xml.push('\n');
             }
+            comp.xml.push_str(&prompt.xml);
+            comp.visible = true;
         }
     }
     if !comp.visible {
@@ -1220,12 +1219,12 @@ async fn pass_pending(
 async fn expire_pending(
     ctx: &PluginContext,
     cfg: &Config,
-    mut p: Pending,
+    p: Pending,
     reason: &str,
     dest: &Dest,
     group_name: &str,
 ) {
-    if p.wait_id.is_empty() == false {
+    if !p.wait_id.is_empty() {
         let _ = ctx.matcher_cancel(&p.wait_id).await;
     }
     drop_pending(ctx, &p).await;
@@ -1250,7 +1249,7 @@ async fn expire_pending(
         let args = if action == "kick" {
             json!({"guild_id": p.group, "user_id": p.user_id, "permanent": cfg.verify.kick_permanent})
         } else {
-            let minutes = ((cfg.verify.mute_seconds + 59) / 60).max(1);
+            let minutes = cfg.verify.mute_seconds.div_ceil(60).max(1);
             json!({"guild_id": p.group, "user_id": p.user_id, "duration": minutes * 60 * 1000})
         };
         let method = if action == "kick" {
@@ -1294,7 +1293,6 @@ async fn expire_pending(
     if action == "kick" && handled {
         forget_record(ctx, &p.self_id, &p.group, &p.user_id).await;
     } else {
-        p.wrong = p.wrong.max(0);
         add_record(ctx, cfg, &p, reason).await;
     }
     if let Some(tpl) = cfg.verify.fail_text.pick() {
@@ -1574,9 +1572,8 @@ async fn handle_record_clear(
         }
     } else {
         let Some(indices) = parse_indices(selector, all.len()) else {
-            return format!(
-                "没有找到要清除的留档。用法：欢迎 记录 清除 1-3 或 欢迎 记录 清除 全部"
-            );
+            return "没有找到要清除的留档。用法：欢迎 记录 清除 1-3 或 欢迎 记录 清除 全部"
+                .to_string();
         };
         for i in indices {
             if let Some(r) = all.get(i - 1) {
@@ -1698,21 +1695,20 @@ async fn handle_record_review(
     let mut picked: Vec<(usize, Record)> = Vec::new();
     if let Some(snap) = page.as_ref().filter(|snap| now_secs() - snap.at <= 600) {
         for &no in &indices {
-            if let Some(row) = snap.rows.iter().find(|r| r.no == no) {
-                if let Some(rec) = all
+            if let Some(row) = snap.rows.iter().find(|r| r.no == no)
+                && let Some(rec) = all
                     .iter()
                     .find(|r| r.matches_pick(&row.user_id, &row.revision))
-                {
-                    picked.push((no, rec.clone()));
-                }
+            {
+                picked.push((no, rec.clone()));
             }
         }
         if picked.is_empty() {
             for &no in &indices {
-                if let Some(rec) = all.get(no - 1) {
-                    if snap.rows.iter().any(|r| r.no == no) {
-                        picked.push((no, rec.clone()));
-                    }
+                if let Some(rec) = all.get(no - 1)
+                    && snap.rows.iter().any(|r| r.no == no)
+                {
+                    picked.push((no, rec.clone()));
                 }
             }
         }
@@ -1727,7 +1723,6 @@ async fn handle_record_review(
     let mut skipped: Vec<String> = Vec::new();
     let now = now_secs();
     for (i, r) in picked {
-        let i = i;
         let name = if r.name.trim().is_empty() {
             r.user_id.clone()
         } else {
@@ -1937,12 +1932,11 @@ async fn confirm_plan(
                 .map(|r| r.failed_at)
                 .unwrap_or(0)
         };
-        if failed_at > 0 {
-            if let Ok(v) = ctx.call("activity_query", json!({"group_id": group, "since": failed_at, "until": now_secs() + 1, "login_id": plan.login_id, "self_id": plan.login_id.split_once(':').map(|(_, id)| id).unwrap_or("")})).await {
+        if failed_at > 0
+            && let Ok(v) = ctx.call("activity_query", json!({"group_id": group, "since": failed_at, "until": now_secs() + 1, "login_id": plan.login_id, "self_id": plan.login_id.split_once(':').map(|(_, id)| id).unwrap_or("")})).await {
                 let spoke = v.get("activity").and_then(Value::as_array).map(|a| a.iter().any(|x| x.get("user_id").and_then(Value::as_str) == Some(t.user_id.as_str()) && x.get("count").and_then(Value::as_i64).unwrap_or(0) > 0)).unwrap_or(false);
                 if spoke { skipped.push(format!("{}：留档后已有发言", t.name)); continue; }
             }
-        }
         let args = json!({"guild_id": group, "user_id": t.user_id, "permanent": false});
         let op = format!("welcome-review:{group}:{}:{}", t.user_id, t.revision);
         let _ = op;
@@ -2115,10 +2109,10 @@ async fn handle_request(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope
     if ty == "guild-request" {
         return;
     }
-    if let Some(sub) = event.payload.get("sub_type").and_then(Value::as_str) {
-        if !matches!(sub, "add" | "apply") {
-            return;
-        }
+    if let Some(sub) = event.payload.get("sub_type").and_then(Value::as_str)
+        && !matches!(sub, "add" | "apply")
+    {
+        return;
     }
     let Some(group) = event.group_id.as_deref().filter(|g| !g.is_empty()) else {
         return;
@@ -2541,19 +2535,18 @@ async fn handle_matched(ctx: &PluginContext, cfg: &Config, data: Value) {
                 action = Action::Hint(st.pending[idx].clone());
             }
         }
-        if matches!(action, Action::Ignore) {
-            if let Some(cur) = st
+        if matches!(action, Action::Ignore)
+            && let Some(cur) = st
                 .pending
                 .iter_mut()
                 .find(|p| p.user_id == user_id && p.group == group)
-            {
-                let remaining = (cur.deadline - now).max(1) * 1000;
-                cur.wait_id.clear();
-                let waiter = submit_waiter(ctx, cur, remaining).await;
-                if let Some((wid, until)) = waiter {
-                    cur.wait_id = wid;
-                    cur.wait_until_ms = until;
-                }
+        {
+            let remaining = (cur.deadline - now).max(1) * 1000;
+            cur.wait_id.clear();
+            let waiter = submit_waiter(ctx, cur, remaining).await;
+            if let Some((wid, until)) = waiter {
+                cur.wait_id = wid;
+                cur.wait_until_ms = until;
             }
         }
         persist_state(ctx, &st).await;
@@ -2716,7 +2709,7 @@ async fn expire_due(ctx: &PluginContext, cfg: &Config) {
     }
 }
 
-async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
+async fn tick(ctx: &PluginContext, cfg: &Config, _event: &EventEnvelope) {
     ensure_state(ctx).await;
     let now = now_secs();
     let nowm = now_ms();
@@ -2936,19 +2929,19 @@ async fn tick(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) {
                 images: Vec::new(),
                 visible: true,
             };
-            if let Ok(ids) = send_composed(ctx, &dest, &comp, None, &op, 0).await {
-                if let Some(mid) = ids.first().cloned() {
-                    let mut st = STATE.lock().await;
-                    st.reminders.push(Reminder {
-                        login_id,
-                        platform,
-                        group,
-                        message_id: mid,
-                        users: all_users,
-                        at: now,
-                    });
-                    persist_state(ctx, &st).await;
-                }
+            if let Ok(ids) = send_composed(ctx, &dest, &comp, None, &op, 0).await
+                && let Some(mid) = ids.first().cloned()
+            {
+                let mut st = STATE.lock().await;
+                st.reminders.push(Reminder {
+                    login_id,
+                    platform,
+                    group,
+                    message_id: mid,
+                    users: all_users,
+                    at: now,
+                });
+                persist_state(ctx, &st).await;
             }
         }
     }
@@ -3249,22 +3242,23 @@ async fn preview(
         &images,
         &avatars,
     );
-    if matches!(what.trim(), "" | "欢迎") && eff.verify {
-        if let Some(prompt_tpl) = cfg.verify.prompt_text.pick() {
-            let pv = phrase_vars(cfg, &sample, &group_name);
-            let prompt = compose_pieces(
-                &prompt_tpl,
-                &pv,
-                std::slice::from_ref(&event.user_id),
-                &[],
-                &[],
-            );
-            if prompt.visible && !prompt.xml.is_empty() {
-                if !comp.xml.is_empty() {
-                    comp.xml.push('\n');
-                }
-                comp.xml.push_str(&prompt.xml);
+    if matches!(what.trim(), "" | "欢迎")
+        && eff.verify
+        && let Some(prompt_tpl) = cfg.verify.prompt_text.pick()
+    {
+        let pv = phrase_vars(cfg, &sample, &group_name);
+        let prompt = compose_pieces(
+            &prompt_tpl,
+            &pv,
+            std::slice::from_ref(&event.user_id),
+            &[],
+            &[],
+        );
+        if prompt.visible && !prompt.xml.is_empty() {
+            if !comp.xml.is_empty() {
+                comp.xml.push('\n');
             }
+            comp.xml.push_str(&prompt.xml);
         }
     }
     if !comp.visible {
@@ -3648,18 +3642,16 @@ impl Plugin for Welcome {
                         c == '。' || c == '！' || c == '!' || c == '.' || c == ' '
                     });
                     if matches!(text, "确认清除" | "取消清除" | "确认移出" | "取消移出")
-                    {
-                        if let Some(reply) =
+                        && let Some(reply) =
                             confirm_plan(ctx, &cfg, &event, &group, &event.user_id, text).await
-                        {
-                            if !reply.is_empty() {
-                                let _ = ctx.send_text(&reply).await;
-                            }
-                            return EventResult {
-                                action: EventAction::Consume,
-                                rewrite_text: None,
-                            };
+                    {
+                        if !reply.is_empty() {
+                            let _ = ctx.send_text(&reply).await;
                         }
+                        return EventResult {
+                            action: EventAction::Consume,
+                            rewrite_text: None,
+                        };
                     }
                 }
                 // 2) 入群验证消息（不依赖 matcher 的兜底路径；通常 matcher 已先消费）
@@ -3682,12 +3674,11 @@ impl Plugin for Welcome {
                     return EventResult::default();
                 }
                 let args = cmd.args.trim().to_string();
-                if let Some(reply) = run_command(ctx, &cfg, &event, &args).await {
-                    if !reply.trim().is_empty() {
-                        if let Err(error) = ctx.send_text(&reply).await {
-                            ctx.log("error", &format!("welcome command send failed: {error}"));
-                        }
-                    }
+                if let Some(reply) = run_command(ctx, &cfg, &event, &args).await
+                    && !reply.trim().is_empty()
+                    && let Err(error) = ctx.send_text(&reply).await
+                {
+                    ctx.log("error", &format!("welcome command send failed: {error}"));
                 }
                 EventResult {
                     action: EventAction::Consume,
@@ -3796,7 +3787,7 @@ impl Plugin for Welcome {
             "images": cfg.join.images,
             "pending_verify": waiters,
             "waiters": waiters,
-            "records": records.iter().take(100).cloned().map(|r| json!({
+            "records": records.iter().take(100).map(|r| json!({
                 "self_id": r.self_id, "group": r.group, "user_id": r.user_id, "name": r.name,
                 "joined_at": r.joined_at, "failed_at": r.failed_at, "mode": r.mode, "reason": r.reason, "attempts": r.attempts,
             })).collect::<Vec<_>>(),

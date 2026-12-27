@@ -88,11 +88,11 @@ impl Plugin for Lurker {
             .unwrap_or_else(|| "!".into());
         let replies = cmd::run(ctx, &event, &cfg, &command.args, &prefix).await;
         for reply in replies {
-            if !reply.trim().is_empty() {
-                if let Err(error) = ctx.send_text(&reply).await {
-                    ctx.log("error", &format!("lurker reply failed: {error}"));
-                    break;
-                }
+            if !reply.trim().is_empty()
+                && let Err(error) = ctx.send_text(&reply).await
+            {
+                ctx.log("error", &format!("lurker reply failed: {error}"));
+                break;
             }
         }
         EventResult {

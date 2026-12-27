@@ -52,7 +52,7 @@ pub fn parse_login_id(raw: &str) -> Result<(String, String), String> {
 }
 
 /// 一次适配器连接会话的身份快照。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct SessionStamp {
     #[serde(default)]
     pub session_id: String,
@@ -60,16 +60,6 @@ pub struct SessionStamp {
     pub session_epoch: u32,
     #[serde(default)]
     pub sequence: u64,
-}
-
-impl Default for SessionStamp {
-    fn default() -> Self {
-        Self {
-            session_id: String::new(),
-            session_epoch: 0,
-            sequence: 0,
-        }
-    }
 }
 
 impl SessionStamp {

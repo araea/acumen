@@ -197,10 +197,10 @@ fn initial_video_variants(html: &str) -> Vec<Variant> {
             let Some(raw) = entry.get(key).and_then(Value::as_str) else {
                 continue;
             };
-            if let Ok(parsed) = Url::parse(raw) {
-                if egress::public_shape(&parsed) {
-                    mirrors.push(vec![raw.to_string()]);
-                }
+            if let Ok(parsed) = Url::parse(raw)
+                && egress::public_shape(&parsed)
+            {
+                mirrors.push(vec![raw.to_string()]);
             }
         }
         if mirrors.is_empty() {
@@ -302,10 +302,10 @@ fn play_info_variants(value: &Value) -> Vec<Variant> {
             let Some(raw) = item.get(key).and_then(Value::as_str) else {
                 continue;
             };
-            if let Ok(parsed) = Url::parse(raw) {
-                if egress::public_shape(&parsed) {
-                    mirrors.push(vec![raw.to_string()]);
-                }
+            if let Ok(parsed) = Url::parse(raw)
+                && egress::public_shape(&parsed)
+            {
+                mirrors.push(vec![raw.to_string()]);
             }
         }
         if mirrors.is_empty() {
@@ -383,23 +383,20 @@ fn rank_variants(variants: Vec<Variant>, target_height: u64) -> Vec<Variant> {
 fn page_url(url: &Url) -> Url {
     if let Ok(base) =
         std::env::var("ACUMEN_TOUTIAO_BASE").or_else(|_| std::env::var("ACUMEN2_TOUTIAO_BASE"))
+        && let Ok(mut out) = Url::parse(base.trim())
     {
-        if let Ok(mut out) = Url::parse(base.trim()) {
-            out.set_path(url.path());
-            out.set_query(url.query());
-            return out;
-        }
+        out.set_path(url.path());
+        out.set_query(url.query());
+        return out;
     }
-    let id = url.path_segments().and_then(|segments| {
-        segments
-            .filter(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-            .next()
+    let id = url.path_segments().and_then(|mut segments| {
+        segments.find(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
     });
-    if let Some(id) = id {
-        if let Ok(mut out) = Url::parse("https://m.toutiao.com/") {
-            out.set_path(&format!("/video/{id}/"));
-            return out;
-        }
+    if let Some(id) = id
+        && let Ok(mut out) = Url::parse("https://m.toutiao.com/")
+    {
+        out.set_path(&format!("/video/{id}/"));
+        return out;
     }
     url.clone()
 }

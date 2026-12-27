@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{
     EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext, Target,
@@ -648,16 +649,14 @@ fn build_card_html(title: &str, stats: &Value, top_n: usize, include_days: bool)
     }
     let mut days_html = String::new();
     let mut day_count = 0usize;
-    if include_days {
-        if let Some(arr) = stats.get("by_day").and_then(Value::as_array) {
-            for d in arr.iter().take(14) {
-                day_count += 1;
-                days_html.push_str(&format!(
-                    "<div class='chip'>{} · {} 条</div>",
-                    esc_html(d.get("day").and_then(Value::as_str).unwrap_or("")),
-                    entry_count(d)
-                ));
-            }
+    if include_days && let Some(arr) = stats.get("by_day").and_then(Value::as_array) {
+        for d in arr.iter().take(14) {
+            day_count += 1;
+            days_html.push_str(&format!(
+                "<div class='chip'>{} · {} 条</div>",
+                esc_html(d.get("day").and_then(Value::as_str).unwrap_or("")),
+                entry_count(d)
+            ));
         }
     }
     let height = (240
@@ -822,10 +821,11 @@ fn parse_tail_count(text: &str) -> (&str, Option<usize>) {
     let trimmed = text.trim();
     if let Some((head, tail)) = trimmed.rsplit_once(char::is_whitespace) {
         let digits = fullwidth_digits(tail.trim());
-        if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
-            if let Ok(n) = digits.parse::<usize>() {
-                return (head.trim(), Some(n));
-            }
+        if !digits.is_empty()
+            && digits.chars().all(|c| c.is_ascii_digit())
+            && let Ok(n) = digits.parse::<usize>()
+        {
+            return (head.trim(), Some(n));
         }
     }
     (trimmed, None)
@@ -899,33 +899,32 @@ fn metric_of(raw: &str) -> Option<(&'static str, &'static str)> {
     if let Some(rest) = m
         .strip_prefix("管理员")
         .or_else(|| m.strip_prefix("群管理员"))
+        && rest.contains("禁言")
     {
-        if rest.contains("禁言") {
-            let known = [
-                "灰条禁言时长",
-                "标称禁言时长",
-                "单次最长禁言",
-                "最长禁言",
-                "累计禁言时长",
-                "禁言总时长",
-                "禁言时长",
-                "禁言",
-            ];
-            if known.contains(&rest) {
-                let field = if rest.contains("最长") {
-                    "longest"
-                } else if rest.contains("标称") {
-                    "declared"
-                } else {
-                    "secs"
-                };
-                let key = match field {
-                    "longest" => "ban_operator_longest",
-                    "declared" => "ban_operator_declared",
-                    _ => "ban_operator_secs",
-                };
-                return Some((key, "管理员禁言"));
-            }
+        let known = [
+            "灰条禁言时长",
+            "标称禁言时长",
+            "单次最长禁言",
+            "最长禁言",
+            "累计禁言时长",
+            "禁言总时长",
+            "禁言时长",
+            "禁言",
+        ];
+        if known.contains(&rest) {
+            let field = if rest.contains("最长") {
+                "longest"
+            } else if rest.contains("标称") {
+                "declared"
+            } else {
+                "secs"
+            };
+            let key = match field {
+                "longest" => "ban_operator_longest",
+                "declared" => "ban_operator_declared",
+                _ => "ban_operator_secs",
+            };
+            return Some((key, "管理员禁言"));
         }
     }
     if m.contains("禁言") {
@@ -974,7 +973,7 @@ fn metric_of(raw: &str) -> Option<(&'static str, &'static str)> {
 fn parse_natural_request(raw_text: &str, cfg: &Value) -> Option<NaturalReq> {
     let trimmed = raw_text
         .trim()
-        .trim_start_matches(|c: char| matches!(c, '/' | '!' | '！' | '／'))
+        .trim_start_matches(['/', '!', '！', '／'])
         .trim();
     if trimmed.is_empty() {
         return None;
@@ -982,10 +981,9 @@ fn parse_natural_request(raw_text: &str, cfg: &Value) -> Option<NaturalReq> {
     let (body, count) = parse_tail_count(trimmed);
     let (chart, rest) = if let Some(r) = body.strip_suffix("排行榜") {
         ("rank", r.trim())
-    } else if let Some(r) = body.strip_suffix("走势") {
-        ("trend", r.trim())
     } else {
-        return None;
+        let r = body.strip_suffix("走势")?;
+        ("trend", r.trim())
     };
     if rest.is_empty() {
         return None;
@@ -1119,7 +1117,7 @@ fn rank_list(
         })
         .filter(|(_, v, _)| *v > 0)
         .collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1));
     rows.truncate(limit);
     let mut lines = Vec::new();
     lines.push(format!("{}：", label));
@@ -1221,7 +1219,7 @@ async fn build_natural_report(
                 .iter()
                 .map(|(k, l)| (*k, *l, types.get(*k).and_then(Value::as_i64).unwrap_or(0)))
                 .collect();
-            rows.sort_by(|a, b| b.2.cmp(&a.2));
+            rows.sort_by_key(|r| std::cmp::Reverse(r.2));
             lines.push("消息类型分布：".into());
             let mut any = false;
             for (idx, (_, label, value)) in rows.iter().enumerate() {

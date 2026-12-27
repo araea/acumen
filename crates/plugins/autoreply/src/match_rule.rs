@@ -165,10 +165,10 @@ impl Rule {
             return None;
         }
         for keyword in &self.keywords {
-            if let Some(p) = asked.command {
-                if !carries(keyword, &self.mode, p) {
-                    continue;
-                }
+            if let Some(p) = asked.command
+                && !carries(keyword, &self.mode, p)
+            {
+                continue;
             }
             let key = fold(keyword);
             let matched = match self.mode.as_str() {
@@ -292,10 +292,10 @@ impl Rule {
             kept.push(k.trim().to_string());
         }
         for k in &mut kept {
-            if self.mode == "regex" {
-                if let Some(inner) = unslash(k) {
-                    *k = inner.to_string();
-                }
+            if self.mode == "regex"
+                && let Some(inner) = unslash(k)
+            {
+                *k = inner.to_string();
             }
         }
         self.keywords = kept;

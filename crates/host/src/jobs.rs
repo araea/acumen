@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, clippy::type_complexity, dead_code)]
 use crate::app::{App, Grant};
 use crate::db::SqlVal;
 use crate::runtime::{Worker, append_log};
@@ -404,14 +405,12 @@ pub fn submit_job(
             .filter(|s| !s.is_empty())
             .collect();
         if !ids.is_empty() {
-            if !replace {
-                if let Some(existing) = get_job(app, &ids[0]) {
-                    let mut out = existing;
-                    if let Some(obj) = out.as_object_mut() {
-                        obj.insert("existing".into(), json!(true));
-                    }
-                    return Ok(out);
+            if !replace && let Some(existing) = get_job(app, &ids[0]) {
+                let mut out = existing;
+                if let Some(obj) = out.as_object_mut() {
+                    obj.insert("existing".into(), json!(true));
                 }
+                return Ok(out);
             }
             for id in ids {
                 let _ = cancel_job(app, &id, "replaced");
@@ -517,10 +516,10 @@ pub fn expire_feature_jobs(app: &Arc<App>, feature: &str, reason: &str) {
         )
         .unwrap_or_default();
     for row in rows {
-        if let Some(id) = row.first().map(|v| v.as_str().to_string()) {
-            if !id.is_empty() {
-                let _ = cancel_job(app, &id, reason);
-            }
+        if let Some(id) = row.first().map(|v| v.as_str().to_string())
+            && !id.is_empty()
+        {
+            let _ = cancel_job(app, &id, reason);
         }
     }
 }
@@ -538,7 +537,7 @@ pub fn retry_job(app: &Arc<App>, id: &str, deadline_ms: Option<u64>) -> Result<V
     let deadline = (now + deadline_ms.unwrap_or(300_000).clamp(100, 1_800_000)) as i64;
     app.db.execute(
         "UPDATE jobs SET status = 'queued', attempts = 0, next_run_at = ?, deadline_at = ?, error = '', result = '', lease_until = 0, worker_id = 0, finished_at = 0, updated_at = ? WHERE id = ?",
-        &[SqlVal::Int(now as i64), SqlVal::Int(deadline as i64), SqlVal::Int(now as i64), SqlVal::Text(id.to_string())],
+        &[SqlVal::Int(now as i64), SqlVal::Int(deadline), SqlVal::Int(now as i64), SqlVal::Text(id.to_string())],
     ).map_err(|e| ProtoError::new("db", e))?;
     app.jobs.notify.notify_one();
     Ok(get_job(app, id).unwrap_or(job))

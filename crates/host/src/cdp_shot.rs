@@ -1,5 +1,6 @@
 //! 整页截图：通过 Chromium DevTools Protocol 量取文档高度，固定布局视口后用显式 clip 截取整页。
 //! 供 webshot 的整页截图/切片/压缩链路使用；普通卡片与短图仍走原有 CLI 截图路径。
+#![allow(clippy::too_many_arguments, dead_code)]
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -320,21 +321,21 @@ async fn run_cdp(
     // 等调试端口就绪并取页面 websocket 地址
     let mut ws_url: Option<String> = None;
     for _ in 0..120 {
-        if let Ok(body) = http_get(port, "/json/list").await {
-            if let Ok(items) = serde_json::from_str::<Vec<Value>>(&body) {
-                let found = items
-                    .iter()
-                    .find(|item| item.get("type").and_then(Value::as_str) == Some("page"))
-                    .or_else(|| items.first())
-                    .and_then(|item| {
-                        item.get("webSocketDebuggerUrl")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    });
-                if let Some(url) = found {
-                    ws_url = Some(url);
-                    break;
-                }
+        if let Ok(body) = http_get(port, "/json/list").await
+            && let Ok(items) = serde_json::from_str::<Vec<Value>>(&body)
+        {
+            let found = items
+                .iter()
+                .find(|item| item.get("type").and_then(Value::as_str) == Some("page"))
+                .or_else(|| items.first())
+                .and_then(|item| {
+                    item.get("webSocketDebuggerUrl")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                });
+            if let Some(url) = found {
+                ws_url = Some(url);
+                break;
             }
         }
         tokio::time::sleep(Duration::from_millis(80)).await;
@@ -386,10 +387,10 @@ async fn run_cdp(
     }
     // 等文档加载完成，再等布局/脚本稳定
     for _ in 0..160 {
-        if let Ok(value) = cdp.evaluate("document.readyState").await {
-            if value.as_str() == Some("complete") {
-                break;
-            }
+        if let Ok(value) = cdp.evaluate("document.readyState").await
+            && value.as_str() == Some("complete")
+        {
+            break;
         }
         tokio::time::sleep(Duration::from_millis(80)).await;
     }
@@ -400,10 +401,11 @@ async fn run_cdp(
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default();
-    if let Some(marker) = view.verify_path {
-        if !marker.is_empty() && landed_url.contains(marker) {
-            return Err(format!("{VERIFY_PAGE_PREFIX}{landed_url}"));
-        }
+    if let Some(marker) = view.verify_path
+        && !marker.is_empty()
+        && landed_url.contains(marker)
+    {
+        return Err(format!("{VERIFY_PAGE_PREFIX}{landed_url}"));
     }
     if view.wechat_rehydrate {
         let _ = cdp.evaluate(WECHAT_REHYDRATE_JS).await;
@@ -430,10 +432,10 @@ async fn run_cdp(
         .max(1.0)
         .ceil() as u32;
     tokio::time::sleep(Duration::from_millis(180)).await;
-    if let Ok(v) = cdp.evaluate(HEIGHT_EXPR).await {
-        if let Some(h) = v.as_f64() {
-            page_height = page_height.max(h.ceil().max(1.0) as u32);
-        }
+    if let Ok(v) = cdp.evaluate(HEIGHT_EXPR).await
+        && let Some(h) = v.as_f64()
+    {
+        page_height = page_height.max(h.ceil().max(1.0) as u32);
     }
     // 像素预算：限制整页位图内存（默认约 32M 像素，可由环境覆盖）
     let budget = crate::util::env_var("ACUMEN_SCREENSHOT_PIXELS")
@@ -579,7 +581,6 @@ pub async fn capture_formatted(
         .kill_on_drop(false);
     #[cfg(unix)]
     unsafe {
-        use std::os::unix::process::CommandExt;
         command.pre_exec(|| {
             libc::setsid();
             Ok(())

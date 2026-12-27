@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventEnvelope, EventResult, Plugin, PluginContext};
 mod agent;
@@ -574,10 +575,10 @@ fn save_data(ctx: &PluginContext, data: &Data) {
     let dir = data_dir(ctx);
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join(format!("state.json.tmp-{}", std::process::id()));
-    if let Ok(text) = serde_json::to_string_pretty(data) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join("state.json"));
-        }
+    if let Ok(text) = serde_json::to_string_pretty(data)
+        && std::fs::write(&tmp, text).is_ok()
+    {
+        let _ = std::fs::rename(&tmp, dir.join("state.json"));
     }
 }
 
@@ -592,10 +593,10 @@ fn save_world(ctx: &PluginContext, state: &life::WorldState) {
     let dir = data_dir(ctx);
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join(format!("world.json.tmp-{}", std::process::id()));
-    if let Ok(text) = serde_json::to_string_pretty(state) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join("world.json"));
-        }
+    if let Ok(text) = serde_json::to_string_pretty(state)
+        && std::fs::write(&tmp, text).is_ok()
+    {
+        let _ = std::fs::rename(&tmp, dir.join("world.json"));
     }
 }
 
@@ -613,10 +614,10 @@ fn plain_text(event: &EventEnvelope) -> String {
     let mut parts = Vec::new();
     if let Some(items) = event.segments.as_array() {
         for seg in items {
-            if seg.get("type").and_then(Value::as_str) == Some("text") {
-                if let Some(t) = seg.pointer("/data/text").and_then(Value::as_str) {
-                    parts.push(t.to_string());
-                }
+            if seg.get("type").and_then(Value::as_str) == Some("text")
+                && let Some(t) = seg.pointer("/data/text").and_then(Value::as_str)
+            {
+                parts.push(t.to_string());
             }
         }
     }
@@ -747,14 +748,13 @@ async fn image_data_url(ctx: &PluginContext, url: &str) -> Option<String> {
         if cache.len() > 24 {
             cache.retain(|_, (at, _)| now - *at < IMAGE_CACHE_TTL_SECONDS);
         }
-        if cache.len() > 24 {
-            if let Some(oldest) = cache
+        if cache.len() > 24
+            && let Some(oldest) = cache
                 .iter()
                 .min_by_key(|(_, (at, _))| *at)
                 .map(|(k, _)| k.clone())
-            {
-                cache.remove(&oldest);
-            }
+        {
+            cache.remove(&oldest);
         }
         cache.insert(url.to_string(), (now, data.clone()));
     }
@@ -1063,10 +1063,10 @@ fn pick_shared_sticker<'a>(entries: &'a [Value], keyword: &str) -> Option<&'a Va
     if kw.is_empty() {
         return lru(entries);
     }
-    if let Ok(num) = kw.parse::<u32>() {
-        if let Some(hit) = entries.iter().find(|e| sticker_id(e) == Some(num)) {
-            return Some(hit);
-        }
+    if let Ok(num) = kw.parse::<u32>()
+        && let Some(hit) = entries.iter().find(|e| sticker_id(e) == Some(num))
+    {
+        return Some(hit);
     }
     let kw_grams = text_grams(&kw);
     let mut best: Option<(i32, i64, u64, &'a Value)> = None;
@@ -1133,9 +1133,7 @@ async fn execute_management(
     let (target_uid, target_mid) = {
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let data = load_data(ctx);
-        let Some(chat) = data.chats.get(key) else {
-            return None;
-        };
+        let chat = data.chats.get(key)?;
         let uid = req.user_id.clone().unwrap_or_default();
         let mid = req.message_id.clone().unwrap_or_default();
         if cfg
@@ -1274,7 +1272,7 @@ fn member_prompt(chat: &ChatState, cfg: &Cfg, now: i64) -> String {
         .values()
         .filter(|m| !m.note.trim().is_empty() && now - m.seen_at <= 86400)
         .collect();
-    list.sort_by(|a, b| b.seen_at.cmp(&a.seen_at));
+    list.sort_by_key(|m| std::cmp::Reverse(m.seen_at));
     list.truncate(cfg.member_limit);
     if list.is_empty() {
         return String::new();
@@ -1434,148 +1432,142 @@ async fn speak(
         format!("{persona}\n\n## 本体档案\n{self_facts}\n\n## 群规\n{rules}\n\n## 语感\n{voice}");
 
     // 群与自己的身份信息（缓存 10 分钟，取不到就用上次的）
-    if let Some(group) = group {
-        if cfg.identity_enabled {
-            if now - chat.identity_at > 600 || chat.group_name.is_empty() {
-                if let Ok(v) = ctx
-                    .satori_api("guild.get", json!({"guild_id": group}))
+    if let Some(group) = group
+        && cfg.identity_enabled
+    {
+        if now - chat.identity_at > 600 || chat.group_name.is_empty() {
+            if let Ok(v) = ctx
+                .satori_api("guild.get", json!({"guild_id": group}))
+                .await
+            {
+                let root = v.get("result").unwrap_or(&v);
+                if let Some(name) = root.get("name").and_then(Value::as_str) {
+                    chat.group_name = name.to_string();
+                }
+            }
+            let mut avatar_url = String::new();
+            if let Some(ev) = event
+                && !ev.self_id.is_empty()
+                && let Ok(m) = ctx.member_get(group, &ev.self_id).await
+            {
+                let mem = m.get("member").unwrap_or(&m);
+                if let Some(n) = mem
+                    .get("nick")
+                    .or_else(|| mem.get("name"))
+                    .or_else(|| mem.pointer("/user/name"))
+                    .and_then(Value::as_str)
+                {
+                    chat.bot_name = n.to_string();
+                }
+                if let Some(t) = mem.get("title").and_then(Value::as_str) {
+                    chat.bot_title = t.to_string();
+                }
+                if let Some(av) = mem
+                    .pointer("/user/avatar")
+                    .or_else(|| mem.get("avatar"))
+                    .and_then(Value::as_str)
+                    && (av.starts_with("http://") || av.starts_with("https://"))
+                {
+                    avatar_url = av.to_string();
+                }
+            }
+            chat.identity_at = now;
+            // 头像描述：换了头像立即看；没有描述时 1 小时后重试；有描述则 6 小时复核一次。
+            let note_stale = if chat.avatar_note.is_empty() {
+                now - chat.avatar_at > 3600
+            } else {
+                now - chat.avatar_at > 6 * 3600
+            };
+            if !avatar_url.is_empty() && (chat.bot_avatar != avatar_url || note_stale) {
+                let av_key = event
+                    .map(|ev| {
+                        if !ev.platform.is_empty() {
+                            format!("{}:{}", ev.platform, ev.self_id)
+                        } else {
+                            ev.login_id.clone()
+                        }
+                    })
+                    .filter(|k| !k.is_empty())
+                    .unwrap_or_else(|| format!("ambient:{key}"));
+                let av_model = if cfg.gate_model.trim().is_empty() {
+                    cfg.reply_model.clone()
+                } else {
+                    cfg.gate_model.clone()
+                };
+                match ctx
+                    .service_call_with_timeout(
+                        "oai",
+                        "social_avatar",
+                        json!({
+                            "url": avatar_url, "key": av_key, "model": av_model,
+                        }),
+                        20_000,
+                    )
                     .await
                 {
-                    let root = v.get("result").unwrap_or(&v);
-                    if let Some(name) = root.get("name").and_then(Value::as_str) {
-                        chat.group_name = name.to_string();
-                    }
-                }
-                let mut avatar_url = String::new();
-                if let Some(ev) = event {
-                    if !ev.self_id.is_empty() {
-                        if let Ok(m) = ctx.member_get(group, &ev.self_id).await {
-                            let mem = m.get("member").unwrap_or(&m);
-                            if let Some(n) = mem
-                                .get("nick")
-                                .or_else(|| mem.get("name"))
-                                .or_else(|| mem.pointer("/user/name"))
-                                .and_then(Value::as_str)
-                            {
-                                chat.bot_name = n.to_string();
+                    Ok(v) => {
+                        let note = v
+                            .get("note")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        if let Some(warning) = v
+                            .get("warning")
+                            .and_then(Value::as_str)
+                            .filter(|s| !s.is_empty())
+                        {
+                            ctx.log("info", &format!("头像描述暂不可用：{warning}"));
+                        }
+                        if !note.is_empty() {
+                            if chat.avatar_note != note {
+                                ctx.log("info", &format!("头像描述已更新：{note}"));
                             }
-                            if let Some(t) = mem.get("title").and_then(Value::as_str) {
-                                chat.bot_title = t.to_string();
-                            }
-                            if let Some(av) = mem
-                                .pointer("/user/avatar")
-                                .or_else(|| mem.get("avatar"))
-                                .and_then(Value::as_str)
-                            {
-                                if av.starts_with("http://") || av.starts_with("https://") {
-                                    avatar_url = av.to_string();
-                                }
-                            }
+                            chat.avatar_note = note;
                         }
                     }
+                    Err(error) => ctx.log("info", &format!("头像描述暂不可用：{}", error.message)),
                 }
-                chat.identity_at = now;
-                // 头像描述：换了头像立即看；没有描述时 1 小时后重试；有描述则 6 小时复核一次。
-                let note_stale = if chat.avatar_note.is_empty() {
-                    now - chat.avatar_at > 3600
-                } else {
-                    now - chat.avatar_at > 6 * 3600
-                };
-                if !avatar_url.is_empty() && (chat.bot_avatar != avatar_url || note_stale) {
-                    let av_key = event
-                        .map(|ev| {
-                            if !ev.platform.is_empty() {
-                                format!("{}:{}", ev.platform, ev.self_id)
-                            } else {
-                                ev.login_id.clone()
-                            }
-                        })
-                        .filter(|k| !k.is_empty())
-                        .unwrap_or_else(|| format!("ambient:{key}"));
-                    let av_model = if cfg.gate_model.trim().is_empty() {
-                        cfg.reply_model.clone()
-                    } else {
-                        cfg.gate_model.clone()
-                    };
-                    match ctx
-                        .service_call_with_timeout(
-                            "oai",
-                            "social_avatar",
-                            json!({
-                                "url": avatar_url, "key": av_key, "model": av_model,
-                            }),
-                            20_000,
-                        )
-                        .await
-                    {
-                        Ok(v) => {
-                            let note = v
-                                .get("note")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .trim()
-                                .to_string();
-                            if let Some(warning) = v
-                                .get("warning")
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty())
-                            {
-                                ctx.log("info", &format!("头像描述暂不可用：{warning}"));
-                            }
-                            if !note.is_empty() {
-                                if chat.avatar_note != note {
-                                    ctx.log("info", &format!("头像描述已更新：{note}"));
-                                }
-                                chat.avatar_note = note;
-                            }
-                        }
-                        Err(error) => {
-                            ctx.log("info", &format!("头像描述暂不可用：{}", error.message))
-                        }
-                    }
-                    chat.bot_avatar = avatar_url;
-                    chat.avatar_at = now;
-                }
-                let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-                let mut data = load_data(ctx);
-                let stored = data.chats.entry(key.to_string()).or_default();
-                stored.group_name = chat.group_name.clone();
-                stored.bot_name = chat.bot_name.clone();
-                stored.bot_title = chat.bot_title.clone();
-                stored.identity_at = chat.identity_at;
-                stored.bot_avatar = chat.bot_avatar.clone();
-                stored.avatar_note = chat.avatar_note.clone();
-                stored.avatar_at = chat.avatar_at;
-                save_data(ctx, &data);
+                chat.bot_avatar = avatar_url;
+                chat.avatar_at = now;
             }
-            if !chat.group_name.is_empty()
-                || !chat.bot_name.is_empty()
-                || !chat.avatar_note.is_empty()
-            {
-                let avatar = if chat.avatar_note.is_empty() {
-                    String::new()
+            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let mut data = load_data(ctx);
+            let stored = data.chats.entry(key.to_string()).or_default();
+            stored.group_name = chat.group_name.clone();
+            stored.bot_name = chat.bot_name.clone();
+            stored.bot_title = chat.bot_title.clone();
+            stored.identity_at = chat.identity_at;
+            stored.bot_avatar = chat.bot_avatar.clone();
+            stored.avatar_note = chat.avatar_note.clone();
+            stored.avatar_at = chat.avatar_at;
+            save_data(ctx, &data);
+        }
+        if !chat.group_name.is_empty() || !chat.bot_name.is_empty() || !chat.avatar_note.is_empty()
+        {
+            let avatar = if chat.avatar_note.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "；你的头像：{}（有人夸头像或问你头像是什么，说的就是这张）",
+                    chat.avatar_note.trim_end_matches(['。', '.'])
+                )
+            };
+            system.push_str(&format!(
+                "\n\n## 本群信息\n群名：{}；你在这个群里的名片：{}；群头衔：{}{}",
+                chat.group_name,
+                if chat.bot_name.is_empty() {
+                    "（未知）"
                 } else {
-                    format!(
-                        "；你的头像：{}（有人夸头像或问你头像是什么，说的就是这张）",
-                        chat.avatar_note.trim_end_matches(['。', '.'])
-                    )
-                };
-                system.push_str(&format!(
-                    "\n\n## 本群信息\n群名：{}；你在这个群里的名片：{}；群头衔：{}{}",
-                    chat.group_name,
-                    if chat.bot_name.is_empty() {
-                        "（未知）"
-                    } else {
-                        &chat.bot_name
-                    },
-                    if chat.bot_title.is_empty() {
-                        "（无）"
-                    } else {
-                        &chat.bot_title
-                    },
-                    avatar
-                ));
-            }
+                    &chat.bot_name
+                },
+                if chat.bot_title.is_empty() {
+                    "（无）"
+                } else {
+                    &chat.bot_title
+                },
+                avatar
+            ));
         }
     }
     let mp = member_prompt(&chat, cfg, now);
@@ -1876,11 +1868,11 @@ async fn speak(
     if cancelled {
         return false;
     }
-    if let Some(error) = model_error {
-        if raw.trim().is_empty() {
-            ctx.log("warn", &format!("搭话发言失败：{error}"));
-            return false;
-        }
+    if let Some(error) = model_error
+        && raw.trim().is_empty()
+    {
+        ctx.log("warn", &format!("搭话发言失败：{error}"));
+        return false;
     }
     let markers = agent::parse_markers(&raw, &cfg.management_actions);
     let mut action_desc: Option<String> = None;
@@ -1926,10 +1918,11 @@ async fn speak(
             Err(error) => ctx.log("warn", &format!("搭话发送失败：{error}")),
         }
     }
-    if let Some(keyword) = markers.sticker.as_deref() {
-        if cfg.sticker_max > 0 && send_sticker(ctx, keyword).await {
-            sent = true;
-        }
+    if let Some(keyword) = markers.sticker.as_deref()
+        && cfg.sticker_max > 0
+        && send_sticker(ctx, keyword).await
+    {
+        sent = true;
     }
     if !sent && action_desc.is_none() {
         return false;
@@ -2439,26 +2432,26 @@ async fn handle_tick(ctx: &PluginContext, cfg: &Cfg, event: &EventEnvelope) {
         }
         (scan, learn, member_users)
     };
-    if let Some(payload) = scan_payload {
-        if let Err(error) = submit_job(ctx, "scan", payload, 180_000).await {
-            ctx.log("warn", &format!("提交扫群任务失败：{error}"));
-            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-            let mut data = load_data(ctx);
-            if let Some(chat) = data.chats.get_mut(&key) {
-                chat.scan_pending = false;
-                save_data(ctx, &data);
-            }
+    if let Some(payload) = scan_payload
+        && let Err(error) = submit_job(ctx, "scan", payload, 180_000).await
+    {
+        ctx.log("warn", &format!("提交扫群任务失败：{error}"));
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        if let Some(chat) = data.chats.get_mut(&key) {
+            chat.scan_pending = false;
+            save_data(ctx, &data);
         }
     }
-    if let Some(payload) = learn_payload {
-        if let Err(error) = submit_job(ctx, "learn", payload, 120_000).await {
-            ctx.log("warn", &format!("提交风格学习任务失败：{error}"));
-            let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-            let mut data = load_data(ctx);
-            if let Some(chat) = data.chats.get_mut(&key) {
-                chat.learn_pending = false;
-                save_data(ctx, &data);
-            }
+    if let Some(payload) = learn_payload
+        && let Err(error) = submit_job(ctx, "learn", payload, 120_000).await
+    {
+        ctx.log("warn", &format!("提交风格学习任务失败：{error}"));
+        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let mut data = load_data(ctx);
+        if let Some(chat) = data.chats.get_mut(&key) {
+            chat.learn_pending = false;
+            save_data(ctx, &data);
         }
     }
     if !member_users.is_empty() {
@@ -2881,32 +2874,30 @@ async fn run_sticker_job(
         .get("label_auto")
         .and_then(Value::as_bool)
         .unwrap_or(true);
-    if label_auto {
-        if let Some(sid) = sticker_id(&sticker) {
-            let model = member_vision_model(cfg);
-            match ctx
-                .service_call_with_timeout(
-                    "oai",
-                    "social_vision",
-                    json!({
-                        "sticker_id": sid, "model": model,
-                    }),
-                    25_000,
-                )
-                .await
-            {
-                Ok(value) => {
-                    if let Some(warning) = value
-                        .get("warning")
-                        .and_then(Value::as_str)
-                        .filter(|w| !w.is_empty())
-                    {
-                        ctx.log("info", &format!("表情视觉标签暂不可用：{warning}"));
-                    }
-                    vision = value;
+    if label_auto && let Some(sid) = sticker_id(&sticker) {
+        let model = member_vision_model(cfg);
+        match ctx
+            .service_call_with_timeout(
+                "oai",
+                "social_vision",
+                json!({
+                    "sticker_id": sid, "model": model,
+                }),
+                25_000,
+            )
+            .await
+        {
+            Ok(value) => {
+                if let Some(warning) = value
+                    .get("warning")
+                    .and_then(Value::as_str)
+                    .filter(|w| !w.is_empty())
+                {
+                    ctx.log("info", &format!("表情视觉标签暂不可用：{warning}"));
                 }
-                Err(error) => ctx.log("info", &format!("表情视觉标签暂不可用：{}", error.message)),
+                vision = value;
             }
+            Err(error) => ctx.log("info", &format!("表情视觉标签暂不可用：{}", error.message)),
         }
     }
     Ok(json!({ "ok": true, "duplicate": duplicate, "sticker": sticker, "vision": vision }))
@@ -3140,10 +3131,11 @@ impl Plugin for Ambient {
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {
         seed_files(ctx);
         let data = load_data(ctx);
-        if !data.stickers.is_empty() && !data.stickers_migrated {
-            if let Err(error) = submit_job(ctx, "migrate_stickers", json!({}), 120_000).await {
-                ctx.log("warn", &format!("本地表情迁移任务未提交：{error}"));
-            }
+        if !data.stickers.is_empty()
+            && !data.stickers_migrated
+            && let Err(error) = submit_job(ctx, "migrate_stickers", json!({}), 120_000).await
+        {
+            ctx.log("warn", &format!("本地表情迁移任务未提交：{error}"));
         }
         Ok(())
     }
@@ -3188,32 +3180,32 @@ impl Plugin for Ambient {
         }
         if event.topic == "notice.group_increase" {
             let group = event.group_id.clone().filter(|g| !g.is_empty());
-            if let Some(group) = group {
-                if cfg.groups.iter().any(|x| x == &group || x == "*") {
-                    let mut uid = event.user_id.clone();
-                    if uid.is_empty() {
-                        uid = event
-                            .payload
-                            .pointer("/user/id")
-                            .and_then(|v| {
-                                v.as_str()
-                                    .map(str::to_string)
-                                    .or_else(|| v.as_i64().map(|n| n.to_string()))
-                            })
-                            .unwrap_or_default();
+            if let Some(group) = group
+                && cfg.groups.iter().any(|x| x == &group || x == "*")
+            {
+                let mut uid = event.user_id.clone();
+                if uid.is_empty() {
+                    uid = event
+                        .payload
+                        .pointer("/user/id")
+                        .and_then(|v| {
+                            v.as_str()
+                                .map(str::to_string)
+                                .or_else(|| v.as_i64().map(|n| n.to_string()))
+                        })
+                        .unwrap_or_default();
+                }
+                if !uid.is_empty() {
+                    let key = format!("g:{group}");
+                    let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
+                    let mut data = load_data(ctx);
+                    let chat = data.chats.entry(key).or_default();
+                    chat.newcomers.push((uid, now_secs()));
+                    if chat.newcomers.len() > 10 {
+                        let drain = chat.newcomers.len() - 10;
+                        chat.newcomers.drain(0..drain);
                     }
-                    if !uid.is_empty() {
-                        let key = format!("g:{group}");
-                        let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
-                        let mut data = load_data(ctx);
-                        let chat = data.chats.entry(key).or_default();
-                        chat.newcomers.push((uid, now_secs()));
-                        if chat.newcomers.len() > 10 {
-                            let drain = chat.newcomers.len() - 10;
-                            chat.newcomers.drain(0..drain);
-                        }
-                        save_data(ctx, &data);
-                    }
+                    save_data(ctx, &data);
                 }
             }
             return EventResult::default();
@@ -3243,29 +3235,29 @@ impl Plugin for Ambient {
                 return EventResult::default();
             }
         }
-        if let Some(cmd) = event.command.as_ref() {
-            if cmd.name != "搭话" {
-                return EventResult::default();
-            }
+        if let Some(cmd) = event.command.as_ref()
+            && cmd.name != "搭话"
+        {
+            return EventResult::default();
         }
         let mut text = plain_text(&event);
-        if event.command.as_ref().is_some_and(|c| c.name == "搭话") {
-            if let Some(cmd) = event.command.as_ref() {
-                if !cmd.args.trim().is_empty() {
-                    text = cmd.args.trim().to_string();
-                } else {
-                    let cleaned = text.trim();
-                    let without = cleaned
-                        .strip_prefix(&cfg.summon_command)
-                        .map(str::trim)
-                        .unwrap_or(cleaned);
-                    let without = without
-                        .strip_prefix("搭话")
-                        .map(str::trim)
-                        .unwrap_or(without);
-                    if !without.is_empty() {
-                        text = without.to_string();
-                    }
+        if event.command.as_ref().is_some_and(|c| c.name == "搭话")
+            && let Some(cmd) = event.command.as_ref()
+        {
+            if !cmd.args.trim().is_empty() {
+                text = cmd.args.trim().to_string();
+            } else {
+                let cleaned = text.trim();
+                let without = cleaned
+                    .strip_prefix(&cfg.summon_command)
+                    .map(str::trim)
+                    .unwrap_or(cleaned);
+                let without = without
+                    .strip_prefix("搭话")
+                    .map(str::trim)
+                    .unwrap_or(without);
+                if !without.is_empty() {
+                    text = without.to_string();
                 }
             }
         }
@@ -3277,13 +3269,13 @@ impl Plugin for Ambient {
             || event.command.as_ref().is_some_and(|c| c.name == "搭话");
         let key = chat_key(&event).unwrap_or_else(|| "c:unknown".into());
         let now = now_secs();
-        if cfg.sticker_max > 0 {
-            if let Some(url) = extract_image_url(&event.segments) {
-                let hint: String = text.chars().take(24).collect();
-                let job_payload = json!({ "url": url, "hint": hint, "key": key, "group": event.group_id.clone().unwrap_or_default(), "user_id": event.user_id.clone() });
-                if let Err(error) = submit_job(ctx, "sticker", job_payload, 120_000).await {
-                    ctx.log("info", &format!("表情收藏任务未提交：{error}"));
-                }
+        if cfg.sticker_max > 0
+            && let Some(url) = extract_image_url(&event.segments)
+        {
+            let hint: String = text.chars().take(24).collect();
+            let job_payload = json!({ "url": url, "hint": hint, "key": key, "group": event.group_id.clone().unwrap_or_default(), "user_id": event.user_id.clone() });
+            if let Err(error) = submit_job(ctx, "sticker", job_payload, 120_000).await {
+                ctx.log("info", &format!("表情收藏任务未提交：{error}"));
             }
         }
         let user_name = event.user_id.clone();
@@ -3302,7 +3294,7 @@ impl Plugin for Ambient {
                 let entry = chat.members.entry(event.user_id.clone()).or_default();
                 entry.user = event.user_id.clone();
                 entry.seen_at = now;
-                if member_stale(&cfg, Some(&entry), now) {
+                if member_stale(&cfg, Some(entry), now) {
                     entry.checked_at = now;
                     member_due = Some(event.user_id.clone());
                 }
@@ -3345,7 +3337,7 @@ impl Plugin for Ambient {
                     }
                 }
                 chat.fresh = chat.fresh.saturating_add(1);
-                if chat.fresh % 20 == 0 && text.chars().count() >= 6 {
+                if chat.fresh.is_multiple_of(20) && text.chars().count() >= 6 {
                     let seen: String = format!(
                         "{}：{}",
                         user_name,
@@ -3462,7 +3454,7 @@ impl Plugin for Ambient {
             let mut members: Vec<&MemberNote> = chat.members.values()
                 .filter(|m| !m.note.trim().is_empty() || !m.name.trim().is_empty() || !m.avatar.is_empty())
                 .collect();
-            members.sort_by(|a, b| b.seen_at.cmp(&a.seen_at));
+            members.sort_by_key(|m| std::cmp::Reverse(m.seen_at));
             let members: Vec<Value> = members.into_iter().take(12).map(|m| json!({
                 "user": m.user, "name": m.name, "note": m.note, "avatar": m.avatar,
                 "checked_at": m.checked_at, "seen_at": m.seen_at,

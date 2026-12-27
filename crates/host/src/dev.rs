@@ -99,14 +99,13 @@ fn walk_sig(path: &Path, acc: &mut Vec<u8>) {
         let p = entry.path();
         if p.is_dir() {
             walk_sig(&p, acc);
-        } else if p.extension().is_some_and(|e| e == "rs")
+        } else if (p.extension().is_some_and(|e| e == "rs")
             || p.file_name()
-                .is_some_and(|n| n == "Cargo.toml" || n == "manifest.json")
+                .is_some_and(|n| n == "Cargo.toml" || n == "manifest.json"))
+            && let Ok(bytes) = std::fs::read(&p)
         {
-            if let Ok(bytes) = std::fs::read(&p) {
-                acc.extend_from_slice(p.to_string_lossy().as_bytes());
-                acc.extend_from_slice(&bytes);
-            }
+            acc.extend_from_slice(p.to_string_lossy().as_bytes());
+            acc.extend_from_slice(&bytes);
         }
     }
 }
@@ -193,6 +192,7 @@ fn log_contains(instance: &Instance, feature: &str, needle: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[allow(clippy::field_reassign_with_default)]
 pub async fn run(
     feature: &str,
     root_arg: Option<&str>,
@@ -221,7 +221,7 @@ pub async fn run(
             spec_for(&ws, feature).ok_or_else(|| format!("dev 暂不支持功能 {feature}"))?
         }
     };
-    let root = workspace.clone().unwrap_or_else(|| spec.build_dir.clone());
+    let _root = workspace.clone().unwrap_or_else(|| spec.build_dir.clone());
     let prefix =
         std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".into());
     let root_dir = root_arg
@@ -332,13 +332,11 @@ pub async fn run(
             .get(format!("http://127.0.0.1:{port}/mock/state"))
             .send()
             .await
+            && let Ok(value) = response.json::<serde_json::Value>().await
+            && value.get("identified").and_then(serde_json::Value::as_u64) == Some(1)
         {
-            if let Ok(value) = response.json::<serde_json::Value>().await {
-                if value.get("identified").and_then(serde_json::Value::as_u64) == Some(1) {
-                    identified = true;
-                    break;
-                }
-            }
+            identified = true;
+            break;
         }
     }
     if !identified {
@@ -354,10 +352,10 @@ pub async fn run(
         "[dev] host pid {host_pid} connected to mock 127.0.0.1:{port}; edit {} and save",
         spec.dir.display()
     );
-    if let Ok(url) = std::fs::read_to_string(root_dir.join("state/console-url.txt")) {
-        if !url.trim().is_empty() {
-            println!("[dev] console {}", url.trim());
-        }
+    if let Ok(url) = std::fs::read_to_string(root_dir.join("state/console-url.txt"))
+        && !url.trim().is_empty()
+    {
+        println!("[dev] console {}", url.trim());
     }
     let mut last_code = code_sig(&spec);
     let mut last_manifest = manifest_sig(&spec);

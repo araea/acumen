@@ -7,7 +7,6 @@ description = "Acumen 事件总线：actor 调度、会话串行、epoch 门控�
 license = "MIT"
 
 [dependencies]
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 async-trait.workspace = true

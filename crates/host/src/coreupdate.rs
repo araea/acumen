@@ -17,7 +17,6 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 const CORE_DOMAIN: &str = "acumen2-core-v1\n";
 const CONSOLE_DOMAIN: &str = "acumen2-console-v1\n";
@@ -121,10 +120,11 @@ fn prev_exe_path(exe: &Path) -> PathBuf {
 
 pub fn rollback_available(instance: &Instance) -> bool {
     let pending = read_pending(instance);
-    if let Some(p) = pending {
-        if !p.previous_exe.is_empty() && Path::new(&p.previous_exe).is_file() {
-            return true;
-        }
+    if let Some(p) = pending
+        && !p.previous_exe.is_empty()
+        && Path::new(&p.previous_exe).is_file()
+    {
+        return true;
     }
     exe_path()
         .map(|e| prev_exe_path(&e).is_file())
@@ -216,12 +216,12 @@ pub async fn apply_console(app: &Arc<App>) -> Result<Value, String> {
         }
         Err(e) => return Err(format!("读取控制台更新信息失败：{e}")),
     };
-    if let (Some(c), Some(r)) = (Semver::parse(&current), Semver::parse(&version)) {
-        if r <= c {
-            return Ok(
-                json!({"updated": false, "up_to_date": true, "version": current, "remote": version}),
-            );
-        }
+    if let (Some(c), Some(r)) = (Semver::parse(&current), Semver::parse(&version))
+        && r <= c
+    {
+        return Ok(
+            json!({"updated": false, "up_to_date": true, "version": current, "remote": version}),
+        );
     }
     let bundle_rel = format!("{path}/bundle.json");
     let bundle_bytes = crate::update::fetch_from(&base, &bundle_rel, 4 * 1024 * 1024, 30)
@@ -513,20 +513,20 @@ fn schedule_restart() -> bool {
 }
 
 pub async fn apply_core(app: &Arc<App>) -> Result<Value, String> {
-    if let Some(p) = read_pending(&app.instance) {
-        if p.status == "pending" {
-            return Err(format!("核心更新 v{} 已就绪，等待重启生效", p.to_version));
-        }
+    if let Some(p) = read_pending(&app.instance)
+        && p.status == "pending"
+    {
+        return Err(format!("核心更新 v{} 已就绪，等待重启生效", p.to_version));
     }
     let current = env!("CARGO_PKG_VERSION").to_string();
     let meta = remote_core(app).await?;
     let new_v = Semver::parse(&meta.version).ok_or("核心更新版本号无效")?;
-    if let Some(cur) = Semver::parse(&current) {
-        if new_v <= cur {
-            return Ok(
-                json!({"updated": false, "up_to_date": true, "version": current, "remote": meta.version}),
-            );
-        }
+    if let Some(cur) = Semver::parse(&current)
+        && new_v <= cur
+    {
+        return Ok(
+            json!({"updated": false, "up_to_date": true, "version": current, "remote": meta.version}),
+        );
     }
     let max = (meta.size as usize)
         .saturating_add(4096)
@@ -694,18 +694,19 @@ pub fn on_start(app: &Arc<App>) -> Result<(), String> {
         if appc.shutdown.load(Ordering::Relaxed) {
             return;
         }
-        if let Some(mut cur) = read_pending(&appc.instance) {
-            if cur.status == "pending" && cur.to_version == to_version {
-                cur.status = "healthy".into();
-                cur.healthy_at = Some(now_secs());
-                let _ = write_pending(&appc.instance, &cur);
-                set_status(
-                    &appc.instance,
-                    "core",
-                    json!({"status": "healthy", "version": cur.to_version, "from": cur.from_version, "at": now_secs(), "healthy_at": cur.healthy_at}),
-                );
-                appc.log_line(&format!("core update healthy: v{}", cur.to_version));
-            }
+        if let Some(mut cur) = read_pending(&appc.instance)
+            && cur.status == "pending"
+            && cur.to_version == to_version
+        {
+            cur.status = "healthy".into();
+            cur.healthy_at = Some(now_secs());
+            let _ = write_pending(&appc.instance, &cur);
+            set_status(
+                &appc.instance,
+                "core",
+                json!({"status": "healthy", "version": cur.to_version, "from": cur.from_version, "at": now_secs(), "healthy_at": cur.healthy_at}),
+            );
+            appc.log_line(&format!("core update healthy: v{}", cur.to_version));
         }
     });
     Ok(())

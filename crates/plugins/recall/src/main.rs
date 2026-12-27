@@ -193,16 +193,16 @@ impl Plugin for Recall {
                         rewrite_text: None,
                     };
                 }
-                if !event.message_id.is_empty() {
-                    if let Err(error) = ctx.recall_message(&event.message_id).await {
-                        ctx.log(
-                            "warn",
-                            &format!(
-                                "recall command message {} failed: {error}",
-                                event.message_id
-                            ),
-                        );
-                    }
+                if !event.message_id.is_empty()
+                    && let Err(error) = ctx.recall_message(&event.message_id).await
+                {
+                    ctx.log(
+                        "warn",
+                        &format!(
+                            "recall command message {} failed: {error}",
+                            event.message_id
+                        ),
+                    );
                 }
                 EventResult {
                     action: EventAction::Consume,

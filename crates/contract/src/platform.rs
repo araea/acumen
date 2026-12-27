@@ -168,12 +168,12 @@ impl PlatformProfile {
         loop {
             let mut stripped = false;
             for prefix in &prefixes {
-                if !prefix.is_empty() {
-                    if let Some(rest) = s.strip_prefix(prefix) {
-                        s = rest.trim();
-                        stripped = true;
-                        break;
-                    }
+                if !prefix.is_empty()
+                    && let Some(rest) = s.strip_prefix(prefix)
+                {
+                    s = rest.trim();
+                    stripped = true;
+                    break;
                 }
             }
             if !stripped {

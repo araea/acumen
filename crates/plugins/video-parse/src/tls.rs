@@ -34,12 +34,12 @@ fn ca_bundle() -> Option<Vec<u8>> {
         };
         let before = joined.len();
         for entry in entries.flatten() {
-            if let Ok(bytes) = std::fs::read(entry.path()) {
-                if !bytes.is_empty() {
-                    joined.extend_from_slice(&bytes);
-                    if !bytes.ends_with(b"\n") {
-                        joined.push(b'\n');
-                    }
+            if let Ok(bytes) = std::fs::read(entry.path())
+                && !bytes.is_empty()
+            {
+                joined.extend_from_slice(&bytes);
+                if !bytes.ends_with(b"\n") {
+                    joined.push(b'\n');
                 }
             }
         }
@@ -54,14 +54,13 @@ pub fn builder() -> ClientBuilder {
     let builder = reqwest::Client::builder();
     #[cfg(target_os = "android")]
     {
-        if let Some(bytes) = ca_bundle() {
-            if let Ok(certs) = Certificate::from_pem_bundle(&bytes) {
-                if !certs.is_empty() {
-                    return builder
-                        .tls_certs_only(certs)
-                        .connect_timeout(Duration::from_secs(15));
-                }
-            }
+        if let Some(bytes) = ca_bundle()
+            && let Ok(certs) = Certificate::from_pem_bundle(&bytes)
+            && !certs.is_empty()
+        {
+            return builder
+                .tls_certs_only(certs)
+                .connect_timeout(Duration::from_secs(15));
         }
     }
     builder.connect_timeout(Duration::from_secs(15))

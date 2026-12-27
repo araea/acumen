@@ -533,6 +533,18 @@ pub fn site_join(cfg: &Config, path: &str) -> anyhow::Result<String> {
     Ok(format!("{}{}", base, path.trim_start_matches('/')))
 }
 
+pub fn uri_encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,7 +576,8 @@ mod tests {
         c.access_token = "bad token".into();
         assert!(c.check().unwrap_err().contains("只读令牌"));
         c.access_token = "bad
-token".into();
+token"
+            .into();
         assert!(c.check().is_err());
         c.access_token = "中文令牌".into();
         assert!(c.check().is_err());
@@ -697,16 +710,4 @@ token".into();
         assert_eq!(normalize_theme("dark"), "dark");
         assert_eq!(normalize_theme("夜晚"), "auto");
     }
-}
-
-pub fn uri_encode(text: &str) -> String {
-    let mut out = String::new();
-    for byte in text.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(*byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }

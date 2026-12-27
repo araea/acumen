@@ -1,5 +1,5 @@
-use acumen_contract::Capability;
 use super::*;
+use acumen_contract::Capability;
 
 pub(crate) fn platform_info(
     app: &Arc<App>,
@@ -426,13 +426,12 @@ pub(crate) async fn satori_api(
             .get(key)
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
+            && !allowed_gid(gid)
         {
-            if !allowed_gid(gid) {
-                return Err(ProtoError::new(
-                    "cross_group_denied",
-                    "satori_api target group outside grant",
-                ));
-            }
+            return Err(ProtoError::new(
+                "cross_group_denied",
+                "satori_api target group outside grant",
+            ));
         }
     }
     if let Some(ch) = obj
@@ -806,11 +805,13 @@ pub(crate) fn capabilities_get(
         .filter(|s| !s.is_empty())
         .unwrap_or(&grant.platform);
     let req_adapter = params.get("adapter").and_then(Value::as_str).unwrap_or("");
-    let login_id = req_login.unwrap_or(if req_platform == grant.platform && req_adapter.is_empty() {
-        &grant.login_id
-    } else {
-        ""
-    });
+    let login_id = req_login.unwrap_or(
+        if req_platform == grant.platform && req_adapter.is_empty() {
+            &grant.login_id
+        } else {
+            ""
+        },
+    );
     let cap = app
         .satori
         .capability_for(req_platform, req_adapter, login_id);
@@ -829,12 +830,12 @@ pub(crate) fn capabilities_get(
         .as_ref()
         .map(|c| c.platform.clone())
         .unwrap_or_else(|| app.platform_catalog().canonical_or_lower(req_platform));
-    let adapter = conn
-        .as_ref()
-        .map(|c| c.adapter.clone())
-        .unwrap_or_default();
+    let adapter = conn.as_ref().map(|c| c.adapter.clone()).unwrap_or_default();
     let online = conn.as_ref().is_some_and(|c| c.available());
-    let stale = conn.as_ref().map(|c| c.capabilities_stale).unwrap_or(cap.is_none());
+    let stale = conn
+        .as_ref()
+        .map(|c| c.capabilities_stale)
+        .unwrap_or(cap.is_none());
     let Some(cap) = cap else {
         return Ok(json!({
             "login_id": effective_login,
@@ -846,8 +847,8 @@ pub(crate) fn capabilities_get(
             "capabilities": null,
         }));
     };
-    let mut capabilities = serde_json::to_value(&cap)
-        .map_err(|e| ProtoError::new("internal", e.to_string()))?;
+    let mut capabilities =
+        serde_json::to_value(&cap).map_err(|e| ProtoError::new("internal", e.to_string()))?;
     let catalog = action_catalog(&cap);
     if let Some(obj) = capabilities.as_object_mut() {
         obj.remove("platform_extension");

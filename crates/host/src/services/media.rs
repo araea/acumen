@@ -23,7 +23,6 @@ pub(crate) fn plugin_data_file_path(
 }
 
 /// 把插件目录内的本地文件上传到 Satori，换回可直接放进 XML（含合并转发节点）的 internal: 资源链接。
-
 pub(crate) async fn upload_media(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -49,7 +48,10 @@ pub(crate) async fn upload_media(
     let meta = std::fs::metadata(&canonical)
         .map_err(|e| ProtoError::new("io", format!("stat file: {e}")))?;
     if !meta.is_file() || meta.len() == 0 {
-        return Err(ProtoError::new("bad_params", "upload_media needs a non-empty file"));
+        return Err(ProtoError::new(
+            "bad_params",
+            "upload_media needs a non-empty file",
+        ));
     }
     crate::receipts::check_upload_capability(app, &grant.login_id, meta.len())?;
     let name = params
@@ -76,13 +78,15 @@ pub(crate) async fn upload_media(
         .satori
         .upload_media_file(&grant.login_id, &canonical, &name, &mime)
         .await
-        .map_err(|e| proto_from_adapter(e))?;
+        .map_err(proto_from_adapter)?;
     Ok(json!({"ok": true, "url": media.uri, "media": media}))
 }
 
 fn read_head(path: &std::path::Path, max: usize) -> Vec<u8> {
     use std::io::Read;
-    let Ok(mut file) = std::fs::File::open(path) else { return Vec::new(); };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
     let mut buf = vec![0u8; max];
     let n = file.read(&mut buf).unwrap_or(0);
     buf.truncate(n);
@@ -180,13 +184,15 @@ pub(crate) async fn fetch_media(
             .decode(clean)
             .map_err(|_| ProtoError::new("bad_params", "invalid base64 media"))?;
         write_bytes_atomic(&tmp, &dest, &bytes).await?;
-    } else if raw_url.starts_with("data:") {
-        let rest = &raw_url[5..];
+    } else if let Some(rest) = raw_url.strip_prefix("data:") {
         let Some((header, payload)) = rest.split_once(',') else {
             return Err(ProtoError::new("bad_params", "malformed data URI"));
         };
         if !header.to_ascii_lowercase().contains(";base64") {
-            return Err(ProtoError::new("bad_params", "data URI must be explicit ;base64"));
+            return Err(ProtoError::new(
+                "bad_params",
+                "data URI must be explicit ;base64",
+            ));
         }
         if payload.len() as u64 > max_bytes.saturating_mul(2) {
             return Err(ProtoError::new("too_large", "data uri too large"));
@@ -208,8 +214,12 @@ pub(crate) async fn fetch_media(
                 it.next().unwrap_or(""),
                 it.next().unwrap_or(""),
             );
-            if plat.is_empty() || sid.is_empty() || !sub.starts_with("_tmp/") || sub.contains("..") {
-                return Err(ProtoError::new("bad_params", "malformed internal media url"));
+            if plat.is_empty() || sid.is_empty() || !sub.starts_with("_tmp/") || sub.contains("..")
+            {
+                return Err(ProtoError::new(
+                    "bad_params",
+                    "malformed internal media url",
+                ));
             }
             let conn = app
                 .satori
@@ -274,12 +284,10 @@ pub(crate) async fn fetch_media(
     let (sha256, size_bytes) = hash_file(&tmp)
         .await
         .map_err(|e| ProtoError::new("io", format!("hash media: {e}")))?;
-    tokio::fs::rename(&tmp, &dest)
-        .await
-        .map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            ProtoError::new("io", format!("rename media: {e}"))
-        })?;
+    tokio::fs::rename(&tmp, &dest).await.map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        ProtoError::new("io", format!("rename media: {e}"))
+    })?;
     let canon = dest
         .canonicalize()
         .map_err(|e| ProtoError::new("io", e.to_string()))?;
@@ -288,7 +296,7 @@ pub(crate) async fn fetch_media(
         return Err(ProtoError::new("bad_params", "media path escapes data dir"));
     }
     let head = read_head(&canon, 32);
-    let mime = mime_hint.unwrap_or_else(|| mime_for_bytes(&head, &rel));
+    let mime = mime_hint.unwrap_or_else(|| mime_for_bytes(&head, rel));
     let owner = if grant.login_id.is_empty() {
         "local:acumen"
     } else {
@@ -303,10 +311,16 @@ pub(crate) async fn fetch_media(
         &sha256,
         size_bytes,
     );
-    Ok(json!({"ok": true, "path": rel, "size": size_bytes, "sha256": sha256, "mime": mime, "media": media}))
+    Ok(
+        json!({"ok": true, "path": rel, "size": size_bytes, "sha256": sha256, "mime": mime, "media": media}),
+    )
 }
 
-async fn write_bytes_atomic(tmp: &std::path::Path, dest: &std::path::Path, bytes: &[u8]) -> Result<(), ProtoError> {
+async fn write_bytes_atomic(
+    tmp: &std::path::Path,
+    dest: &std::path::Path,
+    bytes: &[u8],
+) -> Result<(), ProtoError> {
     use tokio::io::AsyncWriteExt;
     let mut file = tokio::fs::File::create(tmp)
         .await
@@ -314,7 +328,9 @@ async fn write_bytes_atomic(tmp: &std::path::Path, dest: &std::path::Path, bytes
     file.write_all(bytes)
         .await
         .map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
-    file.flush().await.map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
+    file.flush()
+        .await
+        .map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
     drop(file);
     tokio::fs::rename(tmp, dest)
         .await
@@ -379,12 +395,19 @@ pub(crate) async fn fetch_media_stream(
         ));
     }
     if resp.content_length().is_some_and(|l| l > max_bytes) {
-        return Err(ProtoError::new("too_large", "media content-length exceeds limit"));
+        return Err(ProtoError::new(
+            "too_large",
+            "media content-length exceeds limit",
+        ));
     }
-    if let Some(ct) = resp.headers().get("content-type").and_then(|v| v.to_str().ok()) {
-        if !ct.is_empty() && !ct.starts_with("application/json") {
-            *mime_hint = Some(ct.split(';').next().unwrap_or(ct).trim().to_string());
-        }
+    if let Some(ct) = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        && !ct.is_empty()
+        && !ct.starts_with("application/json")
+    {
+        *mime_hint = Some(ct.split(';').next().unwrap_or(ct).trim().to_string());
     }
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
@@ -394,7 +417,8 @@ pub(crate) async fn fetch_media_stream(
     let mut stream = resp.bytes_stream();
     let mut written = 0u64;
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
+        let chunk =
+            chunk.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
         written += chunk.len() as u64;
         if written > max_bytes {
             drop(file);
@@ -428,7 +452,6 @@ pub(crate) fn safe_path_join(
 
 /// 整页截图：CDP 量高后拉大视口整页截取，原始 PNG 写入插件数据目录 cache/full-*.png。
 /// 切片与压缩降质由 webshot 插件用 image crate 完成，宿主不依赖图像编解码重库。
-
 pub(crate) async fn screenshot_full_page(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -442,10 +465,10 @@ pub(crate) async fn screenshot_full_page(
     if html.is_none() && target_url.is_none() {
         return Err(ProtoError::new("bad_params", "html or url required"));
     }
-    if let Some(html) = html {
-        if html.trim().is_empty() || html.len() > 512 * 1024 {
-            return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
-        }
+    if let Some(html) = html
+        && (html.trim().is_empty() || html.len() > 512 * 1024)
+    {
+        return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
     }
     let width = params
         .get("width")
@@ -579,10 +602,10 @@ pub(crate) async fn screenshot_html(
     if html.is_none() && target_url.is_none() {
         return Err(ProtoError::new("bad_params", "html or url required"));
     }
-    if let Some(html) = html {
-        if html.trim().is_empty() || html.len() > 512 * 1024 {
-            return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
-        }
+    if let Some(html) = html
+        && (html.trim().is_empty() || html.len() > 512 * 1024)
+    {
+        return Err(ProtoError::new("bad_params", "html must be 1..=512 KiB"));
     }
     let width = params
         .get("width")

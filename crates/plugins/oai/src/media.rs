@@ -95,14 +95,13 @@ fn mj_value_id(v: &Value) -> Option<String> {
 
 fn mj_task_from_value(value: &Value) -> Value {
     for key in ["result", "data"] {
-        if let Some(inner) = value.get(key) {
-            if inner.get("status").is_some()
+        if let Some(inner) = value.get(key)
+            && (inner.get("status").is_some()
                 || inner.get("progress").is_some()
                 || inner.get("imageUrl").is_some()
-                || inner.get("image_url").is_some()
-            {
-                return inner.clone();
-            }
+                || inner.get("image_url").is_some())
+        {
+            return inner.clone();
         }
     }
     value.clone()
@@ -173,7 +172,7 @@ pub async fn generate_mj(
     }
     // apilio 的 Midjourney 上游拒绝非 ASCII 提示词（无效参数）；中文等先交给默认文本模型翻译成英文，保留 --ar/--style 等参数。
     let translated;
-    let prompt = if raw_prompt.chars().any(|c| !c.is_ascii()) {
+    let prompt = if !raw_prompt.is_ascii() {
         match translate_mj_prompt(ctx, cfg, stored, raw_prompt).await {
             Ok(text) if !text.trim().is_empty() => {
                 ctx.log(
@@ -260,7 +259,7 @@ pub async fn generate_mj(
     let deadline = cfg.media_timeout_seconds.clamp(60, 3600) * 1000;
     let started = std::time::Instant::now();
     let fetch_url = format!("{root}/mj-{mode}/mj/task/{task_id}/fetch");
-    let mut image_url = String::new();
+    let image_url: String;
     let mut last_status = String::new();
     loop {
         if ctx.is_cancelled() {
@@ -746,7 +745,7 @@ pub async fn generate_music(
 ) -> Result<String, String> {
     let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
     let base = api_base(&endpoint.base);
-    let mut opts = parse_music_options(full_prompt);
+    let opts = parse_music_options(full_prompt);
     if opts.prompt.trim().is_empty() {
         return Err("没说想写什么歌，例如：写歌 一首关于秋天的民谣".into());
     }
@@ -794,11 +793,11 @@ pub async fn generate_music(
         .get("data")
         .and_then(data_str)
         .ok_or("Suno 提交成功但没返回任务 ID")?;
-    let deadline = (cfg.media_timeout_seconds.clamp(60, 3600)) as u64 * 1000;
+    let deadline = (cfg.media_timeout_seconds.clamp(60, 3600)) * 1000;
     let started = std::time::Instant::now();
     let poll_url = format!("{base}/suno/fetch/{task_id}");
-    let mut clips: Vec<Value> = Vec::new();
-    let mut cost = 0.0f64;
+    let mut clips: Vec<Value>;
+    let mut cost: f64;
     loop {
         if ctx.is_cancelled() {
             return Err("cancelled".into());
@@ -938,27 +937,26 @@ pub async fn generate_music(
         } else {
             format!("{base_name}.mp3")
         };
-        if i == 0 && !cover_sent {
-            if let Some(img_url) = clip
+        if i == 0
+            && !cover_sent
+            && let Some(img_url) = clip
                 .get("image_url")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
+        {
+            let cover_rel = format!("out/media/music-cover-{job_id}-{stamp}.jpg");
+            if let Ok(v) = ctx
+                .http_download(img_url, &cover_rel, headers.clone(), 16 * 1024 * 1024)
+                .await
+                && v.get("saved").and_then(Value::as_bool) == Some(true)
             {
-                let cover_rel = format!("out/media/music-cover-{job_id}-{stamp}.jpg");
-                if let Ok(v) = ctx
-                    .http_download(img_url, &cover_rel, headers.clone(), 16 * 1024 * 1024)
-                    .await
-                {
-                    if v.get("saved").and_then(Value::as_bool) == Some(true) {
-                        let _ = ctx.call_timeout("send_file", json!({
+                let _ = ctx.call_timeout("send_file", json!({
                             "path": cover_rel, "name": format!("{base_name}-封面.jpg"), "mime": "image/jpeg", "image": true,
                             "op_id": format!("job:{job_id}:music:cover"),
                         }), 30_000).await;
-                        cover_sent = true;
-                        let _ = std::fs::remove_file(ctx.data_dir().join(&cover_rel));
-                    }
-                }
+                cover_sent = true;
+                let _ = std::fs::remove_file(ctx.data_dir().join(&cover_rel));
             }
         }
         if want_voice {
@@ -1135,12 +1133,12 @@ pub async fn generate_video(
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
         .map(str::to_string);
-    let deadline = cfg.media_timeout_seconds.clamp(60, 3600) as u64 * 1000;
+    let deadline = cfg.media_timeout_seconds.clamp(60, 3600) * 1000;
     let started = std::time::Instant::now();
     let poll_url = format!("{base}/video/generations/{task_id}");
-    let mut video_url = String::new();
+    let video_url: String;
     let mut shown_seconds = submit_seconds.unwrap_or_else(|| seconds.clone());
-    let mut cost = 0.0f64;
+    let mut cost: f64;
     loop {
         if ctx.is_cancelled() {
             return Err("cancelled".into());

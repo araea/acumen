@@ -2,6 +2,7 @@
 //! - 帮助/房间/模型/默认模型等公共目录走内容哈希缓存与串行渲染锁；
 //! - 系统提示词、历史、长报错等敏感或一次性内容用一次性文件渲染，发出后清理、不进长期缓存；
 //! - 卡片内文字与命令 HTML 转义；错误文本先脱敏；超像素预算自动下调倍率完整出图，超高截断回退文字。
+#![allow(dead_code)]
 
 use acumen_sdk::PluginContext;
 use regex::Regex;
@@ -36,7 +37,7 @@ fn beijing_now() -> chrono::DateTime<chrono::FixedOffset> {
 pub fn is_night() -> bool {
     use chrono::Timelike;
     let hour = beijing_now().hour();
-    hour >= 19 || hour < 7
+    !(7..19).contains(&hour)
 }
 
 fn short_model_name(model: &str) -> String {
@@ -309,7 +310,7 @@ impl Notice {
             (fallback_title.to_string(), cleaned.to_string())
         };
         body = body
-            .trim_start_matches(|c: char| matches!(c, '❌' | '⚠' | '✅' | '️'))
+            .trim_start_matches(['❌', '⚠', '✅', '️'])
             .trim()
             .to_string();
         let mut n = Self::base(&title, "", "ACUMEN · NOTICE");
@@ -1178,7 +1179,7 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
 fn est_lines(s: &str, per_line: usize) -> usize {
     let per = per_line.max(1);
     s.split('\n')
-        .map(|l| ((l.chars().count() + per - 1) / per).max(1))
+        .map(|l| l.chars().count().div_ceil(per).max(1))
         .sum::<usize>()
         .max(1)
 }
@@ -1191,11 +1192,11 @@ pub fn estimate_notice_height(n: &Notice) -> f64 {
     for b in &n.blocks {
         h += 44.0;
         match b {
-            Block::Commands { items, .. } => h += (((items.len() + 1) / 2).max(1) as f64) * 80.0,
+            Block::Commands { items, .. } => h += (items.len().div_ceil(2).max(1) as f64) * 80.0,
             Block::Rooms { items, .. } => h += (items.len().max(1) as f64) * 98.0,
             Block::Models { groups, legend, .. } => {
                 for g in groups {
-                    h += 46.0 + ((g.models.len().min(60) + 1) / 2) as f64 * 44.0;
+                    h += 46.0 + g.models.len().min(60).div_ceil(2) as f64 * 44.0;
                 }
                 if *legend {
                     h += 24.0;
@@ -1221,7 +1222,7 @@ pub fn estimate_notice_height(n: &Notice) -> f64 {
                     (est_lines(text, 24) as f64) * 21.0 + if title.is_empty() { 32.0 } else { 54.0 }
             }
             Block::Chips { items, label, .. } => {
-                h += (((items.len() + 1) / 2).max(1) as f64) * 40.0
+                h += (items.len().div_ceil(2).max(1) as f64) * 40.0
                     + if label.is_empty() { 8.0 } else { 30.0 }
             }
             Block::Pairs { items, .. } => h += (items.len() as f64) * 36.0,
@@ -1397,11 +1398,11 @@ async fn screenshot_to(
         return Err("内容超出卡片最大高度".into());
     }
     let dest = ctx.data_dir().join(rel_dest);
-    if let Some(parent) = dest.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            let _ = std::fs::remove_file(&raw);
-            return Err(format!("创建卡片目录失败：{e}"));
-        }
+    if let Some(parent) = dest.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        let _ = std::fs::remove_file(&raw);
+        return Err(format!("创建卡片目录失败：{e}"));
     }
     if dest.exists() {
         let _ = std::fs::remove_file(&dest);

@@ -10,8 +10,8 @@ pub mod send;
 pub mod target;
 
 pub use acumen_proto::satori_contract::{
-    Capability, CapabilityLimits, CapabilitySummary, ContractError, ContractLayer, ErrorCategory, RetryClass,
-    MediaRef, SendReceipt, SessionEpoch, capability_digest_value, validate_envelope,
+    Capability, CapabilityLimits, CapabilitySummary, ContractError, ContractLayer, ErrorCategory,
+    MediaRef, RetryClass, SendReceipt, SessionEpoch, capability_digest_value, validate_envelope,
 };
 pub use error::AdapterError;
 pub use identity::{AccountIdentity, SessionStamp, canonical_login_id, parse_login_id};

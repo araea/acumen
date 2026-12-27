@@ -244,9 +244,17 @@ mod optional_metadata_tests {
         let panel_legacy = r#"{"id":"p","title":"P","kind":"resource","resource":"res/p.html"}"#;
         let p: PanelDecl = serde_json::from_str(panel_legacy).unwrap();
         assert!(!p.manages_config);
-        assert!(serde_json::to_value(&p).unwrap().get("manages_config").is_none());
+        assert!(
+            serde_json::to_value(&p)
+                .unwrap()
+                .get("manages_config")
+                .is_none()
+        );
         let p_full: PanelDecl = serde_json::from_str(r#"{"id":"p","title":"P","kind":"resource","resource":"res/p.html","manages_config":true}"#).unwrap();
         assert!(p_full.manages_config);
-        assert_eq!(serde_json::to_value(&p_full).unwrap().get("manages_config"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(
+            serde_json::to_value(&p_full).unwrap().get("manages_config"),
+            Some(&serde_json::Value::Bool(true))
+        );
     }
 }

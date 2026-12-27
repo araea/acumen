@@ -29,7 +29,10 @@ pub fn pack_name(created: i64, items: &[PackItem], copies: u32, effective: &[u32
     let mut key = String::new();
     let mut auto_two = false;
     for (index, item) in items.iter().enumerate() {
-        let actual = effective.get(index).copied().unwrap_or_else(|| item_copies(item, copies));
+        let actual = effective
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| item_copies(item, copies));
         if !is_delivery_item(item) && actual > item_copies(item, copies) {
             auto_two = true;
         }
@@ -541,12 +544,7 @@ pub async fn drain_pending_pack(
                 route.label(),
                 pack.name,
                 pack.items.len(),
-                copies_text(
-                    c.copies(),
-                    pack.single_page_two,
-                    pack.auto_two,
-                    &pack.items
-                ),
+                copies_text(c.copies(), pack.single_page_two, pack.auto_two, &pack.items),
                 pack.pages,
                 pack.size / 1024,
                 if pack.fresh { "新合并" } else { "复用" }

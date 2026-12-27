@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, dead_code)]
 use crate::core::{self, Config, DAY, HistoryItem, Scan, Target};
 use acumen_sdk::{EventEnvelope, PluginContext, Target as SdkTarget};
 use serde::{Deserialize, Serialize};
@@ -449,7 +450,7 @@ async fn send_group_content(
     let target = SdkTarget::group(platform, group)
         .map_err(|e| acumen_proto::ProtoError::new("bad_params", e))?
         .with_login(login_id);
-    let mut params = target.params();
+    let params = target.params();
     let obj = params;
     // params is Map<String, Value>
     let mut map = obj;
@@ -803,20 +804,20 @@ pub fn parse_selection(arg: &str, scan: &Scan) -> Result<(Vec<Target>, u32), Str
         (false, arg)
     };
     let mut exclude: Vec<u32> = Vec::new();
-    let picks: Vec<u32>;
-    if all {
+
+    let picks: Vec<u32> = if all {
         if let Some(rest) = rest
             .strip_prefix("除")
             .or_else(|| rest.strip_prefix("除了"))
         {
-            for token in rest.split(|c: char| c == ',' || c == '，' || c == ' ') {
+            for token in rest.split([',', '，', ' ']) {
                 exclude.extend(expand_numbers(token, max));
             }
         }
-        picks = (1..=max).collect();
+        (1..=max).collect()
     } else {
         let mut out = Vec::new();
-        for token in rest.split(|c: char| c == ',' || c == '，' || c == ' ') {
+        for token in rest.split([',', '，', ' ']) {
             for n in expand_numbers(token, max) {
                 if !out.contains(&n) {
                     out.push(n);
@@ -826,8 +827,8 @@ pub fn parse_selection(arg: &str, scan: &Scan) -> Result<(Vec<Target>, u32), Str
         if out.is_empty() {
             return Err("没有选中有效的序号。先用「潜水」查名单。".into());
         }
-        picks = out;
-    }
+        out
+    };
     let targets: Vec<Target> = scan
         .entries
         .iter()
@@ -988,15 +989,13 @@ pub async fn confirm_plan(
         .split_once(':')
         .map(|(_, id)| id.to_string())
         .unwrap_or_default();
-    if let Ok(v) = ctx.call("activity_query", json!({"group_id": group, "since": plan.scan_at, "until": now + 1, "login_id": q_login, "self_id": q_self})).await {
-        if let Some(items) = v.get("activity").and_then(Value::as_array) {
+    if let Ok(v) = ctx.call("activity_query", json!({"group_id": group, "since": plan.scan_at, "until": now + 1, "login_id": q_login, "self_id": q_self})).await
+        && let Some(items) = v.get("activity").and_then(Value::as_array) {
             for item in items {
-                if item.get("count").and_then(Value::as_u64).unwrap_or(0) > 0 {
-                    if let Some(id) = item.get("user_id").and_then(Value::as_str) { active.push(id.to_string()); }
-                }
+                if item.get("count").and_then(Value::as_u64).unwrap_or(0) > 0
+                    && let Some(id) = item.get("user_id").and_then(Value::as_str) { active.push(id.to_string()); }
             }
         }
-    }
     let mut targets: Vec<Target> = Vec::new();
     let mut skipped: Vec<String> = Vec::new();
     for t in &plan.targets {
@@ -1265,16 +1264,16 @@ pub async fn run_kick_job(
             while remaining_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(remaining_ms.min(500))).await;
                 remaining_ms = remaining_ms.saturating_sub(500);
-                if let Some(now) = load_kick_run(ctx).await {
-                    if now.cancelled || now.paused {
-                        break;
-                    }
+                if let Some(now) = load_kick_run(ctx).await
+                    && (now.cancelled || now.paused)
+                {
+                    break;
                 }
             }
-            if let Some(now) = load_kick_run(ctx).await {
-                if now.cancelled || now.paused {
-                    continue;
-                }
+            if let Some(now) = load_kick_run(ctx).await
+                && (now.cancelled || now.paused)
+            {
+                continue;
             }
         }
         let op = format!(
@@ -1340,10 +1339,11 @@ async fn process_auto_group(ctx: &PluginContext, cfg: &Config, group: &str, wake
         None => return "还没连上账号".into(),
     };
     let (login_id, platform) = account;
-    if let Some(run) = load_kick_run(ctx).await {
-        if run.group == group && !run.finished {
-            return "上一批还没做完，这次跳过".into();
-        }
+    if let Some(run) = load_kick_run(ctx).await
+        && run.group == group
+        && !run.finished
+    {
+        return "上一批还没做完，这次跳过".into();
     }
     let scan = match core::scan_group(ctx, cfg, group, None, None, None).await {
         Ok(s) => s,
@@ -1472,21 +1472,21 @@ pub async fn auto_run(
     cfg: &Config,
     forced: bool,
     only_group: Option<&str>,
-    event_login: Option<&str>,
-    event_platform: Option<&str>,
+    _event_login: Option<&str>,
+    _event_platform: Option<&str>,
 ) -> Vec<String> {
     if !cfg.auto.enabled || cfg.auto.groups.is_empty() {
         return Vec::new();
     }
     let now = beijing_now();
     use chrono::{Datelike, Timelike};
-    let weekday = now.weekday().number_from_monday() as u32;
+    let weekday = now.weekday().number_from_monday();
     let minutes_now = now.hour() * 60 + now.minute();
     let mut at_minutes = None;
-    if let Some((h, m)) = cfg.auto.time.split_once(':') {
-        if let (Ok(h), Ok(m)) = (h.trim().parse::<u32>(), m.trim().parse::<u32>()) {
-            at_minutes = Some(h * 60 + m);
-        }
+    if let Some((h, m)) = cfg.auto.time.split_once(':')
+        && let (Ok(h), Ok(m)) = (h.trim().parse::<u32>(), m.trim().parse::<u32>())
+    {
+        at_minutes = Some(h * 60 + m);
     }
     let in_window =
         at_minutes.is_some_and(|at| (0..120).contains(&(minutes_now as i64 - at as i64)));
@@ -1497,16 +1497,16 @@ pub async fn auto_run(
     let today = now.format("%Y-%m-%d").to_string();
     let mut out = Vec::new();
     for group in &cfg.auto.groups {
-        if let Some(only) = only_group {
-            if only != group {
-                continue;
-            }
+        if let Some(only) = only_group
+            && only != group
+        {
+            continue;
         }
         if !forced {
-            if let Ok(Some(Value::String(last))) = ctx.kv_get(&format!("auto_day:{group}")).await {
-                if last == today {
-                    continue;
-                }
+            if let Ok(Some(Value::String(last))) = ctx.kv_get(&format!("auto_day:{group}")).await
+                && last == today
+            {
+                continue;
             }
             let _ = ctx.kv_set(&format!("auto_day:{group}"), json!(today)).await;
         }
@@ -1550,10 +1550,11 @@ pub async fn escalate_due(ctx: &PluginContext, cfg: &Config) -> Vec<String> {
             }
             continue;
         }
-        if let Some(run) = load_kick_run(ctx).await {
-            if run.group == group && !run.finished {
-                continue;
-            }
+        if let Some(run) = load_kick_run(ctx).await
+            && run.group == group
+            && !run.finished
+        {
+            continue;
         }
         let account = match core::active_account(ctx, &group, None, None).await {
             Some(a) => a,
@@ -1668,12 +1669,12 @@ async fn parse_ids(event: &EventEnvelope, rest: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
     if let Some(arr) = event.segments.as_array() {
         for seg in arr {
-            if seg.get("type").and_then(Value::as_str) == Some("at") {
-                if let Some(id) = seg.pointer("/data/id").and_then(Value::as_str) {
-                    if !id.is_empty() && !ids.contains(&id.to_string()) {
-                        ids.push(id.to_string());
-                    }
-                }
+            if seg.get("type").and_then(Value::as_str) == Some("at")
+                && let Some(id) = seg.pointer("/data/id").and_then(Value::as_str)
+                && !id.is_empty()
+                && !ids.contains(&id.to_string())
+            {
+                ids.push(id.to_string());
             }
         }
     }
@@ -2000,14 +2001,15 @@ pub async fn run(
             if !scan.can_kick {
                 return vec!["机器人在本群不是管理员，移不出人。".into()];
             }
-            if let Some(run) = load_kick_run(ctx).await {
-                if run.group == group && !run.finished {
-                    return vec![format!(
-                        "本群正在移出（已移出 {} / {} 人），做完再来。",
-                        run.removed.len(),
-                        run.targets.len()
-                    )];
-                }
+            if let Some(run) = load_kick_run(ctx).await
+                && run.group == group
+                && !run.finished
+            {
+                return vec![format!(
+                    "本群正在移出（已移出 {} / {} 人），做完再来。",
+                    run.removed.len(),
+                    run.targets.len()
+                )];
             }
             match parse_selection(rest, &scan) {
                 Ok((targets, count)) => {

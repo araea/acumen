@@ -95,7 +95,7 @@ fn pick_field(data: &Value, keys: &[&str]) -> String {
     String::new()
 }
 
-fn normalized_kind<'a>(kind: &'a str) -> &'a str {
+fn normalized_kind(kind: &str) -> &str {
     match kind {
         "emoji" => "face",
         "img" => "image",

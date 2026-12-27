@@ -52,19 +52,17 @@ pub fn definitions(terminal: bool) -> Value {
             "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"}, "literal": {"type": "boolean"}, "context": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["pattern"]}
         }}
     ]);
-    if terminal {
-        if let Some(arr) = defs.as_array_mut() {
-            arr.push(json!({"type": "function", "function": {
+    if terminal && let Some(arr) = defs.as_array_mut() {
+        arr.push(json!({"type": "function", "function": {
                 "name": "run_terminal",
                 "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与令牌。适合脚本计算、格式转换、列目录与运行工作区程序；单次最多 10 秒。",
                 "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
             }}));
-            arr.push(json!({"type": "function", "function": {
+        arr.push(json!({"type": "function", "function": {
                 "name": "bash",
                 "description": "在隔离沙箱里执行一条 shell 命令（bash 别名），可传 timeout_seconds（最多 300 秒）；看不到宿主家目录、配置与令牌。",
                 "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
             }}));
-        }
     }
     defs
 }
@@ -662,10 +660,10 @@ fn walk_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: 
         let path = entry.path();
         if kind.is_dir() {
             walk_files(root, &path, out, depth + 1);
-        } else if kind.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                out.push((rel.to_string_lossy().replace('\\', "/"), path));
-            }
+        } else if kind.is_file()
+            && let Ok(rel) = path.strip_prefix(root)
+        {
+            out.push((rel.to_string_lossy().replace('\\', "/"), path));
         }
     }
 }
@@ -803,9 +801,9 @@ fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
                 .saturating_sub(context)
                 .max(printed_until.get(&rel).copied().unwrap_or(0));
             let to = (idx + context).min(lines.len().saturating_sub(1));
-            for j in from..=to {
+            for (j, line) in lines.iter().enumerate().skip(from).take(to - from + 1) {
                 let mark = if j == idx { ':' } else { '-' };
-                out.push(format!("{rel}:{}{mark} {}", j + 1, clip(lines[j], 400)));
+                out.push(format!("{rel}:{}{mark} {}", j + 1, clip(line, 400)));
             }
             printed_until.insert(rel.clone(), to + 1);
             if matched >= limit {

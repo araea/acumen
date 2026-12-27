@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use acumen_sdk::PluginContext;
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -354,15 +355,14 @@ pub async fn get_json(
         None => None,
     };
     let mut extra = json!({"Accept": "application/json"});
-    if conditional {
-        if let Some(tag) = cached
+    if conditional
+        && let Some(tag) = cached
             .as_ref()
             .and_then(|c| c.get("etag"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            extra["If-None-Match"] = json!(tag);
-        }
+    {
+        extra["If-None-Match"] = json!(tag);
     }
     let response = http_get_body(ctx, cfg, &url, extra, 768 * 1024).await?;
     let status = response.get("status").and_then(Value::as_u64).unwrap_or(0);
@@ -438,13 +438,13 @@ pub async fn get_board_markdown(
 ) -> Result<String, String> {
     let key = format!("board_cache:{}", fnv_hex(path));
     let now = crate::cfg::now_secs();
-    if cache_minutes > 0 {
-        if let Some(c) = ctx.kv_get(&key).await.ok().flatten() {
-            let at = c.get("fetched_at").and_then(Value::as_i64).unwrap_or(0);
-            let md = c.get("md").and_then(Value::as_str).unwrap_or("");
-            if !md.is_empty() && now - at >= 0 && now - at < (cache_minutes * 60) as i64 {
-                return Ok(md.to_string());
-            }
+    if cache_minutes > 0
+        && let Some(c) = ctx.kv_get(&key).await.ok().flatten()
+    {
+        let at = c.get("fetched_at").and_then(Value::as_i64).unwrap_or(0);
+        let md = c.get("md").and_then(Value::as_str).unwrap_or("");
+        if !md.is_empty() && now - at >= 0 && now - at < (cache_minutes * 60) as i64 {
+            return Ok(md.to_string());
         }
     }
     let md = get_text(ctx, cfg, base, path).await?;
@@ -996,13 +996,13 @@ fn clean_md_cell(cell: &str) -> String {
 
 fn parse_model_link(cell: &str) -> (String, String) {
     let trimmed = cell.trim();
-    if let Some(rest) = trimmed.strip_prefix('[') {
-        if let Some((label, tail)) = rest.split_once("](") {
-            let name = label.trim().to_string();
-            let url = tail.split(')').next().unwrap_or("").trim().to_string();
-            if !name.is_empty() {
-                return (name, url);
-            }
+    if let Some(rest) = trimmed.strip_prefix('[')
+        && let Some((label, tail)) = rest.split_once("](")
+    {
+        let name = label.trim().to_string();
+        let url = tail.split(')').next().unwrap_or("").trim().to_string();
+        if !name.is_empty() {
+            return (name, url);
         }
     }
     (clean_md_cell(trimmed), String::new())
@@ -1054,11 +1054,11 @@ pub fn parse_markdown_board(md: &str, prices: bool, limit: usize) -> Option<Boar
     }
     let mut has_ranked_heading = false;
     for line in md.lines() {
-        if let Some(h) = line.trim().strip_prefix("## ") {
-            if h.starts_with("排名") || h.starts_with("价格") {
-                has_ranked_heading = true;
-                break;
-            }
+        if let Some(h) = line.trim().strip_prefix("## ")
+            && (h.starts_with("排名") || h.starts_with("价格"))
+        {
+            has_ranked_heading = true;
+            break;
         }
     }
     let mut in_preferred = false;

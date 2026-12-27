@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 use acumen_proto::{Manifest, ProtoError};
@@ -233,11 +234,11 @@ fn history_item(
     }
     let mut body = body_lines.join("\n");
     let mut folded = false;
-    if let Some(lim) = preview_chars {
-        if body.chars().count() > lim {
-            body = body.chars().take(lim).collect::<String>() + "…";
-            folded = true;
-        }
+    if let Some(lim) = preview_chars
+        && body.chars().count() > lim
+    {
+        body = body.chars().take(lim).collect::<String>() + "…";
+        folded = true;
     }
     let mut extras: Vec<String> = Vec::new();
     if !m.images.is_empty() {
@@ -290,11 +291,11 @@ fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
         }
     }
     for name in cfg.providers.keys() {
-        if !stored.provider_models.contains_key(name) {
-            if let Some(entry) = cfg.providers.get(name) {
-                for m in &entry.models {
-                    out.push(format!("{name}/{m}"));
-                }
+        if !stored.provider_models.contains_key(name)
+            && let Some(entry) = cfg.providers.get(name)
+        {
+            for m in &entry.models {
+                out.push(format!("{name}/{m}"));
             }
         }
     }
@@ -679,11 +680,11 @@ async fn handle_connect(
     let listed = state::list_models_for(ctx, &base, &key)
         .await
         .map(|m| cfg.model_filter.filter(m));
-    if let Err(error) = &listed {
-        if error.starts_with("密钥无效") {
-            reply_text(ctx, event, &format!("❌ {error}，没有保存。")).await;
-            return;
-        }
+    if let Err(error) = &listed
+        && error.starts_with("密钥无效")
+    {
+        reply_text(ctx, event, &format!("❌ {error}，没有保存。")).await;
+        return;
     }
     let model_count = match &listed {
         Ok(models) => Some(models.len()),
@@ -1259,30 +1260,24 @@ async fn submit_chat(
             .find(|a| a.name.eq_ignore_ascii_case(&agent_snapshot.name))
         {
             Some(a) => (a.clone(), stored),
-            None => {
-                let stored = stored;
-                (agent_snapshot.clone(), stored)
-            }
+            None => (agent_snapshot.clone(), stored),
         }
     };
     let mut effective_prompt = prompt.to_string();
-    if !regenerate {
-        if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-            if let Ok(quoted) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                if let Some(q) = quoted
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                {
-                    effective_prompt = format!(
-                        "引用消息：{}
+    if !regenerate
+        && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+        && let Ok(quoted) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+        && let Some(q) = quoted
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    {
+        effective_prompt = format!(
+            "引用消息：{}
 {}",
-                        q.trim(),
-                        effective_prompt
-                    );
-                }
-            }
-        }
+            q.trim(),
+            effective_prompt
+        );
     }
     let default_model = state::effective_default_model(cfg, &stored_now);
     if !captured.is_empty() {
@@ -1363,7 +1358,7 @@ async fn submit_chat(
             }
             system_block.push_str(&memo);
         }
-        let mut gname = String::new();
+        let gname: String;
         if let Ok(v) = ctx
             .satori_api("guild.get", json!({"guild_id": group}))
             .await
@@ -1386,39 +1381,38 @@ async fn submit_chat(
                 ));
             }
         }
-        if !event.self_id.is_empty() {
-            if let Ok(m) = ctx.member_get(group, &event.self_id).await {
-                let mem = m.get("member").unwrap_or(&m);
-                let card = mem
-                    .get("nick")
-                    .or_else(|| mem.get("name"))
-                    .or_else(|| mem.pointer("/user/name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let title = mem.get("title").and_then(Value::as_str).unwrap_or("");
-                if let Some(avatar) = mem
-                    .pointer("/user/avatar")
-                    .or_else(|| mem.get("avatar"))
-                    .and_then(Value::as_str)
-                {
-                    if avatar.starts_with("http://") || avatar.starts_with("https://") {
-                        self_avatar_url = avatar.to_string();
-                    }
+        if !event.self_id.is_empty()
+            && let Ok(m) = ctx.member_get(group, &event.self_id).await
+        {
+            let mem = m.get("member").unwrap_or(&m);
+            let card = mem
+                .get("nick")
+                .or_else(|| mem.get("name"))
+                .or_else(|| mem.pointer("/user/name"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let title = mem.get("title").and_then(Value::as_str).unwrap_or("");
+            if let Some(avatar) = mem
+                .pointer("/user/avatar")
+                .or_else(|| mem.get("avatar"))
+                .and_then(Value::as_str)
+                && (avatar.starts_with("http://") || avatar.starts_with("https://"))
+            {
+                self_avatar_url = avatar.to_string();
+            }
+            if !card.is_empty() || !title.is_empty() {
+                if !system_block.is_empty() {
+                    system_block.push_str("\n\n");
                 }
-                if !card.is_empty() || !title.is_empty() {
-                    if !system_block.is_empty() {
-                        system_block.push_str("\n\n");
-                    }
-                    system_block.push_str(&format!(
-                        "## 你在本群的身份\n名片：{}；群头衔：{}",
-                        if card.is_empty() {
-                            "（未知）"
-                        } else {
-                            card
-                        },
-                        if title.is_empty() { "（无）" } else { title }
-                    ));
-                }
+                system_block.push_str(&format!(
+                    "## 你在本群的身份\n名片：{}；群头衔：{}",
+                    if card.is_empty() {
+                        "（未知）"
+                    } else {
+                        card
+                    },
+                    if title.is_empty() { "（无）" } else { title }
+                ));
             }
         }
     }
@@ -1871,7 +1865,7 @@ pub(crate) async fn run_chat_job(
         let mut full_prompt = String::new();
         if !system_prompt.trim().is_empty() {
             full_prompt.push_str(system_prompt.trim());
-            full_prompt.push_str("\n");
+            full_prompt.push('\n');
         }
         full_prompt.push_str(&current_user);
         let result = if is_mj {
@@ -1978,14 +1972,13 @@ pub(crate) async fn run_chat_job(
                 Err(error) => ctx.log("info", &format!("oai image not decodable: {name}: {error}")),
             }
         }
-        if parts.len() > 1 {
-            if let Some(last) = conversation
+        if parts.len() > 1
+            && let Some(last) = conversation
                 .iter_mut()
                 .rev()
                 .find(|m| m.get("role").and_then(Value::as_str) == Some("user"))
-            {
-                last["content"] = json!(parts);
-            }
+        {
+            last["content"] = json!(parts);
         }
     }
     conversation = compact_conversation(ctx, &model, conversation, thinking.as_deref()).await;
@@ -2041,14 +2034,12 @@ pub(crate) async fn run_chat_job(
     }
     let mut tool_session = search::Session::new(&search_cfg);
     let mut tool_state = agent::ToolState::default();
-    let mut final_text: Option<String> = None;
+    let mut final_text: Option<String>;
     let mut first_error: Option<String> = None;
     let mut tool_defs = json!([]);
     if let Some(out) = tool_defs.as_array_mut() {
-        if use_web {
-            if let Some(arr) = search::tool_definitions().as_array() {
-                out.extend(arr.iter().cloned());
-            }
+        if use_web && let Some(arr) = search::tool_definitions().as_array() {
+            out.extend(arr.iter().cloned());
         }
         if local_tools {
             if let Some(arr) = local::definitions(cfg.terminal_enabled).as_array() {

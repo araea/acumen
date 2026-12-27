@@ -28,10 +28,10 @@ fn cfg_list(cfg: &Value, key: &str) -> Vec<String> {
 
 fn payload_str(payload: &Value, pointers: &[&str]) -> String {
     for pointer in pointers {
-        if let Some(text) = payload.pointer(pointer).and_then(Value::as_str) {
-            if !text.trim().is_empty() {
-                return text.to_string();
-            }
+        if let Some(text) = payload.pointer(pointer).and_then(Value::as_str)
+            && !text.trim().is_empty()
+        {
+            return text.to_string();
         }
     }
     String::new()
@@ -87,10 +87,10 @@ fn role_is_staff(value: &Value) -> bool {
         return check(name);
     }
     for key in ["id", "name", "role"] {
-        if let Some(name) = value.get(key).and_then(Value::as_str) {
-            if check(name) {
-                return true;
-            }
+        if let Some(name) = value.get(key).and_then(Value::as_str)
+            && check(name)
+        {
+            return true;
         }
     }
     false
@@ -98,17 +98,17 @@ fn role_is_staff(value: &Value) -> bool {
 
 fn payload_staff(event: &EventEnvelope) -> bool {
     for pointer in ["/member/roles", "/roles"] {
-        if let Some(roles) = event.payload.pointer(pointer).and_then(Value::as_array) {
-            if roles.iter().any(role_is_staff) {
-                return true;
-            }
+        if let Some(roles) = event.payload.pointer(pointer).and_then(Value::as_array)
+            && roles.iter().any(role_is_staff)
+        {
+            return true;
         }
     }
     for pointer in ["/member/role", "/guild/member/role"] {
-        if let Some(role) = event.payload.pointer(pointer) {
-            if role_is_staff(role) {
-                return true;
-            }
+        if let Some(role) = event.payload.pointer(pointer)
+            && role_is_staff(role)
+        {
+            return true;
         }
     }
     false

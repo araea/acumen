@@ -63,6 +63,7 @@ fn u64_of(value: Option<&Value>, default: u64) -> u64 {
 }
 
 impl Config {
+    #[allow(clippy::field_reassign_with_default)]
     pub fn from_value(v: &Value) -> Self {
         let mut cfg = Config::default();
         cfg.enabled = v.get("enabled").and_then(Value::as_bool).unwrap_or(true);

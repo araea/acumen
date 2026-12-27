@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use std::io::{BufReader, Cursor};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 fn acumen_package_sha(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -251,7 +251,7 @@ async fn existing(dir: &Path, short: &str, ext: &str) -> Option<String> {
 
 pub async fn upload(
     dir: &Path,
-    plugin: &str,
+    _plugin: &str,
     original: Option<&str>,
     content_type: &str,
     body: Vec<u8>,
@@ -278,7 +278,7 @@ pub async fn upload(
         .await
         .map_err(|e| GalleryError::Internal(e.to_string()))?
         .map_err(GalleryError::Bad)?;
-    let (name, reused) = match existing(&dir, &short, prepared.ext).await {
+    let (name, reused) = match existing(dir, &short, prepared.ext).await {
         Some(found) => (found, true),
         None => (
             format!("{}-{short}.{}", stem_of(original), prepared.ext),

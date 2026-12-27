@@ -121,6 +121,7 @@ impl FileLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(path)?;
         #[cfg(unix)]
         {
@@ -147,7 +148,7 @@ pub fn pid_alive(pid: u32) -> bool {
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        return Path::new(&format!("/proc/{pid}")).exists();
+        Path::new(&format!("/proc/{pid}")).exists()
     }
     #[cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))]
     {

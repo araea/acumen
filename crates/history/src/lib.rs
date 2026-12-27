@@ -1,4 +1,5 @@
 //! 长期记忆全文检索（FTS5 + jieba）与查询缓存。
+#![allow(dead_code)]
 
 //! 长期记忆检索：基于独立 SQLite FTS5 索引与 jieba 分词的海量消息全文搜索。
 //!
@@ -598,7 +599,7 @@ impl SearchIndex {
 
     pub fn search(&self, params: &SearchParams) -> Result<Value, String> {
         let key = format!(
-            "{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
+            "{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}",
             params.query.trim(),
             params.limit,
             params.offset,
@@ -610,7 +611,8 @@ impl SearchIndex {
             params.login_id,
             params.since,
             params.until,
-            format!("{:?}|{}", params.kind, params.any_terms)
+            params.kind,
+            params.any_terms
         );
         let revision = self.revision.load(Ordering::Relaxed);
         {
@@ -627,10 +629,10 @@ impl SearchIndex {
         let value = self.search_uncached(params)?;
         {
             let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            if cache.entries.len() >= cache.cap {
-                if let Some(old) = cache.order.pop_front() {
-                    cache.entries.remove(&old);
-                }
+            if cache.entries.len() >= cache.cap
+                && let Some(old) = cache.order.pop_front()
+            {
+                cache.entries.remove(&old);
             }
             cache.order.push_back(key.clone());
             cache
@@ -892,10 +894,10 @@ impl DocFilter {
                 .map(str::to_string)
         };
         let kind = clean(&p.kind).filter(|k| k != "all");
-        if let Some(k) = kind.as_deref() {
-            if kind_condition(k, "flags").is_none() {
-                return Err(format!("未知的类型筛选：{k}"));
-            }
+        if let Some(k) = kind.as_deref()
+            && kind_condition(k, "flags").is_none()
+        {
+            return Err(format!("未知的类型筛选：{k}"));
         }
         Ok(Self {
             channel_ids: p
@@ -969,10 +971,10 @@ impl DocFilter {
             parts.push("d.ts < ?".into());
             args.push(SqlVal::Int(until));
         }
-        if let Some(kind) = self.kind.as_deref() {
-            if let Some(cond) = kind_condition(kind, "d.flags") {
-                parts.push(cond);
-            }
+        if let Some(kind) = self.kind.as_deref()
+            && let Some(cond) = kind_condition(kind, "d.flags")
+        {
+            parts.push(cond);
         }
         (parts.join(" AND "), args)
     }
@@ -986,7 +988,7 @@ fn escape_like(input: &str) -> String {
 }
 
 /// 对候选做轻量重排：原文精确包含整句 +3 分，再按时间与 rowid 打破平局。
-fn rerank_hits(hits: &mut Vec<Hit>, plain_query: &str) {
+fn rerank_hits(hits: &mut [Hit], plain_query: &str) {
     for h in hits.iter_mut() {
         let plain = h.row.get(1).map(|v| v.as_str()).unwrap_or("");
         if !plain_query.is_empty() && plain.to_lowercase().contains(plain_query) {
@@ -1006,10 +1008,10 @@ fn rerank_hits(hits: &mut Vec<Hit>, plain_query: &str) {
             })
             .then_with(|| {
                 b.row
-                    .get(0)
+                    .first()
                     .map(|v| v.as_i64())
                     .unwrap_or(0)
-                    .cmp(&a.row.get(0).map(|v| v.as_i64()).unwrap_or(0))
+                    .cmp(&a.row.first().map(|v| v.as_i64()).unwrap_or(0))
             })
     });
 }
@@ -1179,13 +1181,13 @@ fn merged_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     ranges.sort();
     let mut out: Vec<(usize, usize)> = Vec::new();
     for (s, e) in ranges {
-        if let Some(last) = out.last_mut() {
-            if s <= last.1 {
-                if e > last.1 {
-                    last.1 = e;
-                }
-                continue;
+        if let Some(last) = out.last_mut()
+            && s <= last.1
+        {
+            if e > last.1 {
+                last.1 = e;
             }
+            continue;
         }
         out.push((s, e));
     }

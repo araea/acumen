@@ -587,9 +587,7 @@ async fn fetch(
     if let Some(source) = native {
         let result = match source {
             Ok(source) => {
-                if let Err(error) = check_duration(source.duration, limit) {
-                    return Err(error);
-                }
+                check_duration(source.duration, limit)?;
                 download_source(network, &source, dir, cap, &id).await
             }
             Err(error) => Err(error),
@@ -652,7 +650,7 @@ impl Scratch {
             .unwrap_or(0);
         let path = dir.join(format!(
             "job-{:032x}",
-            (nanos as u128) ^ ((seq as u128) << 64) ^ ((std::process::id() as u128) << 32)
+            nanos ^ ((seq as u128) << 64) ^ ((std::process::id() as u128) << 32)
         ));
         std::fs::create_dir_all(&path)?;
         #[cfg(unix)]
@@ -1419,20 +1417,20 @@ impl Plugin for VideoParse {
             }
         }
         let mut forward: Option<Value> = None;
-        if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-            if let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await {
-                if let Some(text) = value.get("text").and_then(Value::as_str) {
-                    for url in extract::find_video_urls(text) {
-                        links.push(url);
-                    }
+        if let Some(reply) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+            && let Ok(value) = ctx.message_get(reply, Some(&event.channel_id)).await
+        {
+            if let Some(text) = value.get("text").and_then(Value::as_str) {
+                for url in extract::find_video_urls(text) {
+                    links.push(url);
                 }
-                if let Some(segments) = value.get("segments") {
-                    for url in extract::message_links("", segments) {
-                        links.push(url);
-                    }
-                    if forward.is_none() {
-                        forward = forward_descriptor(segments, reply, &event.channel_id);
-                    }
+            }
+            if let Some(segments) = value.get("segments") {
+                for url in extract::message_links("", segments) {
+                    links.push(url);
+                }
+                if forward.is_none() {
+                    forward = forward_descriptor(segments, reply, &event.channel_id);
                 }
             }
         }

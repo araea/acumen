@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use crate::config::{Config, Subscription};
 use crate::site::Summary;
 use crate::util::*;

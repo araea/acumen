@@ -414,10 +414,10 @@ impl OaiCfg {
         if let Some(b) = v.get("enabled").and_then(Value::as_bool) {
             cfg.enabled = b;
         }
-        if let Some(s) = v.get("agent_default_model").and_then(Value::as_str) {
-            if !s.trim().is_empty() {
-                cfg.agent_default_model = s.to_string();
-            }
+        if let Some(s) = v.get("agent_default_model").and_then(Value::as_str)
+            && !s.trim().is_empty()
+        {
+            cfg.agent_default_model = s.to_string();
         }
         if let Some(s) = v.get("agent_default_thinking").and_then(Value::as_str) {
             cfg.agent_default_thinking = s.to_string();
@@ -437,10 +437,10 @@ impl OaiCfg {
         if let Some(b) = v.get("image_enabled").and_then(Value::as_bool) {
             cfg.image_enabled = b;
         }
-        if let Some(n) = v.get("image_scale").and_then(Value::as_f64) {
-            if (1.0..=4.0).contains(&n) {
-                cfg.image_scale = n;
-            }
+        if let Some(n) = v.get("image_scale").and_then(Value::as_f64)
+            && (1.0..=4.0).contains(&n)
+        {
+            cfg.image_scale = n;
         }
         if let Some(b) = v.get("show_trace_footer").and_then(Value::as_bool) {
             cfg.show_trace_footer = b;
@@ -481,10 +481,10 @@ impl OaiCfg {
                 );
             }
         }
-        if let Some(search) = v.get("search").and_then(Value::as_object) {
-            if let Some(b) = search.get("enabled").and_then(Value::as_bool) {
-                cfg.search_enabled = b;
-            }
+        if let Some(search) = v.get("search").and_then(Value::as_object)
+            && let Some(b) = search.get("enabled").and_then(Value::as_bool)
+        {
+            cfg.search_enabled = b;
         }
         if let Some(arr) = v.get("model_filter").and_then(Value::as_array) {
             cfg.model_filter = ModelFilter::from_value(Some(&Value::Array(arr.clone())));
@@ -526,10 +526,10 @@ impl OaiCfg {
                     .collect()
             })
         };
-        if let Some(items) = list("image_models") {
-            if !items.is_empty() {
-                cfg.image_models = items;
-            }
+        if let Some(items) = list("image_models")
+            && !items.is_empty()
+        {
+            cfg.image_models = items;
         }
         if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
             let m = s.trim().to_ascii_lowercase();
@@ -543,15 +543,15 @@ impl OaiCfg {
                 cfg.mj_version = ver.to_string();
             }
         }
-        if let Some(items) = list("music_models") {
-            if !items.is_empty() {
-                cfg.music_models = items;
-            }
+        if let Some(items) = list("music_models")
+            && !items.is_empty()
+        {
+            cfg.music_models = items;
         }
-        if let Some(items) = list("video_models") {
-            if !items.is_empty() {
-                cfg.video_models = items;
-            }
+        if let Some(items) = list("video_models")
+            && !items.is_empty()
+        {
+            cfg.video_models = items;
         }
         if let Some(s) = v
             .get("music_version")
@@ -840,21 +840,22 @@ pub fn resolve_endpoint(
                 base = entry.api_base.clone();
                 key = entry.api_key.clone();
             }
-            if base.trim().is_empty() {
-                if let Some((official, _)) = known_official(&lower) {
-                    base = official.to_string();
-                }
+            if base.trim().is_empty()
+                && let Some((official, _)) = known_official(&lower)
+            {
+                base = official.to_string();
             }
             if key.trim().is_empty() {
-                if let Some((_, env_name)) = known_official(&lower) {
-                    if let Ok(value) = std::env::var(env_name) {
-                        key = value;
-                    }
+                if let Some((_, env_name)) = known_official(&lower)
+                    && let Ok(value) = std::env::var(env_name)
+                {
+                    key = value;
                 }
-                if key.trim().is_empty() && lower == "deepseek" {
-                    if let Ok(value) = std::env::var("DEEPSEEK_API_KEY") {
-                        key = value;
-                    }
+                if key.trim().is_empty()
+                    && lower == "deepseek"
+                    && let Ok(value) = std::env::var("DEEPSEEK_API_KEY")
+                {
+                    key = value;
                 }
             }
         }
@@ -919,14 +920,13 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         .get("thinking")
         .and_then(Value::as_str)
         .and_then(normalize_thinking)
+        && thinking != "off"
     {
-        if thinking != "off" {
-            let effort = match thinking.as_str() {
-                "xhigh" => "max",
-                other => other,
-            };
-            body["reasoning_effort"] = json!(effort);
-        }
+        let effort = match thinking.as_str() {
+            "xhigh" => "max",
+            other => other,
+        };
+        body["reasoning_effort"] = json!(effort);
     }
     if let Some(temp) = params.get("temperature").and_then(Value::as_f64) {
         body["temperature"] = json!(temp);

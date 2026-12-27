@@ -23,19 +23,40 @@ pub(crate) fn target_resolve(
         .or_else(|| params.get("target_type"))
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
-        .unwrap_or(if grant.is_group_context() { "group" } else { "private" });
+        .unwrap_or(if grant.is_group_context() {
+            "group"
+        } else {
+            "private"
+        });
     let mut resolve_params = json!({"target": spec, "target_type": kind});
-    if let Some(obj) = resolve_params.as_object_mut() {
-        if let Some(login_id) = params.get("login_id").and_then(Value::as_str) {
-            obj.insert("login_id".into(), json!(login_id));
-        }
+    if let Some(obj) = resolve_params.as_object_mut()
+        && let Some(login_id) = params.get("login_id").and_then(Value::as_str)
+    {
+        obj.insert("login_id".into(), json!(login_id));
     }
     let target = crate::receipts::resolve_target(app, worker, &grant, &resolve_params)?;
-    let handle = app.issue_route(&worker.feature, worker.worker_id, worker.generation, target.clone());
+    let handle = app.issue_route(
+        &worker.feature,
+        worker.worker_id,
+        worker.generation,
+        target.clone(),
+    );
     let target_ref = TargetRef {
         handle,
-        kind: if target.is_group() { "group" } else { "private" }.into(),
-        label: Some(if target.is_group() { "group" } else { "private" }.into()),
+        kind: if target.is_group() {
+            "group"
+        } else {
+            "private"
+        }
+        .into(),
+        label: Some(
+            if target.is_group() {
+                "group"
+            } else {
+                "private"
+            }
+            .into(),
+        ),
     };
     serde_json::to_value(target_ref).map_err(|error| ProtoError::new("internal", error.to_string()))
 }
@@ -61,7 +82,12 @@ fn route_target(
         worker.worker_id,
         worker.generation,
     )
-    .ok_or_else(|| ProtoError::new("stale_target", "target ref expired or belongs to another worker"))
+    .ok_or_else(|| {
+        ProtoError::new(
+            "stale_target",
+            "target ref expired or belongs to another worker",
+        )
+    })
 }
 
 pub(crate) async fn message_send(
@@ -81,7 +107,14 @@ pub(crate) async fn message_send(
         .ok_or_else(|| ProtoError::new("bad_params", "message.send params must be an object"))?;
     obj.remove("target_ref");
     obj.insert("channel_id".into(), json!(target.channel));
-    obj.insert("target_type".into(), json!(if target.is_group() { "group" } else { "private" }));
+    obj.insert(
+        "target_type".into(),
+        json!(if target.is_group() {
+            "group"
+        } else {
+            "private"
+        }),
+    );
     if let Some(group) = target.group_id {
         obj.insert("group_id".into(), json!(group));
     }

@@ -1,15 +1,14 @@
 use crate::app::{App, Grant};
 use crate::db::SqlVal;
-use crate::dispatch::{FlowRecord, Metrics};
+use crate::dispatch::FlowRecord;
 use crate::event::InboundEvent;
 use crate::index::{Candidate, CommandMatch, EventFacts, Index};
 use acumen_proto::ProtoError;
 use acumen_sdk::{Actor, EventAction, EventEnvelope, EventResult, ParsedCommand};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
-use tokio::sync::mpsc;
 
 mod record;
 
@@ -135,36 +134,36 @@ impl App {
                 matched_by,
             } = self.echo.classify(query).await
             {
-                if let Some(rid) = receipt_id {
-                    if matches!(status.as_deref(), Some("pending" | "unknown")) {
-                        let ids: Vec<String> = if event.message_id.is_empty() {
-                            Vec::new()
-                        } else {
-                            vec![event.message_id.clone()]
-                        };
-                        let _ = self.outbox.mark_status(
-                            &rid,
-                            acumen_contract::SendStatus::Confirmed,
-                            &ids,
-                            &format!("confirmed by echo ({matched_by})"),
-                            acumen_contract::ReceiptAuditAction::ConfirmedByEcho,
-                            true,
-                            0,
-                            "echo",
-                        );
-                        self.events.record(json!({
-                            "ts": event.received_at as i64,
-                            "kind": "event",
-                            "topic": "send.echo_confirmed",
-                            "platform": event.platform,
-                            "login_id": event.login_id,
-                            "channel_id": event.channel_id,
-                            "group_id": event.group_id.clone().unwrap_or_default(),
-                            "user_id": event.user_id,
-                            "text": format!("回声确认回执 {rid}"),
-                            "meta": {"receipt_id": rid, "matched_by": matched_by},
-                        }));
-                    }
+                if let Some(rid) = receipt_id
+                    && matches!(status.as_deref(), Some("pending" | "unknown"))
+                {
+                    let ids: Vec<String> = if event.message_id.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![event.message_id.clone()]
+                    };
+                    let _ = self.outbox.mark_status(
+                        &rid,
+                        acumen_contract::SendStatus::Confirmed,
+                        &ids,
+                        &format!("confirmed by echo ({matched_by})"),
+                        acumen_contract::ReceiptAuditAction::ConfirmedByEcho,
+                        true,
+                        0,
+                        "echo",
+                    );
+                    self.events.record(json!({
+                        "ts": event.received_at as i64,
+                        "kind": "event",
+                        "topic": "send.echo_confirmed",
+                        "platform": event.platform,
+                        "login_id": event.login_id,
+                        "channel_id": event.channel_id,
+                        "group_id": event.group_id.clone().unwrap_or_default(),
+                        "user_id": event.user_id,
+                        "text": format!("回声确认回执 {rid}"),
+                        "meta": {"receipt_id": rid, "matched_by": matched_by},
+                    }));
                 }
                 self.metrics.note_event_dropped("echo_dedup");
                 flow.outcome = "echo".into();
@@ -197,17 +196,16 @@ impl App {
             self.record_ban_notice(event);
         }
         if event.topic == "message.created" {
-            if let Some(group) = &event.group_id {
-                if !self
+            if let Some(group) = &event.group_id
+                && !self
                     .config
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .global_filter
                     .allows_target(&event.platform, group)
-                {
-                    flow.outcome = "filtered".into();
-                    return EventResult::default();
-                }
+            {
+                flow.outcome = "filtered".into();
+                return EventResult::default();
             }
             match self.record_message(event) {
                 Ok(true) => {}

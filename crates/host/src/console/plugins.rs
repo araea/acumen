@@ -449,7 +449,11 @@ pub(crate) fn panel_page_inner(
         .is_some_and(|entry| entry.enabled);
     drop(index);
     if !enabled {
-        let title = pkg.manifest.display_name.replace('<', "&lt;").replace('>', "&gt;");
+        let title = pkg
+            .manifest
+            .display_name
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
         let html = format!(
             "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>插件尚未开启 · {title}</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f1ec;color:#1b1d1f;font-family:system-ui,'Noto Sans CJK SC',sans-serif;padding:24px;box-sizing:border-box}}main{{max-width:420px;background:#fbfaf7;border:1px solid #dcd8cf;border-radius:22px;padding:22px;box-shadow:0 14px 32px -26px rgba(24,26,28,.32)}}b{{display:block;font-size:18px;margin-bottom:8px}}p{{margin:0;color:#4d5156;font-size:14px;line-height:1.6}}@media(prefers-color-scheme:dark){{body{{background:#121314;color:#e4e2dd}}main{{background:#1b1c1d;border-color:#343739}}p{{color:#c4c1ba}}}}</style><main><b>「{title}」尚未开启</b><p>这个工作台依赖插件运行。请先在控制台的插件详情里开启插件，然后再进入工作台。</p></main></html>"
         );
@@ -491,7 +495,7 @@ pub(crate) fn panel_page_inner(
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("127.0.0.1");
-    let host_esc = host_hdr.replace('"', "").replace('<', "");
+    let host_esc = host_hdr.replace(['"', '<'], "");
     let tok_esc = st.token.replace('\\', "\\\\").replace('"', "\\\"");
     let bridge = format!(
         "<script>(function(){{var T=\"{tok_esc}\";var B=\"http://{host_esc}\";var of=window.fetch;window.fetch=function(u,o){{try{{var s=String(u);if(s.charAt(0)==='/'){{s=B+s;}}if(s.indexOf(B)===0){{o=Object.assign({{}},o||{{}});var hh=new Headers(o.headers||{{}});if(!hh.has('Authorization'))hh.set('Authorization','Bearer '+T);o.headers=hh;if(s.indexOf('/api/')>=0){{s+=(s.indexOf('?')>=0?'&':'?')+'t='+encodeURIComponent(T);}}}}return of(s,o);}}catch(e){{return of(u,o);}}}};}})();</script>"

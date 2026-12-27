@@ -83,8 +83,7 @@ async fn run_async<P: Plugin>(plugin: P) -> Result<(), String> {
         ),
         other => return Err(format!("expected hello, got {other:?}")),
     };
-    if protocol < PROTOCOL_MIN
-        || protocol > PROTOCOL_MAX
+    if !(PROTOCOL_MIN..=PROTOCOL_MAX).contains(&protocol)
         || host_protocol_max < manifest.protocol.min
         || manifest.protocol.max < PROTOCOL_MIN
     {

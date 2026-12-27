@@ -123,7 +123,7 @@ fn route_for_session(cfg: &Config, payload: &Value) -> Subscription {
                 ..Default::default()
             })
         })
-        .unwrap_or_else(|| Subscription::default())
+        .unwrap_or_else(Subscription::default)
 }
 
 pub async fn run_command_job(ctx: &PluginContext, payload: &Value) -> Result<Value, ProtoError> {
@@ -703,12 +703,7 @@ async fn run_print(
         let single_page_two = c.print_single_page_two && !delivery;
         let mut auto_two = 0usize;
         if door.is_some() || single_page_two {
-            match crate::merge_pdf::prepare_single_pdf(
-                &bytes,
-                1,
-                door.as_deref(),
-                single_page_two,
-            ) {
+            match crate::merge_pdf::prepare_single_pdf(&bytes, 1, door, single_page_two) {
                 Ok(prepared) => {
                     auto_two = prepared.auto_two;
                     bytes = prepared.bytes;

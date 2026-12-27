@@ -1,8 +1,6 @@
 //! 控制台背后的目录/目标校验领域服务（不依赖 HTTP）。
 
 use crate::app::App;
-use crate::db::SqlVal;
-use acumen_contract::{ConversationKind, PlatformCatalog};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -116,10 +114,10 @@ pub(crate) async fn fetch_platform_directory(
                     .or_else(|| v.as_array().cloned())
                     .unwrap_or_default();
                 for item in &arr {
-                    if let Some(n) = dir_item_from_raw(&plat, login_id, kind_hint, item) {
-                        if !collected.iter().any(|x| x.get("target") == n.get("target")) {
-                            collected.push(n);
-                        }
+                    if let Some(n) = dir_item_from_raw(&plat, login_id, kind_hint, item)
+                        && !collected.iter().any(|x| x.get("target") == n.get("target"))
+                    {
+                        collected.push(n);
                     }
                 }
                 next = v
@@ -215,16 +213,16 @@ pub(crate) async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value 
         Ok(t) => {
             let catalog = app.platform_catalog();
             let profile = catalog.profile(&t.platform);
-            if let Some(profile) = profile {
-                if profile.rejects_peer(&t.channel_id) {
-                    return json!({
-                        "ok": false, "input": input, "code": "platform_mismatch",
-                        "platform": t.platform, "kind": t.kind,
-                        "target": format!("{}:{}:{}", t.platform, t.kind, t.channel_id),
-                        "reachable": false,
-                        "reason": format!("目标 {} 不属于平台 {}（适配器资料拒绝该 ID 形态）", t.channel_id, profile.platform),
-                    });
-                }
+            if let Some(profile) = profile
+                && profile.rejects_peer(&t.channel_id)
+            {
+                return json!({
+                    "ok": false, "input": input, "code": "platform_mismatch",
+                    "platform": t.platform, "kind": t.kind,
+                    "target": format!("{}:{}:{}", t.platform, t.kind, t.channel_id),
+                    "reachable": false,
+                    "reason": format!("目标 {} 不属于平台 {}（适配器资料拒绝该 ID 形态）", t.channel_id, profile.platform),
+                });
             }
             Ok(t)
         }
@@ -265,20 +263,20 @@ pub(crate) async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value 
             .satori
             .call_api(&conn.login_id, "guild.get", json!({"guild_id": gid}))
             .await;
-        if let Ok(g) = g1 {
-            if g.get("id").is_some() || g.pointer("/data/id").is_some() {
-                let obj = if g.get("id").is_some() {
-                    g
-                } else {
-                    g.get("data").cloned().unwrap_or(Value::Null)
-                };
-                let name = obj
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                return json!({"input": raw_label, "key": target.key(), "target": format!("{}:group:{}", conn.platform, gid), "ok": true, "reachable": true, "platform": conn.platform, "kind": "group", "channel_id": gid, "login_id": conn.login_id, "name": name, "label": if name.is_empty() { format!("群 {gid}") } else { format!("{name}（群 {gid}）") }});
-            }
+        if let Ok(g) = g1
+            && (g.get("id").is_some() || g.pointer("/data/id").is_some())
+        {
+            let obj = if g.get("id").is_some() {
+                g
+            } else {
+                g.get("data").cloned().unwrap_or(Value::Null)
+            };
+            let name = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            return json!({"input": raw_label, "key": target.key(), "target": format!("{}:group:{}", conn.platform, gid), "ok": true, "reachable": true, "platform": conn.platform, "kind": "group", "channel_id": gid, "login_id": conn.login_id, "name": name, "label": if name.is_empty() { format!("群 {gid}") } else { format!("{name}（群 {gid}）") }});
         }
         return json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "group_not_found", "reason": format!("机器人不在群 {gid} 或该群不存在（未发送任何消息）")});
     }
@@ -323,8 +321,8 @@ pub(crate) async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value 
         }
     }
     // QQ 私聊兜底只读 channel.get private:<uin>
-    if !is_wx {
-        if let Ok(ch) = app
+    if !is_wx
+        && let Ok(ch) = app
             .satori
             .call_api(
                 &conn.login_id,
@@ -332,16 +330,15 @@ pub(crate) async fn validate_one_target(app: &Arc<App>, input: &Value) -> Value 
                 json!({"channel_id": format!("private:{peer}")}),
             )
             .await
-        {
-            let ch = ch
-                .get("data")
-                .cloned()
-                .filter(|v| v.is_object())
-                .unwrap_or(ch);
-            if ch.get("type").and_then(Value::as_i64) == Some(1) {
-                let is_self = peer == conn.self_id;
-                return json!({"input": raw_label, "key": target.key(), "target": format!("{}:private:{}", conn.platform, peer), "ok": true, "reachable": true, "platform": conn.platform, "kind": "private", "channel_id": peer, "login_id": conn.login_id, "is_self": is_self, "label": format!("QQ 私聊 {peer}")});
-            }
+    {
+        let ch = ch
+            .get("data")
+            .cloned()
+            .filter(|v| v.is_object())
+            .unwrap_or(ch);
+        if ch.get("type").and_then(Value::as_i64) == Some(1) {
+            let is_self = peer == conn.self_id;
+            return json!({"input": raw_label, "key": target.key(), "target": format!("{}:private:{}", conn.platform, peer), "ok": true, "reachable": true, "platform": conn.platform, "kind": "private", "channel_id": peer, "login_id": conn.login_id, "is_self": is_self, "label": format!("QQ 私聊 {peer}")});
         }
     }
     json!({"input": raw_label, "key": target.key(), "ok": false, "reachable": false, "code": "user_not_found", "reason": format!("未找到可达私聊对象 {peer}（请确认是好友/会话存在；未发送任何消息）")})

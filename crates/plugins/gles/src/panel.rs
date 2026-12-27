@@ -19,10 +19,10 @@ const BASE_PARTS: [&str; 6] = [
 
 pub async fn overview(ctx: &PluginContext, cfg: &Config) -> Value {
     let routes = cfg.all_routes();
-    if !routes.is_empty() {
-        if let Err(error) = ensure_state(&ctx.data_dir(), cfg, &routes).await {
-            eprintln!("[gles] warn: 控制台读取投递状态失败：{error}");
-        }
+    if !routes.is_empty()
+        && let Err(error) = ensure_state(&ctx.data_dir(), cfg, &routes).await
+    {
+        eprintln!("[gles] warn: 控制台读取投递状态失败：{error}");
     }
     let mut suppliers: Vec<String> = BASE_SUPPLIERS.iter().map(ToString::to_string).collect();
     let mut parts: Vec<String> = BASE_PARTS.iter().map(ToString::to_string).collect();

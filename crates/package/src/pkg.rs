@@ -268,12 +268,11 @@ pub fn check_platform_req(
             env.page_size
         ));
     }
-    if req.min_api > 0 {
-        if let Some(api) = env.android_api {
-            if api < req.min_api {
-                return Err(format!("Android API {api} below required {}", req.min_api));
-            }
-        }
+    if req.min_api > 0
+        && let Some(api) = env.android_api
+        && api < req.min_api
+    {
+        return Err(format!("Android API {api} below required {}", req.min_api));
     }
     Ok(())
 }

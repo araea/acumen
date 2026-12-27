@@ -76,6 +76,18 @@ fn from_html(html: &str) -> Option<Source> {
     })
 }
 
+fn page_url(url: &Url) -> Url {
+    if let Ok(base) =
+        std::env::var("ACUMEN_DOUYIN_BASE").or_else(|_| std::env::var("ACUMEN2_DOUYIN_BASE"))
+        && let Ok(mut out) = Url::parse(base.trim())
+    {
+        out.set_path(url.path());
+        out.set_query(url.query());
+        return out;
+    }
+    url.clone()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,17 +110,4 @@ mod tests {
         }
         assert!(from_html("<html><body>普通页面</body></html>").is_none());
     }
-}
-
-fn page_url(url: &Url) -> Url {
-    if let Ok(base) =
-        std::env::var("ACUMEN_DOUYIN_BASE").or_else(|_| std::env::var("ACUMEN2_DOUYIN_BASE"))
-    {
-        if let Ok(mut out) = Url::parse(base.trim()) {
-            out.set_path(url.path());
-            out.set_query(url.query());
-            return out;
-        }
-    }
-    url.clone()
 }

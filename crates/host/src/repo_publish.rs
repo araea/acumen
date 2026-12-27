@@ -4,11 +4,11 @@ use crate::pkg;
 use crate::trust;
 use crate::update::expiry_from_now;
 use crate::util::{atomic_write, ensure_dir, sha256_hex};
+use acumen_proto::{canonical_json, safe_relative_path};
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use std::io::Write;
-use acumen_proto::{canonical_json, safe_relative_path};
 use serde_json::{Value, json};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn meta_bytes(meta: &Value) -> Result<Vec<u8>, String> {
@@ -30,10 +30,10 @@ fn max_version(meta_dir: &Path, kind: &str) -> u64 {
     let mut max = 0u64;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if let Some(stem) = name.strip_suffix(&suffix) {
-            if let Ok(v) = stem.parse::<u64>() {
-                max = max.max(v);
-            }
+        if let Some(stem) = name.strip_suffix(&suffix)
+            && let Ok(v) = stem.parse::<u64>()
+        {
+            max = max.max(v);
         }
     }
     max
@@ -294,12 +294,12 @@ pub fn assets_pack(src_dir: &Path, out_dir: &Path, version: &str) -> Result<Valu
         .collect();
     files.retain(|(path, _)| !path.ends_with(".gz"));
     for (path, bytes) in &originals {
-        if compressible_asset(path) && bytes.len() >= 512 {
-            if let Ok(gz) = gzip_asset(bytes) {
-                if gz.len() + 64 < bytes.len() {
-                    files.push((format!("{path}.gz"), gz));
-                }
-            }
+        if compressible_asset(path)
+            && bytes.len() >= 512
+            && let Ok(gz) = gzip_asset(bytes)
+            && gz.len() + 64 < bytes.len()
+        {
+            files.push((format!("{path}.gz"), gz));
         }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));

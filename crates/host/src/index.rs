@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::config::HostConfig;
 use crate::event::InboundEvent;
 use crate::instance::Instance;
@@ -322,12 +323,17 @@ impl Index {
                 let mut names: Vec<String> = vec![decl.name.to_lowercase()];
                 names.extend(decl.aliases.iter().map(|a| a.to_lowercase()));
                 for key in names {
-                    if commands.contains_key(&key) {
-                        command_conflicts.push(format!("{}: {} already owned", owner, key));
-                    } else if decl.prefix {
-                        commands.insert(key, route.clone());
-                    } else {
-                        non_prefixed.push((key, route.clone()));
+                    match commands.entry(key.clone()) {
+                        std::collections::hash_map::Entry::Occupied(_) => {
+                            command_conflicts.push(format!("{}: {} already owned", owner, key));
+                        }
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            if decl.prefix {
+                                slot.insert(route.clone());
+                            } else {
+                                non_prefixed.push((key, route.clone()));
+                            }
+                        }
                     }
                 }
             }
@@ -335,10 +341,8 @@ impl Index {
                 continue;
             }
             for decl in &manifest.subscriptions {
-                if decl.hook == "init" {
-                    if !init_features.contains(&owner) {
-                        init_features.push(owner.clone());
-                    }
+                if decl.hook == "init" && !init_features.contains(&owner) {
+                    init_features.push(owner.clone());
                 }
                 let compiled = compile_route(
                     &owner,
@@ -458,12 +462,8 @@ impl Index {
             return None;
         }
         let lowered = trimmed.to_lowercase();
-        let Some(first) = lowered.chars().next() else {
-            return None;
-        };
-        let Some(bucket) = self.non_prefixed_by_first.get(&first) else {
-            return None;
-        };
+        let first = lowered.chars().next()?;
+        let bucket = self.non_prefixed_by_first.get(&first)?;
         for (key, route) in bucket {
             if lowered.starts_with(key.as_str()) {
                 let rest = &lowered[key.len()..];
@@ -523,10 +523,10 @@ impl Index {
         if cond.text_prefix_command && command.is_none() {
             return false;
         }
-        if let Some(min) = cond.min_chars {
-            if facts.chars < min {
-                return false;
-            }
+        if let Some(min) = cond.min_chars
+            && facts.chars < min
+        {
+            return false;
         }
         if cond.links_only && !facts.has_link {
             return false;
@@ -546,10 +546,11 @@ impl Index {
         if !cond.logins.is_empty() && !cond.logins.iter().any(|l| l == &facts.login_id) {
             return false;
         }
-        if let Some(key) = &cond.config_groups_key {
-            if facts.is_group {
-                let allowed = lane
-                    .and_then(|lane| lane.get(key))
+        if let Some(key) = &cond.config_groups_key
+            && facts.is_group
+        {
+            let allowed =
+                lane.and_then(|lane| lane.get(key))
                     .and_then(Value::as_array)
                     .map(|items| {
                         let group = facts.group_id.as_deref().unwrap_or("");
@@ -558,9 +559,8 @@ impl Index {
                         })
                     })
                     .unwrap_or(false);
-                if !allowed {
-                    return false;
-                }
+            if !allowed {
+                return false;
             }
         }
         if !cond.keywords_any.is_empty() || !cond.exclude_keywords.is_empty() {
@@ -584,10 +584,10 @@ impl Index {
                 return false;
             }
         }
-        if let Some(policy) = self.channels.get(&route.feature) {
-            if !facts.scope_allows(policy) {
-                return false;
-            }
+        if let Some(policy) = self.channels.get(&route.feature)
+            && !facts.scope_allows(policy)
+        {
+            return false;
         }
         true
     }
@@ -606,24 +606,22 @@ impl Index {
         if let Some(idx) = hook_index.exact.get(topic) {
             found = true;
             out.extend(idx.direct.iter());
-            if let Some(command) = command {
-                if topic == "message.created" {
-                    if let Some(list) = idx.command_owner.get(&command.feature) {
-                        out.extend(list.iter());
-                    }
-                }
+            if let Some(command) = command
+                && topic == "message.created"
+                && let Some(list) = idx.command_owner.get(&command.feature)
+            {
+                out.extend(list.iter());
             }
         }
         for (prefix, idx) in &hook_index.wildcards {
             if topic.starts_with(prefix.as_str()) {
                 found = true;
                 out.extend(idx.direct.iter());
-                if let Some(command) = command {
-                    if topic == "message.created" {
-                        if let Some(list) = idx.command_owner.get(&command.feature) {
-                            out.extend(list.iter());
-                        }
-                    }
+                if let Some(command) = command
+                    && topic == "message.created"
+                    && let Some(list) = idx.command_owner.get(&command.feature)
+                {
+                    out.extend(list.iter());
                 }
             }
         }

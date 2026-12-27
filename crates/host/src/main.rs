@@ -373,22 +373,22 @@ fn cmd_rollback(rest: &[String]) -> Result<u32, String> {
     let _lock = inst.lock()?;
     let mut state = pkg::InstalledState::load(&inst)?;
     let mut recorded = 0u32;
-    if let Some(pkg) = state.packages.get(id) {
-        if let Ok(db) = db::Db::open(&inst.db_path()) {
-            for feature in pkg.manifest.feature_ids() {
-                let rows = db
-                    .query(
-                        "SELECT value FROM meta WHERE key = ?",
-                        &[db::SqlVal::Text(format!("schema:{feature}"))],
-                    )
-                    .unwrap_or_default();
-                if let Some(v) = rows
-                    .first()
-                    .and_then(|r| r.first())
-                    .map(|v| v.as_str().parse::<u32>().unwrap_or(0))
-                {
-                    recorded = recorded.max(v);
-                }
+    if let Some(pkg) = state.packages.get(id)
+        && let Ok(db) = db::Db::open(&inst.db_path())
+    {
+        for feature in pkg.manifest.feature_ids() {
+            let rows = db
+                .query(
+                    "SELECT value FROM meta WHERE key = ?",
+                    &[db::SqlVal::Text(format!("schema:{feature}"))],
+                )
+                .unwrap_or_default();
+            if let Some(v) = rows
+                .first()
+                .and_then(|r| r.first())
+                .map(|v| v.as_str().parse::<u32>().unwrap_or(0))
+            {
+                recorded = recorded.max(v);
             }
         }
     }
@@ -594,10 +594,10 @@ async fn cmd_update(rest: &[String]) -> Result<u32, String> {
             if let Some(v) = flag_value(rest, "--repo") {
                 cfg.update.repositories = vec![v];
             }
-            if let Some(v) = flag_value(rest, "--add-repo") {
-                if !cfg.update.repositories.contains(&v) {
-                    cfg.update.repositories.push(v);
-                }
+            if let Some(v) = flag_value(rest, "--add-repo")
+                && !cfg.update.repositories.contains(&v)
+            {
+                cfg.update.repositories.push(v);
             }
             cfg.save(&inst.config_path())?;
             println!(
@@ -894,8 +894,10 @@ fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
         if from_abs == target_abs {
             return Err("迁移源目录与目标目录相同；请用 --to 指定一个不同的新目录（迁移校验通过后再切换服务），避免覆盖源数据。".into());
         }
-        if is_v2_source_dir(&from_abs) == false && !from_abs.join("data/bot.db").exists() {
-            return Err(format!("{from} 看起来不是可识别的旧版知微实例（既没有 data/bot.db，也没有 packages.json）。").into());
+        if !is_v2_source_dir(&from_abs) && !from_abs.join("data/bot.db").exists() {
+            return Err(format!(
+                "{from} 看起来不是可识别的旧版知微实例（既没有 data/bot.db，也没有 packages.json）。"
+            ));
         }
         let is_v2 = is_v2_source_dir(&from_abs);
         let stop_old = flag(rest, "--stop-old");
@@ -986,7 +988,7 @@ fn cmd_migrate(rest: &[String]) -> Result<u32, String> {
                         println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
                     }
                 }
-                return Err(format!("迁移执行失败：{e}").into());
+                return Err(format!("迁移执行失败：{e}"));
             }
         };
         println!(

@@ -175,23 +175,23 @@ pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
             continue;
         }
         if let Some(n) = value.as_f64() {
-            if let Some(min) = f.min {
-                if n < min {
-                    report.errors.push(FieldError {
-                        key: f.key.clone(),
-                        message: format!("must be >= {min}"),
-                    });
-                    report.ok = false;
-                }
+            if let Some(min) = f.min
+                && n < min
+            {
+                report.errors.push(FieldError {
+                    key: f.key.clone(),
+                    message: format!("must be >= {min}"),
+                });
+                report.ok = false;
             }
-            if let Some(max) = f.max {
-                if n > max {
-                    report.errors.push(FieldError {
-                        key: f.key.clone(),
-                        message: format!("must be <= {max}"),
-                    });
-                    report.ok = false;
-                }
+            if let Some(max) = f.max
+                && n > max
+            {
+                report.errors.push(FieldError {
+                    key: f.key.clone(),
+                    message: format!("must be <= {max}"),
+                });
+                report.ok = false;
             }
         }
         if !f.default.is_null() && value != f.default {

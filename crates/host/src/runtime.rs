@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments, dead_code)]
 use crate::app::App;
 use crate::dispatch::Metrics;
 use acumen_proto::{
@@ -293,10 +294,10 @@ impl Supervisor {
     pub fn is_active(&self, feature: &str, worker_id: u64) -> bool {
         {
             let map = self.workers.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(w) = map.get(feature) {
-                if w.worker_id == worker_id {
-                    return w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed);
-                }
+            if let Some(w) = map.get(feature)
+                && w.worker_id == worker_id
+            {
+                return w.alive.load(Ordering::Relaxed) && !w.revoked.load(Ordering::Relaxed);
             }
         }
         // 已退出路由但仍存活排空的旧代：允许其在途 RPC 完成回执/发送等宿主调用。
@@ -340,10 +341,10 @@ impl Supervisor {
 pub fn append_log(dir: &std::path::Path, feature: &str, line: &str) {
     let _ = std::fs::create_dir_all(dir);
     let path = dir.join(format!("plugin-{feature}.log"));
-    if let Ok(meta) = std::fs::metadata(&path) {
-        if meta.len() > 2 * 1024 * 1024 {
-            let _ = std::fs::rename(&path, dir.join(format!("plugin-{feature}.log.1")));
-        }
+    if let Ok(meta) = std::fs::metadata(&path)
+        && meta.len() > 2 * 1024 * 1024
+    {
+        let _ = std::fs::rename(&path, dir.join(format!("plugin-{feature}.log.1")));
     }
     if let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
@@ -432,7 +433,7 @@ impl Supervisor {
     }
 
     /// 等待在途 RPC 完成再停进程（超时兜底），用于热替换/禁用/回滚，避免杀在途任务。
-    pub async fn drain_and_stop(self: &Self, worker: Arc<Worker>, reason: &str, timeout_ms: u64) {
+    pub async fn drain_and_stop(&self, worker: Arc<Worker>, reason: &str, timeout_ms: u64) {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         let initial = worker.inflight.load(Ordering::Relaxed);
         if initial > 0 {
@@ -581,7 +582,6 @@ impl Supervisor {
             .kill_on_drop(false);
         #[cfg(unix)]
         unsafe {
-            use std::os::unix::process::CommandExt;
             cmd.pre_exec(|| {
                 libc::setpgid(0, 0);
                 Ok(())
@@ -613,11 +613,9 @@ impl Supervisor {
                 if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
                     break;
                 }
-                let _ = queued_writer.try_update(
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                    |current| Some(current.saturating_sub(len)),
-                );
+                let _ = queued_writer.try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                    Some(current.saturating_sub(len))
+                });
             }
             let _ = stdin.shutdown().await;
         });
@@ -706,8 +704,7 @@ impl Supervisor {
                 let version_ok = plugin_version == manifest.version
                     || acumen_proto::Semver::parse(&plugin_version)
                         == acumen_proto::Semver::parse(&manifest.version);
-                if protocol < PROTOCOL_MIN
-                    || protocol > acumen_proto::PROTOCOL_MAX
+                if !(PROTOCOL_MIN..=acumen_proto::PROTOCOL_MAX).contains(&protocol)
                     || protocol < manifest.protocol.min
                     || protocol > manifest.protocol.max
                     || plugin_id != manifest.id
@@ -957,19 +954,19 @@ impl Supervisor {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(feature);
-        if let Some(stale) = stale {
-            if stale.alive.load(Ordering::Relaxed) {
-                self.stop_worker(&stale, false).await;
-            }
+        if let Some(stale) = stale
+            && stale.alive.load(Ordering::Relaxed)
+        {
+            self.stop_worker(&stale, false).await;
         }
         let result = self.spawn_budgeted(app, feature, reason, allow_evict).await;
-        if let Err(error) = &result {
-            if !matches!(
+        if let Err(error) = &result
+            && !matches!(
                 error.code.as_str(),
                 "overloaded" | "disabled" | "not_installed"
-            ) {
-                self.note_failure(feature, &error.to_string());
-            }
+            )
+        {
+            self.note_failure(feature, &error.to_string());
         }
         result
     }
@@ -1325,7 +1322,10 @@ impl Supervisor {
                 }
                 continue;
             }
-            let _ticket = self.spawn_gate.acquire_many(&[feature.clone()]).await;
+            let _ticket = self
+                .spawn_gate
+                .acquire_many(std::slice::from_ref(&feature))
+                .await;
             match self.spawn_budgeted(app, &feature, "reload", true).await {
                 Ok(new_worker) => {
                     self.begin_drain(&worker);

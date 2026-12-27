@@ -68,6 +68,7 @@ fn xml_attrs(e: &quick_xml::events::BytesStart<'_>) -> std::collections::HashMap
         let key = xml_local(attr.key.as_ref());
         // XML 属性值按规范必须反转义：QQ 卡片是 <satori-qq:json data="{&quot;meta&quot;:...}"/>，
         // 不反转义会把 &quot; 留在 JSON 里，下游解析失败并把预览图当链接。
+        #[allow(deprecated)]
         let value = attr
             .unescape_value()
             .map(|value| value.into_owned())
@@ -81,19 +82,17 @@ fn push_text_segment(segments: &mut Vec<Value>, text: &str) {
     if text.is_empty() {
         return;
     }
-    if let Some(last) = segments.last_mut() {
-        if last.get("type").and_then(Value::as_str) == Some("text") {
-            if let Some(slot) = last
-                .pointer_mut("/data/text")
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-            {
-                let mut merged = slot;
-                merged.push_str(text);
-                last["data"]["text"] = json!(merged);
-                return;
-            }
-        }
+    if let Some(last) = segments.last_mut()
+        && last.get("type").and_then(Value::as_str) == Some("text")
+        && let Some(slot) = last
+            .pointer_mut("/data/text")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    {
+        let mut merged = slot;
+        merged.push_str(text);
+        last["data"]["text"] = json!(merged);
+        return;
     }
     segments.push(json!({"type": "text", "data": {"text": text}}));
 }
@@ -237,10 +236,9 @@ fn attr_value_for_key(key: &str, raw: &str) -> Value {
     if matches!(
         key,
         "sub_type" | "file_size" | "width" | "height" | "duration" | "size"
-    ) {
-        if let Ok(n) = raw.trim().parse::<i64>() {
-            return json!(n);
-        }
+    ) && let Ok(n) = raw.trim().parse::<i64>()
+    {
+        return json!(n);
     }
     json!(raw)
 }
@@ -419,12 +417,10 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
                     if let Ok(n) = raw.parse::<u64>() {
                         data.insert("size".into(), json!(n));
                     }
-                } else if let Some(raw) =
-                    attrs.get("file-size").or_else(|| attrs.get("file_size"))
+                } else if let Some(raw) = attrs.get("file-size").or_else(|| attrs.get("file_size"))
+                    && let Ok(n) = raw.parse::<u64>()
                 {
-                    if let Ok(n) = raw.parse::<u64>() {
-                        data.insert("size".into(), json!(n));
-                    }
+                    data.insert("size".into(), json!(n));
                 }
                 segments.push(json!({"type": "file", "data": data}));
             }
@@ -459,14 +455,12 @@ pub fn parse_content(content: &str) -> (String, Value, Option<String>) {
                         .get("emoji_id")
                         .and_then(Value::as_str)
                         .is_none_or(str::is_empty)
-                    {
-                        if let Some(id) = data
+                        && let Some(id) = data
                             .get("id")
                             .and_then(Value::as_str)
                             .filter(|s| !s.is_empty())
-                        {
-                            data.insert("emoji_id".into(), json!(id));
-                        }
+                    {
+                        data.insert("emoji_id".into(), json!(id));
                     }
                     string_attr(&mut data, "emoji_id", "");
                 }
@@ -486,7 +480,10 @@ mod content_tests {
     fn escape_plain_text_keeps_literal_markup_as_text() {
         let raw = "a <b>c</b> & <img src=\"x\"/>";
         let escaped = escape_plain_text(raw);
-        assert_eq!(escaped, "a &lt;b&gt;c&lt;/b&gt; &amp; &lt;img src=\"x\"/&gt;");
+        assert_eq!(
+            escaped,
+            "a &lt;b&gt;c&lt;/b&gt; &amp; &lt;img src=\"x\"/&gt;"
+        );
         let (text, segments, _) = parse_content(&escaped);
         assert_eq!(text, raw);
         let arr = segments.as_array().unwrap();
@@ -547,7 +544,10 @@ mod content_tests {
         let arr = segments.as_array().expect("segments");
         assert_eq!(arr.len(), 1, "{segments}");
         assert_eq!(arr[0].get("type").and_then(Value::as_str), Some("forward"));
-        assert!(text.contains("第一条") && text.contains("第二条"), "text={text}");
+        assert!(
+            text.contains("第一条") && text.contains("第二条"),
+            "text={text}"
+        );
     }
 
     #[test]

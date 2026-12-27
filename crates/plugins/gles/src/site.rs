@@ -400,10 +400,7 @@ pub async fn fetch_document(ctx: &PluginContext, cfg: &Config, path: &str) -> Re
             .and_then(|value| value.trim().parse::<u64>().ok())
             .unwrap_or(1)
             .clamp(1, 5);
-        let detail = response
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let detail = response.get("body").and_then(Value::as_str).unwrap_or("");
         let error = status_error(status, detail);
         if attempt == 0 && matches!(status, 429 | 502 | 503 | 504) {
             tokio::time::sleep(Duration::from_secs(retry_after)).await;

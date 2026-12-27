@@ -134,8 +134,6 @@ fn ext_for(url: &str) -> &'static str {
         "gif"
     } else if lower.ends_with(".webp") {
         "webp"
-    } else if lower.ends_with(".jpeg") || lower.ends_with(".jpg") {
-        "jpg"
     } else {
         "jpg"
     }
@@ -192,8 +190,8 @@ async fn send_one(
         }
     }
     for (idx, src) in images.iter().enumerate() {
-        let mut rel = String::new();
-        let mut name = String::new();
+        let rel: String;
+        let name: String;
         if src.starts_with("http://") || src.starts_with("https://") {
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -363,7 +361,7 @@ fn bubble_html(bubble: &Bubble, asker: &Asker<'_>) -> String {
     let hour = chrono::Utc::now()
         .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
         .hour();
-    let dark = if hour >= 19 || hour < 7 {
+    let dark = if !(7..19).contains(&hour) {
         " class=\"dark\""
     } else {
         ""
@@ -462,17 +460,17 @@ async fn send_bubble(
         .await;
     match rendered {
         Ok(resp) if resp.get("ok").and_then(Value::as_bool) == Some(true) => {
-            if let Some(raw_rel) = resp.get("raw_path").and_then(Value::as_str) {
-                if acumen_proto::safe_relative_path(raw_rel) {
-                    let raw = ctx.data_dir().join(raw_rel);
-                    let dest = ctx.data_dir().join(&rel);
-                    if let Some(parent) = dest.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    if std::fs::rename(&raw, &dest).is_err() {
-                        let _ = std::fs::copy(&raw, &dest);
-                        let _ = std::fs::remove_file(&raw);
-                    }
+            if let Some(raw_rel) = resp.get("raw_path").and_then(Value::as_str)
+                && acumen_proto::safe_relative_path(raw_rel)
+            {
+                let raw = ctx.data_dir().join(raw_rel);
+                let dest = ctx.data_dir().join(&rel);
+                if let Some(parent) = dest.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if std::fs::rename(&raw, &dest).is_err() {
+                    let _ = std::fs::copy(&raw, &dest);
+                    let _ = std::fs::remove_file(&raw);
                 }
             }
             let sent = ctx

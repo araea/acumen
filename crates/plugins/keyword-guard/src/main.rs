@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use regex::RegexBuilder;
@@ -278,10 +279,10 @@ impl Rule {
                 ));
             }
         }
-        if let Some(secs) = self.mute_seconds {
-            if !(60..=2_592_000).contains(&secs) {
-                return Some("禁言时长要在 1 分钟到 30 天之间".into());
-            }
+        if let Some(secs) = self.mute_seconds
+            && !(60..=2_592_000).contains(&secs)
+        {
+            return Some("禁言时长要在 1 分钟到 30 天之间".into());
         }
         None
     }
@@ -289,14 +290,13 @@ impl Rule {
         let regex = self.mode == "regex";
         for w in &mut self.words {
             *w = w.trim().to_string();
-            if regex {
-                if let Some(inner) = w
+            if regex
+                && let Some(inner) = w
                     .strip_prefix('/')
                     .and_then(|s| s.strip_suffix('/'))
                     .filter(|s| !s.trim().is_empty())
-                {
-                    *w = inner.to_string();
-                }
+            {
+                *w = inner.to_string();
             }
         }
         let mut seen: Vec<String> = Vec::new();
@@ -372,10 +372,10 @@ fn legacy_rule(value: &Value, default_action: &str) -> Option<Rule> {
     })
 }
 async fn load_book(ctx: &PluginContext, cfg: &Value) -> Book {
-    if let Ok(Some(value)) = ctx.kv_get("book").await {
-        if let Ok(book) = serde_json::from_value::<Book>(value) {
-            return book;
-        }
+    if let Ok(Some(value)) = ctx.kv_get("book").await
+        && let Ok(book) = serde_json::from_value::<Book>(value)
+    {
+        return book;
     }
     let mut book = Book {
         next_id: 1,
@@ -435,10 +435,10 @@ fn role_is_staff(role: &Value) -> bool {
         return check(name);
     }
     for key in ["id", "name", "role"] {
-        if let Some(name) = role.get(key).and_then(Value::as_str) {
-            if check(name) {
-                return true;
-            }
+        if let Some(name) = role.get(key).and_then(Value::as_str)
+            && check(name)
+        {
+            return true;
         }
     }
     false
@@ -461,10 +461,10 @@ async fn is_staff(ctx: &PluginContext, group_id: &str, user_id: &str) -> bool {
 }
 fn payload_is_staff(event: &EventEnvelope) -> bool {
     for ptr in ["/member/roles", "/roles"] {
-        if let Some(roles) = event.payload.pointer(ptr).and_then(Value::as_array) {
-            if roles.iter().any(role_is_staff) {
-                return true;
-            }
+        if let Some(roles) = event.payload.pointer(ptr).and_then(Value::as_array)
+            && roles.iter().any(role_is_staff)
+        {
+            return true;
         }
     }
     false
@@ -542,11 +542,11 @@ fn render_message(
         .replace("{duration}", &duration)
 }
 async fn bump_hit(ctx: &PluginContext, book: &mut Book, idx: Option<usize>, keyword: &str) {
-    if let Some(i) = idx {
-        if let Some(rule) = book.rules.get_mut(i) {
-            rule.hits += 1;
-            rule.last_hit = now_secs();
-        }
+    if let Some(i) = idx
+        && let Some(rule) = book.rules.get_mut(i)
+    {
+        rule.hits += 1;
+        rule.last_hit = now_secs();
     }
     let mut map: Map<String, Value> = match ctx.kv_get("hits").await {
         Ok(Some(Value::Object(m))) => m,
@@ -697,17 +697,18 @@ async fn fire_action(
             }
         }
     }
-    if mutes && !suppressed {
-        if let Some(group) = event.group_id.clone().filter(|g| !g.is_empty()) {
-            if event.user_id.is_empty() {
-                ctx.log("warn", "mute skipped: empty user_id");
-            } else {
-                let op_id = make_op_id(event, rule);
-                match ctx.call("group_action", json!({"action":"mute","group_id":group,"user_id":event.user_id,"minutes":minutes,"op_id":op_id})).await {
+    if mutes
+        && !suppressed
+        && let Some(group) = event.group_id.clone().filter(|g| !g.is_empty())
+    {
+        if event.user_id.is_empty() {
+            ctx.log("warn", "mute skipped: empty user_id");
+        } else {
+            let op_id = make_op_id(event, rule);
+            match ctx.call("group_action", json!({"action":"mute","group_id":group,"user_id":event.user_id,"minutes":minutes,"op_id":op_id})).await {
                     Ok(_) => handled = true,
                     Err(error) => ctx.log("warn", &format!("mute failed: {error}")),
                 }
-            }
         }
     }
     handled
@@ -777,10 +778,11 @@ fn book_indices_for_scope(book: &Book, scope: &str, group: &str) -> Vec<usize> {
 }
 fn resolve_rule_index(book: &Book, scope: &str, group: &str, token: &str) -> Option<usize> {
     let candidates = book_indices_for_scope(book, scope, group);
-    if let Ok(num) = token.trim().parse::<usize>() {
-        if num >= 1 && num <= candidates.len() {
-            return Some(candidates[num - 1]);
-        }
+    if let Ok(num) = token.trim().parse::<usize>()
+        && num >= 1
+        && num <= candidates.len()
+    {
+        return Some(candidates[num - 1]);
     }
     let key = fold(token);
     if key.is_empty() {
@@ -980,10 +982,11 @@ async fn restore_rule(
     format!("已恢复规则 #{id}：{words}")
 }
 fn resolve_index_in_trash(book: &Book, scope: &str, group: &str, token: &str) -> Option<usize> {
-    if let Ok(num) = token.parse::<usize>() {
-        if num >= 1 && num <= book.trash.len() {
-            return Some(num - 1);
-        }
+    if let Ok(num) = token.parse::<usize>()
+        && num >= 1
+        && num <= book.trash.len()
+    {
+        return Some(num - 1);
     }
     let key = fold(token);
     let groups = if scope == "global" {
@@ -1248,12 +1251,11 @@ async fn guard_message(
     if ignored {
         return EventResult::default();
     }
-    if cfg_bool(cfg, "exempt_staff", true) {
-        if let Some(gid) = event.group_id.as_deref().filter(|g| !g.is_empty()) {
-            if payload_is_staff(event) || is_staff(ctx, gid, user_id).await {
-                return EventResult::default();
-            }
-        }
+    if cfg_bool(cfg, "exempt_staff", true)
+        && let Some(gid) = event.group_id.as_deref().filter(|g| !g.is_empty())
+        && (payload_is_staff(event) || is_staff(ctx, gid, user_id).await)
+    {
+        return EventResult::default();
     }
     let mut matched: Option<(Rule, Option<usize>, String)> = None;
     for rule in config_rules(cfg) {
@@ -1295,10 +1297,10 @@ async fn guard_message(
         rule.words.first().cloned().unwrap_or_default()
     };
     bump_hit(ctx, book, idx, &keyword).await;
-    if idx.is_some() {
-        if let Err(e) = save_book(ctx, book).await {
-            ctx.log("warn", &format!("save book failed: {e}"));
-        }
+    if idx.is_some()
+        && let Err(e) = save_book(ctx, book).await
+    {
+        ctx.log("warn", &format!("save book failed: {e}"));
     }
     let scope = event
         .group_id
@@ -1353,13 +1355,13 @@ impl Plugin for KeywordGuard {
                 let args = cmd.args.trim().to_string();
                 let mut book = load_book(ctx, &cfg).await;
                 let reply = run_command(ctx, &cfg, &event, &args, &mut book).await;
-                if !reply.trim().is_empty() {
-                    if let Err(error) = ctx.send_text(&reply).await {
-                        ctx.log(
-                            "error",
-                            &format!("keyword_guard command send failed: {error}"),
-                        );
-                    }
+                if !reply.trim().is_empty()
+                    && let Err(error) = ctx.send_text(&reply).await
+                {
+                    ctx.log(
+                        "error",
+                        &format!("keyword_guard command send failed: {error}"),
+                    );
                 }
                 return EventResult {
                     action: EventAction::Consume,

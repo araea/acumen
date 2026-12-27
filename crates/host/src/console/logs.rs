@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use super::*;
 
 pub(crate) async fn api_logs(
@@ -21,7 +22,12 @@ pub(crate) async fn api_logs(
         level: q.get("level").cloned().unwrap_or_default(),
     };
     let bytes = st.app.logs.query_bytes(&query);
-    bytes_response(&headers, bytes.as_ref().clone(), "application/json", "no-store")
+    bytes_response(
+        &headers,
+        bytes.as_ref().clone(),
+        "application/json",
+        "no-store",
+    )
 }
 
 pub(crate) fn tail_new_logs(app: &App, offsets: &mut HashMap<String, u64>) -> Vec<Value> {
@@ -168,7 +174,11 @@ pub(crate) async fn api_events(
         group: q.get("group").cloned().unwrap_or_default(),
     };
     let catalog = st.app.platform_catalog();
-    Ok(json_gzip_response(&headers, &st.app.events.query_with_catalog(&query, &catalog), "no-store"))
+    Ok(json_gzip_response(
+        &headers,
+        &st.app.events.query_with_catalog(&query, &catalog),
+        "no-store",
+    ))
 }
 
 pub(crate) async fn api_events_stream(
@@ -195,7 +205,7 @@ pub(crate) async fn api_events_stream(
             if let Some(ready) = first {
                 return Some((Ok::<Bytes, std::io::Error>(ready), (app, rx, cursor, None)));
             }
-            let mut chunk: Option<String> = None;
+            let chunk: Option<String>;
             loop {
                 if app.shutdown.load(std::sync::atomic::Ordering::Relaxed) {
                     return None;
@@ -212,14 +222,17 @@ pub(crate) async fn api_events_stream(
                     }
                     Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
                         let catalog = app.platform_catalog();
-                        let snap = app.events.query_with_catalog(&crate::eventlog::EventsQuery {
-                            limit: 500,
-                            after_id: Some(cursor),
-                            kind: String::new(),
-                            q: String::new(),
-                            platform: String::new(),
-                            group: String::new(),
-                        }, &catalog);
+                        let snap = app.events.query_with_catalog(
+                            &crate::eventlog::EventsQuery {
+                                limit: 500,
+                                after_id: Some(cursor),
+                                kind: String::new(),
+                                q: String::new(),
+                                platform: String::new(),
+                                group: String::new(),
+                            },
+                            &catalog,
+                        );
                         let events = snap.get("events").cloned().unwrap_or_else(|| json!([]));
                         if let Some(id) = events
                             .as_array()
@@ -283,33 +296,34 @@ pub(crate) fn tail_logs(
             .unwrap_or(0);
         let key = entry.file_name().to_string_lossy().to_string();
         seen.insert(key.clone());
-        if let Some((clen, cmtime, lines)) = cache.get(&key) {
-            if *clen == len && *cmtime == mtime_ns {
-                per_file.push(lines.clone());
-                continue;
-            }
+        if let Some((clen, cmtime, lines)) = cache.get(&key)
+            && *clen == len
+            && *cmtime == mtime_ns
+        {
+            per_file.push(lines.clone());
+            continue;
         }
         let chunk = (len.min(65536)) as usize;
         let mut parsed: Vec<(i64, String)> = Vec::new();
-        if chunk > 0 {
-            if let Ok(mut f) = std::fs::File::open(&path) {
-                use std::io::{Read, Seek, SeekFrom};
-                if f.seek(SeekFrom::End(-(chunk as i64))).is_ok() {
-                    let mut buf = vec![0u8; chunk];
-                    if let Ok(n) = f.read(&mut buf) {
-                        let text = String::from_utf8_lossy(&buf[..n]);
-                        let raw_lines: Vec<&str> =
-                            text.lines().filter(|l| !l.trim().is_empty()).collect();
-                        let start = raw_lines.len().saturating_sub(limit);
-                        for l in &raw_lines[start..] {
-                            let ts = l
-                                .split_whitespace()
-                                .next()
-                                .filter(|t| t.len() >= 10 && t.bytes().all(|b| b.is_ascii_digit()))
-                                .and_then(|t| t.parse::<i64>().ok())
-                                .unwrap_or((mtime_ns / 1_000_000_000) as i64);
-                            parsed.push((ts, redact_log_line(l)));
-                        }
+        if chunk > 0
+            && let Ok(mut f) = std::fs::File::open(&path)
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            if f.seek(SeekFrom::End(-(chunk as i64))).is_ok() {
+                let mut buf = vec![0u8; chunk];
+                if let Ok(n) = f.read(&mut buf) {
+                    let text = String::from_utf8_lossy(&buf[..n]);
+                    let raw_lines: Vec<&str> =
+                        text.lines().filter(|l| !l.trim().is_empty()).collect();
+                    let start = raw_lines.len().saturating_sub(limit);
+                    for l in &raw_lines[start..] {
+                        let ts = l
+                            .split_whitespace()
+                            .next()
+                            .filter(|t| t.len() >= 10 && t.bytes().all(|b| b.is_ascii_digit()))
+                            .and_then(|t| t.parse::<i64>().ok())
+                            .unwrap_or((mtime_ns / 1_000_000_000) as i64);
+                        parsed.push((ts, redact_log_line(l)));
                     }
                 }
             }
@@ -323,7 +337,7 @@ pub(crate) fn tail_logs(
     for lines in per_file {
         all.extend(lines);
     }
-    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all.sort_by_key(|a| a.0);
     let start = all.len().saturating_sub(limit);
     all[start..].iter().map(|(_, s)| s.clone()).collect()
 }

@@ -12,10 +12,10 @@ async fn group_of(ctx: &PluginContext, params: &Value) -> String {
     {
         return g.to_string();
     }
-    if let Ok(Some(Value::String(g))) = ctx.kv_get("last_group").await {
-        if !g.is_empty() {
-            return g;
-        }
+    if let Ok(Some(Value::String(g))) = ctx.kv_get("last_group").await
+        && !g.is_empty()
+    {
+        return g;
     }
     String::new()
 }

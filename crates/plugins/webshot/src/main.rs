@@ -76,7 +76,7 @@ fn url_key(raw: &str) -> String {
 fn host_of(url: &str) -> String {
     let rest = url.split("://").nth(1).unwrap_or("");
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host = authority.split('@').last().unwrap_or(authority);
+    let host = authority.split('@').next_back().unwrap_or(authority);
     let host = host.split(':').next().unwrap_or(host);
     host.trim_matches('[')
         .trim_matches(']')
@@ -435,10 +435,8 @@ async fn send_image_part(
         params.insert("image".into(), json!(true));
         params.insert("op_id".into(), json!(op));
         params.insert("strict_http_failure".into(), json!(true));
-        if with_reply {
-            if let Some(q) = quote.filter(|s| !s.is_empty()) {
-                params.insert("reply_to".into(), json!(q));
-            }
+        if with_reply && let Some(q) = quote.filter(|s| !s.is_empty()) {
+            params.insert("reply_to".into(), json!(q));
         }
         Value::Object(params)
     };
@@ -820,15 +818,15 @@ async fn capture_one(
         return Err("截图服务未返回成功".into());
     }
     let dest = data_dir.join(&rel);
-    if let Ok(image) = image::open(&dest) {
-        if let Some(reason) = blank_image_reason(&image) {
-            let _ = std::fs::remove_file(&dest);
-            ctx.log(
-                "info",
-                &format!("webshot skipped blank capture for {url}: {reason}"),
-            );
-            return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
-        }
+    if let Ok(image) = image::open(&dest)
+        && let Some(reason) = blank_image_reason(&image)
+    {
+        let _ = std::fs::remove_file(&dest);
+        ctx.log(
+            "info",
+            &format!("webshot skipped blank capture for {url}: {reason}"),
+        );
+        return Ok(CaptureOutcome::SkippedBlank(reason.to_string()));
     }
     Ok(CaptureOutcome::Sent(vec![ShotPart {
         rel,
@@ -930,14 +928,13 @@ impl Plugin for Webshot {
             if urls.is_empty() {
                 urls = message_urls(&event.text, &event.segments);
             }
-            if urls.is_empty() {
-                if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                    if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                        let text = value.get("text").and_then(Value::as_str).unwrap_or("");
-                        let segments = value.get("segments").cloned().unwrap_or(Value::Null);
-                        urls = message_urls(text, &segments);
-                    }
-                }
+            if urls.is_empty()
+                && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+                && let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+            {
+                let text = value.get("text").and_then(Value::as_str).unwrap_or("");
+                let segments = value.get("segments").cloned().unwrap_or(Value::Null);
+                urls = message_urls(text, &segments);
             }
             if urls.is_empty() {
                 reply(
@@ -1008,13 +1005,12 @@ impl Plugin for Webshot {
             return EventResult::default();
         }
         let group = event.group_id.clone().filter(|g| !g.is_empty());
-        if let Some(group) = &group {
-            if cfg_list(&cfg, "manual_channels")
+        if let Some(group) = &group
+            && cfg_list(&cfg, "manual_channels")
                 .iter()
                 .any(|g| g.trim() == group)
-            {
-                return EventResult::default();
-            }
+        {
+            return EventResult::default();
         }
         if cfg_bool(&cfg, "skip_official_bots", true) && event.user_official {
             return EventResult::default();

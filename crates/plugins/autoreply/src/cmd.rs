@@ -35,10 +35,10 @@ async fn is_manager(ctx: &PluginContext, event: &EventEnvelope, cfg: &Config) ->
                 return true;
             }
         }
-        if let Some(name) = role.as_str() {
-            if name.eq_ignore_ascii_case("OWNER") || name.eq_ignore_ascii_case("ADMIN") {
-                return true;
-            }
+        if let Some(name) = role.as_str()
+            && (name.eq_ignore_ascii_case("OWNER") || name.eq_ignore_ascii_case("ADMIN"))
+        {
+            return true;
         }
     }
     false
@@ -51,10 +51,11 @@ pub fn command_prefix(ctx: &PluginContext, text: &str) -> Option<String> {
         .get("prefixes")
         .and_then(Value::as_array)?;
     for p in prefixes {
-        if let Some(p) = p.as_str() {
-            if !p.is_empty() && trimmed.starts_with(p) {
-                return Some(p.to_string());
-            }
+        if let Some(p) = p.as_str()
+            && !p.is_empty()
+            && trimmed.starts_with(p)
+        {
+            return Some(p.to_string());
         }
     }
     None
@@ -189,14 +190,12 @@ async fn add_rule(ctx: &PluginContext, event: &EventEnvelope, arg: &str) -> Stri
     let mut rest = arg.trim();
     let mut mode = "contains".to_string();
     for word in ["精确", "包含", "开头", "正则"] {
-        if let Some(after) = rest.strip_prefix(word) {
-            if after.starts_with(' ') || after.starts_with(':') || after.starts_with('：') {
-                mode = match_rule::mode_parse(word).unwrap_or_else(|| "contains".into());
-                rest = after
-                    .trim_start_matches(|c: char| c == ' ' || c == ':' || c == '：')
-                    .trim();
-                break;
-            }
+        if let Some(after) = rest.strip_prefix(word)
+            && (after.starts_with(' ') || after.starts_with(':') || after.starts_with('：'))
+        {
+            mode = match_rule::mode_parse(word).unwrap_or_else(|| "contains".into());
+            rest = after.trim_start_matches([' ', ':', '：']).trim();
+            break;
         }
     }
     let Some((kw_part, reply_part)) = rest
@@ -207,7 +206,7 @@ async fn add_rule(ctx: &PluginContext, event: &EventEnvelope, arg: &str) -> Stri
         return format!("没找到回复分隔符。{}", USAGE);
     };
     let keywords: Vec<String> = kw_part
-        .split(|c| c == '/' || c == ',' || c == '，')
+        .split(['/', ',', '，'])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect();
@@ -237,7 +236,7 @@ async fn add_rule(ctx: &PluginContext, event: &EventEnvelope, arg: &str) -> Stri
     let next = book
         .rules
         .iter()
-        .filter_map(|r| Some(r.id))
+        .map(|r| r.id)
         .max()
         .unwrap_or(0)
         .max(book.next_id)

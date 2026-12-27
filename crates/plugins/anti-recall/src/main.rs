@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 mod deliver;
 mod media;
 mod model;
@@ -466,19 +467,18 @@ async fn recover_and_deliver(ctx: &PluginContext, args: RecoverArgs) {
             &args.channel_id,
             &args.message_id,
             args.cfg.retention_minutes,
-        ) {
-            if args.author != me || entry.kept.manual_self {
-                enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
-                return;
-            }
+        ) && (args.author != me || entry.kept.manual_self)
+        {
+            enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
+            return;
         }
         // 本人消息只认内存缓存（机器人自发不在缓存里，防止拿历史里机器人的消息误报）
         if args.author == me {
             continue;
         }
         // 宿主消息库精确按 message_id 查（走索引，毫秒级），有 content 和 segments
-        if let Some(v) = history_lookup(ctx, &args.message_id, &args.channel_id).await {
-            if let Some(kept) = kept_from_remote(
+        if let Some(v) = history_lookup(ctx, &args.message_id, &args.channel_id).await
+            && let Some(kept) = kept_from_remote(
                 &args.login_id,
                 &args.platform,
                 &me,
@@ -487,39 +487,38 @@ async fn recover_and_deliver(ctx: &PluginContext, args: RecoverArgs) {
                 &args.group_name,
                 &args.author,
                 &v,
-            ) {
-                let entry = store::insert_kept(kept, args.cfg.retention_minutes);
-                if let Some(entry) = entry {
-                    prefetch_for_recovered(ctx, &entry).await;
-                    enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
-                    return;
-                }
+            )
+        {
+            let entry = store::insert_kept(kept, args.cfg.retention_minutes);
+            if let Some(entry) = entry {
+                prefetch_for_recovered(ctx, &entry).await;
+                enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
+                return;
             }
         }
         // 实现端 MsgStore 回读
-        if attempt % 2 == 0 {
-            if let Some(v) = platform_lookup(ctx, &args.message_id, &args.channel_id).await {
-                if let Some(kept) = kept_from_remote(
-                    &args.login_id,
-                    &args.platform,
-                    &me,
-                    &args.channel_id,
-                    args.group.clone(),
-                    &args.group_name,
-                    &args.author,
-                    &v,
-                ) {
-                    let mut k = kept;
-                    if k.message_id.is_empty() {
-                        k.message_id = args.message_id.clone();
-                    }
-                    let entry = store::insert_kept(k, args.cfg.retention_minutes);
-                    if let Some(entry) = entry {
-                        prefetch_for_recovered(ctx, &entry).await;
-                        enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
-                        return;
-                    }
-                }
+        if attempt % 2 == 0
+            && let Some(v) = platform_lookup(ctx, &args.message_id, &args.channel_id).await
+            && let Some(kept) = kept_from_remote(
+                &args.login_id,
+                &args.platform,
+                &me,
+                &args.channel_id,
+                args.group.clone(),
+                &args.group_name,
+                &args.author,
+                &v,
+            )
+        {
+            let mut k = kept;
+            if k.message_id.is_empty() {
+                k.message_id = args.message_id.clone();
+            }
+            let entry = store::insert_kept(k, args.cfg.retention_minutes);
+            if let Some(entry) = entry {
+                prefetch_for_recovered(ctx, &entry).await;
+                enqueue_item(ctx, entry, &args.operator, args.recalled_at, &args.cfg).await;
+                return;
             }
         }
     }
@@ -666,11 +665,10 @@ async fn handle_recalled(ctx: &PluginContext, event: &EventEnvelope, cfg: &Cfg) 
             &media::group_name_from_payload(&event.payload),
             &author,
             &v,
-        ) {
-            if let Some(entry) = store::insert_kept(kept, cfg.retention_minutes) {
-                enqueue_item(ctx, entry, &effective_op, now_secs(), cfg).await;
-                return;
-            }
+        ) && let Some(entry) = store::insert_kept(kept, cfg.retention_minutes)
+        {
+            enqueue_item(ctx, entry, &effective_op, now_secs(), cfg).await;
+            return;
         }
     }
 
@@ -975,57 +973,55 @@ impl Plugin for AntiRecall {
                         event.group_id.as_deref(),
                         &event.channel_id,
                     )
+                    && group_allows_cached(&cfg, &event)
+                    && let Some(kept) = kept_from_event(&event)
                 {
-                    if group_allows_cached(&cfg, &event) {
-                        if let Some(kept) = kept_from_event(&event) {
-                            let need_prefetch = kept.forward_id().is_some()
-                                || kept.reply_id().is_some()
-                                || kept.segments.iter().any(|s| {
-                                    matches!(
-                                        s.get("type").and_then(Value::as_str),
-                                        Some("image" | "record" | "audio")
-                                    )
-                                });
-                            if let Some(entry) = store::insert_kept(kept, cfg.retention_minutes) {
-                                if need_prefetch {
-                                    let pending = store::PENDING_PREFETCH.load(Ordering::Relaxed);
-                                    if pending < store::MAX_PENDING_PREFETCH {
-                                        store::PENDING_PREFETCH.fetch_add(1, Ordering::Relaxed);
-                                        let key = store::conv_key(
-                                            &entry.kept.login_id,
-                                            &entry.kept.channel_id,
-                                            &entry.kept.message_id,
-                                        );
-                                        if let Err(e) = ctx.submit_job("prefetch", json!({"key": key}), json!({"max_attempts": 1, "deadline_ms": 90_000, "priority": -5})).await {
+                    let need_prefetch = kept.forward_id().is_some()
+                        || kept.reply_id().is_some()
+                        || kept.segments.iter().any(|s| {
+                            matches!(
+                                s.get("type").and_then(Value::as_str),
+                                Some("image" | "record" | "audio")
+                            )
+                        });
+                    if let Some(entry) = store::insert_kept(kept, cfg.retention_minutes)
+                        && need_prefetch
+                    {
+                        let pending = store::PENDING_PREFETCH.load(Ordering::Relaxed);
+                        if pending < store::MAX_PENDING_PREFETCH {
+                            store::PENDING_PREFETCH.fetch_add(1, Ordering::Relaxed);
+                            let key = store::conv_key(
+                                &entry.kept.login_id,
+                                &entry.kept.channel_id,
+                                &entry.kept.message_id,
+                            );
+                            if let Err(e) = ctx.submit_job("prefetch", json!({"key": key}), json!({"max_attempts": 1, "deadline_ms": 90_000, "priority": -5})).await {
                                             store::PENDING_PREFETCH.fetch_sub(1, Ordering::Relaxed);
                                             let _ = e;
                                         }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
                 // 指令「防撤回」由 command_owner 归属到本插件时 command 字段才有值
-                if let Some(command) = event.command.as_ref() {
-                    if command.name == "防撤回" {
-                        let reply = run_command(ctx, &cfg, &command.args, &event).await;
-                        let target = source_chat_target(&event);
-                        let op_id = format!(
-                            "ar:cmd:{}",
-                            fnv_hex(&format!("{}|{}", event.message_id, event.event_id))
+                if let Some(command) = event.command.as_ref()
+                    && command.name == "防撤回"
+                {
+                    let reply = run_command(ctx, &cfg, &command.args, &event).await;
+                    let target = source_chat_target(&event);
+                    let op_id = format!(
+                        "ar:cmd:{}",
+                        fnv_hex(&format!("{}|{}", event.message_id, event.event_id))
+                    );
+                    if let Err(e) = ctx.send_to_explicit(&target, &reply, None, &op_id).await {
+                        ctx.log(
+                            "warn",
+                            &format!("anti_recall command reply failed: {}", e.message),
                         );
-                        if let Err(e) = ctx.send_to_explicit(&target, &reply, None, &op_id).await {
-                            ctx.log(
-                                "warn",
-                                &format!("anti_recall command reply failed: {}", e.message),
-                            );
-                        }
-                        return EventResult {
-                            action: EventAction::Consume,
-                            rewrite_text: None,
-                        };
                     }
+                    return EventResult {
+                        action: EventAction::Consume,
+                        rewrite_text: None,
+                    };
                 }
                 EventResult::default()
             }
@@ -1042,10 +1038,7 @@ impl Plugin for AntiRecall {
             "prefetch" => {
                 store::PENDING_PREFETCH.fetch_sub(1, Ordering::Relaxed);
                 let key = job.payload.get("key").and_then(Value::as_str).unwrap_or("");
-                let entry = {
-                    let found = store::get_entry_by_key(key);
-                    found
-                };
+                let entry = { store::get_entry_by_key(key) };
                 if let Some(entry) = entry {
                     deliver::prefetch_entry(ctx, &entry).await;
                 }
@@ -1284,10 +1277,7 @@ impl Plugin for AntiRecall {
 }
 
 fn group_allows_cached(cfg: &Cfg, event: &EventEnvelope) -> bool {
-    if event.group_id.is_none() && !cfg.private {
-        return false;
-    }
-    true
+    !(event.group_id.is_none() && !cfg.private)
 }
 
 fn main() {

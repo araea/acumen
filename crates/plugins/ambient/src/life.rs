@@ -19,12 +19,10 @@ pub struct WorldState {
 pub fn now() -> chrono::DateTime<FixedOffset> {
     if let Ok(raw) =
         std::env::var("ACUMEN_AMBIENT_NOW").or_else(|_| std::env::var("ACUMEN2_AMBIENT_NOW"))
+        && let Ok(ts) = raw.trim().parse::<i64>()
+        && let Some(dt) = chrono::DateTime::from_timestamp(ts, 0)
     {
-        if let Ok(ts) = raw.trim().parse::<i64>() {
-            if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
-                return dt.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
-            }
-        }
+        return dt.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap());
     }
     chrono::Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
 }
@@ -95,14 +93,13 @@ pub fn is_peak(peak: &Value, now: chrono::DateTime<FixedOffset>) -> bool {
     if !weekdays.is_empty() && !weekdays.contains(&now.weekday().number_from_monday()) {
         return false;
     }
-    if let Some(holidays) = obj.get("holidays").and_then(Value::as_array) {
-        if holidays
+    if let Some(holidays) = obj.get("holidays").and_then(Value::as_array)
+        && holidays
             .iter()
             .filter_map(Value::as_str)
             .any(|h| date_in(h, now.date_naive()))
-        {
-            return false;
-        }
+    {
+        return false;
     }
     let windows: Vec<String> = obj
         .get("windows")
@@ -333,7 +330,7 @@ pub fn world_prompt(
         who.push(format!("{age} 岁"));
     }
     if !job.is_empty() {
-        who.push(format!("{}", job));
+        who.push(job.to_string());
     }
     if let Some(h) = height {
         who.push(format!("身高 {:.0}cm", h));

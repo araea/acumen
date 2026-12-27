@@ -34,10 +34,10 @@ fn cfg_list(cfg: &Value, key: &str) -> Vec<String> {
 
 fn sender_name(event: &EventEnvelope) -> String {
     for pointer in ["/member/nick", "/member/user/name", "/user/name"] {
-        if let Some(name) = event.payload.pointer(pointer).and_then(Value::as_str) {
-            if !name.trim().is_empty() {
-                return name.to_string();
-            }
+        if let Some(name) = event.payload.pointer(pointer).and_then(Value::as_str)
+            && !name.trim().is_empty()
+        {
+            return name.to_string();
         }
     }
     String::new()

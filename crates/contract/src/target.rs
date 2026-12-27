@@ -254,10 +254,10 @@ pub fn scope_entry_matches(
         [k, c] if parse_kind_word(k).is_some() => (None, parse_kind_word(k), *c),
         _ => (None, None, body),
     };
-    if let Some(kind) = entry_kind {
-        if (kind == ConversationKind::Group) != is_group {
-            return false;
-        }
+    if let Some(kind) = entry_kind
+        && (kind == ConversationKind::Group) != is_group
+    {
+        return false;
     }
     if let (Some(entry_platform), false) = (entry_platform.as_deref(), platform.trim().is_empty()) {
         let want = catalog.canonical_or_lower(platform);

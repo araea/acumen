@@ -132,10 +132,11 @@ impl AdapterError {
 
 pub fn parse_retry_after_ms(raw: &str) -> Option<u64> {
     let text = raw.trim().to_ascii_lowercase();
-    if let Ok(secs) = text.parse::<f64>() {
-        if secs.is_finite() && secs >= 0.0 {
-            return Some((secs * 1000.0) as u64);
-        }
+    if let Ok(secs) = text.parse::<f64>()
+        && secs.is_finite()
+        && secs >= 0.0
+    {
+        return Some((secs * 1000.0) as u64);
     }
     None
 }
@@ -205,7 +206,10 @@ fn contract_error_hint(body: &str) -> Option<ContractError> {
         .and_then(Value::as_str)
         .map(str::to_string);
     Some(ContractError {
-        contract: value.get("contract").and_then(Value::as_str).map(str::to_string),
+        contract: value
+            .get("contract")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         category,
         code,
         message,

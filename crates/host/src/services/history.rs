@@ -27,25 +27,25 @@ pub(crate) fn history_query(
     );
     let mut args: Vec<SqlVal> = Vec::new();
     if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
-        if let Some(req) = params.get("group_id").and_then(Value::as_str) {
-            if req != group {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "history query outside grant group",
-                ));
-            }
+        if let Some(req) = params.get("group_id").and_then(Value::as_str)
+            && req != group
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "history query outside grant group",
+            ));
         }
         if let Some(req_ch) = params
             .get("channel_id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
+            && req_ch != group
+            && req_ch != grant.channel_id
         {
-            if req_ch != group && req_ch != grant.channel_id {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "history query outside grant channel",
-                ));
-            }
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "history query outside grant channel",
+            ));
         }
         sql.push_str(" AND group_id = ?");
         args.push(SqlVal::Text(group.to_string()));
@@ -144,7 +144,6 @@ pub(crate) fn history_query(
 
 /// 长期记忆全文检索（插件服务）：权限 history_read；作用域强制绑定授权——群聊只能搜本群，
 /// 私聊只能搜本对话，并绑定调用账号 login_id；无范围的 init 授权才允许全局检索。
-
 pub(crate) async fn history_search(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -154,21 +153,22 @@ pub(crate) async fn history_search(
     let grant = require_grant(app, worker, &params)?;
     let mut sp = crate::search::SearchParams::from_value(&params);
     if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
-        if let Some(req) = sp.group_id.as_deref().filter(|g| !g.is_empty()) {
-            if req != group {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "history search outside grant group",
-                ));
-            }
+        if let Some(req) = sp.group_id.as_deref().filter(|g| !g.is_empty())
+            && req != group
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "history search outside grant group",
+            ));
         }
-        if let Some(req_ch) = sp.channel_id.as_deref().filter(|s| !s.is_empty()) {
-            if req_ch != group && req_ch != grant.channel_id {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "history search outside grant channel",
-                ));
-            }
+        if let Some(req_ch) = sp.channel_id.as_deref().filter(|s| !s.is_empty())
+            && req_ch != group
+            && req_ch != grant.channel_id
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "history search outside grant channel",
+            ));
         }
         sp.group_id = Some(group.to_string());
         sp.channel_id = None;
@@ -209,13 +209,13 @@ pub(crate) async fn history_search(
         }
     }
     if !grant.login_id.is_empty() {
-        if let Some(req) = sp.login_id.as_deref().filter(|s| !s.is_empty()) {
-            if req != grant.login_id {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "history search outside grant login",
-                ));
-            }
+        if let Some(req) = sp.login_id.as_deref().filter(|s| !s.is_empty())
+            && req != grant.login_id
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "history search outside grant login",
+            ));
         }
         sp.login_id = Some(grant.login_id.clone());
     }
@@ -275,13 +275,13 @@ pub(crate) fn text_corpus(
             args.push(SqlVal::Text(group.clone()));
         }
     } else if let Some(group) = &grant.group_id {
-        if let Some(req) = &req_group {
-            if req != group {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "corpus query outside grant group",
-                ));
-            }
+        if let Some(req) = &req_group
+            && req != group
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "corpus query outside grant group",
+            ));
         }
         sql.push_str(" AND group_id = ?");
         args.push(SqlVal::Text(group.clone()));
@@ -538,13 +538,14 @@ pub(crate) fn stats_query(
     if scope_user && req_user.is_none() {
         req_user = Some(grant.actor.user_id.clone());
     }
-    if let Some(user) = &req_user {
-        if !broadcast && user != &grant.actor.user_id {
-            return Err(ProtoError::new(
-                "permission_denied",
-                "stats for another user requires broadcast",
-            ));
-        }
+    if let Some(user) = &req_user
+        && !broadcast
+        && user != &grant.actor.user_id
+    {
+        return Err(ProtoError::new(
+            "permission_denied",
+            "stats for another user requires broadcast",
+        ));
     }
     let cross_scope = scope_all || scope_user;
     let catalog = app.platform_catalog();
@@ -574,18 +575,18 @@ pub(crate) fn stats_query(
         }
         _ => None,
     };
-    if let Some(ch) = peer_channel.as_deref() {
-        if !broadcast {
-            let same = ch == grant.channel_id
-                || grant.group_id.as_deref() == Some(ch)
-                || (grant.group_id.is_none()
-                    && strip_private_prefix(ch) == strip_private_prefix(&grant.channel_id));
-            if !same {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "stats query outside grant channel",
-                ));
-            }
+    if let Some(ch) = peer_channel.as_deref()
+        && !broadcast
+    {
+        let same = ch == grant.channel_id
+            || grant.group_id.as_deref() == Some(ch)
+            || (grant.group_id.is_none()
+                && strip_private_prefix(ch) == strip_private_prefix(&grant.channel_id));
+        if !same {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "stats query outside grant channel",
+            ));
         }
     }
     let login_filter = if broadcast {
@@ -629,25 +630,24 @@ pub(crate) fn stats_query(
     } else if cross_scope {
         // 跨群：只看本登录账号下的群消息，不再限定当前群。
         where_sql.push_str(" AND group_id != ''");
-        if scope_all {
-            if let Some(group) = params
+        if scope_all
+            && let Some(group) = params
                 .get("group_id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-            {
-                where_sql.push_str(" AND group_id = ?");
-                args.push(SqlVal::Text(group.to_string()));
-                scope_group = Some(group.to_string());
-            }
+        {
+            where_sql.push_str(" AND group_id = ?");
+            args.push(SqlVal::Text(group.to_string()));
+            scope_group = Some(group.to_string());
         }
     } else if let Some(group) = &grant.group_id {
-        if let Some(req) = params.get("group_id").and_then(Value::as_str) {
-            if req != group {
-                return Err(ProtoError::new(
-                    "cross_scope_denied",
-                    "stats query outside grant group",
-                ));
-            }
+        if let Some(req) = params.get("group_id").and_then(Value::as_str)
+            && req != group
+        {
+            return Err(ProtoError::new(
+                "cross_scope_denied",
+                "stats query outside grant group",
+            ));
         }
         where_sql.push_str(" AND group_id = ?");
         args.push(SqlVal::Text(group.clone()));
@@ -1114,9 +1114,7 @@ pub(crate) async fn forward_read(
     let mut value: Option<Value> = None;
     for id in attempts {
         let mut body = json!({ "id": id });
-        if !channel.is_empty() && id.starts_with("native:") {
-            body["channel_id"] = json!(channel);
-        } else if !channel.is_empty() {
+        if !channel.is_empty() {
             body["channel_id"] = json!(channel);
         }
         match app

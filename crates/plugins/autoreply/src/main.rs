@@ -38,10 +38,10 @@ impl Plugin for AutoReply {
                     return EventResult::default();
                 }
                 let reply = cmd::run_manage(ctx, &event, &cfg, &cmd.args).await;
-                if !reply.trim().is_empty() {
-                    if let Err(error) = ctx.send_text(&reply).await {
-                        ctx.log("error", &format!("autoreply command send failed: {error}"));
-                    }
+                if !reply.trim().is_empty()
+                    && let Err(error) = ctx.send_text(&reply).await
+                {
+                    ctx.log("error", &format!("autoreply command send failed: {error}"));
                 }
                 return EventResult {
                     action: EventAction::Consume,

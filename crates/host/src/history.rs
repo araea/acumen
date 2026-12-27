@@ -235,11 +235,10 @@ fn dest_stats_summary(instance: &Instance, out: &mut Value) {
         if let Ok(rows) = dest.query_write(
             "SELECT COUNT(*), COALESCE(SUM(count), 0) FROM daily_stats",
             &[],
-        ) {
-            if let Some(r) = rows.first() {
-                out["daily_stats_rows"] = json!(r[0].as_i64());
-                out["daily_stats_sum"] = json!(r[1].as_i64());
-            }
+        ) && let Some(r) = rows.first()
+        {
+            out["daily_stats_rows"] = json!(r[0].as_i64());
+            out["daily_stats_sum"] = json!(r[1].as_i64());
         }
     }
 }
@@ -701,7 +700,7 @@ pub fn import(instance: &Instance, args: &[String]) -> Result<Value, String> {
                     return Err(format!("导入批次 ({cursor}, {batch_max}] 失败: {error}"));
                 }
             }
-            if batches % 10 == 0 {
+            if batches.is_multiple_of(10) {
                 eprintln!(
                     "history import: cursor={cursor} inserted={inserted_total} batches={batches}"
                 );
@@ -944,12 +943,12 @@ pub(crate) fn archive_file(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| default_archive_dir(instance));
     let src_abs = src.canonicalize().unwrap_or_else(|_| src.to_path_buf());
-    if let Ok(dir_abs) = dir.canonicalize() {
-        if src_abs.parent() == Some(dir_abs.as_path()) {
-            return Ok(
-                json!({"ok": true, "archived": true, "already_archived": true, "to": src_abs, "size_bytes": std::fs::metadata(&src_abs).map(|m| m.len()).unwrap_or(0)}),
-            );
-        }
+    if let Ok(dir_abs) = dir.canonicalize()
+        && src_abs.parent() == Some(dir_abs.as_path())
+    {
+        return Ok(
+            json!({"ok": true, "archived": true, "already_archived": true, "to": src_abs, "size_bytes": std::fs::metadata(&src_abs).map(|m| m.len()).unwrap_or(0)}),
+        );
     }
     crate::util::ensure_dir(&dir).map_err(|e| format!("创建归档目录失败: {e}"))?;
     let mut dest = dir.join("bot.db");

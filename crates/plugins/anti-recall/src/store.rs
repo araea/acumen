@@ -1,3 +1,4 @@
+#![allow(clippy::type_complexity)]
 use crate::model::{CacheEntry, Kept, normalize_id};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -157,7 +158,7 @@ pub fn note_seen(group: &str, name: &str) {
 pub fn seen_group_list() -> Vec<Value> {
     let all = lock_unpoison(SEEN_GROUPS.get_or_init(|| Mutex::new(HashMap::new())));
     let mut rows: Vec<_> = all.iter().collect();
-    rows.sort_by(|a, b| b.1.1.cmp(&a.1.1));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1.1));
     rows.into_iter().take(30).map(|(id, (name, at, count))| {
         json!({"group": id, "name": name, "last_seen": at, "count": count})
     }).collect()

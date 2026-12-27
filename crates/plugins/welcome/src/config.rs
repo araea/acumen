@@ -269,19 +269,19 @@ impl Default for Config {
 impl Config {
     pub fn effective(mut self) -> Self {
         // 扁平字段兼容：只在偏离旧版 manifest 默认值时覆盖嵌套配置。
-        if let Some(text) = self.welcome_text.take() {
-            if !text.trim().is_empty() && self.join.text == JoinConfig::default().text {
-                self.join.text = Template::one(&text);
-            }
+        if let Some(text) = self.welcome_text.take()
+            && !text.trim().is_empty()
+            && self.join.text == JoinConfig::default().text
+        {
+            self.join.text = Template::one(&text);
         }
-        if let Some(text) = self.farewell_text.take() {
-            if !text.trim().is_empty()
-                && text != "{name} 已退出本群。"
-                && self.leave.text == LeaveConfig::default().text
-            {
-                self.leave.enabled = true;
-                self.leave.text = Template::one(&text);
-            }
+        if let Some(text) = self.farewell_text.take()
+            && !text.trim().is_empty()
+            && text != "{name} 已退出本群。"
+            && self.leave.text == LeaveConfig::default().text
+        {
+            self.leave.enabled = true;
+            self.leave.text = Template::one(&text);
         }
         if let Some(list) = self.phrases.take() {
             let items: Vec<String> = list.into_iter().filter(|s| !s.trim().is_empty()).collect();
@@ -289,75 +289,75 @@ impl Config {
                 self.join.text = Template(items);
             }
         }
-        if let Some(v) = self.verify_enabled.take() {
-            if v {
-                self.verify.enabled = true;
+        if let Some(v) = self.verify_enabled.take()
+            && v
+        {
+            self.verify.enabled = true;
+        }
+        if let Some(answer) = self.verify_answer.take()
+            && !answer.trim().is_empty()
+        {
+            self.verify.mode = "answer".into();
+            self.verify.answers = vec![answer];
+            if let Some(q) = self.verify_question.take().filter(|q| !q.trim().is_empty()) {
+                self.verify.prompt_text = Template::of(&[&format!("{{at}} {q}")]);
             }
         }
-        if let Some(answer) = self.verify_answer.take() {
-            if !answer.trim().is_empty() {
-                self.verify.mode = "answer".into();
-                self.verify.answers = vec![answer];
-                if let Some(q) = self.verify_question.take().filter(|q| !q.trim().is_empty()) {
-                    self.verify.prompt_text = Template::of(&[&format!("{{at}} {q}")]);
-                }
-            }
+        if let Some(v) = self.verify_timeout_seconds.take()
+            && v != 60
+        {
+            self.verify.timeout_seconds = v;
         }
-        if let Some(v) = self.verify_timeout_seconds.take() {
-            if v != 60 {
-                self.verify.timeout_seconds = v;
-            }
+        if let Some(v) = self.verify_timeout_action.take()
+            && v != "record"
+        {
+            self.verify.action = v;
         }
-        if let Some(v) = self.verify_timeout_action.take() {
-            if v != "record" {
-                self.verify.action = v;
-            }
+        if let Some(v) = self.verify_max_attempts.take()
+            && v != 3
+        {
+            self.verify.attempts = v;
         }
-        if let Some(v) = self.verify_max_attempts.take() {
-            if v != 3 {
-                self.verify.attempts = v;
-            }
+        if let Some(v) = self.verify_record_days.take()
+            && v != 7
+        {
+            self.verify.record_days = v;
         }
-        if let Some(v) = self.verify_record_days.take() {
-            if v != 7 {
-                self.verify.record_days = v;
-            }
+        if let Some(v) = self.verify_record_limit.take()
+            && v != 200
+        {
+            self.verify.record_limit = v;
         }
-        if let Some(v) = self.verify_record_limit.take() {
-            if v != 200 {
-                self.verify.record_limit = v;
-            }
+        if let Some(v) = self.verify_review_hours.take()
+            && v != 0
+        {
+            self.verify.record_review_hours = v;
         }
-        if let Some(v) = self.verify_review_hours.take() {
-            if v != 0 {
-                self.verify.record_review_hours = v;
-            }
+        if let Some(v) = self.verify_timeout_mute_minutes.take()
+            && v != 1440
+        {
+            self.verify.mute_seconds = v * 60;
         }
-        if let Some(v) = self.verify_timeout_mute_minutes.take() {
-            if v != 1440 {
-                self.verify.mute_seconds = v * 60;
-            }
+        if let Some(v) = self.approve_enabled.take()
+            && v
+        {
+            self.approve.enabled = true;
         }
-        if let Some(v) = self.approve_enabled.take() {
-            if v {
-                self.approve.enabled = true;
-            }
+        if let Some(v) = self.approve_keywords.take()
+            && !v.is_empty()
+        {
+            self.approve.keywords = v;
         }
-        if let Some(v) = self.approve_keywords.take() {
-            if !v.is_empty() {
-                self.approve.keywords = v;
-            }
+        if let Some(v) = self.approve_reject.take()
+            && v
+        {
+            self.approve.reject = true;
         }
-        if let Some(v) = self.approve_reject.take() {
-            if v {
-                self.approve.reject = true;
-            }
-        }
-        if let Some(v) = self.approve_reject_message.take() {
-            if !v.trim().is_empty() && v != "附言没有对上入群问题，看清问题再来申请吧～"
-            {
-                self.approve.reject_message = v;
-            }
+        if let Some(v) = self.approve_reject_message.take()
+            && !v.trim().is_empty()
+            && v != "附言没有对上入群问题，看清问题再来申请吧～"
+        {
+            self.approve.reject_message = v;
         }
         // 规范化与边界收口
         if !MODES.contains(&self.verify.mode.as_str()) {
@@ -549,7 +549,7 @@ pub fn date_text(at: i64) -> String {
     tz.timestamp_opt(at, 0)
         .single()
         .map_or_else(String::new, |t| {
-            use chrono::{Datelike, TimeZone as _};
+            use chrono::Datelike;
             let this_year = chrono::Utc::now().with_timezone(&tz).year();
             if t.year() == this_year {
                 t.format("%m 月 %d 日").to_string()

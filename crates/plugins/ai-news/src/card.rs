@@ -1,3 +1,4 @@
+#![allow(clippy::too_many_arguments)]
 use acumen_proto::ProtoError;
 use acumen_sdk::{EventEnvelope, PluginContext, Target};
 use chrono::Timelike;
@@ -326,14 +327,13 @@ fn receipt_ids(receipt: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
-    if ids.is_empty() {
-        if let Some(id) = receipt
+    if ids.is_empty()
+        && let Some(id) = receipt
             .get("message_id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        {
-            ids.push(id.to_string());
-        }
+    {
+        ids.push(id.to_string());
     }
     ids
 }
@@ -516,7 +516,7 @@ pub async fn send_items_card_pages(
         return Err(ProtoError::new("bad_params", "no items"));
     }
     let per_page = card_max_items(cfg);
-    let total_pages = (items.len() + per_page - 1) / per_page;
+    let total_pages = items.len().div_ceil(per_page);
     let theme = theme_class(cfg);
     let (_, _, seed) = accent_seed("brief");
     let mut outcome = DeliveryOutcome {
@@ -626,7 +626,7 @@ pub async fn send_report_cards(
         return Err(ProtoError::new("bad_params", "empty report"));
     }
     let per_page = card_max_items(cfg);
-    let total_pages = (flat.len() + per_page - 1) / per_page;
+    let total_pages = flat.len().div_ceil(per_page);
     let kicker = match report.kind.as_str() {
         "weekly" => "AI 周报",
         "monthly" => "AI 月报",
@@ -770,7 +770,7 @@ pub async fn send_hot_cards(
         return Err(ProtoError::new("bad_params", "empty hot topics"));
     }
     let per_page = card_max_items(cfg);
-    let total_pages = (shown.len() + per_page - 1) / per_page;
+    let total_pages = shown.len().div_ceil(per_page);
     let theme = theme_class(cfg);
     let sum_max = summary_max_chars(cfg);
     let mut outcome = DeliveryOutcome {
@@ -1123,10 +1123,10 @@ pub async fn send_board_card(
             } else {
                 tbody.push_str(&format!("<td>{}</td>", esc(val)));
             }
-            if let Some(c) = col {
-                if cell.is_empty() || cell != "—" {
-                    summary_parts.push(format!("{} {}", c.label, val));
-                }
+            if let Some(c) = col
+                && (cell.is_empty() || cell != "—")
+            {
+                summary_parts.push(format!("{} {}", c.label, val));
             }
         }
         tbody.push_str("</tr>");
@@ -1242,7 +1242,7 @@ pub async fn send_reset_cards(
         return Err(ProtoError::new("bad_params", "empty resets"));
     }
     let per_page = card_max_items(cfg);
-    let total_pages = (rows.len() + per_page - 1) / per_page;
+    let total_pages = rows.len().div_ceil(per_page);
     let sum_max = summary_max_chars(cfg).max(80);
     let mut outcome = DeliveryOutcome {
         message_ids: Vec::new(),
@@ -1368,16 +1368,16 @@ pub async fn send_reset_cards(
 fn parse_request(text: &str) -> Option<Vec<usize>> {
     let trimmed = text.trim();
     let mut cleaned = trimmed;
-    if let Some(rest) = trimmed.strip_prefix('@') {
-        if let Some((_, tail)) = rest.split_once(char::is_whitespace) {
-            cleaned = tail.trim();
-        }
+    if let Some(rest) = trimmed.strip_prefix('@')
+        && let Some((_, tail)) = rest.split_once(char::is_whitespace)
+    {
+        cleaned = tail.trim();
     }
     if cleaned.is_empty() {
         return None;
     }
     let mut out: Vec<usize> = Vec::new();
-    for part in cleaned.split(|c| c == ',' || c == '，' || c == '、' || c == ' ') {
+    for part in cleaned.split([',', '，', '、', ' ']) {
         let part = part.trim();
         if part.is_empty() {
             continue;
@@ -1503,9 +1503,7 @@ pub async fn extract_reply(
             }
         }
     }
-    let Some(entry) = matched else {
-        return None;
-    };
+    let entry = matched?;
     let show_original = cfg_bool(cfg, "show_original_link", true);
     let title = entry
         .get("title")
@@ -1589,13 +1587,12 @@ pub async fn extract_reply(
                 .unwrap_or(i + 1)
                 == n
         });
-        if let Some((_, it)) = found {
-            if !picked
+        if let Some((_, it)) = found
+            && !picked
                 .iter()
                 .any(|p| p.get("title") == it.get("title") && p.get("no") == it.get("no"))
-            {
-                picked.push(it.clone());
-            }
+        {
+            picked.push(it.clone());
         }
     }
     if picked.is_empty() {

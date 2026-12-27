@@ -4,15 +4,15 @@
 //! 调用方把平台描述目录与 grant 传入，避免出现跨账号隐式兜底。
 
 use acumen_contract::{
-    ConversationKind, PlatformCatalog, PlatformProfile, TargetSpec, conversation_identity,
-    parse_target_spec, scope_entry_matches, strip_group_prefix, strip_private_prefix,
+    ConversationKind, PlatformCatalog, TargetSpec, conversation_identity, parse_target_spec,
+    strip_group_prefix, strip_private_prefix,
 };
 use acumen_proto::ProtoError;
 use acumen_sdk::Actor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::RwLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Grant {
@@ -107,6 +107,12 @@ impl GrantStore {
     }
 }
 
+impl Default for GrantStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 fn crate_random_hex(bytes: usize) -> String {
     // 本 crate 不依赖 ring；授权令牌只要求难以预测，调用方可用自己随机源覆盖。
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -175,30 +181,31 @@ fn allowed_identity(
     }
     let body = s.split_once('|').map(|(b, _)| b).unwrap_or(s).trim();
     let parts: Vec<&str> = body.splitn(3, ':').collect();
-    if let [p, k, ch] = parts.as_slice() {
-        if let Some(kind) = ConversationKind::parse(k) {
-            let kg = kind == ConversationKind::Group;
-            let peer = if kg {
-                strip_group_prefix(ch)
-            } else {
-                strip_private_prefix(ch)
-            };
-            return Some(conversation_identity(
-                kg,
-                &catalog.canonical_or_lower(p),
-                peer,
-            ));
-        }
+    if let [p, k, ch] = parts.as_slice()
+        && let Some(kind) = ConversationKind::parse(k)
+    {
+        let kg = kind == ConversationKind::Group;
+        let peer = if kg {
+            strip_group_prefix(ch)
+        } else {
+            strip_private_prefix(ch)
+        };
+        return Some(conversation_identity(
+            kg,
+            &catalog.canonical_or_lower(p),
+            peer,
+        ));
     }
-    if let [p, ch] = parts.as_slice() {
-        if ConversationKind::parse(p).is_none() && catalog.canonical(p).is_some() {
-            let is_group = !ch.starts_with("private:") && !ch.starts_with("user:") && default_group;
-            return Some(conversation_identity(
-                is_group,
-                &catalog.canonical_or_lower(p),
-                ch,
-            ));
-        }
+    if let [p, ch] = parts.as_slice()
+        && ConversationKind::parse(p).is_none()
+        && catalog.canonical(p).is_some()
+    {
+        let is_group = !ch.starts_with("private:") && !ch.starts_with("user:") && default_group;
+        return Some(conversation_identity(
+            is_group,
+            &catalog.canonical_or_lower(p),
+            ch,
+        ));
     }
     if let Some(rest) = body.strip_prefix("group:") {
         return Some(conversation_identity(true, default_platform, rest));
@@ -255,22 +262,22 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     let mut flat = params.clone();
-    if let Some(tv) = original_target.as_ref() {
-        if let Some(map) = flat.as_object_mut() {
-            if let Some(ts) = tv.as_str() {
-                map.entry("channel_id".to_string())
-                    .or_insert_with(|| json!(ts));
-            } else if let Some(tobj) = tv.as_object() {
-                for (k, v) in tobj {
-                    if v.is_null() {
-                        continue;
-                    }
-                    let key = match k.as_str() {
-                        "kind" => "target_type",
-                        other => other,
-                    };
-                    map.entry(key.to_string()).or_insert_with(|| v.clone());
+    if let Some(tv) = original_target.as_ref()
+        && let Some(map) = flat.as_object_mut()
+    {
+        if let Some(ts) = tv.as_str() {
+            map.entry("channel_id".to_string())
+                .or_insert_with(|| json!(ts));
+        } else if let Some(tobj) = tv.as_object() {
+            for (k, v) in tobj {
+                if v.is_null() {
+                    continue;
                 }
+                let key = match k.as_str() {
+                    "kind" => "target_type",
+                    other => other,
+                };
+                map.entry(key.to_string()).or_insert_with(|| v.clone());
             }
         }
     }
@@ -368,7 +375,7 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
         )
     } else if let Some(ch) = req_channel.as_deref() {
         let looks_explicit = ch
-            .splitn(3, ':')
+            .split(':')
             .nth(1)
             .is_some_and(|k| ConversationKind::parse(k).is_some());
         if looks_explicit {
@@ -382,20 +389,21 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
     } else {
         None
     };
-    if let Some(spec) = &explicit_spec {
-        if target_login.is_none() {
-            target_login = spec.login_id.clone();
-        }
+    if let Some(spec) = &explicit_spec
+        && target_login.is_none()
+    {
+        target_login = spec.login_id.clone();
     }
-    if let Some(login) = target_login.as_deref() {
-        if !grant.login_id.is_empty() && login != grant.login_id {
-            // 明确显式跨账号发送：只有在授权 allowed_targets 命中时才允许，且仍需调用方解析连接。
-            if !grant.allowed_targets.iter().any(|t| t == login) {
-                return Err(ProtoError::new(
-                    "cross_account_denied",
-                    "login_id differs from grant account and is not in allowed_targets",
-                ));
-            }
+    if let Some(login) = target_login.as_deref()
+        && !grant.login_id.is_empty()
+        && login != grant.login_id
+    {
+        // 明确显式跨账号发送：只有在授权 allowed_targets 命中时才允许，且仍需调用方解析连接。
+        if !grant.allowed_targets.iter().any(|t| t == login) {
+            return Err(ProtoError::new(
+                "cross_account_denied",
+                "login_id differs from grant account and is not in allowed_targets",
+            ));
         }
     }
     let platform_raw = if let Some(spec) = &explicit_spec {
@@ -484,24 +492,25 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
         (kind, peer)
     };
     // 给自己发私聊时由平台描述决定落点（QQ 是自己号，微信是 filehelper）。
-    if kind == ConversationKind::Private && peer == grant.self_id {
-        if let Some(profile) = profile.as_ref() {
-            peer = profile.self_chat_peer(&grant.self_id);
-        }
+    if kind == ConversationKind::Private
+        && peer == grant.self_id
+        && let Some(profile) = profile.as_ref()
+    {
+        peer = profile.self_chat_peer(&grant.self_id);
     }
     if peer.is_empty() {
         return Err(ProtoError::new("bad_params", "target channel is empty"));
     }
-    if let Some(profile) = profile.as_ref() {
-        if profile.rejects_peer(&peer) {
-            return Err(ProtoError::new(
-                "platform_mismatch",
-                format!(
-                    "target peer {peer} does not belong to platform {} according to adapter profile",
-                    profile.platform
-                ),
-            ));
-        }
+    if let Some(profile) = profile.as_ref()
+        && profile.rejects_peer(&peer)
+    {
+        return Err(ProtoError::new(
+            "platform_mismatch",
+            format!(
+                "target peer {peer} does not belong to platform {} according to adapter profile",
+                profile.platform
+            ),
+        ));
     }
     // 显式目标校验：用统一解析器再校验一次显式 platform/kind/peer 形态。
     let spec: TargetSpec = TargetSpec {
@@ -594,6 +603,7 @@ pub fn resolve_target(ctx: &ResolveContext<'_>, params: &Value) -> Result<Target
 #[cfg(test)]
 mod tests {
     use super::*;
+    use acumen_contract::PlatformProfile;
 
     fn catalog() -> PlatformCatalog {
         let mut c = PlatformCatalog::new();

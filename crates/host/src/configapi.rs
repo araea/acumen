@@ -91,8 +91,8 @@ fn backup_meta(file: &str, path: &Path) -> Value {
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0);
     let reason = file
-        .splitn(2, '-')
-        .nth(1)
+        .split_once('-')
+        .map(|x| x.1)
         .unwrap_or("")
         .trim_end_matches(".toml");
     json!({
@@ -296,10 +296,10 @@ pub async fn restore_backup(app: &Arc<App>, id: &str) -> Result<Value, String> {
             let _flock = app.instance.lock()?;
             let _ = atomic_write(&app.instance.config_path(), previous.as_bytes(), 0o600);
         }
-        if let Ok(old_cfg) = HostConfig::load(&app.instance.config_path()) {
-            if let Ok(old_state) = crate::pkg::InstalledState::load(&app.instance) {
-                let _ = app.rebuild_and_reconcile(old_cfg, old_state).await;
-            }
+        if let Ok(old_cfg) = HostConfig::load(&app.instance.config_path())
+            && let Ok(old_state) = crate::pkg::InstalledState::load(&app.instance)
+        {
+            let _ = app.rebuild_and_reconcile(old_cfg, old_state).await;
         }
         return Err(format!("恢复后重建失败，已自动写回原配置：{error}"));
     }
@@ -370,11 +370,11 @@ fn validate_bind(bind: &str) -> Result<String, String> {
 
 fn apply_update_fields(update: &mut UpdateConfig, body: &Value) -> Result<bool, String> {
     let mut changed = false;
-    if let Some(v) = body.get("auto").and_then(Value::as_bool) {
-        if update.auto != v {
-            update.auto = v;
-            changed = true;
-        }
+    if let Some(v) = body.get("auto").and_then(Value::as_bool)
+        && update.auto != v
+    {
+        update.auto = v;
+        changed = true;
     }
     if let Some(v) = body.get("channel").and_then(Value::as_str) {
         let v = v.trim();
@@ -584,15 +584,15 @@ pub async fn apply_settings(
                 changed.push("channels");
             }
         }
-        if let Some(update) = body.get("update") {
-            if apply_update_fields(&mut cfg.update, update)? {
-                changed.push("update");
-            }
+        if let Some(update) = body.get("update")
+            && apply_update_fields(&mut cfg.update, update)?
+        {
+            changed.push("update");
         }
-        if let Some(obj) = body.get("update_settings").and_then(Value::as_object) {
-            if apply_update_fields(&mut cfg.update, &Value::Object(obj.clone()))? {
-                changed.push("update");
-            }
+        if let Some(obj) = body.get("update_settings").and_then(Value::as_object)
+            && apply_update_fields(&mut cfg.update, &Value::Object(obj.clone()))?
+        {
+            changed.push("update");
         }
         if apply_update_fields(&mut cfg.update, body)? {
             changed.push("update");

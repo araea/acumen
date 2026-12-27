@@ -574,19 +574,19 @@ fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
                 let after = &tag[src_pos + 5..];
                 if let Some(end_q) = after.find('"') {
                     let src = &after[..end_q];
-                    if let Some(up_key) = src.rsplit('/').next() {
-                        if let Some(bytes) = st.uploads.lock().unwrap().get(up_key) {
-                            file_size = bytes.len() as u64;
-                        }
+                    if let Some(up_key) = src.rsplit('/').next()
+                        && let Some(bytes) = st.uploads.lock().unwrap().get(up_key)
+                    {
+                        file_size = bytes.len() as u64;
                     }
                 }
             }
-            if file_size == 0 {
-                if let Some(fs_pos) = tag.find("file-size=\"") {
-                    let after = &tag[fs_pos + 11..];
-                    if let Some(end_q) = after.find('"') {
-                        file_size = after[..end_q].parse().unwrap_or(0);
-                    }
+            if file_size == 0
+                && let Some(fs_pos) = tag.find("file-size=\"")
+            {
+                let after = &tag[fs_pos + 11..];
+                if let Some(end_q) = after.find('"') {
+                    file_size = after[..end_q].parse().unwrap_or(0);
                 }
             }
             // 与真实 QQ 一致：内部 opaque src + file-size，完全不带 name 属性
@@ -659,20 +659,19 @@ async fn v1_message_create(
                 .map(str::to_string)
         })
         .unwrap_or_default();
-    if !idem_key.is_empty() {
-        if let Some((status, value)) = st
+    if !idem_key.is_empty()
+        && let Some((status, value)) = st
             .idempotent
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&idem_key)
             .cloned()
-        {
-            return (
-                StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
-                Json(value),
-            )
-                .into_response();
-        }
+    {
+        return (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+            Json(value),
+        )
+            .into_response();
     }
     let id = format!("out-{}", st.out_seq.fetch_add(1, Ordering::Relaxed) + 1);
     let wechat = st.platform == "wechat" || st.adapter.contains("wx");
@@ -740,11 +739,7 @@ async fn v1_message_create(
         !req_cid.starts_with("private:")
     };
     let ch_type: i64 = if delivered_is_group { 0 } else { 1 };
-    let delivered_cid = if !wechat && !delivered_is_group && req_cid.starts_with("private:") {
-        req_cid.to_string()
-    } else {
-        req_cid.to_string()
-    };
+    let delivered_cid = req_cid.to_string();
     let ts = now_ms();
     let seq = st.seq_alloc.fetch_add(1, Ordering::Relaxed) + 1;
     let mut record = json!({
@@ -1527,16 +1522,16 @@ async fn mock_directory(
         *st.conversations.lock().unwrap() = items.clone();
         let mut gs = st.groups.lock().unwrap();
         for c in items {
-            if c.get("type").and_then(Value::as_i64) == Some(0) {
-                if let Some(id) = c.get("id").and_then(Value::as_str) {
-                    gs.insert(
-                        id.to_string(),
-                        c.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or(id)
-                            .to_string(),
-                    );
-                }
+            if c.get("type").and_then(Value::as_i64) == Some(0)
+                && let Some(id) = c.get("id").and_then(Value::as_str)
+            {
+                gs.insert(
+                    id.to_string(),
+                    c.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or(id)
+                        .to_string(),
+                );
             }
         }
     }

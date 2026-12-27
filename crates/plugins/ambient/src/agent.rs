@@ -67,33 +67,33 @@ pub fn parse_reflect(raw: &str) -> ReflectResult {
         .trim_start_matches("```")
         .trim_end_matches("```")
         .trim();
-    if trimmed.starts_with('{') {
-        if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-            for (key, cap, field) in [
-                ("threads", 6, 0),
-                ("lore", 8, 1),
-                ("claims", 8, 2),
-                ("notes", 20, 3),
-            ] {
-                if let Some(items) = value.get(key).and_then(Value::as_array) {
-                    for item in items.iter().filter_map(Value::as_str) {
-                        let line = clean_line(item);
-                        match field {
-                            0 => push_capped(&mut out.threads, line, cap),
-                            1 => push_capped(&mut out.lore, line, cap),
-                            2 => push_capped(&mut out.claims, line, cap),
-                            _ => push_capped(&mut out.notes, line, cap),
-                        }
+    if trimmed.starts_with('{')
+        && let Ok(value) = serde_json::from_str::<Value>(trimmed)
+    {
+        for (key, cap, field) in [
+            ("threads", 6, 0),
+            ("lore", 8, 1),
+            ("claims", 8, 2),
+            ("notes", 20, 3),
+        ] {
+            if let Some(items) = value.get(key).and_then(Value::as_array) {
+                for item in items.iter().filter_map(Value::as_str) {
+                    let line = clean_line(item);
+                    match field {
+                        0 => push_capped(&mut out.threads, line, cap),
+                        1 => push_capped(&mut out.lore, line, cap),
+                        2 => push_capped(&mut out.claims, line, cap),
+                        _ => push_capped(&mut out.notes, line, cap),
                     }
                 }
             }
-            if !out.threads.is_empty()
-                || !out.lore.is_empty()
-                || !out.claims.is_empty()
-                || !out.notes.is_empty()
-            {
-                return out;
-            }
+        }
+        if !out.threads.is_empty()
+            || !out.lore.is_empty()
+            || !out.claims.is_empty()
+            || !out.notes.is_empty()
+        {
+            return out;
         }
     }
     for line in raw.lines() {
@@ -154,26 +154,26 @@ pub fn parse_learning(raw: &str, now: i64) -> LearnProfile {
         .trim_start_matches("```")
         .trim_end_matches("```")
         .trim();
-    if trimmed.starts_with('{') {
-        if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-            for (key, field, cap) in [("style", 0, 6), ("expressions", 1, 10), ("replies", 2, 6)] {
-                if let Some(items) = value.get(key).and_then(Value::as_array) {
-                    for item in items.iter().filter_map(Value::as_str) {
-                        let line = clean_line(item);
-                        match field {
-                            0 => push_capped(&mut profile.style, line, cap),
-                            1 => push_capped(&mut profile.expressions, line, cap),
-                            _ => push_capped(&mut profile.replies, line, cap),
-                        }
+    if trimmed.starts_with('{')
+        && let Ok(value) = serde_json::from_str::<Value>(trimmed)
+    {
+        for (key, field, cap) in [("style", 0, 6), ("expressions", 1, 10), ("replies", 2, 6)] {
+            if let Some(items) = value.get(key).and_then(Value::as_array) {
+                for item in items.iter().filter_map(Value::as_str) {
+                    let line = clean_line(item);
+                    match field {
+                        0 => push_capped(&mut profile.style, line, cap),
+                        1 => push_capped(&mut profile.expressions, line, cap),
+                        _ => push_capped(&mut profile.replies, line, cap),
                     }
                 }
             }
-            if !profile.style.is_empty()
-                || !profile.expressions.is_empty()
-                || !profile.replies.is_empty()
-            {
-                return profile;
-            }
+        }
+        if !profile.style.is_empty()
+            || !profile.expressions.is_empty()
+            || !profile.replies.is_empty()
+        {
+            return profile;
         }
     }
     for line in raw.lines() {
@@ -210,10 +210,7 @@ pub fn profile_empty(p: &LearnProfile) -> bool {
 pub fn parse_markers(raw: &str, allowed_actions: &[String]) -> Markers {
     let mut text = raw.to_string();
     let mut sticker: Option<String> = None;
-    loop {
-        let Some(start) = text.find("[贴图").or_else(|| text.find("【贴图")) else {
-            break;
-        };
+    while let Some(start) = text.find("[贴图").or_else(|| text.find("【贴图")) {
         let close_char = if text[start..].starts_with('[') {
             ']'
         } else {
@@ -239,32 +236,31 @@ pub fn parse_markers(raw: &str, allowed_actions: &[String]) -> Markers {
     if let Some(last_idx) = lines.iter().rposition(|l| !l.trim().is_empty()) {
         let line = lines[last_idx].trim();
         if line.starts_with('{') {
-            if let Ok(value) = serde_json::from_str::<Value>(line) {
-                if let Some(name) = value.get("action").and_then(Value::as_str) {
-                    if allowed_actions.iter().any(|a| a == name) {
-                        action = Some(ActionReq {
-                            action: name.to_string(),
-                            message_id: value
-                                .get("message_id")
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string),
-                            user_id: value
-                                .get("user_id")
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty())
-                                .map(str::to_string),
-                            minutes: value.get("minutes").and_then(Value::as_u64),
-                            reason: value
-                                .get("reason")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .chars()
-                                .take(120)
-                                .collect(),
-                        });
-                    }
-                }
+            if let Ok(value) = serde_json::from_str::<Value>(line)
+                && let Some(name) = value.get("action").and_then(Value::as_str)
+                && allowed_actions.iter().any(|a| a == name)
+            {
+                action = Some(ActionReq {
+                    action: name.to_string(),
+                    message_id: value
+                        .get("message_id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string),
+                    user_id: value
+                        .get("user_id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string),
+                    minutes: value.get("minutes").and_then(Value::as_u64),
+                    reason: value
+                        .get("reason")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .chars()
+                        .take(120)
+                        .collect(),
+                });
             }
             if action.is_some() {
                 let mut kept: Vec<&str> = lines.clone();

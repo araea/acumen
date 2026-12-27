@@ -345,16 +345,16 @@ impl Plugin for QrScan {
         let mut quoted_text = String::new();
         let mut quoted_media_loaded = false;
         let load_quoted = async |urls: &mut Vec<String>, quoted_text: &mut String| {
-            if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) {
-                if let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await {
-                    for u in image_urls(&value["segments"]) {
-                        if !urls.contains(&u) {
-                            urls.push(u);
-                        }
+            if let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+                && let Ok(value) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+            {
+                for u in image_urls(&value["segments"]) {
+                    if !urls.contains(&u) {
+                        urls.push(u);
                     }
-                    if let Some(t) = value.get("text").and_then(Value::as_str) {
-                        *quoted_text = t.to_string();
-                    }
+                }
+                if let Some(t) = value.get("text").and_then(Value::as_str) {
+                    *quoted_text = t.to_string();
                 }
             }
         };

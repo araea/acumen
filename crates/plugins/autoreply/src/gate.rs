@@ -29,27 +29,25 @@ impl Gate {
         let cooldown =
             Duration::from_secs(rule.cooldown_seconds.unwrap_or(limits.cooldown_seconds));
         let key = (place.to_string(), rule.id);
-        if let Some(at) = self.rules.get(&key) {
-            if let Some(left) = cooldown.checked_sub(at.elapsed()) {
-                if !left.is_zero() {
-                    return Some(format!(
-                        "这条规则在这里刚回过，{}后才会再回",
-                        wait_text(left.as_secs().max(1))
-                    ));
-                }
-            }
+        if let Some(at) = self.rules.get(&key)
+            && let Some(left) = cooldown.checked_sub(at.elapsed())
+            && !left.is_zero()
+        {
+            return Some(format!(
+                "这条规则在这里刚回过，{}后才会再回",
+                wait_text(left.as_secs().max(1))
+            ));
         }
         let ukey = (place.to_string(), user.to_string(), rule.id);
         let ugap = Duration::from_secs(limits.user_cooldown_seconds);
-        if let Some(at) = self.users.get(&ukey) {
-            if let Some(left) = ugap.checked_sub(at.elapsed()) {
-                if !left.is_zero() {
-                    return Some(format!(
-                        "同一个人刚问过，{}后才会再回他",
-                        wait_text(left.as_secs().max(1))
-                    ));
-                }
-            }
+        if let Some(at) = self.users.get(&ukey)
+            && let Some(left) = ugap.checked_sub(at.elapsed())
+            && !left.is_zero()
+        {
+            return Some(format!(
+                "同一个人刚问过，{}后才会再回他",
+                wait_text(left.as_secs().max(1))
+            ));
         }
         let window = self.minute.entry(place.to_string()).or_default();
         window.retain(|at| at.elapsed() < Duration::from_secs(60));
