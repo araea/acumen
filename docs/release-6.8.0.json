@@ -140,7 +140,7 @@
     "deployed_pid": 8448
   },
   "commits": {
-    "acumen": ""
+    "acumen": "bccdf32d0d8385df56873716f24e6441d008e6ba"
   },
-  "github_release": ""
+  "github_release": "https://github.com/araea/acumen/releases/tag/v6.8.0"
 }
