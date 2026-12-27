@@ -45,6 +45,9 @@ struct RouteBinding {
 pub struct App {
     pub instance: Instance,
     pub db: Arc<Db>,
+    /// 只读库连接：Agent 数据库工具使用，SQLite OPEN_READONLY 从存储层保证不可写。
+    pub db_readonly: Arc<Db>,
+    pub search_readonly: Arc<Db>,
     pub config: RwLock<HostConfig>,
     pub state: RwLock<InstalledState>,
     pub index: RwLock<Arc<Index>>,
@@ -139,6 +142,8 @@ impl App {
         let observer = crate::dispatch::ObserverPool::from_env();
         let jobs = crate::jobs::JobRuntime::from_env();
         let search = acumen_history::SearchIndex::open_at(&instance.data_dir().join("search.db"))?;
+        let db_readonly = Arc::new(Db::open_readonly(&instance.db_path())?);
+        let search_readonly = Arc::new(Db::open_readonly(&instance.data_dir().join("search.db"))?);
         let supervisor =
             Supervisor::new(instance.logs_dir(), max_workers, idle_ttl, metrics.clone());
         let events = Arc::new(crate::eventlog::EventLog::new(&instance.logs_dir()));
@@ -160,6 +165,8 @@ impl App {
         let app = Arc::new(Self {
             instance: instance.clone(),
             db,
+            db_readonly,
+            search_readonly,
             config: RwLock::new(config),
             state: RwLock::new(state),
             index: RwLock::new(index),

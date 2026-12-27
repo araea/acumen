@@ -1,3 +1,14 @@
+## 7.0.0
+
+**OAI 2.0 全量智能体修复与升级：full 档默认可用（admins 留空不再静默吞掉全部本地/群聊/Satori/终端工具）、Satori 协议与 QQ 141 项/微信 33 项平台专有动作自动 `/v1/internal/` 路由、`satori_history`/`history_search` 跨群跨私聊跨账号 scope=all 与 SQL 关键词过滤、宿主只读 `db_query` 与真实宿主 shell `exec_command`（`bash` 工具）让 Agent 直接查库/跑命令、单轮步数 24 与完整能力提示；查库 372.6× 提速（宿主/控制台 7.0.0；SDK 6.1.0；proto 3.9.0；oai 2.0.0，其余 27 包不变）。**
+
+- **根因修复**：`admins` 留空时旧逻辑 `owner=admins.contains(user_id)` 恒 false，导致 full 档所有本地文件/群聊/Satori/终端工具被静默过滤；QQ 客户端手打消息 `qq-client:<self_id>` 也无法匹配管理员名单。现在留空=不限制，填写后仅名单账号可用并兼容 `qq-client:` 与 `manual_self` 的 `self_id`；`agent_owner_only`、任务载荷 `owner` 与提醒/ambient 统一。
+- **Satori/QQ 全能力**：宿主 `satori_api` 能力快照 + `action_catalog` 自动路由（标准方法 `/v1/<method>`、平台动作 `/v1/internal/<action>`，裸动作名可用，兼容 `internal/`），按目录 `mutating/kind`/静态兜底分类读写，`title_display show` 特判；全部 QQ 141、微信 33 项可调；工具新增 `logins`，`list/describe` 输出参数/说明/读写/总数，支持 `login_id/platform/adapter` 跨账号与 `timeout_seconds`；`satori_read save`/`satori_api fetch`/`satori_action` 媒体/`view_image` 统一走宿主 `fetch_media` 支持 `internal:`/`base64:`/`data:`/http(s)。
+- **Chat history**：`satori_history` 宿主 SQL 关键词（多词 AND + LIKE 转义）/用户/平台/群/会话/时间过滤与 1-200 分页、最新 N 条默认旧→新；`satori_history` 与 `history_search` 新增 `scope=all` 跨群跨私聊跨账号（`broadcast`），ambient 代调继续 `scope=grant` 并保留跨作用域拒绝测试。
+- **Agent DB/shell**：宿主 `db_query`（`OPEN_READONLY` 连接、预编译语句缓存、参数绑定、列名、limit/文本截断、20s 超时、main/search 双库）与 `exec_command`（真实宿主 shell、实例根目录、环境注入、进程组超时终止、256 KiB/流限流）；oai `db_query`（schema/query）与 `bash` 工具（`host_shell_enabled` 默认 true、超时默认 30s），保留 `run_terminal` proot 沙箱；子助手/工作区工具链同步可用；系统提示注入当前时间/账号/实例路径/数据库路径与能力指南，`chat.max_searches` 6→24、工具结果 24k、上下文压缩 60k、`satori_read` 200/`satori_api call` 300/`view_image` 24；`satori_action` 支持原始 XML；修复提醒任务换行粘连与记忆页搜索框 13px 样式回归。
+- **性能**：生产 2.5 GB 主库同索引查询 30 轮：`sqlite3` CLI 每次 spawn 中位 6.334 ms → 宿主 `db_query` 只读预编译池 0.017 ms = **372.6×**（`docs/agent-db-bench.json`，`python3 scripts/bench_agent_db.py --root ~/dev/acumen3`）。
+- **验收与发布**：新增 `tests/oai_agent_full.py` 11/11；`cargo test --workspace` 全过（host 23/6 ignored、oai 20、storage 3 等）；`tests/console.py` 111/111、`console_pro.py` 86/86、`plugins.py` 306/306、`oai_ext.py` 23/23、`oai_image_search.py` 20/20、`tools.py` 13/13、`memory_search.py` 37/37、`memory_recall.py` 7/7、`config_truth.py` 17/17、`redesign.py` 60/60、`receipts.py` 29/29、`v1_restore.py` 等通过；TUF v51→v52（397 目标，44 上传/1,118 跳过）阿里云 HTTPS 哈希一致、precompressed gzip console.css 70,090 B、latest/metadata no-cache；本机生产 7.0.0/oai 2.0.0 上线（PID 9392，备份 `~/dev/backups/acumen3-pre-7.0.0-20261227-190418`），双 Satori 在线、worker_errors=[]、doctor/config validate ok、update check 收敛 v52；生产只读 UI 37/37、品牌 19/19；GitHub Release v7.0.0。
+
 ## 6.9.0
 
 **五项 WebUI 体验修复与性能升级：技术详情跨轮询零重建（keyed DOM morph）、微芽气泡新 Logo 统一站点与 PWA 图标、首页在岗卡晨光纸面/抬升石墨、顶部未送达徽标 24px 紧凑胶囊、Magic UI/Kokonut 放射灯主题开关（View Transition 百分比 clip-path）；oai 1.15.0 卡片同源 Logo（宿主/控制台 6.9.0；SDK 6.0.0；proto 3.8.0；oai 1.15.0，其余 27 包不变）。**

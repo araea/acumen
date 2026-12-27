@@ -41,11 +41,11 @@
     "brand.new_logo_unified": {
       "ok": true,
       "detail": {
-        "logos": 1,
+        "logos": 2,
         "uses": true,
         "sym": true,
         "drawer": false,
-        "size": 36
+        "size": 32
       }
     },
     "taxonomy.manifests_catalog_aligned": {
@@ -113,13 +113,13 @@
     "library.grouped_panel_layout": {
       "ok": true,
       "detail": {
-        "summaryH": 56,
+        "summaryH": 54,
         "aligned": true,
         "groups": 6,
         "rows": 9,
-        "maxRow": 64,
-        "avgRow": 64,
-        "panelRadius": 20,
+        "maxRow": 58,
+        "avgRow": 58,
+        "panelRadius": 12,
         "heading": "我的功能",
         "stats": "9 个功能 · 9 个已启用",
         "hiddenChips": true
@@ -130,7 +130,7 @@
       "detail": {
         "display": "grid",
         "wrap": "wrap",
-        "bodyH": 325,
+        "bodyH": 398,
         "chips": 12,
         "inside": true,
         "selH": 44,
@@ -164,7 +164,7 @@
         "text": "已安装 v1.0.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以打开配置调整它的行为。",
         "primary": "打开配置",
         "action": "open-plugin-config",
-        "stateText": "已安装 v1.0.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以打开配置调整它的行为。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+        "stateText": "已安装 v1.0.2 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以打开配置调整它的行为。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息写入运行日志\n高级信息与权限原文"
       }
     },
     "catalog_detail.disabled_primary_reenable": {
@@ -175,7 +175,7 @@
         "text": "已安装但已停用\n\n已安装 v1.0.2，当前处于停用状态；重新启用后即可使用，已有配置会保留。",
         "primary": "重新启用",
         "action": "enable-plugin",
-        "stateText": "已安装但已停用\n\n已安装 v1.0.2，当前处于停用状态；重新启用后即可使用，已有配置会保留。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n重新启用\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+        "stateText": "已安装但已停用\n\n已安装 v1.0.2，当前处于停用状态；重新启用后即可使用，已有配置会保留。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n重新启用\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息写入运行日志\n高级信息与权限原文"
       }
     },
     "catalog_detail.reenable_action_works": {
@@ -190,7 +190,7 @@
         "text": "已锁版\n\n当前版本 v1.0.2 已锁定，自动更新会跳过它。解除锁版后才能自动更新。",
         "primary": "解除锁版",
         "action": "lock-plugin",
-        "stateText": "已锁版\n\n当前版本 v1.0.2 已锁定，自动更新会跳过它。解除锁版后才能自动更新。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n解除锁版\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+        "stateText": "已锁版\n\n当前版本 v1.0.2 已锁定，自动更新会跳过它。解除锁版后才能自动更新。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n解除锁版\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息写入运行日志\n高级信息与权限原文"
       }
     },
     "catalog_detail.unlock_action_works": {
@@ -205,7 +205,7 @@
         "text": "已安装 v1.3.0 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。",
         "primary": "打开资讯工作台",
         "action": "open-panel",
-        "stateText": "已安装 v1.3.0 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。\n\nAIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接\n\n打开资讯工作台\n打开配置\n管理详情\n安装后它会使用这些能力\n访问外部网络\n定时执行任务\n保存自己的运行数据\n发送群聊和私聊消息\n主动发送通知\n写入运行日志\n向其他插件提供能力\n截取网页画面\n发送图片与文件\n高级信息与权限原文"
+        "stateText": "已安装 v1.3.0 · 最新\n\n已经安装并且是最新版本，不需要重复安装。可以直接打开面板继续使用。\n\nAIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接\n\n打开资讯工作台\n打开配置\n管理详情\n安装后它会使用这些能力\n访问外部网络定时执行任务保存自己的运行数据发送群聊和私聊消息主动发送通知写入运行日志向其他插件提供能力截取网页画面发送图片与文件\n高级信息与权限原文"
       }
     },
     "catalog_detail.update_primary_target_version": {
@@ -216,7 +216,7 @@
         "text": "有新版本 v9.9.9\n\n当前已安装 v1.1.0，可以更新到 v9.9.9；更新会保留现有配置与数据。",
         "primary": "更新到 v9.9.9",
         "action": "install-from-repo",
-        "stateText": "有新版本 v9.9.9\n\n当前已安装 v1.1.0，可以更新到 v9.9.9；更新会保留现有配置与数据。\n\n群聊跟读复读与打断控制，支持概率和间隔设置\n\n更新到 v9.9.9\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息\n保存自己的运行数据\n写入运行日志\n定时执行任务\n高级信息与权限原文"
+        "stateText": "有新版本 v9.9.9\n\n当前已安装 v1.1.0，可以更新到 v9.9.9；更新会保留现有配置与数据。\n\n群聊跟读复读与打断控制，支持概率和间隔设置\n\n更新到 v9.9.9\n打开配置\n管理详情\n安装后它会使用这些能力\n发送群聊和私聊消息保存自己的运行数据写入运行日志定时执行任务\n高级信息与权限原文"
       }
     },
     "catalog_detail.missing_primary_install": {
@@ -227,7 +227,7 @@
         "text": "未安装\n\n还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。",
         "primary": "安装此功能",
         "action": "install-from-repo",
-        "stateText": "未安装\n\n还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n安装此功能\n安装后它会使用这些能力\n发送群聊和私聊消息\n写入运行日志\n高级信息与权限原文"
+        "stateText": "未安装\n\n还没有安装。安装完成后可以在「已安装」里启用、配置或打开面板。\n\n回显消息与配置，用来验证插件和收发链路是否正常\n\n安装此功能\n安装后它会使用这些能力\n发送群聊和私聊消息写入运行日志\n高级信息与权限原文"
       }
     },
     "catalog_detail.install_action_works": {
@@ -281,7 +281,7 @@
         "actInAlert": true,
         "action": "scroll-failed",
         "inside": true,
-        "btnW": 306,
+        "btnW": 105,
         "alertW": 336,
         "adv": true,
         "advOpen": false,
@@ -335,7 +335,7 @@
     "recovery.narrow_action_full_row": {
       "ok": true,
       "detail": {
-        "btnW": 306,
+        "btnW": 105,
         "alertW": 336
       }
     },
@@ -343,7 +343,7 @@
       "ok": true,
       "detail": {
         "skip": false,
-        "rightGap": 15,
+        "rightGap": 13,
         "sameRow": true
       }
     },
@@ -353,7 +353,7 @@
         "menu": false,
         "drawer": false,
         "left": 12,
-        "h": 52,
+        "h": 44,
         "over": 0
       }
     },
@@ -371,7 +371,7 @@
           "迁移与核验",
           "安装本地插件包"
         ],
-        "minH": 64,
+        "minH": 58.296875,
         "over": 0
       }
     },
@@ -386,11 +386,11 @@
     },
     "gesture.settings_swipe_left_returns_home": {
       "ok": true,
-      "detail": true
+      "detail": "home"
     },
     "gesture.tab_swipe_left_next": {
       "ok": true,
-      "detail": "memory"
+      "detail": "available"
     },
     "gesture.tab_swipe_right_prev": {
       "ok": true,
@@ -400,12 +400,12 @@
       "ok": true,
       "detail": {
         "pos": "fixed",
-        "radius": 28,
-        "blur": "blur(22px) saturate(1.5)",
-        "bg": "color(srgb 0.992157 0.984314 0.968627 / 0.84)",
-        "indW": 49,
+        "radius": 16,
+        "blur": "blur(16px) saturate(1.2)",
+        "bg": "color(srgb 1 1 1 / 0.9)",
+        "indW": 47,
         "centered": true,
-        "labelColor": "rgb(41, 43, 47)",
+        "labelColor": "rgb(24, 24, 27)",
         "peek": true,
         "viewTransition": true
       }
@@ -417,7 +417,7 @@
         "peek": true,
         "peekText": "记忆",
         "target": "memory",
-        "ind": "translate3d(144.39px, 8px, 0px) scale(1.016, 0.992) 49.2px",
+        "ind": "translate3d(143.39px, 7px, 0px) scale(1.016, 0.992) 47.2px",
         "body": true
       }
     },
@@ -432,7 +432,7 @@
         "peek": true,
         "peekText": "功能",
         "target": "installed",
-        "ind": "translate3d(79.19px, 8px, 0px) scale(1.016, 0.992) 49.2px",
+        "ind": "translate3d(78.19px, 7px, 0px) scale(1.016, 0.992) 47.2px",
         "body": true
       }
     },
@@ -450,16 +450,16 @@
         "normal": {
           "dx": 0,
           "dy": 0,
-          "pillW": 49.1875,
-          "itemW": 65.203125,
+          "pillW": 47.1875,
+          "itemW": 63.203125,
           "labelHidden": true,
           "inside": true
         },
         "zoom": {
           "dx": 0,
           "dy": 0,
-          "pillW": 49.1875,
-          "itemW": 65.203125,
+          "pillW": 47.1875,
+          "itemW": 63.203125,
           "labelHidden": true,
           "inside": true
         },
@@ -484,8 +484,8 @@
     "transition.page_surface_opaque_no_vt_snapshot": {
       "ok": true,
       "detail": {
-        "bg": "rgb(243, 241, 236)",
-        "bodyBg": "rgb(243, 241, 236)",
+        "bg": "rgba(0, 0, 0, 0)",
+        "bodyBg": "rgb(250, 250, 250)",
         "vtName": "none",
         "display": "flex"
       }
@@ -498,7 +498,7 @@
         "dup": 0,
         "enter": true,
         "anim": "zw-page-enter",
-        "opacity": 0.80978,
+        "opacity": 0.810401,
         "transform": "none",
         "active": "installed",
         "pages": 1,
@@ -533,7 +533,7 @@
     },
     "keyboard.alt_arrow_switches_tab": {
       "ok": true,
-      "detail": true
+      "detail": "available"
     },
     "help.folded_flat_categories": {
       "ok": true,
@@ -581,7 +581,7 @@
             "group",
             19,
             122,
-            44,
+            45,
             false,
             "block"
           ],
@@ -589,7 +589,7 @@
             "media",
             128,
             232,
-            44,
+            45,
             false,
             "block"
           ],
@@ -597,7 +597,7 @@
             "feed",
             238,
             341,
-            44,
+            45,
             false,
             "block"
           ],
@@ -605,7 +605,7 @@
             "system",
             19,
             122,
-            44,
+            45,
             false,
             "block"
           ]
@@ -657,55 +657,55 @@
     "pwa.icon_files_served_new": {
       "ok": true,
       "detail": {
-        "icon-192.png?v=b33a8ef108": {
+        "icon-192.png?v=7362ed93e5": {
           "size": 192,
           "correct": true
         },
-        "icon-512.png?v=2d722f64ce": {
+        "icon-512.png?v=6b3c6dbe40": {
           "size": 512,
           "correct": true
         },
-        "icon-maskable-192.png?v=9c90a28ea7": {
+        "icon-maskable-192.png?v=83a0937c25": {
           "size": 192,
           "correct": true,
           "transparent": 0,
-          "radius": 0.2948
+          "radius": 0.4069
         },
-        "icon-maskable-512.png?v=77d1de9f24": {
+        "icon-maskable-512.png?v=e2dc523785": {
           "size": 512,
           "correct": true,
           "transparent": 0,
-          "radius": 0.297
+          "radius": 0.4083
         },
-        "icon-monochrome-512.png?v=02132b6021": {
+        "icon-monochrome-512.png?v=cc5b4370e5": {
           "size": 512,
           "correct": true
         },
-        "shortcut-memory.png?v=0ceb630573": {
+        "shortcut-memory.png?v=489ddb8679": {
           "size": 192,
           "correct": true
         },
-        "shortcut-installed.png?v=66f4511635": {
+        "shortcut-installed.png?v=f1e6dad7f6": {
           "size": 192,
           "correct": true
         },
-        "shortcut-help.png?v=de4883da1c": {
+        "shortcut-help.png?v=6241522207": {
           "size": 192,
           "correct": true
         },
-        "icon-32.png?v=9825648eef": {
+        "icon-32.png?v=b97ec3051b": {
           "size": 32,
           "correct": true
         },
-        "icon-16.png?v=98344db0a2": {
+        "icon-16.png?v=db240ca343": {
           "size": 16,
           "correct": true
         },
-        "apple-touch-icon.png?v=c18e7ccb1e": {
+        "apple-touch-icon.png?v=b6f893c507": {
           "size": 180,
           "correct": true,
           "transparent": 0,
-          "radius": 0.3568
+          "radius": 0.4554
         }
       }
     },
@@ -732,7 +732,7 @@
       "ok": true,
       "detail": {
         "theme": "dark",
-        "bg": "rgb(18, 19, 20)",
+        "bg": "rgb(9, 9, 11)",
         "over": 0
       }
     },

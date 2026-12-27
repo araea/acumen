@@ -9,7 +9,7 @@ const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_WRITE_BYTES: usize = 256 * 1024;
 const MAX_OUTPUT_CHARS: usize = 24_000;
 
-pub fn definitions(terminal: bool) -> Value {
+pub fn definitions(terminal: bool, host_shell: bool) -> Value {
     let mut defs = json!([
         {"type": "function", "function": {
             "name": "list_dir",
@@ -50,21 +50,181 @@ pub fn definitions(terminal: bool) -> Value {
             "name": "grep",
             "description": "在工作区目录或文件里按正则搜索内容（可 literal/ignore_case/glob/context），返回 路径:行号: 内容，最多 400 处。",
             "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"}, "literal": {"type": "boolean"}, "context": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["pattern"]}
+        }},
+        {"type": "function", "function": {
+            "name": "db_query",
+            "description": "只读查询本机 SQLite 数据库（安全只读连接，不能写入）。action=schema 列出表/视图/索引与建表 SQL；action=query 执行单条 SELECT/WITH/PRAGMA/EXPLAIN，params 数组绑定 ?（支持 null/整数/字符串/布尔），limit 1-500 默认 100。database=main 查 data/acumen.db（messages 消息表含 platform/login_id/channel_id/group_id/user_id/message_id/text/timestamp/payload；还有 jobs、kv、receipts、daily_stats、message_activity 等），database=search 查全文索引库 docs/msg_fts。例：SELECT group_id, COUNT(*) n FROM messages WHERE timestamp >= ? GROUP BY group_id ORDER BY n DESC LIMIT 20。要看表结构先 action=schema；复杂脚本/写文件用 bash。",
+            "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["schema", "query"]}, "sql": {"type": "string"}, "params": {"type": "array", "items": {}}, "database": {"type": "string", "enum": ["main", "search"]}, "limit": {"type": "integer"}}}
         }}
     ]);
+    if host_shell && let Some(arr) = defs.as_array_mut() {
+        arr.push(json!({"type": "function", "function": {
+                "name": "bash",
+                "description": "以真实宿主 shell 在实例根目录执行命令（完整智能体能力，不是沙箱）：默认 cwd 为实例根目录，可访问 data/acumen.db 等实例文件与系统命令（sh/bash/python3/sqlite3/curl/jq 等）；环境变量 ACUMEN_ROOT、ACUMEN_DATA、ACUMEN_DB、ACUMEN_SEARCH_DB、ACUMEN_STATE 已注入。适合查数据库（sqlite3 或 python3 sqlite3 模块）、统计日志、备份/转换文件、运行脚本；timeout_seconds 1-300 默认 30；输出上限 256 KiB/流。",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤16000 字）"}, "cwd": {"type": "string", "description": "可选：实例根目录下的相对工作目录"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
+            }}));
+    }
     if terminal && let Some(arr) = defs.as_array_mut() {
         arr.push(json!({"type": "function", "function": {
                 "name": "run_terminal",
-                "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与令牌。适合脚本计算、格式转换、列目录与运行工作区程序；单次最多 10 秒。",
+                "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与数据库。要访问本机数据库或实例文件请改用 bash。单次最多 300 秒。",
                 "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
-            }}));
-        arr.push(json!({"type": "function", "function": {
-                "name": "bash",
-                "description": "在隔离沙箱里执行一条 shell 命令（bash 别名），可传 timeout_seconds（最多 300 秒）；看不到宿主家目录、配置与令牌。",
-                "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
             }}));
     }
     defs
+}
+
+async fn db_tool(ctx: &PluginContext, args: &Value) -> Result<String, String> {
+    if !ctx.has_permission("db_query") {
+        return Err("当前插件没有 db_query 权限".into());
+    }
+    let action = args
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("query")
+        .trim()
+        .to_ascii_lowercase();
+    let database = args
+        .get("database")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("main")
+        .to_string();
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(100)
+        .clamp(1, 500);
+    let (sql, bind_params) = match action.as_str() {
+        "schema" | "tables" | "structure" => (
+            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table','view','index','trigger') AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'view' THEN 1 WHEN 'index' THEN 2 ELSE 3 END, name".to_string(),
+            json!([]),
+        ),
+        "query" | "sql" | "" => {
+            let sql = args
+                .get("sql")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if sql.is_empty() {
+                return Err("sql 不能为空（或先用 action=schema 看表结构）".into());
+            }
+            let params = args.get("params").cloned().unwrap_or_else(|| json!([]));
+            (sql.to_string(), params)
+        }
+        other => {
+            return Err(format!(
+                "不认识的 db_query action：{other}（支持 schema / query）"
+            ));
+        }
+    };
+    let value = ctx
+        .call_timeout(
+            "db_query",
+            json!({
+                "sql": sql,
+                "params": bind_params,
+                "database": database,
+                "limit": limit,
+            }),
+            25_000,
+        )
+        .await
+        .map_err(|e| format!("数据库查询失败：{} {}", e.code, e.message))?;
+    let out = value.to_string();
+    let mut text = clip(&out, 18_000);
+    if value.get("truncated").and_then(Value::as_bool) == Some(true) {
+        text.push_str(&format!(
+            "\n（结果已按 limit={limit} 截断；请加 WHERE/LIMIT 或缩小查询范围）"
+        ));
+    }
+    Ok(text)
+}
+
+async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String> {
+    let raw_cfg = ctx.config();
+    if raw_cfg.get("host_shell_enabled").and_then(Value::as_bool) == Some(false) {
+        return Err("宿主 shell 已关闭（配置 host_shell_enabled）".into());
+    }
+    if !ctx.has_permission("exec_command") {
+        return Err("当前插件没有 exec_command 权限".into());
+    }
+    let command = args
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if command.is_empty() {
+        return Err("command 不能为空".into());
+    }
+    if command.chars().count() > 16_000 {
+        return Err("command 超过 16000 字".into());
+    }
+    let cfg_timeout = raw_cfg
+        .get("host_shell_timeout_seconds")
+        .and_then(Value::as_u64)
+        .unwrap_or(30)
+        .clamp(3, 300);
+    let timeout_secs = args
+        .get("timeout_seconds")
+        .and_then(Value::as_u64)
+        .map(|v| v.clamp(1, 300))
+        .unwrap_or(cfg_timeout);
+    let mut params = json!({"command": command, "timeout_seconds": timeout_secs});
+    if let Some(cwd) = args
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    {
+        params["cwd"] = json!(cwd.trim());
+    }
+    if let Some(env) = args.get("env").and_then(Value::as_object) {
+        params["env"] = Value::Object(env.clone());
+    }
+    let value = ctx
+        .call_timeout("exec_command", params, timeout_secs * 1000 + 6_000)
+        .await
+        .map_err(|e| format!("执行命令失败：{} {}", e.code, e.message))?;
+    let timed_out = value
+        .get("timed_out")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let exit_code = value
+        .get("exit_code")
+        .and_then(Value::as_i64)
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| "null".into());
+    let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
+    let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
+    let duration = value
+        .get("duration_ms")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cwd = value.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let mut out = String::new();
+    if timed_out {
+        out.push_str(&format!("命令超过 {timeout_secs} 秒，已终止\n"));
+    }
+    out.push_str(&format!("退出码 {exit_code}\n"));
+    if !stdout.trim().is_empty() {
+        out.push_str(stdout.trim_end());
+        out.push('\n');
+    }
+    if !stderr.trim().is_empty() {
+        out.push_str("[stderr]\n");
+        out.push_str(stderr.trim_end());
+        out.push('\n');
+    }
+    if value
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        out.push_str("[输出超过 256 KiB，已截断]\n");
+    }
+    out.push_str(&format!("[耗时 {duration}ms · 工作目录 {cwd}]"));
+    Ok(clip(&out, MAX_OUTPUT_CHARS))
 }
 
 fn workspace_root(ctx: &PluginContext) -> Result<PathBuf, String> {
@@ -850,7 +1010,9 @@ pub async fn execute(ctx: &PluginContext, name: &str, args: &Value) -> Result<St
         "edit" => edit_file(&root, args),
         "glob" => glob_files(&root, args),
         "grep" => grep_files(&root, args),
-        "run_terminal" | "bash" => run_terminal(ctx, args).await,
-        other => Err(format!("未知文件工具：{other}")),
+        "run_terminal" => run_terminal(ctx, args).await,
+        "bash" | "shell" => host_shell(ctx, args).await,
+        "db_query" | "database" | "sql_query" => db_tool(ctx, args).await,
+        other => Err(format!("未知工具：{other}")),
     }
 }

@@ -3590,7 +3590,7 @@
     const thinking = f.thinking || '';
     const tools = f.tools || 'off';
     const thinkingChoices = [['', '跟随默认'], ['off', 'off'], ['minimal', 'minimal'], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']];
-    const toolChoices = [['off', 'off · 无工具'], ['web', 'web · 联网搜索与读取'], ['full', 'full · 全量']];
+    const toolChoices = [['off', 'off · 无工具'], ['web', 'web · 联网搜索与读取'], ['full', 'full · 全量智能体']];
     const title = store.oaiRoomOriginal ? ('编辑房间 · ' + store.oaiRoomOriginal) : '新建房间';
     return '<div class="section-head"><h2>' + esc(title) + '</h2><span>名称 1-7 字，保存后立即生效</span></div>' +
       '<div class="card">' +
@@ -10393,7 +10393,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.9.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=7.0.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }

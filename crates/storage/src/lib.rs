@@ -135,9 +135,33 @@ impl Conn {
     }
 
     fn query(&mut self, sql: &str, params: &[SqlVal]) -> Result<Vec<Vec<SqlVal>>, String> {
+        self.query_limited(sql, params, usize::MAX)
+            .map(|out| out.rows)
+    }
+
+    /// 执行查询并收集列名，最多返回 `max_rows` 行；超出时 `truncated=true`。
+    /// 只 step 到上限+1 即停止，避免 Agent/控制台探查大表时一次性物化全部结果。
+    fn query_limited(
+        &mut self,
+        sql: &str,
+        params: &[SqlVal],
+        max_rows: usize,
+    ) -> Result<QueryRows, String> {
         let stmt = self.prepare_cached(sql)?;
         self.bind(stmt, params)?;
+        let cols = unsafe { ffi::sqlite3_column_count(stmt) } as usize;
+        let mut columns = Vec::with_capacity(cols);
+        for i in 0..cols {
+            let ptr = unsafe { ffi::sqlite3_column_name(stmt, i as c_int) };
+            let name = if ptr.is_null() {
+                format!("c{i}")
+            } else {
+                unsafe { CStr::from_ptr(ptr) }.to_string_lossy().to_string()
+            };
+            columns.push(name);
+        }
         let mut rows = Vec::new();
+        let mut truncated = false;
         let mut err: Option<String> = None;
         loop {
             let rc = unsafe { ffi::sqlite3_step(stmt) };
@@ -148,18 +172,21 @@ impl Conn {
                 err = Some(self.err());
                 break;
             }
-            let cols = unsafe { ffi::sqlite3_column_count(stmt) };
-            let mut row = Vec::with_capacity(cols as usize);
+            if rows.len() >= max_rows {
+                truncated = true;
+                break;
+            }
+            let mut row = Vec::with_capacity(cols);
             for i in 0..cols {
-                let ty = unsafe { ffi::sqlite3_column_type(stmt, i) };
+                let ty = unsafe { ffi::sqlite3_column_type(stmt, i as c_int) };
                 let value = match ty {
                     ffi::SQLITE_INTEGER => {
-                        SqlVal::Int(unsafe { ffi::sqlite3_column_int64(stmt, i) })
+                        SqlVal::Int(unsafe { ffi::sqlite3_column_int64(stmt, i as c_int) })
                     }
                     ffi::SQLITE_NULL => SqlVal::Null,
                     _ => {
-                        let ptr = unsafe { ffi::sqlite3_column_text(stmt, i) };
-                        let len = unsafe { ffi::sqlite3_column_bytes(stmt, i) } as usize;
+                        let ptr = unsafe { ffi::sqlite3_column_text(stmt, i as c_int) };
+                        let len = unsafe { ffi::sqlite3_column_bytes(stmt, i as c_int) } as usize;
                         if ptr.is_null() {
                             SqlVal::Null
                         } else {
@@ -178,7 +205,11 @@ impl Conn {
         }
         match err {
             Some(e) => Err(e),
-            None => Ok(rows),
+            None => Ok(QueryRows {
+                columns,
+                rows,
+                truncated,
+            }),
         }
     }
 
@@ -243,6 +274,14 @@ impl Drop for Conn {
         }
         unsafe { ffi::sqlite3_close(self.raw) };
     }
+}
+
+/// 带列名与截断标记的查询结果，供 Agent 数据库工具等只读探查使用。
+#[derive(Debug, Clone)]
+pub struct QueryRows {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<SqlVal>>,
+    pub truncated: bool,
 }
 
 /// 存储连接池。读连接按 WAL 并发；写连接在内部锁上串行，锁只在同步 SQL 执行期间持有。
@@ -385,6 +424,19 @@ impl Db {
         let idx = self.next_read.fetch_add(1, Ordering::Relaxed) % self.reads.len();
         let mut conn = self.reads[idx].lock().unwrap_or_else(|e| e.into_inner());
         conn.query(sql, params)
+    }
+
+    /// 只读查询：返回列名、至多 `max_rows` 行与是否截断。读连接强制 query_only，
+    /// 配合只读打开的 Db 可用于 Agent/Cli 安全探查。
+    pub fn query_limited(
+        &self,
+        sql: &str,
+        params: &[SqlVal],
+        max_rows: usize,
+    ) -> Result<QueryRows, String> {
+        let idx = self.next_read.fetch_add(1, Ordering::Relaxed) % self.reads.len();
+        let mut conn = self.reads[idx].lock().unwrap_or_else(|e| e.into_inner());
+        conn.query_limited(sql, params, max_rows)
     }
 
     /// 写连接上的查询（迁移、写后立即读同一连接等）。
@@ -876,6 +928,37 @@ mod tests {
             .query("SELECT value FROM meta WHERE key = 'k'", &[])
             .unwrap();
         assert_eq!(rows[0][0].as_str(), "v3");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn readonly_query_limited_reports_columns_and_blocks_writes() {
+        let path = temp_db("limited");
+        let db = Db::open(&path).unwrap();
+        db.exec("CREATE TABLE t(name TEXT, n INTEGER);").unwrap();
+        for i in 0..5i64 {
+            db.execute(
+                "INSERT INTO t(name, n) VALUES(?, ?)",
+                &[SqlVal::Text(format!("row-{i}")), SqlVal::Int(i)],
+            )
+            .unwrap();
+        }
+        let ro = Db::open_readonly(&path).unwrap();
+        let out = ro
+            .query_limited("SELECT name, n FROM t ORDER BY n", &[], 3)
+            .unwrap();
+        assert_eq!(out.columns, vec!["name", "n"]);
+        assert_eq!(out.rows.len(), 3);
+        assert!(out.truncated);
+        assert_eq!(out.rows[2][0].as_str(), "row-2");
+        assert!(ro.query_limited("DELETE FROM t", &[], 10).is_err());
+        let _ = ro.query_limited("PRAGMA query_only=OFF", &[], 10);
+        assert!(ro.query_limited("DELETE FROM t", &[], 10).is_err());
+        let all = ro
+            .query_limited("SELECT n FROM t ORDER BY n", &[], 10)
+            .unwrap();
+        assert_eq!(all.rows.len(), 5);
+        assert!(!all.truncated);
         let _ = std::fs::remove_file(path);
     }
 

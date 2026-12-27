@@ -341,13 +341,11 @@ pub(crate) async fn satori_api(
         .filter(|s| !s.is_empty())
         .ok_or_else(|| ProtoError::new("bad_params", "method required"))?;
     let args = params.get("params").cloned().unwrap_or_else(|| json!({}));
-    let class = satori_method_class(method, &args)?;
-    if class == "read" {
-        require_perm(worker, "satori_read")?;
-    } else {
-        require_perm(worker, "group_action")?;
+    if !args.is_object() {
+        return Err(ProtoError::new("bad_params", "params must be an object"));
     }
-    let broadcast = worker.manifest.requires_permission("broadcast");
+    let broadcast = worker.manifest.requires_permission("broadcast")
+        && params.get("scope").and_then(Value::as_str) != Some("grant");
     let req_login = params
         .get("login_id")
         .and_then(Value::as_str)
@@ -389,28 +387,12 @@ pub(crate) async fn satori_api(
         }
         grant.login_id.clone()
     };
-    // 能力快照预检：插件只能调用适配器声明支持的公开方法或内部动作。
-    if let Some(cap) = app.satori.capability(&login_id) {
-        let bare = method.trim_start_matches("internal/");
-        let supported = if method.starts_with("internal/") {
-            cap.supports_action(bare) || cap.supports_action(method)
-        } else {
-            cap.supports_method(method)
-        };
-        if !supported || cap.is_unsupported(method) {
-            return Err(ProtoError::new(
-                "unsupported",
-                format!(
-                    "adapter {} does not advertise {} (check capabilities)",
-                    cap.platform_profile
-                        .as_ref()
-                        .and_then(|p| p.get("adapter"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("adapter"),
-                    method
-                ),
-            ));
-        }
+    let cap = app.satori.capability(&login_id);
+    let resolved = resolve_satori_method(cap.as_ref(), method, &args)?;
+    if resolved.class == "read" {
+        require_perm(worker, "satori_read")?;
+    } else {
+        require_perm(worker, "group_action")?;
     }
     // 授权范围：显式给出的群/频道必须落在当前会话、授权目标或 broadcast 内。
     let allowed_gid = |gid: &str| -> bool {
@@ -451,17 +433,31 @@ pub(crate) async fn satori_api(
             ));
         }
     }
-    let record_args = if class == "write" {
+    let record_args = if resolved.class == "write" {
         Some(args.clone())
     } else {
         None
     };
-    match app.satori.call_api(&login_id, method, args).await {
+    let timeout_secs = params
+        .get("timeout_seconds")
+        .and_then(Value::as_u64)
+        .unwrap_or(20)
+        .clamp(1, 120);
+    match app
+        .satori
+        .call_api_timeout(&login_id, &resolved.effective, args, timeout_secs)
+        .await
+    {
         Ok(value) => {
             if let Some(args) = record_args.as_ref() {
-                record_satori_action(app, &grant, &login_id, method, args);
+                record_satori_action(app, &grant, &login_id, &resolved.effective, args);
             }
-            Ok(json!({"ok": true, "result": value}))
+            Ok(json!({
+                "ok": true,
+                "method": resolved.effective,
+                "method_class": resolved.class,
+                "result": value,
+            }))
         }
         Err(error) => Err(ProtoError::new(
             if error.ambiguous {
@@ -472,6 +468,325 @@ pub(crate) async fn satori_api(
             error.message,
         )),
     }
+}
+
+struct ResolvedSatoriMethod {
+    effective: String,
+    class: &'static str,
+}
+
+const SATORI_READ_METHODS: &[&str] = &[
+    "guild.get",
+    "guild.list",
+    "guild.member.get",
+    "guild.member.list",
+    "guild.member.role.list",
+    "guild.role.list",
+    "guild.role.get",
+    "friend.list",
+    "friend.get",
+    "user.get",
+    "user.channel.create",
+    "login.get",
+    "channel.get",
+    "channel.list",
+    "message.get",
+    "message.list",
+    "reaction.list",
+    "upload.create",
+    "get_forward",
+    "reaction_summary",
+    "title_display",
+    "title_list",
+    "group_identity_list",
+    "group_member_card",
+    "group_profile_card",
+    "group_detail",
+    "group_join_info",
+    "group_join_noverify",
+    "group_file_list",
+    "group_file_search",
+    "group_file_get",
+    "group_file_count",
+    "group_essence_list",
+    "group_essence_latest",
+    "group_essence_cached",
+    "group_bulletin_get",
+    "group_honor",
+    "group_honors",
+    "group_shut_up_list",
+    "group_join_link",
+    "group_ext_list",
+    "group_member_level",
+    "chat_screenshot",
+    "message_search",
+    "message_context",
+    "voice_to_text",
+    "request_list",
+    "search_probe",
+    "status",
+    "version",
+    "capabilities",
+    "compat",
+    "stealth",
+    "at_all_quota",
+    "fav_emoji_list",
+    "custom_face_list",
+    "contact_card",
+    "online_file_list",
+    "temp_chat_info",
+    "user_detail",
+    "user_detail_by_uin",
+    "user_simple_info",
+    "user_info",
+    "user_profile",
+    "friend_remark_get",
+    "message_abstract",
+    "image_ocr",
+    "ocr_data",
+    "ocr_by_aio",
+    "media.info",
+    "pskey",
+    "group_files",
+];
+
+const SATORI_WRITE_METHODS: &[&str] = &[
+    "message.create",
+    "message.delete",
+    "reaction.create",
+    "reaction.delete",
+    "channel.mute",
+    "channel.update",
+    "guild.update",
+    "friend.delete",
+    "friend.approve",
+    "guild.approve",
+    "guild.member.approve",
+    "guild.member.kick",
+    "guild.member.mute",
+    "guild.member.role.set",
+    "guild.member.role.unset",
+    "special_title",
+    "title_display",
+    "title_wear",
+    "essence",
+    "card",
+    "invite",
+    "poke",
+    "reaction_clear",
+    "message_forward",
+    "dice",
+    "rps",
+    "honor_display",
+    "sign",
+    "identity_title_info",
+    "identity_level_info",
+    "identity_manage",
+    "identity_level_names",
+    "group_remark",
+    "group_quit",
+    "group_join",
+    "group_bulletin_publish",
+    "group_bulletin_delete",
+    "group_file_folder_create",
+    "group_file_folder_delete",
+    "group_file_folder_rename",
+    "group_file_delete",
+    "group_file_rename",
+    "group_file_move",
+    "group_file_trans",
+    "group_file_download",
+    "group_file_upload",
+    "group_settings",
+    "group_kick",
+    "group_mute",
+    "group_transfer",
+    "group_destroy",
+    "group_msg_mask",
+    "online_file_refuse",
+    "typing",
+    "mark_read",
+    "mark_read_seq",
+    "mark_all_read",
+    "click_inline_keyboard",
+    "reedit_recall",
+    "long_nick",
+    "nick",
+    "avatar",
+    "feed_publish",
+    "friend_remark_set",
+    "friend_category_add",
+    "friend_category_delete",
+    "friend_category_rename",
+    "friend_category_set",
+    "friend_category_set_batch",
+    "friend_add",
+    "profile_set",
+    "online_status",
+    "like",
+    "friend_block",
+    "session_top",
+    "clean_cache",
+    "restart",
+];
+
+fn name_in(list: &[&str], raw: &str, bare: &str) -> bool {
+    list.iter().any(|item| *item == raw || *item == bare)
+}
+
+fn heuristic_read(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "get",
+        "list",
+        "search",
+        "query",
+        "count",
+        "info",
+        "status",
+        "version",
+        "detail",
+        "profile",
+        "card",
+        "summary",
+        "abstract",
+        "screenshot",
+        "ocr",
+        "capabilities",
+        "compat",
+        "stealth",
+        "quota",
+        "download",
+        "export",
+    ]
+    .iter()
+    .any(|hint| lower.contains(hint))
+}
+
+/// 把 Satori API 的两种寻址统一起来：标准方法走 `/v1/<method>`，适配器动作走
+/// `/v1/internal/<action>`。能力目录（QQ 141 项）给出的是裸动作名，之前直接按标准方法
+/// 路由导致平台专有动作全部 404/unsupported；这里按能力快照自动归一，并据目录的
+/// `mutating`/`kind` 决定读写权限。
+fn resolve_satori_method(
+    cap: Option<&Capability>,
+    raw: &str,
+    args: &Value,
+) -> Result<ResolvedSatoriMethod, ProtoError> {
+    let raw = raw.trim();
+    let forced_internal = raw.starts_with("internal/");
+    let bare = raw.strip_prefix("internal/").unwrap_or(raw);
+    if bare.is_empty() {
+        return Err(ProtoError::new("bad_params", "method required"));
+    }
+    let catalog = cap.map(action_catalog).unwrap_or_default();
+    let entry = catalog.iter().find(|e| {
+        e.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| name == bare || name == raw)
+    });
+    let (effective, advertised) = match cap {
+        Some(c) => {
+            if c.is_unsupported(raw) || c.is_unsupported(bare) {
+                return Err(ProtoError::new(
+                    "unsupported",
+                    format!(
+                        "adapter {} explicitly marks {} unsupported",
+                        c.platform_profile
+                            .as_ref()
+                            .and_then(|p| p.get("adapter"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("adapter"),
+                        raw
+                    ),
+                ));
+            }
+            let is_method = !forced_internal && (c.supports_method(raw) || c.supports_method(bare));
+            let is_action = c.supports_action(bare) || c.supports_action(raw);
+            if forced_internal {
+                if is_action
+                    || entry.is_some()
+                    || name_in(SATORI_READ_METHODS, raw, bare)
+                    || name_in(SATORI_WRITE_METHODS, raw, bare)
+                {
+                    (format!("internal/{bare}"), true)
+                } else {
+                    return Err(ProtoError::new(
+                        "unsupported",
+                        format!(
+                            "adapter {} does not advertise action {} (use satori_api list to inspect capabilities)",
+                            adapter_label(c),
+                            bare
+                        ),
+                    ));
+                }
+            } else if is_method {
+                (raw.to_string(), true)
+            } else if is_action || entry.is_some() {
+                (format!("internal/{bare}"), true)
+            } else {
+                return Err(ProtoError::new(
+                    "unsupported",
+                    format!(
+                        "adapter {} does not advertise {} (use satori_api list to inspect {} methods / {} actions)",
+                        adapter_label(c),
+                        raw,
+                        c.methods.len(),
+                        catalog.len()
+                    ),
+                ));
+            }
+        }
+        None => {
+            if name_in(SATORI_READ_METHODS, raw, bare) || name_in(SATORI_WRITE_METHODS, raw, bare) {
+                (raw.to_string(), false)
+            } else {
+                return Err(ProtoError::new(
+                    "unsupported_method",
+                    format!(
+                        "satori_api method not allowed: {raw} (no capability snapshot for this login)"
+                    ),
+                ));
+            }
+        }
+    };
+    let kind = entry
+        .and_then(|e| e.get("kind"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut mutating = entry
+        .and_then(|e| e.get("mutating"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if bare == "title_display" && (args.get("show").is_some() || args.get("enable").is_some()) {
+        mutating = true;
+    }
+    let static_write = name_in(SATORI_WRITE_METHODS, raw, bare)
+        && !(bare == "title_display" && !mutating)
+        && !matches!(kind, "read" | "query");
+    let class = if mutating
+        || matches!(kind, "write" | "manage" | "destructive" | "mutating")
+        || static_write
+    {
+        "write"
+    } else if matches!(kind, "read" | "query") || name_in(SATORI_READ_METHODS, raw, bare) {
+        "read"
+    } else if heuristic_read(bare) {
+        "read"
+    } else if advertised {
+        // 目录里未标 mutating 的扩展动作按保守策略视为写动作。
+        "write"
+    } else {
+        "read"
+    };
+    Ok(ResolvedSatoriMethod { effective, class })
+}
+
+fn adapter_label(cap: &Capability) -> &str {
+    cap.platform_profile
+        .as_ref()
+        .and_then(|p| p.get("adapter"))
+        .and_then(Value::as_str)
+        .unwrap_or("adapter")
 }
 
 pub(crate) fn record_satori_action(
@@ -561,173 +876,6 @@ pub(crate) fn record_satori_action(
         }
         _ => {}
     }
-}
-
-pub(crate) fn satori_method_class(method: &str, args: &Value) -> Result<&'static str, ProtoError> {
-    let bare = method.strip_prefix("internal/").unwrap_or(method);
-    const READ: &[&str] = &[
-        "guild.get",
-        "guild.list",
-        "guild.member.get",
-        "guild.member.list",
-        "guild.member.role.list",
-        "guild.role.list",
-        "guild.role.get",
-        "friend.list",
-        "friend.get",
-        "user.get",
-        "login.get",
-        "channel.get",
-        "channel.list",
-        "message.get",
-        "message.list",
-        "reaction.list",
-        "get_forward",
-        "reaction_summary",
-        "title_display",
-        "title_list",
-        "group_identity_list",
-        "group_member_card",
-        "group_profile_card",
-        "group_detail",
-        "group_join_info",
-        "group_join_noverify",
-        "group_file_list",
-        "group_file_search",
-        "group_file_get",
-        "group_file_count",
-        "group_essence_list",
-        "group_essence_latest",
-        "group_essence_cached",
-        "group_bulletin_get",
-        "group_honor",
-        "group_honors",
-        "group_shut_up_list",
-        "group_remark",
-        "group_join_link",
-        "group_ext_list",
-        "group_member_level",
-        "chat_screenshot",
-        "message_search",
-        "message_context",
-        "voice_to_text",
-        "request_list",
-        "search_probe",
-        "status",
-        "version",
-        "capabilities",
-        "compat",
-        "stealth",
-        "at_all_quota",
-        "fav_emoji_list",
-        "custom_face_list",
-        "contact_card",
-        "online_file_list",
-        "temp_chat_info",
-        "user_detail",
-        "user_detail_by_uin",
-        "user_simple_info",
-        "user_info",
-        "user_profile",
-        "friend_remark_get",
-        "message_abstract",
-        "image_ocr",
-        "ocr_data",
-        "ocr_by_aio",
-        "pskey",
-        "group_files",
-    ];
-    if READ.contains(&method) || READ.contains(&bare) {
-        if bare == "title_display" && (args.get("show").is_some() || args.get("enable").is_some()) {
-            return Ok("write");
-        }
-        return Ok("read");
-    }
-    const WRITE: &[&str] = &[
-        "message.create",
-        "message.delete",
-        "reaction.create",
-        "reaction.delete",
-        "channel.mute",
-        "channel.update",
-        "guild.update",
-        "friend.delete",
-        "friend.approve",
-        "guild.approve",
-        "guild.member.approve",
-        "guild.member.kick",
-        "guild.member.mute",
-        "guild.member.role.set",
-        "guild.member.role.unset",
-        "special_title",
-        "title_display",
-        "title_wear",
-        "essence",
-        "card",
-        "invite",
-        "poke",
-        "reaction_clear",
-        "message_forward",
-        "dice",
-        "rps",
-        "honor_display",
-        "sign",
-        "identity_title_info",
-        "identity_level_info",
-        "identity_level_names",
-        "group_remark",
-        "group_quit",
-        "group_join",
-        "group_bulletin_publish",
-        "group_bulletin_delete",
-        "group_file_folder_create",
-        "group_file_folder_delete",
-        "group_file_folder_rename",
-        "group_file_delete",
-        "group_file_rename",
-        "group_file_move",
-        "group_file_trans",
-        "group_file_download",
-        "group_file_upload",
-        "group_settings",
-        "group_kick",
-        "group_mute",
-        "group_transfer",
-        "group_destroy",
-        "group_msg_mask",
-        "online_file_refuse",
-        "typing",
-        "mark_read",
-        "mark_read_seq",
-        "mark_all_read",
-        "click_inline_keyboard",
-        "reedit_recall",
-        "long_nick",
-        "nick",
-        "avatar",
-        "feed_publish",
-        "friend_remark_set",
-        "friend_category_add",
-        "friend_category_delete",
-        "friend_category_rename",
-        "friend_category_set",
-        "friend_category_set_batch",
-        "friend_add",
-        "profile_set",
-        "online_status",
-        "like",
-        "friend_block",
-        "session_top",
-        "clean_cache",
-        "restart",
-    ];
-    if WRITE.contains(&method) || WRITE.contains(&bare) {
-        return Ok("write");
-    }
-    Err(ProtoError::new(
-        "unsupported_method",
-        format!("satori_api method not allowed: {method}"),
-    ))
 }
 
 fn action_catalog(cap: &Capability) -> Vec<Value> {
@@ -864,4 +1012,75 @@ pub(crate) fn capabilities_get(
         "available": true,
         "capabilities": capabilities,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_cap() -> Capability {
+        serde_json::from_value(json!({
+            "methods": ["message.create", "message.list", "upload.create"],
+            "events": ["message-created"],
+            "elements": ["text"],
+            "actions": ["message_search", "special_title", "title_display"],
+            "unsupported": ["reaction.clear"],
+            "limits": {
+                "upload_bytes": 1024,
+                "inline_media_bytes": 1024,
+                "message_elements": 1,
+                "messages_per_request": 1
+            },
+            "platform_extension": {
+                "catalog": [
+                    {"name": "message_search", "kind": "read", "mutating": false, "params": "keyword", "note": "搜索"},
+                    {"name": "special_title", "kind": "manage", "mutating": true, "params": "guild_id, user_id, title", "note": "头衔"},
+                    {"name": "title_display", "kind": "read", "mutating": false, "params": "guild_id, show?", "note": "显示"},
+                    {"name": "message.list", "kind": "read", "mutating": false, "params": "channel_id", "note": "列表"}
+                ]
+            }
+        }))
+        .expect("capability fixture")
+    }
+
+    #[test]
+    fn satori_api_normalizes_platform_action_and_classifies() {
+        let cap = test_cap();
+        let bare = resolve_satori_method(Some(&cap), "message_search", &json!({})).unwrap();
+        assert_eq!(bare.effective, "internal/message_search");
+        assert_eq!(bare.class, "read");
+
+        let internal =
+            resolve_satori_method(Some(&cap), "internal/message_search", &json!({})).unwrap();
+        assert_eq!(internal.effective, "internal/message_search");
+        assert_eq!(internal.class, "read");
+
+        let manage = resolve_satori_method(Some(&cap), "special_title", &json!({})).unwrap();
+        assert_eq!(manage.effective, "internal/special_title");
+        assert_eq!(manage.class, "write");
+
+        let method = resolve_satori_method(Some(&cap), "message.create", &json!({})).unwrap();
+        assert_eq!(method.effective, "message.create");
+        assert_eq!(method.class, "write");
+
+        let upload = resolve_satori_method(Some(&cap), "upload.create", &json!({})).unwrap();
+        assert_eq!(upload.effective, "upload.create");
+        assert_eq!(upload.class, "read");
+
+        let toggled =
+            resolve_satori_method(Some(&cap), "title_display", &json!({"show": true})).unwrap();
+        assert_eq!(toggled.class, "write");
+        let read_only = resolve_satori_method(Some(&cap), "title_display", &json!({})).unwrap();
+        assert_eq!(read_only.class, "read");
+    }
+
+    #[test]
+    fn satori_api_rejects_unsupported_and_unknown() {
+        let cap = test_cap();
+        assert!(resolve_satori_method(Some(&cap), "reaction.clear", &json!({})).is_err());
+        assert!(resolve_satori_method(Some(&cap), "definitely_unknown", &json!({})).is_err());
+        assert!(resolve_satori_method(None, "some_unknown_action", &json!({})).is_err());
+        let fallback = resolve_satori_method(None, "message.list", &json!({})).unwrap();
+        assert_eq!(fallback.class, "read");
+    }
 }

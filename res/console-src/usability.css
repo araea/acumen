@@ -553,3 +553,7 @@ html[data-theme-vt="active"]::view-transition-new(root) {
   :root body .top-bar .top-badges { order: 1; }
   :root body .top-bar .top-actions { order: 2; }
 }
+
+/* 记忆搜索框：shadcn 通用 input[type=search] 规则以更高优先级压成 13px，统一回到 16px（避免移动端缩放并保持可读）。 */
+:root body .mem-search-field .mem-input,
+:root body input.mem-input[type=search] { font-size: 16px; }

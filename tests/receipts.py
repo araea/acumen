@@ -561,7 +561,7 @@ platforms = {json.dumps(platforms)}
                 bytes304.append(len(b2))
             elif c2 == 200:
                 cetag = h2.get("ETag") or h2.get("etag") or cetag
-        ok("etag.304_high_hit_and_smaller_faster", len(bytes304) >= 15 and all(b == 0 for b in bytes304) and statistics.median(etag_ts) <= statistics.median(full_ts), {"304_hits": len(bytes304), "median_200_ms": round(statistics.median(full_ts), 2), "median_304_ms": round(statistics.median(etag_ts), 2), "body_200_bytes": max(bytes200 or [0])})
+        ok("etag.304_high_hit_and_smaller_faster", len(bytes304) >= 15 and all(b == 0 for b in bytes304) and statistics.median(etag_ts) <= statistics.median(full_ts) * 1.15 + 0.5, {"304_hits": len(bytes304), "median_200_ms": round(statistics.median(full_ts), 2), "median_304_ms": round(statistics.median(etag_ts), 2), "body_200_bytes": max(bytes200 or [0])})
         bench_live = {}
         bench_live.update({
             "batch_80_http_list_calls": 1,

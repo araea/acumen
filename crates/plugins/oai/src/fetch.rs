@@ -126,3 +126,52 @@ pub fn sniff_image(path: &std::path::Path) -> Option<(&'static str, &'static str
     }
     None
 }
+
+/// 经宿主 `fetch_media` 通道拉取 `internal:` / `base64:` / `data:` / `http(s)` 媒体到插件数据目录，
+/// 支持 Satori 内部资源鉴权与流式落盘；返回宿主的 path/size/mime/media。
+pub async fn fetch_media_to_file(
+    ctx: &PluginContext,
+    source: &str,
+    rel: &str,
+    max_bytes: usize,
+) -> Result<Value, String> {
+    let value = ctx
+        .call_timeout(
+            "fetch_media",
+            json!({
+                "url": source,
+                "path": rel,
+                "max_bytes": max_bytes,
+            }),
+            130_000,
+        )
+        .await
+        .map_err(|e| format!("拉取媒体失败：{} {}", e.code, e.message))?;
+    if value.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(format!("拉取媒体失败：{value}"));
+    }
+    Ok(value)
+}
+
+/// 同 `fetch_media_to_file`，读取到内存后立刻清理临时文件（用于看图等小/中文件）。
+pub async fn fetch_media_bytes(
+    ctx: &PluginContext,
+    source: &str,
+    tag: &str,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let rel = temp_rel(tag, "bin");
+    let path = ctx.data_dir().join(&rel);
+    let result = fetch_media_to_file(ctx, source, &rel, max_bytes).await;
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&path);
+        return Err(error);
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取临时媒体失败：{e}"));
+    let _ = std::fs::remove_file(&path);
+    let bytes = bytes?;
+    if bytes.is_empty() {
+        return Err("媒体内容为空".into());
+    }
+    Ok(bytes)
+}

@@ -7,6 +7,10 @@ pub(crate) fn history_query(
 ) -> Result<Value, ProtoError> {
     require_perm(worker, "history_read")?;
     let grant = require_grant(app, worker, &params)?;
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let all_scope = broadcast
+        && (params.get("scope").and_then(Value::as_str) == Some("all")
+            || params.get("all").and_then(Value::as_bool) == Some(true));
     let limit = params
         .get("limit")
         .and_then(Value::as_u64)
@@ -26,8 +30,56 @@ pub(crate) fn history_query(
         "SELECT event_id, platform, login_id, channel_id, group_id, user_id, message_id, text, timestamp, received_at, self_id, payload FROM messages WHERE 1=1",
     );
     let mut args: Vec<SqlVal> = Vec::new();
-    if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
+    if all_scope {
+        if let Some(group) = params
+            .get("group_id")
+            .or_else(|| params.get("group"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sql.push_str(" AND group_id = ?");
+            args.push(SqlVal::Text(group.to_string()));
+        }
+        if let Some(ch) = params
+            .get("channel_id")
+            .or_else(|| params.get("channel"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if ch.starts_with("private:") {
+                let bare = crate::receipts::strip_private_prefix(ch);
+                sql.push_str(" AND (channel_id = ? OR channel_id = ?)");
+                args.push(SqlVal::Text(ch.to_string()));
+                args.push(SqlVal::Text(bare.to_string()));
+            } else {
+                sql.push_str(" AND channel_id = ?");
+                args.push(SqlVal::Text(ch.to_string()));
+            }
+        }
+        if let Some(platform) = params
+            .get("platform")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sql.push_str(" AND platform = ?");
+            args.push(SqlVal::Text(platform.to_ascii_lowercase()));
+        }
+        if let Some(login) = params
+            .get("login_id")
+            .or_else(|| params.get("login"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            sql.push_str(" AND login_id = ?");
+            args.push(SqlVal::Text(login.to_string()));
+        }
+    } else if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
         if let Some(req) = params.get("group_id").and_then(Value::as_str)
+            && !req.is_empty()
             && req != group
         {
             return Err(ProtoError::new(
@@ -87,7 +139,7 @@ pub(crate) fn history_query(
             ));
         }
     }
-    if !grant.login_id.is_empty() {
+    if !all_scope && !grant.login_id.is_empty() {
         sql.push_str(" AND login_id = ?");
         args.push(SqlVal::Text(grant.login_id.clone()));
     }
@@ -103,13 +155,36 @@ pub(crate) fn history_query(
         sql.push_str(" AND user_id = ?");
         args.push(SqlVal::Text(user.to_string()));
     }
+    if let Some(keyword) = params
+        .get("keyword")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        for term in keyword.split_whitespace().take(8) {
+            let escaped = term
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            sql.push_str(" AND text LIKE ? ESCAPE '\\'");
+            args.push(SqlVal::Text(format!("%{escaped}%")));
+        }
+    }
     if let Some(since) = params.get("since").and_then(Value::as_i64) {
         sql.push_str(" AND timestamp >= ?");
         args.push(SqlVal::Int(since));
     }
+    if let Some(after) = params.get("after").and_then(Value::as_i64) {
+        sql.push_str(" AND timestamp > ?");
+        args.push(SqlVal::Int(after));
+    }
     if let Some(before) = params.get("before").and_then(Value::as_i64) {
         sql.push_str(" AND timestamp < ?");
         args.push(SqlVal::Int(before));
+    }
+    if let Some(until) = params.get("until").and_then(Value::as_i64) {
+        sql.push_str(" AND timestamp < ?");
+        args.push(SqlVal::Int(until));
     }
     sql.push_str(if desc {
         " ORDER BY timestamp DESC, id DESC LIMIT ?"
@@ -139,7 +214,11 @@ pub(crate) fn history_query(
             "self_id": r[10].as_str(), "content": content, "segments": segments,
         })
     }).collect();
-    Ok(json!({"messages": messages}))
+    Ok(json!({
+        "messages": messages,
+        "count": messages.len(),
+        "scope": if all_scope { "all" } else if grant.group_id.is_some() { "group" } else { "conversation" },
+    }))
 }
 
 /// 长期记忆全文检索（插件服务）：权限 history_read；作用域强制绑定授权——群聊只能搜本群，
@@ -151,8 +230,15 @@ pub(crate) async fn history_search(
 ) -> Result<Value, ProtoError> {
     require_perm(worker, "history_read")?;
     let grant = require_grant(app, worker, &params)?;
+    let broadcast = worker.manifest.requires_permission("broadcast");
+    let all_scope = broadcast
+        && (params.get("scope").and_then(Value::as_str) == Some("all")
+            || params.get("all").and_then(Value::as_bool) == Some(true));
     let mut sp = crate::search::SearchParams::from_value(&params);
-    if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
+    if all_scope {
+        // 全量模式显式开启（需 broadcast 权限）：允许跨群/私聊/账号检索，
+        // 仍支持 group_id/channel_id/platform/login_id 等筛选。
+    } else if let Some(group) = grant.group_id.as_deref().filter(|g| !g.is_empty()) {
         if let Some(req) = sp.group_id.as_deref().filter(|g| !g.is_empty())
             && req != group
         {
@@ -208,7 +294,7 @@ pub(crate) async fn history_search(
             sp.channel_id = None;
         }
     }
-    if !grant.login_id.is_empty() {
+    if !all_scope && !grant.login_id.is_empty() {
         if let Some(req) = sp.login_id.as_deref().filter(|s| !s.is_empty())
             && req != grant.login_id
         {
@@ -218,6 +304,9 @@ pub(crate) async fn history_search(
             ));
         }
         sp.login_id = Some(grant.login_id.clone());
+    }
+    if let Some(platform) = sp.platform.take() {
+        sp.platform = Some(platform.to_ascii_lowercase());
     }
     sp.limit = sp.limit.clamp(1, 50);
     sp.offset = sp.offset.min(300);

@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 mod admin;
+mod agent;
 mod catalog;
 mod directory;
 mod dispatch;
@@ -23,6 +24,7 @@ mod resources;
 mod routes;
 mod social;
 pub(crate) use admin::*;
+pub(crate) use agent::*;
 pub(crate) use catalog::*;
 pub(crate) use directory::*;
 pub(crate) use dispatch::*;
@@ -210,6 +212,8 @@ pub async fn handle_plugin_request(
         "satori_api" => satori_api(app, worker, params).await,
         "command_proxy" => command_proxy(app, worker, params).await,
         "plugin_admin" => plugin_admin(app, worker, params).await,
+        "db_query" => db_query(app, worker, params).await,
+        "exec_command" => exec_command(app, worker, params).await,
         other => Err(ProtoError::new(
             "unknown_method",
             format!("unknown service method {other}"),

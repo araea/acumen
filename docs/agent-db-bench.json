@@ -1,0 +1,38 @@
+{
+  "measured_at": 1798368459,
+  "database": "/data/data/com.termux/files/home/dev/acumen3/data/acumen.db",
+  "query": "SELECT id, user_id, substr(text, 1, 120) AS text, timestamp FROM messages WHERE login_id = 'red:3373167460' AND group_id = '426230045' ORDER BY timestamp DESC LIMIT 20",
+  "rounds": 30,
+  "sqlite_cli": {
+    "command": [
+      "/data/data/com.termux/files/usr/bin/sqlite3",
+      "-readonly",
+      "/data/data/com.termux/files/home/dev/acumen3/data/acumen.db",
+      "<query>"
+    ],
+    "median_ms": 6.334,
+    "p95_ms": 9.303,
+    "min_ms": 5.574
+  },
+  "host_inprocess_query": {
+    "db": "/data/data/com.termux/files/home/dev/acumen3/data/acumen.db",
+    "rounds": 30,
+    "rows": 20,
+    "truncated": false,
+    "columns": [
+      "id",
+      "user_id",
+      "text",
+      "timestamp"
+    ],
+    "median_ms": 0.017,
+    "mean_ms": 0.018,
+    "p95_ms": 0.018,
+    "min_ms": 0.017,
+    "max_ms": 0.018
+  },
+  "summary": {
+    "speedup_median_x": 372.6,
+    "note": "same indexed query & same database; baseline spawns sqlite3 process per call (conventional shell agent), new path is the read-only prepared-statement pool used by host db_query"
+  }
+}

@@ -1,0 +1,284 @@
+{
+  "version": "7.0.0",
+  "recorded_at": 1798370378,
+  "host": "7.0.0",
+  "console": "7.0.0",
+  "proto": "3.9.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {
+    "oai": "2.0.0"
+  },
+  "plugins_unchanged": 27,
+  "summary": "OAI 2.0 全量智能体修复与升级：admins 留空即在 full 档挂载完整工具（修复默认生产下所有本地/群聊/Satori/终端工具被过滤）；satori_api 自动归一 QQ/微信平台专有动作（裸动作走 /v1/internal/，141 项 QQ + 33 项微信能力全可调，list/describe/logins/跨账号/媒体 fetch）；satori_history/history_search 支持 scope=all 跨群跨私聊跨账号 + SQL 关键词过滤；新增宿主只读 db_query 与真实宿主 shell exec_command（oai bash 工具）及 db_query 工具，允许 Agent 安全查数据库与执行命令；单轮步数默认 6→24、系统提示注入完整能力指南与实例路径、内部媒体统一 fetch_media、记忆页搜索框字号修复。",
+  "host_binary": {
+    "size": 26310176,
+    "sha256": "0d46096d1f4fa8bcd7de7f4dab0b6ff35f1019bd4f5619fd4643a9ae2dcd889e"
+  },
+  "oai_package": {
+    "filename": "oai-2.0.0-e1-android-aarch64-termux.apkg",
+    "size": 7165249,
+    "sha256": "48dea81fd1b99d42aef3017a39d8f16953b9058759163cb37588c30a00ad015f"
+  },
+  "console_bundle": {
+    "sha256": "90137c965572cd53bc159b301f1c14578ce4efba1f7fae79532a7861613f8725",
+    "version": "7.0.0",
+    "files": 35,
+    "download_files": 36,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_bytes": 437553,
+    "console_css_gzip_bytes": 70090,
+    "app_js_gzip_bytes": 155732
+  },
+  "core": {
+    "published": true,
+    "version": "7.0.0",
+    "filename": "acumen-7.0.0-android-aarch64.gz",
+    "size": 11371024,
+    "sha256": "eb788581bd3e432e4c98ba56cba4e59abe88f7875cf5f6bce4dbdd6d757b12c7",
+    "binary_size": 26310176,
+    "binary_sha256": "0d46096d1f4fa8bcd7de7f4dab0b6ff35f1019bd4f5619fd4643a9ae2dcd889e"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 51,
+    "timestamp_version": 52,
+    "targets_version": 52,
+    "snapshot_version": 52,
+    "timestamp_sha256": "82ce7ab20f8d7a157fedf1b7b8ad33c4111323dbf628bc0e5a0e74eb33f27969",
+    "targets_sha256": "9d51c0afef05d4ae9acaa6cd310115a8c08cf0ec59ec3c5bf6ffc3f852e1146a",
+    "snapshot_sha256": "39cfea92bfd06558a5cce81dcbcc5897cf600861e95748160fbbb7942c34679b",
+    "targets_total": 397,
+    "published_files": 44,
+    "skipped_base_files": 1118
+  },
+  "artifacts": {
+    "acumen-7.0.0-android-aarch64.gz": {
+      "size": 11363295,
+      "sha256": "47b63f2417d74cf85ce7668a5f8bcaff7a66c42a33c9e9c38cb486410d537d5c"
+    },
+    "acumen-v3-7.0.0-offline.tar.gz": {
+      "size": 56519979,
+      "sha256": "31cb0654db87bbd0212b9b062a72242320b5640cbea18ac3da940fe765ffe50c"
+    },
+    "acumen-v3-7.0.0-repo.tar.gz": {
+      "size": 44405801,
+      "sha256": "f7a334a0ea841a85af21cb1e32f3a7a459995cc0251a9c40d651a58687cd0309"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31333,
+      "sha256": "77f59f7da6afe8d59b66bd482907e2fc97d2fddee034e3c42010981cc1f7a33d"
+    }
+  },
+  "performance": {
+    "agent_db_query": {
+      "sqlite_cli_median_ms": 6.334,
+      "inproc_median_ms": 0.017,
+      "speedup_x": 372.6,
+      "source": "docs/agent-db-bench.json",
+      "repro": "python3 scripts/bench_agent_db.py --root ~/dev/acumen3"
+    },
+    "console": {
+      "coldReadyMs": 354,
+      "warmReadyMs": 144,
+      "fcp": 156,
+      "source": "docs/performance/console-7.0.0.json"
+    },
+    "note": "db_query 用只读预编译连接池替代常规 Agent 每次 spawn sqlite3 CLI 查库（372.6×）；另有 7.0.0 修复记忆页搜索框 13px→16px 回归"
+  },
+  "tests": {
+    "cargo_host": "23 passed / 0 failed / 6 ignored",
+    "cargo_oai": "20 passed / 0 failed",
+    "cargo_storage": "3 passed / 0 failed",
+    "oai_agent_full": "11/11",
+    "oai_ext": "23/23",
+    "oai_image_search": "20/20",
+    "tools": "13/13",
+    "memory_recall": "7/7",
+    "memory_search": "37/37",
+    "config_truth": "17/17",
+    "console": "111/111",
+    "console_pro": "86/86",
+    "receipts": "29/29",
+    "redesign": "63/63 (UI 60 + host 3)",
+    "source": "docs/test-suite-results.json, docs/oai-agent-full-results.json, docs/agent-db-bench.json",
+    "full_suite_note": "43/44 under 2-job parallel run; plugins.py failed one lurk timing assertion under load and passed standalone 306/306; all other tests including new oai_agent_full.py passed"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_active": true,
+    "os": "Debian 13 x86_64",
+    "console_core_latest": "7.0.0",
+    "timestamp_version": 52,
+    "published_files": 44,
+    "skipped_base_files": 1118,
+    "precompressed_evidence": {
+      "path": "console/7.0.0/console.css",
+      "accept_encoding": "gzip",
+      "content_encoding": "gzip",
+      "vary": "Accept-Encoding",
+      "sidecar_bytes": 70090,
+      "byte_identical_local_gz": true
+    },
+    "ssh_bot_channel": "bot (atomic publish + sha256 verification; 44 files uploaded, 1118 unchanged skipped)",
+    "note": "阿里云保持只读静态分发 + Caddy 边缘缓存；@acumenV3Immutable 继续 precompressed zstd/gzip 直出构建期 .gz 侧车（console.css 70,090 B 与本地字节一致），latest/metadata no-cache；ssh bot 为原子发布+校验通道，不部署 bot 进程（QQ/微信内核仅 Android）。"
+  },
+  "local_production": {
+    "recorded_at": 1798369572,
+    "host": "7.0.0",
+    "pid": 9392,
+    "host_sha256": "0d46096d1f4fa8bcd7de7f4dab0b6ff35f1019bd4f5619fd4643a9ae2dcd889e",
+    "console": "7.0.0",
+    "oai": "2.0.0",
+    "proto_note": "proto 3.9.0 / sdk 6.1.0",
+    "packages": 28,
+    "enabled": 21,
+    "connections": [
+      {
+        "login_id": "red:3373167460",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      },
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      }
+    ],
+    "worker_errors": [],
+    "receipts_summary": {
+      "failed": 0,
+      "failed_dismissed": 50,
+      "unresolved": 0
+    },
+    "update_status": {
+      "console_remote": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "path": "console/7.0.0",
+        "version": "7.0.0"
+      },
+      "core_remote": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "filename": "acumen-7.0.0-android-aarch64.gz",
+        "notes": "知微 7.0.0 全量智能体修复与数据库/命令通道",
+        "path": "core/7.0.0",
+        "platform": {
+          "abi": "termux",
+          "arch": "aarch64",
+          "dynamic_libs": [
+            "libc.so",
+            "libm.so",
+            "libdl.so"
+          ],
+          "min_api": 24,
+          "os": "android",
+          "page_sizes": [
+            4096,
+            16384
+          ]
+        },
+        "sha256": "eb788581bd3e432e4c98ba56cba4e59abe88f7875cf5f6bce4dbdd6d757b12c7",
+        "size": 11371024,
+        "version": "7.0.0"
+      },
+      "last_check_at": 1798369492
+    },
+    "update_remote": {
+      "checked_at": 1798369491,
+      "console": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "path": "console/7.0.0",
+        "version": "7.0.0"
+      },
+      "core": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "filename": "acumen-7.0.0-android-aarch64.gz",
+        "notes": "知微 7.0.0 全量智能体修复与数据库/命令通道",
+        "path": "core/7.0.0",
+        "platform": {
+          "abi": "termux",
+          "arch": "aarch64",
+          "dynamic_libs": [
+            "libc.so",
+            "libm.so",
+            "libdl.so"
+          ],
+          "min_api": 24,
+          "os": "android",
+          "page_sizes": [
+            4096,
+            16384
+          ]
+        },
+        "sha256": "eb788581bd3e432e4c98ba56cba4e59abe88f7875cf5f6bce4dbdd6d757b12c7",
+        "size": 11371024,
+        "version": "7.0.0"
+      }
+    },
+    "console_assets_files": 35,
+    "console_bundle_sha256": "90137c965572cd53bc159b301f1c14578ce4efba1f7fae79532a7861613f8725",
+    "oai_worker": {
+      "pid": 10326,
+      "version": "2.0.0",
+      "alive": null
+    },
+    "oai_permissions": [
+      "command_proxy",
+      "group_action",
+      "history_read",
+      "kv",
+      "log",
+      "member_read",
+      "message_read",
+      "network",
+      "plugin_admin",
+      "recall_message",
+      "satori_read",
+      "schedule",
+      "screenshot",
+      "send_file",
+      "send_message",
+      "broadcast",
+      "exec_command",
+      "db_query"
+    ],
+    "oai_full_agent": {
+      "admins": null,
+      "agent_owner_only": null,
+      "rooms": [
+        {
+          "name": "nnn",
+          "tools": "full",
+          "model": "deepseek/deepseek-flash"
+        }
+      ],
+      "host_shell_enabled": true,
+      "effective_owner_with_empty_admins": true,
+      "note": "生产 admins 留空 → full 档全量工具（satori_history/history_search scope=all、satori_api 141 项 QQ 能力、db_query、bash、run_terminal、工作区文件、群聊工具）全部挂载；已由 tests/oai_agent_full.py 11/11 隔离验证并部署同源 oai 2.0.0 包"
+    },
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-7.0.0-20261227-190418",
+    "rollback": "~/dev/acumen3/backups/architecture-upgrade-20261227T110420Z",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "update_check": {
+      "timestamp_version": 52,
+      "targets_version": 52,
+      "snapshot_version": 52,
+      "history_count": 397,
+      "updated": true
+    },
+    "cloud_verify": "docs/cloud-verify-7.0.0.json",
+    "ui_prod_check": "docs/prod-ui-results-7.0.0.json (37/37)",
+    "brand_home_prod": "docs/brand-home-e2e-7.0.0-prod.json (19/19)",
+    "console_perf": {
+      "coldReadyMs": 354,
+      "warmReadyMs": 144,
+      "fcp": 156,
+      "source": "docs/performance/console-7.0.0.json"
+    }
+  },
+  "commits": {},
+  "github_release": ""
+}

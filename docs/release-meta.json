@@ -1,5 +1,5 @@
 {
-  "version": "6.9.0",
+  "version": "7.0.0",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -41,11 +41,11 @@
       "status": "optional-local-build"
     }
   ],
-  "sdk": "6.0.0",
+  "sdk": "6.1.0",
   "plugins_changed": {
-    "oai": "1.15.0"
+    "oai": "2.0.0"
   },
   "plugins_unchanged_other": 27,
-  "console": "6.9.0",
-  "host": "6.9.0"
+  "console": "7.0.0",
+  "host": "7.0.0"
 }

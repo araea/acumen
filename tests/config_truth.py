@@ -340,7 +340,7 @@ def main():
         ok('default.config_errors_empty', code_o == 200 and code_a == 200 and rep_o.get('ok') and rep_a.get('ok') and po.get('config_errors') == [] and pa.get('config_errors') == [], (rep_o.get('errors'), rep_a.get('errors'), po.get('config_errors'), pa.get('config_errors')))
         ch_def = (po.get('config') or {}).get('chat', {})
         mf_def = (po.get('config') or {}).get('model_filter', {})
-        ok('default.oai_chat_and_filter_defaults', ch_def.get('max_messages') == 40 and ch_def.get('max_searches') == 6 and ch_def.get('max_images') == 4 and mf_def.get('keep') == [] and mf_def.get('drop') == [], (ch_def, mf_def))
+        ok('default.oai_chat_and_filter_defaults', ch_def.get('max_messages') == 40 and ch_def.get('max_searches') == 24 and ch_def.get('max_images') == 4 and mf_def.get('keep') == [] and mf_def.get('drop') == [], (ch_def, mf_def))
 
         # 2. model_filter：面板拉取、聊天 /% 列表过滤，显式房间模型不受阻
         code, r0 = env.panel_action('oai', 'oai_console', 'refresh_models')

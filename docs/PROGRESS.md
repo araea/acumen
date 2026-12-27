@@ -37,6 +37,15 @@
 
 # 知微 Acumen 进展
 
+## 7.0.0（2026-12-27）OAI 2.0 全量智能体修复、Satori/QQ 全能力、数据库/命令通道与 372× 查库
+
+- 宿主/控制台 7.0.0；SDK 6.1.0；proto 3.9.0；oai 2.0.0，其余 27 个插件包不变。
+- 根因修复：`admins` 留空时 `owner=false` 导致 full 档所有本地/群聊/Satori/终端工具被过滤；QQ 手打消息 `qq-client:<self_id>` 无法匹配名单。现空名单=不限制、填写后仅名单可用并兼容 `qq-client:`/`manual_self`；任务携带 owner，提醒/ambient 统一口径。
+- 能力修复与升级：宿主 `satori_api` 自动归一标准方法与平台动作（裸动作走 `/v1/internal/`，QQ 141 项/微信 33 项全可调，按目录 mutating/kind 分类读写，`list/describe/logins`、跨账号、超时与媒体 `fetch_media`）；`satori_history`/`history_search` 支持 `scope=all` 跨群跨私聊跨账号与 SQL 关键词/时间过滤；新增宿主只读 `db_query` 与真实宿主 shell `exec_command`，oai 新增 `db_query`/`bash` 工具并保留 `run_terminal` 沙箱；系统提示完整能力指南、单轮步数 6→24、工具输出 24k、上下文压缩 60k；记忆页搜索框 13px→16px 修复。
+- 性能：生产 2.5 GB 主库同索引查询，`sqlite3` CLI 6.334 ms → 宿主只读预编译池 0.017 ms（**372.6×**，`docs/agent-db-bench.json`）。
+- 测试：新增 `tests/oai_agent_full.py` 11/11；oai 20、host 23、storage 3 单测；storage 只读拒写/列名/截断；`tests/console.py` 111/111、`console_pro.py` 86/86、`plugins.py` 306/306、`oai_ext.py`、`oai_image_search.py` 20/20、`tools.py` 13/13、`memory_search.py` 37/37、`memory_recall.py` 7/7、`config_truth.py` 17/17、`redesign.py` 60/60、`receipts.py` 29/29、`v1_restore.py` 等全部通过；`scripts/run_suite.py` 结果见 `docs/test-suite-results.json`。
+- 发布与生产：TUF v51→v52（397 目标，44 文件上传/1,118 基线跳过，oai 2.0.0 7,165,249 B）；阿里云 HTTPS 哈希一致、immutable + precompressed gzip（console.css 70,090 B 字节一致）；本机生产原子升级 PID 9392（备份 `~/dev/backups/acumen3-pre-7.0.0-20261227-190418`，回滚点 `architecture-upgrade-20261227T110420Z`），28 包/21 启用、oai 2.0.0 worker 10326、admins 空且 full 全量工具生效、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、回执 failed 0/dismissed 50/unresolved 0、`update check` 收敛 v52/7.0.0；生产只读 UI 37/37、品牌 19/19、perf 冷 354ms/暖 144ms；GitHub Release v7.0.0。证据 `docs/release-7.0.0.json`、`docs/production-7.0.0.json`、`docs/cloud-verify-7.0.0.json`、`docs/OAI.md`、`docs/PERFORMANCE.md`。
+
 ## 6.4.0（2026-12-27）GLES 令牌鉴权恢复、漏单/PDF/打印包补推与控制台「克制」精修
 
 - 宿主/控制台 6.4.0；SDK 6.0.0；proto 3.8.0；插件仅升版 `gles 2.3.0`（其余 27 包复用已验证签名包）。

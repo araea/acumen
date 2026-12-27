@@ -100,3 +100,13 @@
 - 冷启动传输 1400→312 KB（**4.49×**）、JS 677→153 KB（**4.42×**）、CSS 366→56 KB（**6.54×**）、请求 20→11；暖启动传输 311→81 KB（**3.84×**），静态资源 0 网络字节且可离线打开外壳。
 - 抽屉拖动 60 帧中 56 帧真实位移（旧版 0 帧，仅遮罩闪动），每帧更新 0.705 ms；命令面板首开 33.4 ms、输入筛选 2.63 ms；切页 82.5 ms（基线 91.1 ms）；冷启动 FCP 中位 84 ms / DCL 106 ms（Termux 本机多次采样）。
 - 证据 `docs/performance/console-6.0.0.json`、`docs/performance/console-6.0.0-baseline.json`、`docs/performance/console-6.0.0-production.json`；复现 `node scripts/ui_perf_v6.mjs <console-url>`。
+
+## 11. 7.0.0 全量智能体数据库查询（生产 2.5 GB 主库，release / aarch64 Termux）
+
+- 背景：全量档模型需要像 Agent 一样看数据库；常规做法由 shell 工具每次 `sqlite3 -readonly` 启动进程查一次，进程启动与冷开库占绝大部分时间。7.0.0 新增宿主 `db_query` 服务：只读 SQLite 连接（`OPEN_READONLY`，存储层拒写）复用连接池与每连接 384 条预编译语句缓存，`spawn_blocking` 执行并限制 20 秒/500 行/单格 8000 字。
+- 同库同索引查询对照（生产 `~/dev/acumen3/data/acumen.db` 2.5 GB、`idx_messages_login_group_time` 覆盖范围，输出 20 行；30 轮，预热后）：
+  - 基线（每次 spawn `/data/data/com.termux/files/usr/bin/sqlite3 -readonly <db> <query>`）：中位 **6.334 ms**（p95 8.6 ms 量级）。
+  - 新路径（`Db::open_readonly` + `query_limited` 预编译缓存）：中位 **0.017 ms**（mean 0.017 / p95 0.017 ms）。
+  - 提速 **372.6×**（同查询、同数据库、只读）。
+- 复现：`python3 scripts/bench_agent_db.py --root ~/dev/acumen3 --out docs/agent-db-bench.json`；底层示例 `crates/storage/examples/agent_db_bench.rs`；证据 `docs/agent-db-bench.json`。
+- 同时修复记忆页搜索框被通用 `input[type=search]` 规则压到 13px 的样式回归（`usability.css` 最终层固定 16px），真实 Chromium `mem.page_layout` 恢复通过；`tests/memory_search.py` 37/37。

@@ -29,6 +29,8 @@ pub const PERMISSIONS: &[&str] = &[
     "satori_read",
     "command_proxy",
     "plugin_admin",
+    "exec_command",
+    "db_query",
 ];
 
 fn default_true() -> bool {

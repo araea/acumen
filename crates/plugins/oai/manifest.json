@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "1.15.0",
+  "version": "2.0.0",
   "display_name": "AI 房间与模型接入",
-  "summary": "多房间 AI 对话：可配置供应商、房间历史与模型/思考/提示词；全量档智能体工具链含本地文件/沙箱终端、satori_* 群聊查询与动作、acumen_command 指令代办、schedule 定时提醒与任务、note 号主手记、熟人群记忆、delegate 子助手、view_image、DeepSeek 图片搜索 image_search（以文搜图/以图搜图+区域裁剪+结果图直达视觉）、sticker 共享表情库（偷图/贴图/改标签）、acumen_plugins 插件管理；支持视觉/语音/文件/媒体生成/Midjourney、头像/群友头像视觉描述、自动表情视觉标签、每日视觉额度与统一模型调用服务、长期历史全文检索（history_search）",
+  "summary": "多房间 AI 对话与全能力智能体：房间全量档真正挂载完整工具链（聊天历史检索/跨会话 scope=all、Satori 141 项标准方法与 QQ/微信平台专有动作 satori_api、只读数据库 db_query、真实宿主 shell bash、工作区文件与 proot 沙箱、群聊动作/提醒/手记/表情/子助手/插件管理）；admins 留空不限制、填写后仅名单账号可用全量工具；支持供应商/模型/思考/提示词、图片视觉、语音 ASR/TTS、长回复卡片图、图像/音乐/视频/Midjourney 生成、共享视觉描述与长期历史全文检索",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -32,7 +32,7 @@
       "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !/# 看房间，/% 或 !/% 拉模型列表，##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
-  "help_text": "发 oai 看速查卡片（帮助、# 房间列表、% 模型列表、长历史/提示词/长报错自动渲染为靛蓝薄荷 M3E 卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；前缀兼容 !# / !% 与 /# / /%。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；web/full 可自动联网搜索、DeepSeek 图片搜索（image_search：以文搜图 / 以图搜图 / 相对区域裁剪 / 多图结果直达视觉）与读取网页；full+admins 可在 data/oai/workspace 读写/编辑/通配查找/正则搜索文件并在 proot 沙箱运行 bash 终端；还可使用 satori_context/read/history/group/api/action/memo 群聊工具与 history_search 长期历史全文检索、acumen_command 代办插件指令、schedule 定时提醒与任务、note 号主手记、view_image 看图、sticker 共享表情库、delegate 子助手与 acumen_plugins 管理插件；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
+  "help_text": "发 oai 看速查卡片（帮助、# 房间列表、% 模型列表、长历史/提示词/长报错自动渲染为靛蓝薄荷 M3E 卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；前缀兼容 !# / !% 与 /# / /%。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，-* 清空公共历史，-*! 清空全部。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；full 全量档默认对发送者开放（admins 留空表示所有人可用；填写后仅名单账号可用全量工具，并兼容 qq-client: 手工消息身份）。全量档工具：web_search/web_fetch/image_search 联网与图片搜索；satori_context/read/history/history_search（scope=all 可跨群跨私聊跨账号查全部记录）/group/api/action/memo——satori_api 统一调用全部已声明标准方法与 QQ 平台专有动作（自动 internal/ 路由、支持 login_id/platform 切换账号）；history_search 长期全文检索；db_query 只读 SQL 查询 data/acumen.db 与 search.db；bash 真实宿主 shell（实例根目录、可查数据库/跑脚本，不是沙箱）；run_terminal proot 隔离沙箱；工作区 list_dir/read_file/write_file/edit/glob/grep；acumen_command 代办插件指令；schedule/note/sticker/delegate/acumen_plugins；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -67,7 +67,10 @@
     "schedule",
     "screenshot",
     "send_file",
-    "send_message"
+    "send_message",
+    "broadcast",
+    "exec_command",
+    "db_query"
   ],
   "features": [
     "oai"
@@ -91,7 +94,7 @@
       "label": "管理员账号",
       "kind": "list",
       "default": [],
-      "description": "允许接入模型接口与使用全量工具沙箱（文件读写、终端命令）的账号 ID 列表；沙箱文件与终端工具要求房间为 full 档且发送者在本名单内。",
+      "description": "允许使用全量工具的账号 ID 列表（QQ 号、wxid 或 qq-client:<id>）。留空表示不限制、所有发送者都可用全量档（开箱即用）；填写后只有名单内账号能使用全量档的本地文件、数据库、宿主 shell、终端与 Satori/平台工具（普通 off/web 房间不受影响）。",
       "section": "基本",
       "widget": "chips",
       "placeholder": "账号 ID，如 QQ 号或 wxid"
@@ -101,7 +104,7 @@
       "label": "全量工具档仅管理员可用",
       "kind": "bool",
       "default": false,
-      "description": "开启后，工具档位为 full 的房间只有「管理员账号」名单内的账号可以发起对话。",
+      "description": "开启后，工具档位为 full 的房间只有「管理员账号」名单内的账号可以发起对话；名单留空时不限制。",
       "section": "基本"
     },
     {
@@ -188,10 +191,10 @@
       "kind": "table",
       "default": {
         "max_messages": 40,
-        "max_searches": 6,
+        "max_searches": 24,
         "max_images": 4
       },
-      "description": "子键 max_messages：每次对话带入模型的最近历史消息条数（默认 40，范围 0-100，0 表示不带历史）；max_searches：单轮搜索与工具循环的最大步数（默认 6，范围 1-100，调大允许更多轮工具调用）；max_images：单轮最多带入模型的图片张数（默认 4，范围 0-4（单轮附件最多归档 4 张图），0 表示不带图片）。联网搜索与网页读取的次数上限另由 search.max_uses 控制。",
+      "description": "子键 max_messages：每次对话带入模型的最近历史消息条数（默认 40，范围 0-100，0 表示不带历史）；max_searches：单轮搜索与工具循环的最大步数（默认 24，范围 1-100，调大允许更多轮 Agent 工具调用）；max_images：单轮最多带入模型的图片张数（默认 4，范围 0-4，0 表示不带图片）。联网搜索与网页读取的次数上限另由 search.max_uses 控制。",
       "section": "请求与对话"
     },
     {
@@ -429,7 +432,7 @@
       "label": "终端沙箱",
       "kind": "bool",
       "default": true,
-      "description": "允许工具档位为 full 且发送者在「管理员账号」内时调用 proot 沙箱终端（只读系统、私有工作目录与临时目录，不暴露宿主凭据）。",
+      "description": "允许全量档且为管理员/号主的发送者调用 proot 隔离沙箱终端 run_terminal（只读系统、私有工作目录与临时目录，不暴露宿主凭据与数据库；需要访问数据库请用 bash 或 db_query）。",
       "section": "语音与工具",
       "advanced": true
     },
@@ -445,6 +448,31 @@
       "advanced": true,
       "depends": {
         "key": "terminal_enabled",
+        "equals": true
+      },
+      "unit": "秒"
+    },
+    {
+      "key": "host_shell_enabled",
+      "label": "宿主 shell（bash 工具）",
+      "kind": "bool",
+      "default": true,
+      "description": "允许全量档且为管理员/号主的发送者使用 bash 工具在真实宿主 shell 执行命令（默认工作目录为实例根目录，可访问 data/acumen.db、日志与脚本；支持 sqlite3/python3/curl 等；不是沙箱）。关闭后仍可用只读 db_query 与 proot 沙箱 run_terminal。",
+      "section": "语音与工具",
+      "advanced": true
+    },
+    {
+      "key": "host_shell_timeout_seconds",
+      "label": "宿主命令默认超时",
+      "kind": "int",
+      "default": 30,
+      "description": "bash 工具未传 timeout_seconds 时的默认执行上限（3-300 秒）；超时会终止整个进程组。",
+      "section": "语音与工具",
+      "min": 3,
+      "max": 300,
+      "advanced": true,
+      "depends": {
+        "key": "host_shell_enabled",
         "equals": true
       },
       "unit": "秒"
@@ -577,6 +605,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "智能体新增 DeepSeek 官方图片搜索 image_search：mode=text 以文搜图（query 1-10000 字、count 1-20、可选 need_content 返回来源页图文内容）；mode=image 以图搜图（支持公网图片链接、收件箱附件名、工作区相对路径，支持 region 相对坐标裁剪、可选辅助 query 与 10-8192 像素/32 MB 自动校验重编码），返回图片临时直链/缩略图/原图地址、来源页、标题、摘要、站点、时间、权威性与排序分；默认把最相关 2 张结果图缩放后直接附给多模态模型看（image_attach 0-4 可调），并可经 satori_action send parts 发到群里。DeepSeek 服务忙/限流/5xx 自动指数退避重试、多密钥轮换，402/401/400 内容审核/413 给出明确中文错误。宿主 http_request 新增 body_file/response_file 文件通道（请求体上限 48 MiB、响应 64 MiB 落盘），突破 1 MiB 协议帧与 2 MiB 字符串限制；模型补全、ASR/TTS、头像与媒体下载/发送全部改走文件通道，大图/长上下文/大音频不再被帧上限截断；satori_action 发送本地文件兼容 workspace/inbox/cache 路径并按图片魔数纠正文件名与 MIME。",
+  "release_notes": "全量智能体能力修复与升级（oai 2.0.0）：① 修复 admins 留空时 full 档所有本地/群聊/Satori/终端工具全部消失的问题（空名单=不限制，填写后仅名单账号可用；兼容 manual_self 的 qq-client: 身份）；② 修复 satori_api 无法调用能力目录里的平台专有动作（裸动作名自动走 /v1/internal/ 路由，并按目录 mutating/kind 统一读写权限与 internal/ 参数支持；QQ 141 项/微信 33 项全部可调）；③ 修复 QQ 聊天记录检索与跨会话回忆：satori_history 支持 scope=all/platform/关键词/时间边界/200 条分页，history_search 支持 scope=all 跨群跨私聊跨账号；④ 新增宿主 db_query（只读 SQLite 连接、列名/行截断/参数绑定/超时，可查主库与 search.db）与 exec_command（真实宿主 shell，环境注入实例路径、进程组超时终止、输出限流）以及工作区/子智能体支持；⑤ 全量档默认挂载完整工具与系统能力提示、单轮步数 6→24、工具输出与上下文压缩阈值上调；⑥ 新增 bash 真实宿主 shell 工具与 db_query 工具并保留 run_terminal 隔离沙箱；⑦ 新增 satori_api action=logins 查看全部账号与能力/limits，list/describe 返回完整参数说明。",
   "version_epoch": 1
 }

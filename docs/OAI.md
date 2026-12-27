@@ -1,5 +1,18 @@
 # OAI 房间、收件箱与 AI 能力
 
+## 2.0.0（发布 7.0.0）：全量智能体能力修复与宿主数据库/命令通道、Satori 全能力路由
+
+- **修复根因：全量功能“诡异失效”**：此前 `full` 档的本地/群聊/Satori/终端工具全部写成 `owner = admins.contains(user_id)`，`admins` 留空时 `owner=false`，导致默认配置下所有全量工具被静默过滤（只剩联网工具）；同时 QQ 手打消息被适配为 `qq-client:<self_id>`，即使填了号主 QQ 号也匹配不上。现在 `admins` 留空表示不限制（开箱即用的全量智能体），填写后仅名单账号可用并兼容 `qq-client:<id>` 与 `manual_self` 的 `self_id` 归一身份；`agent_owner_only` 仍可把整间 full 房限制给管理员。任务载荷显式携带 `owner`，全量能力提示词、`local_tools` 与工具执行权限统一口径。
+- **修复 Satori 协议与 QQ 平台专有能力不可用**：宿主 `satori_api` 之前把能力目录里的裸动作名（如 `message_search`、`message_context`、`chat_screenshot`、`group_file_list`、`special_title`、`essence`、`card`）当标准方法发到 `/v1/<method>` 导致 404/unsupported，且固定方法白名单遗漏部分已声明方法/动作。现在按能力快照与 `action_catalog` 自动归一：标准方法走 `/v1/<method>`，平台动作走 `/v1/internal/<action>`（兼容显式 `internal/` 前缀）；读写权限按目录 `mutating`/`kind` 与静态兜底分类（`title_display show=true` 仍判写）；支持全部 QQ 141 项、微信 33 项已声明能力，支持 `login_id`/`platform`/`adapter` 跨账号与 `timeout_seconds` 1-120；`satori_api` 工具新增 `action=logins`（全部账号/在线/能力计数/limits）并让 `list`/`describe` 返回完整参数/说明/读写标记与目录总数。
+- **QQ 聊天记录与跨会话回忆**：`satori_history` 重做：宿主 SQL 层直接按 `keyword`（多词 AND）、`user_id`、平台/群/会话/时间（`hours`/`since`/`until`/`before`/`after`）过滤，`limit` 1-200，默认按最新 N 条再整理为旧→新（`order=desc` 可倒序），并支持 `scope=all` 跨群/跨私聊/跨账号翻阅**全部**聊天记录；`history_search` 全文检索同样支持 `scope=all`（需宿主 `broadcast` 权限，OAI 已声明）并按 `platform`/`group_id`/`channel_id`/`login_id` 限定。全量档号主可让模型回顾任意 QQ/微信旧聊天；ambient 代调用继续强制 `scope=grant` 且测试覆盖越权拒绝。`satori_read save`、`satori_api fetch`、`satori_action` 媒体发送与 `view_image` 统一改走宿主 `fetch_media`，支持 `internal:`、`base64://`、`data:` 与 http(s) 媒体（QQ/微信内部资源不再无法取回）。
+- **像 Agent 一样查数据库与执行命令**：
+  - 新增宿主 `db_query` 服务（权限 `db_query`）：SQLite `OPEN_READONLY` 连接（存储层强制不可写，`PRAGMA query_only=OFF` 后写入仍被拒绝）、单条 SQL、`?` 参数绑定（null/整数/字符串/布尔，最多 64 个）、列名返回、`limit` 1-500 默认 100 并多 step 一行判断截断、单格文本超 8000 字截断、20 秒超时、`database=main|search`。oai 工具 `db_query`：`action=schema` 列出表/视图/索引/建表 SQL；`action=query` 查 `messages`/`jobs`/`kv`/`receipts`/`daily_stats` 或全文索引库 `docs`/`msg_fts`。
+  - 新增宿主 `exec_command` 服务（权限 `exec_command`）：真实宿主 shell（自动选 Termux bash/sh、`/bin/sh`、`/system/bin/sh`），默认 cwd=实例根目录（可传根内相对 `cwd`），注入 `ACUMEN_ROOT/ACUMEN_DATA/ACUMEN_DB/ACUMEN_SEARCH_DB/ACUMEN_STATE/ACUMEN_PLUGIN_DATA`；独立进程组、1-300 秒超时整组 SIGKILL、stdout/stderr 各 256 KiB 流式限流（丢弃剩余但保持管道可读，不阻塞子进程）、返回退出码/耗时/截断标记。oai 新增 `bash` 工具（`host_shell_enabled` 默认开、`host_shell_timeout_seconds` 默认 30，均可配置）用于查数据库、运行 sqlite3/python3/curl/grep 等；原 `run_terminal` 保留为 proot 隔离沙箱（看不到宿主数据，配置 `terminal_enabled`）。
+  - 新工具同时加入工作区/子助手工具链；`delegate` 子助手可查库、跑宿主命令、联网与工作区读写。
+- **智能体体验强化**：全量档系统提示注入当前北京时间、账号/会话、实例与数据库/索引路径以及完整工具使用指南；单轮工具步数默认 `chat.max_searches` 6→24（可配 1-100）；`satori_read` 200 次/轮、`satori_api call` 300 次/轮、`view_image` 24 张/轮；单条工具结果 24k 字、上下文压缩阈值 24k→60k 字（保留最近 24k、摘要 6000 字）；修复提醒任务里 `\n` 双反斜杠未换行导致系统提示拼接粘连的问题。`satori_action` 新增 `content` 原样发送 XML。
+- **性能**：宿主 `db_query` 使用只读连接池 + 预编译语句缓存，取代常规 Agent 每次 spawn `sqlite3` CLI 的查库方式；生产 2.5 GB 主库索引查询实测 CLI 中位 6.334 ms → 进程内查询 0.017 ms（**372.6×**，`docs/agent-db-bench.json`，复现 `python3 scripts/bench_agent_db.py --root ~/dev/acumen3`）。另有 7.0.0 修复记忆页搜索框被 shadcn `input[type=search]` 规则压成 13px 的样式回归（统一 16px），真实 Chromium `mem.page_layout` 通过。
+- **验收**：新增 `tests/oai_agent_full.py` 11/11（`admins` 留空挂载全量工具、`satori_history` 本群与关键词过滤、`history_search scope=all` 跨群/私聊、`satori_api list/describe/logins/裸动作 message_search/special_title`、`db_query` 只读查询、`bash` 真实 shell 查 `data/acumen.db`）；oai 单测 20/20（新增管理员空名单/手工消息身份与 host shell 默认值）、host 23/23（新增 Satori 动作归一/读写分类/拒绝未知）、storage 3/3（列名/截断/只读拒写）；`tests/tools.py`、`tests/oai_ext.py`、`tests/oai_image_search.py`、`tests/memory_recall.py`、`tests/memory_search.py` 37/37、`tests/config_truth.py` 17/17、`tests/v1_restore.py` 等全过。
+
 ## 1.12.1（发布 3.20.0）：DeepSeek 官方图片搜索 image_search 与大文件文件通道
 
 - **工具能力**：智能体在 web / full 工具档位下新增 `image_search`（宿主权限 `network`，与 `web_search`/`web_fetch` 共用单轮 `search.max_uses` 次数预算，full 档子助手 `delegate` 内同样可用）：
@@ -39,7 +52,7 @@
 
 更新：2026-12-24（宿主 3.7.0 / oai 1.4.0）。实现：crates/plugins/oai、crates/host/src/console.rs、res/console/app.js、res/console/pro.css。
 
-1.4.0 配置真实性与面板：`chat` 表三项全部接通（`max_messages` 默认 40 控制上下文、`max_searches` 默认 6 控制搜索/工具步数、`max_images` 默认 4 控制单轮图片归档数）；`model_filter`（`keep`/`drop`）按不区分大小写的子串与 `*` 通配过滤供应商模型列表（drop 优先于 keep，接入 `/%` 拉取、面板刷新、连接保存与预览，只过滤列表情不影响房间显式模型调用）；`request_stall_seconds`（0–600 默认 240，0 表示不额外限制静默等待）接入补全请求超时（与 `request_timeout_seconds` 取小值，后者上限放宽到 600s 与宿主一致）；删除未接线的 `media` 表（不再展示误导；旧 `[plugins.oai.media]` 可保留或手动删）。`tests/config_truth.py` 17/17。
+1.4.0 配置真实性与面板：`chat` 表三项全部接通（`max_messages` 默认 40 控制上下文、`max_searches` 默认 24 控制搜索/工具步数（1.4.0 曾为 6，7.0.0 起上调）、`max_images` 默认 4 控制单轮图片归档数）；`model_filter`（`keep`/`drop`）按不区分大小写的子串与 `*` 通配过滤供应商模型列表（drop 优先于 keep，接入 `/%` 拉取、面板刷新、连接保存与预览，只过滤列表情不影响房间显式模型调用）；`request_stall_seconds`（0–600 默认 240，0 表示不额外限制静默等待）接入补全请求超时（与 `request_timeout_seconds` 取小值，后者上限放宽到 600s 与宿主一致）；删除未接线的 `media` 表（不再展示误导；旧 `[plugins.oai.media]` 可保留或手动删）。`tests/config_truth.py` 17/17。
 
 ## 控制台页面
 
@@ -61,7 +74,7 @@
 
 ## 文件工具沙箱
 
-仅当房间工具档位为 full 且发送者 user_id 在 `[plugins.oai].admins` 中时，聊天任务给模型附加 list_dir / read_file / write_file 三个函数工具；admins 为空（当前生产默认）不提供。
+房间工具档位为 full 且发送者为管理员/号主时（`admins` 留空表示不限制；填写后仅名单账号，兼容 `qq-client:`/`manual_self`），聊天任务挂载完整工作区文件工具（list_dir/read_file/write_file/write/read/edit/glob/grep）、`db_query` 只读 SQL、`bash` 真实宿主 shell、`run_terminal` proot 隔离沙箱与全部 satori_* / 平台能力工具。
 
 - 工作区固定 `<实例>/data/plugins/oai/workspace/`，参数只能是工作区相对路径；拒绝绝对路径、任何 `..`/非普通组件、已有符号链接，并对已存在父目录做 canonical 包含校验。
 - read_file 限 2 MB、拒绝含 NUL 的二进制、offset/limit 按行（最多 400 行），输出截断到 24000 字；write_file 内容≤256 KB、自动建目录、写后权限 0600；list_dir 隐藏点文件与链接、最多 200 项。
@@ -101,7 +114,7 @@
 
 ## proot 沙箱终端
 
-- `run_terminal` 仅 full 档且发送者在 admins 中可用；`terminal_enabled` 默认开启，`terminal_timeout_seconds` 3-60 秒。
+- `run_terminal` 仅 full 档且发送者为管理员/号主时可用（admins 留空不限制）；`terminal_enabled` 默认开启，`terminal_timeout_seconds` 3-60 秒。需要访问 `data/acumen.db`、日志或运行脚本时用 `bash`（真实宿主 shell）或只读 `db_query`。
 - 沙箱根 `data/oai/sandbox/root`：自动放置 toybox 与 50+ applet 包装脚本，绑定只读 `/system`、`/apex`，私有 `/work` 与 `/tmp`，`/dev/null` 等设备；清空环境变量（`HOME=/work`、`TMPDIR=/tmp`），不暴露宿主家目录、配置、令牌与实例数据；输出截断 24K 字符、过滤 linker 警告。
 - 非管理员或未配置 admins 时上述工具完全不提供（模型看不到定义，直接调用返回未知工具）。
 
@@ -119,7 +132,7 @@
 
 ## 1.5.0：V1 智能体工具链与提醒/手记（3.8.0）
 
-- 全量档（full + admins）聊天任务挂载完整工具：bash/read/write/edit/glob/grep（工作区沙箱；bash 即 proot 终端可传 timeout_seconds 最多 300s）、view_image、satori_context、satori_read（含 forward/reactions/save）、satori_history、satori_group（files/essences/bulletins/honors/detail/members/member/requests）、satori_api（list/describe/call/fetch）、satori_action（send parts/recall/mute/kick/rename_group/essence/card/approve/capability）、satori_memo、acumen_command（宿主 command_proxy 代办并收集插件出站回执）、schedule、note、delegate（子助手最多 6 步/180s，不能再委派）、acumen_plugins（宿主 plugin_admin：list/show/defaults/diff/status/enable/disable/set/reset；凭据与供应商/搜索后端不开放）。
+- 全量档聊天任务挂载完整工具（2.0.0 起）：工作区 list_dir/read_file/write_file/read/write/edit/glob/grep、`db_query` 只读 SQL、`bash` 真实宿主 shell（实例根目录；另有 `run_terminal` proot 隔离沙箱）、view_image、satori_context/read（含 forward/reactions/save，支持 internal 媒体）/history（scope=all/关键词/分页）/history_search（scope=all 全文）/group/api（list/describe/call/fetch/logins，裸动作自动 internal 路由）/action（含原始 content）/memo、acumen_command、schedule、note、delegate（子助手可查库/跑命令，最多 6 步/180s，不能再委派）、sticker、acumen_plugins（宿主 plugin_admin：list/show/defaults/diff/status/enable/disable/set/reset；凭据与供应商/搜索后端不开放）。
 - schedule：按目标注册 30 秒宿主 tick（reminder_tick:<hash>），data/oai/reminders.json 持久化；支持 at/in_minutes 与 once/daily/weekly/monthly/minutes；文本提醒群内 @ 创建者，任务提醒到点提交 reminder_task 回到原房间执行并发送结果；一次性超过 48h 丢弃、重复错过 30 分钟跳过本次，失败最多重试 3 次。
 - note：号主手记存 KV owner_notes，仅号主可写，每轮注入系统提示词；客人轮次不挂载也不注入。satori_memo 写 KV memo:<群> 并在房间群聊提示词注入熟人记忆与旧事。
 - 上下文自动压缩（recap）：较早对话超过约 24k 字时调用模型压缩为交接摘要（保留系统提示与最近约 14k 字），失败时退回截断摘要。

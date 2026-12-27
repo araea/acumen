@@ -100,6 +100,7 @@ fn contract_capabilities(st: &MockState) -> Value {
         "reaction_summary",
         "group_file_search",
         "group_file_list",
+        "message_search",
         "group_essence_list",
         "group_bulletin_get",
         "group_honor",
@@ -1443,6 +1444,26 @@ async fn v1_capabilities(
     }))
 }
 
+async fn v1_message_search(
+    State(_st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let keyword = body
+        .get("keyword")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Json(json!({
+        "keyword": keyword,
+        "data": [{
+            "message_id": "qq-native-search-1",
+            "content": "QQ原生全文搜索命中：历史消息甲",
+            "sender": {"id": "u1", "name": "群友一"},
+            "time": 1790000000
+        }]
+    }))
+}
+
 async fn v1_group_file_list(
     State(_st): State<Arc<MockState>>,
     Json(_body): Json<Value>,
@@ -1744,6 +1765,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/internal/capabilities", post(v1_capabilities))
         .route("/v1/internal/reaction_summary", post(v1_reaction_summary))
         .route("/v1/internal/group_file_list", post(v1_group_file_list))
+        .route("/v1/internal/message_search", post(v1_message_search))
         .route("/v1/internal/group_file_search", post(v1_group_file_list))
         .route(
             "/v1/internal/group_essence_list",

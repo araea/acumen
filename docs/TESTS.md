@@ -1,4 +1,13 @@
-# 测试与验收（6.4.0）
+# 测试与验收（7.0.0）
+
+## 7.0.0（OAI 2.0 全量智能体修复、Satori/QQ 全能力与数据库/命令通道）
+
+- Rust：`cargo test --locked --offline --workspace` 全过；`acumen-host` 23 passed / 0 failed / 6 ignored（新增 `satori_api_normalizes_platform_action_and_classifies`、`satori_api_rejects_unsupported_and_unknown`）；`acumen-oai` 20 passed（新增管理员空名单/qq-client/manual_self 身份与 host shell 默认值）；`acumen-storage` 3 passed（只读查询列名/截断/拒写与 PRAGMA 后仍拒写）。
+- **新增 `tests/oai_agent_full.py` 11/11**：`admins` 完全留空时 full 档挂载完整工具（satori_history/history_search/satori_api/db_query/bash/run_terminal/读写/群聊/子助手）；本群聊天记录读取与关键词 SQL 过滤；`history_search scope=all` 跨群与私聊命中；`satori_api` list/describe/logins、QQ 原生 `message_search` 裸动作自动 internal 路由、QQ 专有 `special_title` 写动作落到 mock 模拟器；`db_query` 只读 SQL 返回列名/row_count/read_only；`bash` 真实宿主 shell 查到 `data/acumen.db` 消息数。
+- 回归：`tests/tools.py` 13/13、`tests/oai_ext.py` 23/23、`tests/oai_image_search.py` 20/20、`tests/memory_recall.py` 7/7、`tests/memory_search.py` 37/37、`tests/config_truth.py` 17/17、`tests/plugins.py` 306/306、`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`tests/receipts.py` 29/29、`tests/redesign.py` 60/60 UI + host 检查（同步更新 6.9 设计基线的旧断言）、`tests/faults.py`、`tests/delivery_and_recall.py`、`tests/e2e.py`、`tests/features.py`、`tests/gles.py`、`tests/host_apis.py`、`tests/install.py`、`tests/memory_recall.py`、`tests/migrate.py`、`tests/protocol.py`、`tests/routing.py`、`tests/satori_contract.py`、`tests/satori_contract_live.py`、`tests/sdk_dev.py`、`tests/social_memory.py`、`tests/stats_history.py`、`tests/target_ref.py`、`tests/update.py`、`tests/update_assets.py`、`tests/v1_restore.py`、`tests/versions.py`、`tests/video*.py` 全部通过。
+- 生产只读：`scripts/ui_prod_check.mjs` **37/37**（`docs/prod-ui-results-7.0.0.json`）、`scripts/ui_brand_home_e2e.mjs` **19/19**（`docs/brand-home-e2e-7.0.0-prod.json`）、`scripts/ui_perf_v6.mjs` 冷就绪 354ms / 暖 144ms / FCP 156ms（`docs/performance/console-7.0.0.json`）；云端 HTTPS 13 项哈希/缓存头校验通过（`docs/cloud-verify-7.0.0.json`）。
+- 性能：`docs/agent-db-bench.json`：同库同索引 30 轮，`sqlite3` CLI 中位 6.334 ms → 宿主只读预编译池 0.017 ms（372.6×）。
+- 证据：`docs/oai-agent-full-results.json`、`docs/agent-db-bench.json`、`docs/release-7.0.0.json`、`docs/production-7.0.0.json`、`docs/cloud-verify-7.0.0.json`。
 
 ## 6.4.0（GLES 2.3.0 令牌鉴权恢复与控制台克制精修）
 

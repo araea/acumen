@@ -343,6 +343,8 @@ pub struct OaiCfg {
     pub deepseek: DeepSeekCfg,
     pub terminal_enabled: bool,
     pub terminal_timeout_seconds: u64,
+    pub host_shell_enabled: bool,
+    pub host_shell_timeout_seconds: u64,
     pub attachment_inbox: bool,
     pub vision_enabled: bool,
     pub vision_daily_limit: u32,
@@ -368,7 +370,7 @@ impl Default for OaiCfg {
             search_enabled: true,
             model_filter: ModelFilter::default(),
             chat_max_messages: 40,
-            chat_max_searches: 6,
+            chat_max_searches: 24,
             chat_max_images: 4,
             image_models: vec![
                 "gpt-image-2.6",
@@ -399,6 +401,8 @@ impl Default for OaiCfg {
             deepseek: DeepSeekCfg::default(),
             terminal_enabled: true,
             terminal_timeout_seconds: 10,
+            host_shell_enabled: true,
+            host_shell_timeout_seconds: 30,
             attachment_inbox: true,
             vision_enabled: true,
             vision_daily_limit: 40,
@@ -586,6 +590,12 @@ impl OaiCfg {
         if let Some(n) = v.get("terminal_timeout_seconds").and_then(Value::as_u64) {
             cfg.terminal_timeout_seconds = n.clamp(3, 60);
         }
+        if let Some(b) = v.get("host_shell_enabled").and_then(Value::as_bool) {
+            cfg.host_shell_enabled = b;
+        }
+        if let Some(n) = v.get("host_shell_timeout_seconds").and_then(Value::as_u64) {
+            cfg.host_shell_timeout_seconds = n.clamp(3, 300);
+        }
         if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) {
             cfg.attachment_inbox = b;
         }
@@ -631,8 +641,34 @@ impl OaiCfg {
         }
         cfg
     }
+    /// 管理员判定：admins 留空表示不限制（默认开箱即用）；填写后只允许名单内账号。
+    /// 同时兼容 QQ 客户端手打消息的 `qq-client:<self_id>` 归一身份。
     pub fn is_admin(&self, user_id: &str) -> bool {
-        self.admins.is_empty() || self.admins.iter().any(|a| a == user_id)
+        self.is_admin_identity(user_id, "", false)
+    }
+    pub fn is_admin_identity(&self, user_id: &str, self_id: &str, manual_self: bool) -> bool {
+        if self.admins.is_empty() {
+            return true;
+        }
+        let raw = user_id.trim();
+        let mut ids: Vec<String> = Vec::new();
+        if !raw.is_empty() {
+            ids.push(raw.to_string());
+            if let Some(stripped) = raw.strip_prefix("qq-client:")
+                && !stripped.is_empty()
+            {
+                ids.push(stripped.to_string());
+            }
+        }
+        if manual_self && !self_id.is_empty() {
+            ids.push(self_id.to_string());
+            ids.push(format!("qq-client:{self_id}"));
+        }
+        self.admins
+            .iter()
+            .map(|a| a.trim())
+            .filter(|a| !a.is_empty())
+            .any(|admin| ids.iter().any(|id| id == admin))
     }
     pub fn request_timeout_ms(&self) -> u64 {
         self.request_timeout_seconds
@@ -1078,6 +1114,34 @@ mod config_truth_unit_tests {
             empty.filter(vec!["a".into(), "b".into()]),
             vec!["a".to_string(), "b".to_string()]
         );
+    }
+
+    #[test]
+    fn admin_admin_identity_is_open_when_empty_and_handles_manual_self() {
+        let open = OaiCfg::from_value(&json!({}));
+        assert!(open.is_admin("anyone"));
+        assert!(open.is_admin_identity("u2", "bot", false));
+        let strict = OaiCfg::from_value(&json!({"admins": ["3373167460", "wxid_a"]}));
+        assert!(!strict.is_admin("u2"));
+        assert!(strict.is_admin("3373167460"));
+        assert!(strict.is_admin("qq-client:3373167460"));
+        assert!(strict.is_admin_identity("qq-client:3373167460", "3373167460", true));
+        assert!(strict.is_admin_identity("self", "3373167460", true));
+        assert!(strict.is_admin("wxid_a"));
+    }
+
+    #[test]
+    fn host_shell_defaults_and_clamps() {
+        let default = OaiCfg::from_value(&json!({}));
+        assert!(default.host_shell_enabled);
+        assert_eq!(default.host_shell_timeout_seconds, 30);
+        assert_eq!(default.chat_max_searches, 24);
+        let cfg = OaiCfg::from_value(&json!({
+            "host_shell_enabled": false,
+            "host_shell_timeout_seconds": 9999
+        }));
+        assert!(!cfg.host_shell_enabled);
+        assert_eq!(cfg.host_shell_timeout_seconds, 300);
     }
 
     #[test]

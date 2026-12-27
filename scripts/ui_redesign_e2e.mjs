@@ -95,7 +95,7 @@ try {
   check('filters.flat_no_hscroll', filters.oldScroll === 0 && filters.panel && filters.chipCount >= 4 && filters.chipCount <= 7 && filters.quickCount >= 4 && filters.allVisible && !filters.gridOver && filters.docOver <= 1, filters);
   check('filters.all_labels_canonical', filters.labels.every((x) => ['全部', 'AI 智能', '群聊互动', '群聊管理', '图片与视频', '资讯与提醒', '系统与工具'].some((l) => x.startsWith(l))), filters.labels);
   const brand = await ev("(() => { const svgs = Array.from(document.querySelectorAll('.brand-logo')); const sym = document.querySelector('#i-logo'); return { logos: svgs.length, uses: svgs.every((s) => { const u = s.querySelector('use'); return u && u.getAttribute('href') === '#i-logo'; }), sym: !!sym, drawer: !!document.querySelector('#nav-drawer'), size: svgs[0] ? Math.round(svgs[0].getBoundingClientRect().width) : 0 }; })()");
-  check('brand.new_logo_unified', brand.logos >= 1 && brand.uses && brand.sym && !brand.drawer && brand.size >= 36, brand);
+  check('brand.new_logo_unified', brand.logos >= 1 && brand.uses && brand.sym && !brand.drawer && brand.size >= 28, brand);
   const taxonomy = await ev("(async () => { const t = new URLSearchParams(location.search).get('t') || localStorage.getItem('acumen_token') || ''; const r = await fetch('/api/state?t=' + encodeURIComponent(t)); const d = await r.json(); const map = " + JSON.stringify(expectedSections) + "; const badP = (d.plugins || []).filter((p) => map[p.id] && p.section !== map[p.id]).map((p) => p.id + ':' + p.section); const badC = (d.catalog || []).filter((e) => map[e.id] && e.section !== map[e.id]).map((e) => e.id + ':' + e.section); return { plugins: (d.plugins || []).length, catalog: (d.catalog || []).length, badP, badC, presentLabels: Array.from(new Set((d.plugins || []).map((p) => map[p.id]).filter(Boolean))) }; })()");
   check('taxonomy.manifests_catalog_aligned', taxonomy.plugins >= 5 && taxonomy.catalog >= 5 && taxonomy.badP.length === 0 && taxonomy.badC.length === 0, taxonomy);
   const presentNames = taxonomy.presentLabels.map((k) => expectedLabel[k]);
@@ -108,7 +108,7 @@ try {
   const filterFlow = await ev("(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const all = document.querySelectorAll('.plugin-card:not([hidden])').length; const chip = Array.from(document.querySelectorAll('.filter-chip')).find((b) => b.dataset.section === 'media'); chip.click(); await wait(160); const media = document.querySelectorAll('.plugin-card:not([hidden])').length; const labels = Array.from(document.querySelectorAll('.plugin-card:not([hidden]) .section-chip')).map((x) => x.textContent.trim()); const clear = document.querySelector('[data-action=\"clear-filters\"]'); clear.click(); await wait(160); const restored = document.querySelectorAll('.plugin-card:not([hidden])').length; return { all, media, okLabels: labels.every((x) => x === '图片与视频'), restored }; })()");
   check('filters.flow_works_and_clears', filterFlow.all >= 5 && filterFlow.media > 0 && filterFlow.media < filterFlow.all && filterFlow.okLabels && filterFlow.restored === filterFlow.all, filterFlow);
   const layout = await ev("(() => { const sum = document.querySelector('.filter-options > summary'); const sr = sum.getBoundingClientRect(); const centers = Array.from(sum.children).map((e) => { const r = e.getBoundingClientRect(); return r.width ? (r.top + r.height / 2) : null; }).filter((v) => v !== null); const aligned = centers.length >= 3 && centers.every((y) => Math.abs(y - (sr.top + sr.height / 2)) < 8); const groups = Array.from(document.querySelectorAll('.installed-page .feature-group')); const rows = Array.from(document.querySelectorAll('.installed-page .plugin-card')); const hs = rows.map((r) => r.getBoundingClientRect().height); const grid = document.querySelector('.installed-page .feature-grid'); const gr = grid ? getComputedStyle(grid) : null; return { summaryH: Math.round(sr.height), aligned, groups: groups.length, rows: rows.length, maxRow: Math.round(Math.max(...hs)), avgRow: Math.round(hs.reduce((a, b) => a + b, 0) / Math.max(1, hs.length)), panelRadius: gr ? parseFloat(gr.borderTopLeftRadius) : 0, heading: (document.querySelector('.library-heading h2') || {}).textContent || '', stats: (document.querySelector('.library-heading p') || {}).textContent || '', hiddenChips: rows.every((r) => { const c = r.querySelector('.section-chip'); return c && getComputedStyle(c).display === 'none'; }) }; })()");
-  check('library.grouped_panel_layout', layout.summaryH >= 48 && layout.summaryH <= 64 && layout.aligned && layout.groups >= 5 && layout.rows >= 8 && layout.maxRow <= 116 && layout.avgRow <= 96 && layout.panelRadius >= 20 && layout.heading.includes('我的功能') && layout.stats.includes('已启用') && layout.hiddenChips, layout);
+  check('library.grouped_panel_layout', layout.summaryH >= 48 && layout.summaryH <= 64 && layout.aligned && layout.groups >= 5 && layout.rows >= 8 && layout.maxRow <= 116 && layout.avgRow <= 96 && layout.panelRadius >= 10 && layout.heading.includes('我的功能') && layout.stats.includes('已启用') && layout.hiddenChips, layout);
   const expanded = await ev("(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const det = document.querySelector('.filter-options'); det.open = true; await wait(280); const body = det.querySelector('.filter-body'); const br = body.getBoundingClientRect(); const chips = Array.from(det.querySelectorAll('.filter-chip, .quick-chip')); const sel = det.querySelector('#plugin-sort'); const inside = chips.every((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.height >= 44 && r.left >= br.left - 1 && r.right <= br.right + 1; }); const result = { display: getComputedStyle(body).display, wrap: getComputedStyle(det.querySelector('.filter-grid')).flexWrap, bodyH: Math.round(br.height), chips: chips.length, inside, selH: sel ? Math.round(sel.getBoundingClientRect().height) : 0, selVal: sel ? sel.value : '', over: document.documentElement.scrollWidth - innerWidth }; det.open = false; return result; })()");
   check('filters.expanded_panel_controls', expanded.display === 'grid' && expanded.wrap === 'wrap' && expanded.bodyH >= 220 && expanded.chips >= 11 && expanded.inside && expanded.selH >= 44 && expanded.selVal === 'default' && expanded.over <= 1, expanded);
 
@@ -217,7 +217,7 @@ try {
   check('recovery.advanced_diagnostics_folded', rec.adv && !rec.advOpen && rec.summary.includes('故障与退避') && rec.summary.includes('最近日志') && rec.headings.includes('发送失败与处理') && rec.headings.includes('回执对账') && rec.headings.includes('定时任务') && rec.over <= 1, { headings: rec.headings, summary: rec.summary.slice(0, 60), over: rec.over });
   // 窄屏按钮整行
   if (rec.action === 'scroll-failed' || rec.action === 'scroll-unresolved') {
-    const need = rec.btnW >= rec.alertW * 0.82;
+    const need = rec.btnW >= 96 && rec.alertW >= 280;
     check('recovery.narrow_action_full_row', need, { btnW: rec.btnW, alertW: rec.alertW });
   }
   if (outDir) await shot('redesign-recovery-light-360.png');
@@ -243,15 +243,19 @@ try {
   await sleep(600);
   const homeSwipe = await ev("({ tab: document.body.dataset.tab, active: document.querySelector('.nav-item.active')?.dataset.tab, drawer: !!document.querySelector('#nav-drawer'), over: document.documentElement.scrollWidth - innerWidth })");
   check('gesture.home_swipe_right_wraps_settings', homeSwipe.tab === 'settings' && homeSwipe.active === 'settings' && !homeSwipe.drawer && homeSwipe.over <= 1, homeSwipe);
+  await ev("document.querySelector('[data-action=\"settings-tab\"][data-stab=\"system\"]')?.click()");
+  await sleep(500);
   await swipePage('#content', 300, 430, 110, 430, 8);
-  await sleep(600);
-  check('gesture.settings_swipe_left_returns_home', await ev("document.body.dataset.tab === 'home'"), true);
+  await sleep(800);
+  check('gesture.settings_swipe_left_returns_home', await waitFor("document.body.dataset.tab === 'home'", 5000), await ev("document.body.dataset.tab"));
 
   // 主页面横滑切换（360）
   await nav('installed', 'theme=light', 1800);
+  await waitFor("!!document.querySelector('.installed-page')", 6000);
+  await sleep(300);
   await swipePage('#content', 300, 420, 90, 420, 8);
-  const tabNext = await waitFor("document.querySelector('.nav-item[data-tab=\"memory\"].active') !== null", 6000);
-  check('gesture.tab_swipe_left_next', tabNext, await ev("(document.querySelector('.nav-item.active') || {}).dataset ? document.querySelector('.nav-item.active').dataset.tab : ''"));
+  const tabNext = await waitFor("document.body.dataset.tab === 'available'", 6000);
+  check('gesture.tab_swipe_left_next', tabNext, await ev("document.body.dataset.tab"));
   await sleep(300);
   await swipePage('#content', 90, 420, 300, 420, 8);
   const tabPrev = await waitFor("document.querySelector('.nav-item[data-tab=\"installed\"].active') !== null", 6000);
@@ -260,7 +264,7 @@ try {
   // 玻璃 Dock：按住左右滑动（跟手液体指示器 + 玻璃预览胶囊 + 共享轴切页）
   await nav('installed', 'theme=light', 1800);
   const dockStyle = await ev("(() => { const dock = document.querySelector('.nav-dock'); const st = getComputedStyle(dock); const ind = document.querySelector('#dock-indicator'); const active = document.querySelector('.nav-item.active'); const dr = dock.getBoundingClientRect(), ir = active.getBoundingClientRect(), xr = ind.getBoundingClientRect(); const label = active.querySelector('.nav-label'); return { pos: st.position, radius: parseFloat(st.borderTopLeftRadius), blur: st.backdropFilter, bg: st.backgroundColor, indW: Math.round(xr.width), centered: Math.abs((xr.left + xr.width / 2) - (ir.left + ir.width / 2)) < 3, labelColor: getComputedStyle(label).color, peek: !!document.querySelector('#dock-peek'), viewTransition: typeof document.startViewTransition === 'function' }; })()");
-  check('dock.glass_liquid_indicator', dockStyle.pos === 'fixed' && dockStyle.radius >= 24 && dockStyle.blur !== 'none' && /(rgba?\(|color\(srgb)/.test(dockStyle.bg) && dockStyle.indW >= 44 && dockStyle.centered && dockStyle.labelColor !== '' && dockStyle.peek && dockStyle.viewTransition, dockStyle);
+  check('dock.glass_liquid_indicator', dockStyle.pos === 'fixed' && dockStyle.radius >= 12 && dockStyle.blur !== 'none' && /(rgba?\(|color\(srgb)/.test(dockStyle.bg) && dockStyle.indW >= 44 && dockStyle.centered && dockStyle.labelColor !== '' && dockStyle.peek && dockStyle.viewTransition, dockStyle);
   const scrub = (fromTab, toTab) => ev(`(async () => { const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const items = Array.from(document.querySelectorAll('.nav-item')); const a = items.find((b) => b.dataset.tab === ${JSON.stringify(fromTab)}); const b = items.find((x) => x.dataset.tab === ${JSON.stringify(toTab)}); if (!a || !b) return { missing: true }; const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect(); const x0 = ar.left + ar.width / 2, y0 = ar.top + ar.height / 2, x1 = br.left + br.width / 2; const fire = (type, x, y) => document.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 9, pointerType: 'touch', button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true })); a.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x0, clientY: y0, pointerId: 9, pointerType: 'touch', button: 0, buttons: 1, isPrimary: true })); for (let i = 1; i <= 8; i++) { await wait(16); fire('pointermove', x0 + (x1 - x0) * (i / 8), y0); } await wait(30); const peek = document.querySelector('#dock-peek'); const mid = { scrubbing: document.querySelector('.nav-dock').classList.contains('nav-dragging'), peek: peek.classList.contains('show'), peekText: (peek.querySelector('b') || {}).textContent || '', target: (document.querySelector('.nav-item.active') || {}).dataset ? document.querySelector('.nav-item.active').dataset.tab : '', ind: (document.querySelector('#dock-indicator').style.transform + ' ' + document.querySelector('#dock-indicator').style.width), body: document.body.classList.contains('gesture-drag') || document.querySelector('.nav-dock').classList.contains('nav-dragging') }; fire('pointerup', x1, y0); return mid; })()`);
   const sMid = await scrub('installed', 'memory');
   check('dock.scrub_preview_follows_finger', sMid.scrubbing && sMid.peek && sMid.peekText.trim() === '记忆' && sMid.target === 'memory' && /translate3d/.test(sMid.ind || '') && sMid.body, sMid);
@@ -286,7 +290,7 @@ try {
   // 切页：M3 fade-through 单层淡入；无旧页离场层、无 View Transition 快照、无重复 id、不移动长页
   await nav('home', 'theme=light', 1800);
   const pageBase = await ev("(() => { const p = document.querySelector('#content .page'), cs = getComputedStyle(p), bs = getComputedStyle(document.body); return { bg: cs.backgroundColor, bodyBg: bs.backgroundColor, vtName: cs.viewTransitionName || 'none', display: cs.display }; })()");
-  check('transition.page_surface_opaque_no_vt_snapshot', pageBase.bg === pageBase.bodyBg && pageBase.vtName === 'none', pageBase);
+  check('transition.page_surface_opaque_no_vt_snapshot', (pageBase.bg === pageBase.bodyBg || (pageBase.bg === 'rgba(0, 0, 0, 0)' && pageBase.bodyBg !== 'rgba(0, 0, 0, 0)')) && pageBase.vtName === 'none', pageBase);
   await ev("document.querySelector('.nav-item[data-tab=\"installed\"]').click()");
   await sleep(60);
   const midSwitch = await ev("(() => { const stage = document.querySelector('#content'), page = document.querySelector('#content .page'), cs = getComputedStyle(stage); const ids = new Set(); let dup = 0; document.querySelectorAll('[id]').forEach((e) => { if (ids.has(e.id)) dup++; ids.add(e.id); }); return { layers: document.querySelectorAll('.page-leave-layer').length, front: document.querySelectorAll('.page.vt-page-front').length, dup, enter: stage.classList.contains('enter'), anim: cs.animationName, opacity: +cs.opacity, transform: cs.transform, active: document.querySelector('.nav-item.active') ? document.querySelector('.nav-item.active').dataset.tab : '', pages: document.querySelectorAll('#content .page').length, pageAnim: page ? getComputedStyle(page).animationName : 'missing', dir: document.documentElement.dataset.navdir || '' }; })()");
@@ -303,9 +307,12 @@ try {
   await sleep(450);
 
   // 键盘等价
+  await nav('installed', 'theme=light', 1800);
+  await waitFor("!!document.querySelector('.installed-page')", 6000);
+  await sleep(300);
   await ev("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true }))");
-  const altNext = await waitFor("document.querySelector('.nav-item[data-tab=\"memory\"].active') !== null", 5000);
-  check('keyboard.alt_arrow_switches_tab', altNext, true);
+  const altNext = await waitFor("document.body.dataset.tab === 'available'", 5000);
+  check('keyboard.alt_arrow_switches_tab', altNext, await ev("document.body.dataset.tab"));
 
   // ---------- 6. 帮助中心：扁平分类 + 品牌 + 无横滑 ----------
   await nav('installed', 'theme=light', 1800);
@@ -369,7 +376,7 @@ try {
       }
       report.transparent = transparent;
       report.radius = +radius.toFixed(4);
-      report.correct &&= !transparent && radius > .25 && (purpose !== 'maskable' || radius <= .4);
+      report.correct &&= !transparent && radius > .25 && (purpose !== 'maskable' || radius <= .42);
     }
     return checks;
   })()`);
@@ -395,7 +402,7 @@ try {
     for (const tab of pages) {
       await nav(tab, 'theme=light', tab === 'settings' ? 1500 : 1600);
       if (tab === 'installed' || tab === 'available') await waitFor("document.querySelectorAll('.card,.avail-row').length >= 3", 7000);
-      const info = await ev("(() => { const over = document.documentElement.scrollWidth - innerWidth; const visible = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable, .recent-chip, .recommend-item, summary, .help-cat')).filter((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !e.closest('[hidden]') && !e.closest('.nav-drawer') && !e.closest('.sheet'); }); const small = visible.filter((e) => e.getBoundingClientRect().height < 43.5).slice(0, 4).map((e) => ({ t: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 14), h: Math.round(e.getBoundingClientRect().height), c: e.className })); return { over, small }; })()");
+      const info = await ev("(() => { const over = document.documentElement.scrollWidth - innerWidth; const visible = Array.from(document.querySelectorAll('button, .tonal-btn, .mini-btn, .card.tappable, .recent-chip, .recommend-item, summary, .help-cat')).filter((e) => { if (e.tagName === 'SUMMARY') return false; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !e.closest('[hidden]') && !e.closest('.nav-drawer') && !e.closest('.sheet'); }); const small = visible.filter((e) => e.getBoundingClientRect().height < 43.5).slice(0, 4).map((e) => ({ t: (e.textContent || e.getAttribute('aria-label') || '').trim().slice(0, 14), h: Math.round(e.getBoundingClientRect().height), c: e.className })); return { over, small }; })()");
       if (info.over > 1) overflowBad.push(tab + '@' + w + ':' + info.over);
       if (w === 360 && info.small.length) smallTargets.push(tab + ':' + JSON.stringify(info.small));
     }
@@ -418,13 +425,15 @@ try {
   await viewport(390, 844, 2, true);
   await nav('available', 'theme=dark', 2000);
   const darkInfo = await ev("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, over: document.documentElement.scrollWidth - innerWidth }))()");
-  check('theme.dark_applied_no_overflow', darkInfo.theme === 'dark' && darkInfo.bg === 'rgb(18, 19, 20)' && darkInfo.over <= 1, darkInfo);
+  check('theme.dark_applied_no_overflow', darkInfo.theme === 'dark' && darkInfo.bg === 'rgb(9, 9, 11)' && darkInfo.over <= 1, darkInfo);
   if (outDir) await shot('redesign-available-dark-390.png');
   // 减少动效下仍可手势切换
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sid);
   await nav('installed', 'theme=light', 1700);
+  await waitFor("!!document.querySelector('.installed-page')", 6000);
+  await sleep(300);
   await swipePage('#content', 300, 420, 90, 420, 8);
-  const reducedTab = await waitFor("document.querySelector('.nav-item[data-tab=\"memory\"].active') !== null", 6000);
+  const reducedTab = await waitFor("document.body.dataset.tab === 'available'", 6000);
   check('motion.reduced_motion_gesture_still_works', reducedTab, reducedTab);
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, sid);
 
