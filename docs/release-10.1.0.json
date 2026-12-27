@@ -61,7 +61,7 @@
     },
     "install.sh": {
       "size": 129663,
-      "sha256": "b969ef496ce290b067995b18c5f79716abbc2cacf4e955c7b9a253015b1cd290"
+      "sha256": "daec617fdcc09b810ccbcd18b019b3ac65b792148de9fc0babaab398c7957c50"
     }
   },
   "tests": {
