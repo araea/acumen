@@ -211,6 +211,8 @@
     "ui_prod_check": "docs/prod-ui-results-8.0.0.json (37/37)",
     "recovery_icon_check": "docs/recovery-icon-8.0.0.json (light/dark: .recovery-alert-icon.ok 均命中 --md-success 且不同于 --md-error)"
   },
-  "commits": {},
-  "github_release": ""
+  "commits": {
+    "acumen": "b1033cff0d49922d91ddab2ca253984a81bf1c65"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v8.0.0"
 }
