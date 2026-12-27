@@ -1,0 +1,222 @@
+{
+  "version": "6.9.0",
+  "question": "如何把 oai 回复卡片的气泡 Logo 升级为 WebUI 图标并统一站点/PWA 显示，同时修复五项体验问题并提升轮询/主题切换性能？",
+  "references": [
+    {
+      "name": "Magic UI Animated Theme Toggler",
+      "url": "https://magicui.design/docs/components/animated-theme-toggler",
+      "takeaways": [
+        "View Transitions API circular clip-path reveal from button center",
+        "500ms/400ms short reveal; reduced motion & unsupported API fallback",
+        "Chrome 150 fractional scale bug #989/#990: use percentage clip-path coordinates and normalized diagonal radius"
+      ]
+    },
+    {
+      "name": "Kokonut UI Switch Button",
+      "url": "https://kokonutui.com/docs/buttons/switch-button",
+      "takeaways": [
+        "Sun rays retract and disc takes a bite to become crescent moon",
+        "WAAPI morph from computed old values so theme swaps stay smooth",
+        "No extra theme logic: wire existing theme setter"
+      ]
+    },
+    {
+      "name": "Material 3 Expressive",
+      "url": "https://m3.material.io/blog/building-with-m3-expressive",
+      "takeaways": [
+        "State, shape and motion communicate feedback; short expressive spatial motion",
+        "Reduce motion switches interactions instantly"
+      ]
+    },
+    {
+      "name": "shadcn/ui semantic tokens",
+      "url": "https://ui.shadcn.com/docs/theming",
+      "takeaways": [
+        "Neutral zinc surfaces + one signal color",
+        "Use semantic tokens for hero/controls/borders and keep 44px targets on mobile"
+      ]
+    }
+  ],
+  "logo_options": [
+    {
+      "id": "a-violet-bubble-sprout",
+      "name": "A · 微芽气泡（选中）",
+      "selected": true,
+      "idea": "以 oai 回复卡片的气泡+双瞳+嫩芽为母题精修：紫靛渐变砖、-7° 白色气泡、胶囊双瞳负形、薄荷嫩芽；16px 独立整数像素版",
+      "strengths": [
+        "保留用户认可的 oai 识别度并与 oai 卡片 1.15.0 同源统一",
+        "16px 整数像素网格下气泡/双瞳/嫩芽仍清晰",
+        "白气泡对底板对比度 6.83:1；maskable 主体半径 0.408 落在安全区"
+      ],
+      "risks": [
+        "紫色品牌色与普通页面的 Zinc 中性表面形成较强色彩锚点，需要控制使用范围（仅品牌/图标）"
+      ],
+      "metrics": {
+        "svg_bytes": 1418,
+        "contrast_white_on_tile": 6.83,
+        "contrast_mint_leaf_on_tile": 4.47,
+        "maskable_mark_radius": 0.408,
+        "icon16_bytes": 598,
+        "icon512_bytes": 74073,
+        "paths": 2,
+        "pixel_grid_favicon": "16-unit integer grid, 2×3 px eyes"
+      }
+    },
+    {
+      "id": "b-violet-bubble-upright",
+      "name": "B · 正向气泡",
+      "selected": false,
+      "idea": "同母题不旋转、眼睛与嫩芽放大，追求更对称稳定",
+      "strengths": [
+        "正面几何更稳，对称感强",
+        "向量更少（1,308 B）"
+      ],
+      "risks": [
+        "失去 oai 原 Logo 的 -7° 灵动特征，与用户喜欢的原案连续感较弱",
+        "在 40px 顶栏下轮廓略显板正"
+      ],
+      "metrics": {
+        "svg_bytes": 1308,
+        "icon16_bytes": 729
+      }
+    },
+    {
+      "id": "c-zinc-bubble-sprout",
+      "name": "C · Zinc 气泡",
+      "selected": false,
+      "idea": "同几何换 Zinc 墨色底板 + 翡翠嫩芽，完全融入 shadcn 中性令牌",
+      "strengths": [
+        "与页面基底一致，色彩最克制",
+        "浅深色切换时与 Zinc 表面无缝"
+      ],
+      "risks": [
+        "丢掉品牌紫色记忆点，与 oai 卡片视觉脱节",
+        "首页浅色卡片和白色气泡对比仍强，但辨识度低于 A"
+      ],
+      "metrics": {
+        "svg_bytes": 1365,
+        "icon16_bytes": 771
+      }
+    }
+  ],
+  "hero_options": [
+    {
+      "id": "a-morning-paper",
+      "name": "A · 晨光纸面（选中）",
+      "selected": true,
+      "idea": "浅色 #fbfbfa 纸面 + 左上暖琥珀光 + 右上低饱和翡翠光 + 极轻点阵；深色抬升石墨 #17171b 渐变",
+      "metrics": {
+        "light_bg": "#fbfbfa",
+        "dark_bg": "#17171b",
+        "contrast_title": 16.26,
+        "contrast_sub": 6.97,
+        "contrast_lead": 16.26,
+        "light_bg_luminance": 0.959
+      },
+      "why_selected": "最贴合“朴实的光感”：有晨光温度但不喧闹；浅色彻底摆脱黑块，深色从纯黑抬升；与中性卡片和翡翠信号色自然衔接，文字/按钮全部 ≥4.5:1。"
+    },
+    {
+      "id": "b-soft-glass",
+      "name": "B · 柔光玻璃",
+      "selected": false,
+      "idea": "纯白底 + 蓝绿大径向光 + 去点阵",
+      "metrics": {
+        "light_bg": "#ffffff",
+        "dark_bg": "#17171b"
+      },
+      "why_not": "干净但偏冷，缺少在岗卡的暖意；去掉点阵后与普通卡片区分度不足。"
+    },
+    {
+      "id": "c-fog-silver",
+      "name": "C · 雾银中性",
+      "selected": false,
+      "idea": "冷灰 #f3f4f6 + 白高光 + 明显点阵",
+      "metrics": {
+        "light_bg": "#f3f4f6",
+        "dark_bg": "#1b1b20"
+      },
+      "why_not": "整体偏灰，光感更像科技面板；与页面画布对比弱，不够“晨光”。"
+    }
+  ],
+  "theme_toggle": {
+    "component": "#btn-theme (topbar)",
+    "pattern": "Magic UI percentage circle reveal + Kokonut sun/moon morph",
+    "duration_ms": 460,
+    "easing": "cubic-bezier(0.4, 0, 0.2, 1)",
+    "clip_samples": {
+      "from": "circle(0% at 97% 6%)",
+      "to": "circle(112.55% at 97% 6%)"
+    },
+    "fallbacks": [
+      "prefers-reduced-motion: instant theme apply, no animation, no halo transition",
+      "no document.startViewTransition: instant theme apply",
+      "re-entrant clicks ignored while a reveal is in flight"
+    ],
+    "persistence": "appearance.setMode -> localStorage acumen.appearance.v1 + debounced POST /api/theme; aria-pressed/aria-label/title synced"
+  },
+  "badge": {
+    "outer_touch_target": "44px transparent button",
+    "inner_pill": "24px height, 999px radius, 5px status dot, error/warning container tokens",
+    "mobile_rule": "when a status badge is visible on non-home pages, brand text yields to badge + actions while logo remains a >=44px home button"
+  },
+  "details_morph": {
+    "baseline_6_8_0": {
+      "page_root_reused": false,
+      "card_node_reused": false,
+      "details_open_after_poll": false,
+      "page_elements_replaced": 256
+    },
+    "new_6_9_0": {
+      "page_root_reused": true,
+      "card_node_reused": true,
+      "details_open_after_poll": true,
+      "failed_section_nodes_added": 0,
+      "failed_section_nodes_removed": 0,
+      "text_mutations": 2
+    },
+    "algorithm": [
+      "data-dkey open state persisted across rerenders/tabs/filters",
+      "data-mkey keyed DOM morph for recovery/jobs pages",
+      "no keyed fallback to different keyed nodes",
+      "in-place text node update for recovery log panel"
+    ],
+    "evidence": "docs/performance/details-morph-6.9.0.json"
+  },
+  "screenshots": {
+    "logo_options": "docs/screenshots/v690/logo-options.png",
+    "hero_options": [
+      "docs/screenshots/v690/hero-option-a-light.png",
+      "docs/screenshots/v690/hero-option-b-light.png",
+      "docs/screenshots/v690/hero-option-c-light.png",
+      "docs/screenshots/v690/hero-option-a-dark.png"
+    ],
+    "final": [
+      "docs/screenshots/v690/home-mobile-light.png",
+      "docs/screenshots/v690/home-mobile-dark.png",
+      "docs/screenshots/v690/recovery-mobile-light.png",
+      "docs/screenshots/v690/recovery-mobile-dark.png",
+      "docs/screenshots/v690/home-desktop-light.png",
+      "docs/screenshots/v690/home-desktop-dark.png"
+    ]
+  },
+  "performance": {
+    "details_morph_evidence": "docs/performance/details-morph-6.9.0.json",
+    "console_probe": "docs/performance/console-6.9.0.json",
+    "production_home_cold_ms": 300,
+    "production_home_warm_ms": 131,
+    "production_fcp_ms": 144,
+    "theme_switch_ms": 26,
+    "console_css_min_bytes": 437458,
+    "console_css_gzip_bytes": 70061,
+    "app_js_min_bytes": 546565,
+    "app_js_gzip_bytes": 155733
+  },
+  "verification": {
+    "ui_v69_e2e": "docs/v69-e2e-6.9.0.json",
+    "brand_home": "docs/brand-home-e2e-6.9.0.json",
+    "shadcn": "docs/shadcn-e2e-6.9.0.json",
+    "usability": "docs/usability-6.9.0.json",
+    "contrast": "docs/contrast-6.9.0.json",
+    "prod_ui": "docs/prod-ui-results-6.9.0.json"
+  }
+}

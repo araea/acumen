@@ -14,7 +14,7 @@
         "cards": 0,
         "home": true,
         "anim": "none",
-        "favicon": "icon.svg?v=87a8fa9621"
+        "favicon": "icon.svg?v=7a834bd7f4"
       }
     },
     "open_no_warnings": {
@@ -59,8 +59,8 @@
       "ok": true,
       "detail": {
         "anim": "none",
-        "mut": 2,
-        "child": 1,
+        "mut": 0,
+        "child": 0,
         "y0": 422,
         "y1": 422,
         "toast": "toast",

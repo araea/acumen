@@ -1,3 +1,13 @@
+## 6.9.0 更新：技术详情保活、微芽气泡 Logo、晨光在岗卡、紧凑徽标与放射灯主题开关
+
+- **技术详情不再自动收起**：恢复页/任务页轮询更新改为 `data-mkey` keyed DOM morph，稳定 `data-dkey` 记录并恢复所有 `<details>` 展开状态（含已忽略历史/已停止核对、设置范围折叠、高级诊断）；同一回执/任务卡片节点、焦点、滚动位置与文本选择保持不变，失败区轮询子节点增删为 0。`tests/ui_v69_e2e.mjs` 覆盖跨轮询/收起保持/跨页面返回/历史折叠/任务详情。
+- **微芽气泡 Logo 与 PWA 一致**：`scripts/make-icons.py` 新母题 = 紫靛渐变圆角砖 + 白色 -7° 对话气泡（双胶囊眼负形）+ 薄荷嫩芽，16px 独立整数像素网格；同步内联 `#i-logo`、favicon/192/512/maskable/monochrome/apple-touch/shortcut 与 `manifest.webmanifest`。图标与 manifest 链接全部内容哈希；宿主 manifest `private, no-cache`；SW 6.9.0 清理旧缓存且 manifest 网络优先。oai 1.15.0 卡片 Logo 与 WebUI 同源。
+- **首页在岗卡**：浅色「晨光纸面」`#fbfbfa` + 暖琥珀/翡翠双柔光与极轻点阵；深色抬升石墨 `#17171b`，不再固定纯黑；按钮/指标/文字令牌化，对比度 16.26 / 6.97 / 16.26。
+- **顶部徽标**：44px 透明按钮热区内置 24px 高胶囊（999px 圆角 + 状态点 + 语义错误/警告容器）；有徽标的非首页移动端品牌文字让位，Logo 仍 ≥44px 首页入口。
+- **主题开关**：顶栏 `#btn-theme` 使用 Magic UI 百分比 `clip-path` 圆形 View Transition（修复 Chrome 高 DPR 首帧错位）+ Kokonut 日月形变；460ms 径向揭示，减少动效/无 API 瞬时切换；`appearance.setMode` 同步本地与宿主偏好。
+- **验收**：`ui_v69_e2e` 26/26、`ui_shadcn_e2e` 27/27、`ui_brand_home_e2e` 19/19、`ui_usability_67_e2e` 23/23、`ui_contrast_v6` 46 状态 0 违规、生产 `ui_prod_check` 37/37、`tests/console.py` 111/111、`tests/console_pro.py` 86/86、`update_assets.py` 22/22、`cargo test -p acumen-host` 21 passed/6 ignored、`acumen-oai` 18 passed、`make-icons.py --check` 16/16；`console.css.gz` 70,061 B、`app.js.gz` 155,733 B；证据 `docs/design-6.9.0.md`、`docs/console-design-options-6.9.0.json`、`docs/performance/details-morph-6.9.0.json`、`docs/screenshots/v690/`。
+
+
 ## 6.8.0 更新：Acumen A 品牌重构与左上角回首页
 
 - **回首页入口**：`#brand-home` 补齐点击逻辑（图标/名称子元素点击、关闭弹层/脏检查、回顶、URL 同步、按下反馈）；桌面 ≥1080px 新增侧栏刊头 `#side-brand-home`（logo + 知微 + ACUMEN + 在线状态），顶栏重复品牌隐藏、`#topbar-title` 常显当前页名；平板与移动继续用顶栏品牌。

@@ -156,6 +156,22 @@ async function probe({ send }, entry) {
     return;
   }
   await inspect('home_mobile', home, 'light');
+  await inspect('home_plain_glow', () => {
+    const hero = document.querySelector('.home-hero');
+    if (!hero) return false;
+    const cs = getComputedStyle(hero);
+    const bg = cs.backgroundColor;
+    return bg !== 'rgb(9, 9, 11)' && bg !== 'rgb(23, 23, 27)' && (cs.backgroundImage || '').includes('radial-gradient');
+  });
+  await inspect('theme_toggle_ready', () => {
+    const btn = document.querySelector('#btn-theme');
+    if (!btn || btn.tagName !== 'BUTTON') return false;
+    const r = btn.getBoundingClientRect();
+    const label = btn.getAttribute('aria-label') || '';
+    return r.height >= 44 && r.width >= 44 && /(深色|浅色)模式/.test(label) &&
+      btn.getAttribute('aria-pressed') === String(document.documentElement.dataset.theme === 'dark') &&
+      !!btn.querySelector('.theme-disc') && !!btn.querySelector('.theme-bite') && btn.querySelectorAll('.theme-ray').length === 8;
+  });
   await ready(() => {
     const imgs = [...document.querySelectorAll('.account-avatar-img')];
     return document.querySelectorAll('.account-row').length >= 1 && imgs.length >= 1 && imgs.every(i => i.complete && i.naturalWidth > 0 && !i.hidden);
@@ -337,6 +353,18 @@ async function probe({ send }, entry) {
       document.querySelector('.mem-card.open .mem-open[aria-expanded="true"]'));
   }
 
+  await inspect('brand_new_logo', async () => {
+    const iconLink = document.querySelector('link[rel~="icon"][type="image/svg+xml"]');
+    const manifestLink = document.querySelector('link[rel="manifest"]');
+    const sym = document.querySelector('#i-logo');
+    if (!iconLink || !manifestLink || !sym) return false;
+    if (!manifestLink.getAttribute('href').includes('?v=')) return false;
+    const source = await (await fetch(iconLink.href)).text();
+    if (!source.includes('M10.2 34.2') || !source.includes('acumen-leaf')) return false;
+    const paths = [...sym.querySelectorAll('path')].map(p => p.getAttribute('d') || '');
+    return paths.some(d => d.includes('M10.2 34.2')) && paths.length >= 2;
+  });
+
   await visit('recovery');
   await ready(() => document.querySelector('#failed-section') && document.querySelector('.recovery-alert'));
   await inspect('failures_explained', () => {
@@ -351,6 +379,23 @@ async function probe({ send }, entry) {
       document.querySelector('.receipt-quote') && document.querySelector('.receipt-tech:not([open])');
   });
 
+  await inspect('badge_compact_pill', () => {
+    const bar = document.querySelector('#topbar');
+    for (const id of ['#badge-failed', '#badge-unresolved']) {
+      const b = document.querySelector(id);
+      if (!b || b.hidden) continue;
+      const face = b.querySelector('.badge-face');
+      if (!face) return false;
+      const br = b.getBoundingClientRect(), fr = face.getBoundingClientRect();
+      const fcs = getComputedStyle(face);
+      if (Math.round(br.height) !== 44 || fr.height > 26 || fr.height < 22) return false;
+      if (getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)') return false;
+      if (fcs.borderRadius !== '999px' || fcs.backgroundColor === 'rgba(0, 0, 0, 0)') return false;
+    }
+    const kids = [...bar.children].filter(e => getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0)
+      .map(e => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+    return kids.every(r => r.left >= -1 && r.right <= innerWidth + 1) && kids.every((r, i) => i === 0 || r.left >= kids[i - 1].right - 1);
+  });
   await inspect('failed_section_layout', () => {
     const sec = document.querySelector('#failed-section');
     const btn = sec && sec.querySelector('[data-action="dismiss-all-failed"]');
@@ -358,6 +403,16 @@ async function probe({ send }, entry) {
     if (!btn || !note) return true;
     const br = btn.getBoundingClientRect(), nr = note.getBoundingClientRect();
     return nr.top >= br.bottom + 2;
+  });
+  await inspect('receipt_tech_details_stable', async () => {
+    const tech = document.querySelector('#failed-section .receipt-tech');
+    if (!tech) return true;
+    tech.querySelector('summary').click();
+    window.__prodTech = tech;
+    await new Promise(r => setTimeout(r, 220));
+    if (!tech.open) return false;
+    await new Promise(r => setTimeout(r, 4800));
+    return window.__prodTech && window.__prodTech.isConnected && window.__prodTech.open === true;
   });
   await inspect('tasks_preview_capped', () => document.querySelectorAll('.task-card').length <= 8);
   await inspect('delivery_badge_consistency', () => {

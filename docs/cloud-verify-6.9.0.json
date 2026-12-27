@@ -1,0 +1,138 @@
+{
+  "ok": true,
+  "checks": {
+    "console/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "46877566de867839058156515bc2bfe50eb72d1af61144efa576d204c7e8ef71",
+      "size": 51,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "452193140e5425f0d806dfc790bf906f10f38031ba63e86b13ccd162cb69a2e4",
+      "size": 48,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/bundle.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "afff8d66785660e55d53522b716fc8be4a273fa321faae426b5520bece614267",
+      "size": 5458,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/index.html": {
+      "status": 200,
+      "match": true,
+      "sha256": "3f8898336649921d943671c76a2f64f5f136bcf007d1acccdf6c6050febd22d6",
+      "size": 23683,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/app.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "d2733e74c2ed2e06780ea6b7acca54a89dd5bd6befddd711ebd1d7473bfeed75",
+      "size": 546565,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/console.css": {
+      "status": 200,
+      "match": true,
+      "sha256": "47c63a3a3cc814ca57bf95a9a717e0cb5fed8f93d68a745eb99f36fec41f2169",
+      "size": 437458,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/icon.svg": {
+      "status": 200,
+      "match": true,
+      "sha256": "7a834bd7f4326999d57475d62fc531a926c079d7ce2f8d550ce5d6d380261cf1",
+      "size": 1418,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/icon-192.png": {
+      "status": 200,
+      "match": true,
+      "sha256": "7362ed93e52e6f2486709fa3c535f3fba04503736cd3afd92d95ac1733605d63",
+      "size": 20069,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/sw.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "3764ca3fd1381d33fbdd1c56b61f3887d5d4f5146abf74b1214afb2b5d3cb86b",
+      "size": 1695,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/6.9.0/core.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "7df5080f6664e49c5b1193185e91321b93e3f3c4b3063e9bc03757898fd8a48a",
+      "size": 903,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/6.9.0/acumen-6.9.0-android-aarch64.gz": {
+      "status": 200,
+      "match": true,
+      "sha256": "a790bafab2cb3a92d71498b0e1f16e193d3c95566ada3aa2588a3955f425f8a3",
+      "size": 11363281,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "metadata/timestamp.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "35aad80dda6fda58591e40a46a0348a09f8b75eb9ec34b3b1c467e81a6a6b2cb",
+      "size": 471,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "targets/979355f29891ffcd423cfb30d10d543a7ea1cfc2f6beac53beed255ef4519716.oai-1.15.0-e1-android-aarch64-termux.apkg": {
+      "status": 200,
+      "match": true,
+      "sha256": "979355f29891ffcd423cfb30d10d543a7ea1cfc2f6beac53beed255ef4519716",
+      "size": 7005807,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/6.9.0/console.css (gzip)": {
+      "status": 200,
+      "encoding": "gzip",
+      "vary": "Accept-Encoding",
+      "cache_control": "public, max-age=31536000, immutable",
+      "body_bytes": 70061,
+      "local_gz_bytes": 70061,
+      "bytes_match": true
+    },
+    "console/6.9.0/console.css (identity)": {
+      "status": 200,
+      "encoding": null,
+      "cache_control": "public, max-age=31536000, immutable",
+      "vary": "Accept-Encoding",
+      "bytes": 437458
+    }
+  }
+}

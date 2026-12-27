@@ -1,8 +1,7 @@
-/* 知微控制台 6.8 · 离线外壳缓存。只缓存同源静态资源；页面导航与 /api 永远走网络。 */
-const VERSION = 'acumen-console-6.8.0';
+/* 知微控制台 6.9 · 离线外壳缓存。只缓存同源版本化静态资源；页面导航、manifest 与 /api 永远走网络。 */
+const VERSION = 'acumen-console-6.9.0';
 const SHELL = [
-  'console.css?v=6.8.0', 'workspace.js?v=6.8.0', 'app.js?v=6.8.0', 'theme.js',
-  'icon.svg', 'icon-192.png', 'manifest.webmanifest'
+  'console.css?v=6.9.0', 'workspace.js?v=6.9.0', 'app.js?v=6.9.0', 'theme.js'
 ];
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
@@ -23,7 +22,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/api/') || url.pathname === '/sw.js') return;
+  // manifest must stay network-fresh so installed PWA icons/theme updates are picked up.
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/manifest.webmanifest' || url.pathname.startsWith('/api/') || url.pathname === '/sw.js') return;
   if (!/\.(?:css|js|png|svg|ico|webmanifest)$/.test(url.pathname)) return;
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);

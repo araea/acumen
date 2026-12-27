@@ -431,3 +431,125 @@
 :root body .avail-row .task-copy small {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+
+/* ============================================================================
+   知微 6.9 · 体验精修
+   - 顶部状态徽标：44px 触控热区 + 24px 紧凑胶囊（修复背景块上下留白过大）
+   - 顶部主题开关：Magic UI / Kokonut 模式的径向 View Transition 揭示 + 日月光形
+   - 折叠详情状态由 JS 持久化；以下仅补齐信息层级与可读性
+   ============================================================================ */
+
+/* —— 顶部徽标：触控热区仍是 44px，视觉块收紧到 24px —— */
+:root body .top-badges { gap: 2px; }
+:root body .top-badges .status-badge.badge-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 44px; min-height: 44px; margin: 0; padding: 0 2px;
+  border: 0; border-radius: 0; background: transparent; color: inherit;
+  box-shadow: none; filter: none; font-size: inherit; transform: none;
+}
+:root body .top-badges .status-badge.badge-action:hover,
+:root body .top-badges .status-badge.badge-action:active { background: transparent; box-shadow: none; filter: none; }
+:root body .top-badges .status-badge.badge-action:active .badge-face { transform: scale(.96); }
+:root body .top-badges .status-badge.badge-action .badge-face {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px; border-radius: 999px;
+  background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container);
+  font-size: .6875rem; font-weight: 600; line-height: 1; white-space: nowrap;
+  transition: transform 120ms var(--zw-ease), background 120ms var(--zw-ease);
+}
+:root body .top-badges .badge-face::before {
+  content: ""; width: 5px; height: 5px; border-radius: 50%; flex: none;
+  background: currentColor; opacity: .78;
+}
+:root body .top-badges .status-badge.err-badge .badge-face {
+  background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container);
+}
+:root body .top-badges .status-badge.badge-action:focus-visible {
+  outline: 2px solid var(--ring); outline-offset: -2px; border-radius: 999px;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--ring) 18%, transparent);
+}
+@media (max-width: 779.98px) {
+  :root body .top-badges .status-badge.badge-action { height: 44px; min-height: 44px; padding: 0 2px; margin: 0; }
+  :root body .top-badges .status-badge.badge-action .badge-face { height: 24px; padding: 0 9px; font-size: .6875rem; }
+}
+
+/* —— 顶栏主题开关：放射灯按钮（径向光晕 + 日月形变，点击由按钮中心扩散揭示） —— */
+:root body .theme-toggle {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; min-height: 36px; padding: 0; flex: none;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--muted-foreground);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .03); overflow: visible; cursor: pointer;
+  transition: background 150ms var(--zw-ease), color 150ms var(--zw-ease), border-color 150ms var(--zw-ease);
+}
+:root body .theme-toggle::before {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle at 50% 46%, color-mix(in oklab, var(--signal) 34%, transparent), transparent 68%);
+  opacity: 0; transform: scale(.62);
+  transition: opacity 200ms var(--zw-ease), transform 300ms var(--zw-ease);
+}
+:root body .theme-toggle:hover, :root body .theme-toggle:focus-visible {
+  background: var(--accent); color: var(--foreground); border-color: color-mix(in oklab, var(--signal) 28%, var(--border));
+}
+:root body .theme-toggle::before { z-index: 0; }
+:root body .theme-icon { position: relative; z-index: 1; }
+:root body .theme-toggle:hover::before, :root body .theme-toggle:focus-visible::before { opacity: 1; transform: scale(1); }
+:root body .theme-toggle:active { transform: scale(.96); }
+:root body .theme-toggle:focus-visible {
+  outline: 2px solid var(--ring); outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--ring) 18%, transparent);
+}
+:root body .theme-icon { width: 20px; height: 20px; overflow: visible; flex: none; color: currentColor; }
+:root body .theme-icon .theme-ray { transform-origin: 12px 12px; transform-box: view-box; transition: opacity 240ms var(--zw-ease), transform 320ms cubic-bezier(.23, 1, .32, 1); }
+:root body .theme-icon .theme-disc { transform-origin: 12px 12px; transform-box: view-box; transition: transform 360ms cubic-bezier(.23, 1, .32, 1); }
+:root body .theme-icon .theme-bite { transform-box: view-box; transition: transform 360ms cubic-bezier(.65, 0, .35, 1); transform: translate(10px, -10px); }
+:root[data-theme="dark"] body .theme-icon .theme-ray { opacity: 0; transform: scale(.45); }
+:root[data-theme="dark"] body .theme-icon .theme-disc { transform: scale(1.78); }
+:root[data-theme="dark"] body .theme-icon .theme-bite { transform: translate(0, 0); }
+:root body .theme-toggle[aria-pressed="true"] { color: var(--foreground); }
+
+@media (max-width: 779.98px) {
+  :root body .theme-toggle { width: 44px; height: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root body .theme-toggle, :root body .theme-toggle::before, :root body .theme-icon .theme-ray,
+  :root body .theme-icon .theme-disc, :root body .theme-icon .theme-bite { transition: none !important; }
+  :root body .theme-toggle::before { display: none; }
+}
+
+/* —— Magic UI Animated Theme Toggler 的百分比 clip-path 约定（修复 Chrome 高 DPR 首帧错位） —— */
+html[data-theme-vt="active"]::view-transition-old(root),
+html[data-theme-vt="active"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-theme-vt="active"]::view-transition-group(root) {
+  animation-duration: var(--theme-vt-duration, 460ms);
+}
+html[data-theme-vt="active"]::view-transition-new(root) {
+  clip-path: var(--theme-vt-from, circle(0% at 100% 0%));
+}
+
+/* 移动端顶栏有状态徽标时优先让位给徽标与操作：保留可点 Logo，名称让位，避免文字被截断 */
+@media (max-width: 779.98px) {
+  :root body:not([data-tab="home"]) .top-bar:has(.top-badges .status-badge:not([hidden])) .brand-text {
+    max-width: 0; opacity: 0; margin: 0; overflow: hidden;
+  }
+  :root body:not([data-tab="home"]) .top-bar:has(.top-badges .status-badge:not([hidden])) .brand {
+    gap: 0; padding-inline-end: 0;
+  }
+}
+/* 首页告警图标：深色文字配浅色容器，保证 4.5:1 以上对比度 */
+:root body .home-page .home-alert .task-icon { color: var(--md-sys-color-on-error-container); }
+@media (max-width: 779.98px) {
+  :root body:not([data-tab="home"]) .top-bar:has(.top-badges .status-badge:not([hidden])) .brand {
+    min-width: 44px; min-height: 44px; padding: 0; justify-content: center; flex: none;
+  }
+}
+
+/* 桌面：顶栏页名在左，状态徽标紧随其后，操作区靠右 */
+@media (min-width: 780px) {
+  :root body .top-bar .topbar-title { order: 0; }
+  :root body .top-bar .top-badges { order: 1; }
+  :root body .top-bar .top-actions { order: 2; }
+}

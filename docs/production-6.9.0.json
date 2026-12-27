@@ -1,0 +1,76 @@
+{
+  "recorded_at": 1798366891,
+  "host": "6.9.0",
+  "pid": 22665,
+  "console": "6.9.0",
+  "gles": "2.4.1",
+  "oai": "1.15.0",
+  "packages": 28,
+  "enabled": 21,
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "connected": true,
+      "events_live": true
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "connected": true,
+      "events_live": true
+    }
+  ],
+  "worker_errors": [],
+  "receipts_summary": {
+    "failed": 1,
+    "failed_dismissed": 49,
+    "unresolved": 0
+  },
+  "update_status": {
+    "last_check_at": 1798366800
+  },
+  "update_remote": {
+    "checked_at": 1798366799,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/6.9.0",
+      "version": "6.9.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-6.9.0-android-aarch64.gz",
+      "notes": "知微 6.9.0 体验精修",
+      "path": "core/6.9.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "a790bafab2cb3a92d71498b0e1f16e193d3c95566ada3aa2588a3955f425f8a3",
+      "size": 11363281,
+      "version": "6.9.0"
+    }
+  },
+  "console_assets_files": 35,
+  "backup": "~/dev/backups/acumen3-pre-6.9.0-20261227-181924",
+  "rollback": "~/dev/acumen3/backups/architecture-upgrade-20261227T101926Z",
+  "doctor_ok": true,
+  "update_check": {
+    "timestamp_version": 51,
+    "targets_version": 51,
+    "snapshot_version": 51,
+    "targets_total": 396,
+    "updated": true
+  },
+  "cloud_verify": "docs/cloud-verify-6.9.0.json",
+  "ui_prod_check": "docs/prod-ui-results-6.9.0.json (37/37)"
+}

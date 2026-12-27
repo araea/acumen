@@ -1,0 +1,116 @@
+{
+  "ok": true,
+  "checks": 19,
+  "failed": [],
+  "results": {
+    "brand_is_home_button_with_name_and_icon": {
+      "ok": true,
+      "detail": "{\"tag\":\"BUTTON\",\"label\":\"知微，回到首页\",\"title\":\"回到首页\",\"w\":131.09375,\"h\":44,\"logoW\":32,\"logoH\":32,\"logoViewBox\":\"0 0 512 512\",\"uses\":\"#i-logo\",\"shapes\":[\"rect\",\"rect\",\"path\",\"path\",\"rect\"],\"hasBubble\":true,\"bubbleEyes\":true,\"leafGradient\":true,\"name\":\"知微\",\"nameW\":80,\"dotState\":\"online\",\"dotHalo\":true,\"overflow\":0}"
+    },
+    "brand_new_bubble_sprout_logo": {
+      "ok": true,
+      "detail": "{\"tag\":\"BUTTON\",\"label\":\"知微，回到首页\",\"title\":\"回到首页\",\"w\":131.09375,\"h\":44,\"logoW\":32,\"logoH\":32,\"logoViewBox\":\"0 0 512 512\",\"uses\":\"#i-logo\",\"shapes\":[\"rect\",\"rect\",\"path\",\"path\",\"rect\"],\"hasBubble\":true,\"bubbleEyes\":true,\"leafGradient\":true,\"name\":\"知微\",\"nameW\":80,\"dotState\":\"online\",\"dotHalo\":true,\"overflow\":0}"
+    },
+    "brand_status_dot_visible": {
+      "ok": true,
+      "detail": "{\"tag\":\"BUTTON\",\"label\":\"知微，回到首页\",\"title\":\"回到首页\",\"w\":131.09375,\"h\":44,\"logoW\":32,\"logoH\":32,\"logoViewBox\":\"0 0 512 512\",\"uses\":\"#i-logo\",\"shapes\":[\"rect\",\"rect\",\"path\",\"path\",\"rect\"],\"hasBubble\":true,\"bubbleEyes\":true,\"leafGradient\":true,\"name\":\"知微\",\"nameW\":80,\"dotState\":\"online\",\"dotHalo\":true,\"overflow\":0}"
+    },
+    "brand_icon_click_returns_home": {
+      "ok": true,
+      "detail": "{\"ms\":5.6,\"tab\":\"home\",\"home\":true,\"mark\":\"home-origin\",\"active\":\"home\",\"pulse\":true,\"url\":\"?theme=light\",\"search\":true,\"pulseGone\":true}"
+    },
+    "brand_click_reuses_home_snapshot": {
+      "ok": true,
+      "detail": "{\"ms\":5.6,\"tab\":\"home\",\"home\":true,\"mark\":\"home-origin\",\"active\":\"home\",\"pulse\":true,\"url\":\"?theme=light\",\"search\":true,\"pulseGone\":true}"
+    },
+    "brand_click_handler_fast": {
+      "ok": true,
+      "detail": "5.6"
+    },
+    "brand_name_click_returns_home": {
+      "ok": true,
+      "detail": "{\"ms\":10.1,\"tab\":\"home\",\"home\":true,\"active\":\"home\"}"
+    },
+    "brand_home_again_scrolls_to_top": {
+      "ok": true,
+      "detail": "{\"before\":360,\"after\":0,\"pulse\":true,\"tab\":\"home\"}"
+    },
+    "brand_closes_open_sheet_and_returns_home": {
+      "ok": true,
+      "detail": "{\"before\":true,\"after\":false,\"tab\":\"home\",\"url\":\"?theme=light\"}"
+    },
+    "brand_from_cold_deeplink_fast": {
+      "ok": true,
+      "detail": "{\"ms\":7.4,\"tab\":\"home\",\"home\":true,\"url\":\"?theme=light\"}"
+    },
+    "desktop_sidebar_brand_lockup": {
+      "ok": true,
+      "detail": "{\"display\":\"flex\",\"x\":10,\"y\":12,\"w\":195,\"h\":52,\"dockW\":216,\"logoW\":34,\"name\":\"知微\",\"tag\":\"ACUMEN\",\"status\":\"2 个账号在线\",\"dot\":\"online\",\"label\":\"知微，回到首页\",\"title\":\"我的功能\",\"topbarBrand\":\"none\",\"titleOpacity\":\"1\",\"titleWeight\":\"650\",\"pseudo\":\"none\",\"overflow\":0}"
+    },
+    "desktop_topbar_dedup_shows_page_title": {
+      "ok": true,
+      "detail": "{\"display\":\"flex\",\"x\":10,\"y\":12,\"w\":195,\"h\":52,\"dockW\":216,\"logoW\":34,\"name\":\"知微\",\"tag\":\"ACUMEN\",\"status\":\"2 个账号在线\",\"dot\":\"online\",\"label\":\"知微，回到首页\",\"title\":\"我的功能\",\"topbarBrand\":\"none\",\"titleOpacity\":\"1\",\"titleWeight\":\"650\",\"pseudo\":\"none\",\"overflow\":0}"
+    },
+    "desktop_sidebar_brand_contrast": {
+      "ok": true,
+      "detail": "[{\"sel\":\".side-brand-name\",\"cr\":19.9},{\"sel\":\".side-brand-tag\",\"cr\":7.73},{\"sel\":\".side-brand-status .status-line\",\"cr\":7.73}]"
+    },
+    "desktop_sidebar_brand_returns_home": {
+      "ok": true,
+      "detail": "{\"ms\":5.5,\"tab\":\"home\",\"home\":true,\"title\":\"总览\",\"pulse\":true}"
+    },
+    "tablet_uses_topbar_brand": {
+      "ok": true,
+      "detail": "{\"side\":\"none\",\"top\":\"flex\",\"topW\":133,\"sideW\":64,\"overflow\":0}"
+    },
+    "tablet_brand_returns_home": {
+      "ok": true,
+      "detail": "{\"tab\":\"home\",\"home\":true}"
+    },
+    "reduced_motion_brand_still_home_no_anim": {
+      "ok": true,
+      "detail": "{\"tab\":\"home\",\"home\":true,\"pulse\":false,\"after\":\"none\",\"ring\":\"none\"}"
+    },
+    "responsive_brand_no_overflow": {
+      "ok": true,
+      "detail": "[{\"w\":360,\"o\":0,\"brandW\":131},{\"w\":390,\"o\":0,\"brandW\":131},{\"w\":768,\"o\":0,\"brandW\":131},{\"w\":900,\"o\":0,\"brandW\":133},{\"w\":1280,\"o\":0,\"brandW\":195}]"
+    },
+    "zero_js_errors": {
+      "ok": true,
+      "detail": "0/0"
+    }
+  },
+  "metrics": {
+    "brandClickCachedMs": 5.6,
+    "coldDeepLinkMs": 7.4,
+    "sideBrandClickMs": 5.5,
+    "viewports": [
+      {
+        "w": 360,
+        "o": 0,
+        "brandW": 131
+      },
+      {
+        "w": 390,
+        "o": 0,
+        "brandW": 131
+      },
+      {
+        "w": 768,
+        "o": 0,
+        "brandW": 131
+      },
+      {
+        "w": 900,
+        "o": 0,
+        "brandW": 133
+      },
+      {
+        "w": 1280,
+        "o": 0,
+        "brandW": 195
+      }
+    ]
+  },
+  "at": "2026-12-27T10:14:53.443Z"
+}

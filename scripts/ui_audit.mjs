@@ -64,8 +64,8 @@ check('installed_filters_present', inst.filterChips >= 3 && inst.quickChips >= 4
 await navigate(base + sep + 'theme=dark&tab=updates');
 const dark = await evaluate("(() => ({ theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor, heroBg: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).backgroundImage : ''), heroColor: (document.querySelector('.hero-card') ? getComputedStyle(document.querySelector('.hero-card')).color : ''), text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
 check('dark_theme_applied', dark.theme === 'dark' && dark.bg !== light.bg, dark.bg);
-const darkChrome = await evaluate("({ topActions: document.querySelectorAll('.top-actions > button').length, menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer') })");
-check('shell_without_drawer_clean', darkChrome.topActions === 2 && !darkChrome.menu && !darkChrome.drawer, darkChrome);
+const darkChrome = await evaluate("({ topActions: document.querySelectorAll('.top-actions > button').length, hasTheme: !!document.querySelector('#btn-theme'), menu: !!document.querySelector('#btn-menu'), drawer: !!document.querySelector('#nav-drawer') })");
+check('shell_without_drawer_clean', darkChrome.topActions === 3 && darkChrome.hasTheme && !darkChrome.menu && !darkChrome.drawer, darkChrome);
 check('updates_page', dark.text.includes('更新与版本') && dark.text.includes('检查更新'), dark.text.slice(0, 60));
 check('updates_hero_is_quiet_graphite', dark.heroBg === 'none' && dark.heroColor !== 'rgb(255, 255, 255)', { heroBg: dark.heroBg, heroColor: dark.heroColor });
 check('dark_no_overflow', dark.overflow <= 1, dark.overflow);

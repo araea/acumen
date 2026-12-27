@@ -739,14 +739,15 @@ fn icon_svg(name: &str) -> &'static str {
 
 fn brand_svg_defs() -> &'static str {
     r##"<svg width="0" height="0" style="position:absolute;left:-999px" aria-hidden="true"><defs>
-    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7765FF"/><stop offset=".52" stop-color="#553BD6"/><stop offset="1" stop-color="#352499"/></linearGradient>
-    <linearGradient id="zwleaf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#33dfa8"/><stop offset="1" stop-color="#8fffe0"/></linearGradient>
+    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7C6BFF"/><stop offset=".52" stop-color="#573BDD"/><stop offset="1" stop-color="#332196"/></linearGradient>
+    <radialGradient id="zwglow" cx=".82" cy=".1" r=".68"><stop offset="0" stop-color="#7CFFD9" stop-opacity=".26"/><stop offset="1" stop-color="#7CFFD9" stop-opacity="0"/></radialGradient>
+    <linearGradient id="zwleaf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2BD7A2"/><stop offset="1" stop-color="#9BFFE4"/></linearGradient>
     </defs></svg>"##
 }
 
 fn brand_tile(class: &str) -> String {
     format!(
-        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><g transform="translate(0 .5) rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M9 34C9 22 18 17 30 17H34C47 17 55 23 55 34C55 42 50 48 43 50L42 55C41.6 57.5 39.6 57.9 37.5 56.2L30 51C17 51 9 45 9 34ZM24 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4ZM40 27a4 4 0 0 0-4 4v4a4 4 0 0 0 8 0v-4a4 4 0 0 0-4-4Z"/><path fill="url(#zwleaf)" d="M28 14C29 7 35.8 4 41.3 5.5C42.5 5.8 42.5 6.8 42 8C40 13 35 15 28 14Z"/></g></svg>"##,
+        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><rect width="64" height="64" rx="15" fill="url(#zwglow)"/><g transform="rotate(-7 32 32)"><path fill="#FFFEFF" fill-rule="evenodd" d="M10.2 34.2C10.2 23.3 19.1 18.2 32 18.2C44.9 18.2 53.8 23.3 53.8 34.2C53.8 44.9 45 50.2 32.4 50.2C29.1 50.2 26 49.7 23.4 48.8L13.8 55.4C12.4 56.4 10.6 55.4 10.6 53.7V45.8C9.6 42.3 9.4 38.4 10.2 34.2ZM24.2 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1ZM39.8 27.7a4.1 4.1 0 0 0-4.1 4.1v3.6a4.1 4.1 0 0 0 8.2 0v-3.6a4.1 4.1 0 0 0-4.1-4.1Z"/><path fill="url(#zwleaf)" d="M31 18.3C31.6 11.4 36.8 6.7 45.2 6.6C45.7 13.3 40.7 18 33.2 18.9Z"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".18"/></svg>"##,
         class = class
     )
 }

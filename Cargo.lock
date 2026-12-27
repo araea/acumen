@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "6.8.0"
+version = "6.9.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",

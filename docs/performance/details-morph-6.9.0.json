@@ -1,0 +1,38 @@
+{
+  "baseline_6_8_0": {
+    "beforeNodes": 256,
+    "open1": true,
+    "open2": false,
+    "sameNode": false,
+    "samePage": false,
+    "sameCard": false,
+    "mut": {
+      "pageAdded": 1,
+      "pageRemoved": 1,
+      "secAdded": 0,
+      "secRemoved": 0,
+      "text": 0,
+      "attrs": 0
+    },
+    "afterNodes": 256,
+    "raw": "os error 2) [poll 4]"
+  },
+  "new_6_9_0": {
+    "beforeNodes": 256,
+    "open1": true,
+    "open2": true,
+    "sameNode": true,
+    "samePage": true,
+    "sameCard": true,
+    "mut": {
+      "pageAdded": 0,
+      "pageRemoved": 0,
+      "secAdded": 0,
+      "secRemoved": 0,
+      "text": 2,
+      "attrs": 0
+    },
+    "afterNodes": 256,
+    "raw": "os error 2) [poll 4]"
+  }
+}

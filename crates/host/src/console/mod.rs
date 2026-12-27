@@ -555,7 +555,7 @@ fn serve_asset(st: &ConsoleState, path: &str, headers: &HeaderMap) -> Response {
             let cache_control = if dev || is_index {
                 "no-store"
             } else if path == "manifest.webmanifest" || path.ends_with(".webmanifest") {
-                "private, max-age=3600"
+                "private, no-cache"
             } else {
                 "private, max-age=31536000, immutable"
             };

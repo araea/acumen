@@ -34,7 +34,7 @@
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
     mem: { q: '', group: '', user: '', kind: 'all', range: 'all', sinceDay: '', untilDay: '', groups: null, users: [], facetsError: '', index: null, results: null, hasMore: false, relaxed: false, elapsed: 0, loading: false, loadingMore: false, error: '', expanded: null, contexts: {}, contextLoading: '', seq: 0, searchTimer: null, pollTimer: null, activeIdx: -1, usersLoading: false, lastQuery: '', termsEmpty: false },
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, dataRev: 0, chromeCache: {},
-    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '', pageCache: new Map(),
+    failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '', pageCache: new Map(), openDetails: new Set(),
   };
   const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
   const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' };
@@ -209,6 +209,15 @@
       this.apply(next);
       if (sync) this.push(prefs);
     },
+    setMode(mode, { sync = true } = {}) {
+      const stored = this.stored();
+      const prefs = this.normalizePrefs({ ...THEME_DEFAULT, ...(stored.prefs || {}), mode: mode === 'dark' ? 'dark' : 'light' });
+      const next = { ...stored, prefs, engine: THEME_ENGINE };
+      this.write(next);
+      this.apply(next);
+      if (sync) this.push(prefs);
+      return next;
+    },
     setScale(scale) {
       this.queue = this.queue.then(() => {
         const v = Number(scale) || 1;
@@ -348,7 +357,9 @@
     if (hexEl) hexEl.textContent = THEME_SEEDS.some(([h]) => h === prefs.seed) ? '' : prefs.seed.toUpperCase();
   }
   function applyTheme() { appearance.apply(); }
+  document.addEventListener('acumen:appearance', syncThemeToggle);
   appearance.apply();
+  syncThemeToggle();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!themePreview && appearance.prefs().mode === 'system') appearance.apply(); });
 
   const splitList = (text) => String(text || '').split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean);
@@ -358,6 +369,7 @@
   const setText = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
   const setHidden = (el, hidden) => { if (el && el.hidden !== hidden) el.hidden = hidden; };
   const setCls = (el, name, on) => { if (el && el.classList.contains(name) !== on) el.classList.toggle(name, on); };
+  const dkeyAttr = (key, open = null) => ' data-dkey="' + esc(key) + '"' + ((open === null ? store.openDetails.has(key) : open) ? ' open' : '');
   function setShellInert(on) {
     const shell = document.querySelector('.app-shell');
     if (shell) { try { shell.inert = on; } catch { shell.toggleAttribute('inert', on); } }
@@ -1087,19 +1099,20 @@
     const feat = featureDisplayName(r.feature);
     const target = receiptTarget(r);
     const preview = receiptPreviewText(r);
-    const tech = '<details class="receipt-tech"><summary>技术详情</summary>' +
+    const techKey = 'receipt-tech:' + id;
+    const tech = '<details class="receipt-tech"' + dkeyAttr(techKey) + '><summary>技术详情</summary>' +
       '<div class="card-meta"><span class="chip outline wrap">' + esc(id) + '</span>' + (r.op_id ? '<span class="chip wrap">操作 ' + esc(r.op_id) + '</span>' : '') + (ids ? '<span class="chip">消息 ' + esc(ids) + '</span>' : '') + '<span class="chip">已核对 ' + esc(r.reconcile_attempts || 0) + ' 次</span>' + (r.feature ? '<span class="chip">来源 ' + esc(r.feature) + '</span>' : '') + '</div>' +
       '<pre class="receipt-raw">' + esc(r.detail || '—') + '</pre></details>';
     if (failedMode) {
       const reason = receiptReason(r);
       const copy = '<button class="mini-btn" data-action="receipt-copy" data-id="' + esc(id) + '" aria-label="复制诊断，回执 ' + esc(id) + '">复制诊断</button>';
       if (dismissedMode) {
-        return '<article class="card receipt-card dismissed"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '<div class="card-actions">' + copy + '</div></article>';
+        return '<article class="card receipt-card dismissed" data-mkey="receipt:' + esc(id) + '"><div class="rec-head"><span class="chip outline">已忽略</span><span class="chip outline">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' + tech + '<div class="card-actions">' + copy + '</div></article>';
       }
       const retryBtn = '<button class="mini-btn' + (reason.recheck === false ? '' : ' primary') + '" data-action="receipt-retry" data-id="' + esc(id) + '" aria-label="再核对一次 ' + esc(id) + '">再核对一次</button>';
       const dismissBtn = '<button class="mini-btn' + (reason.recheck === false ? ' primary' : '') + '" data-action="receipt-dismiss" data-id="' + esc(id) + '" aria-label="忽略未送达回执 ' + esc(id) + '">忽略</button>';
       const btn = reason.recheck === false ? dismissBtn + retryBtn : retryBtn + dismissBtn;
-      return '<article class="card receipt-card ' + esc(reason.key) + '"><div class="rec-head"><span class="chip ' + (reason.tone === 'err' ? 'err' : 'warn') + '">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+      return '<article class="card receipt-card ' + esc(reason.key) + '" data-mkey="receipt:' + esc(id) + '"><div class="rec-head"><span class="chip ' + (reason.tone === 'err' ? 'err' : 'warn') + '">' + esc(reason.label) + '</span><b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
         '<p class="rec-detail">' + esc(reason.human) + '</p>' +
         '<p class="rec-advice">建议：' + esc(reason.advice) + '</p>' +
         (preview ? '<div class="receipt-quote"><span>未送达的消息</span><p>' + esc(preview) + '</p></div>' : '') +
@@ -1113,7 +1126,7 @@
       : '这条消息发送时没有立即拿到回执，系统正在后台自动查询核实（只查消息记录，不会重复发送），无需你手动确认。';
     const btns = '<button class="mini-btn primary" data-action="receipt-reconcile" data-id="' + esc(id) + '" aria-label="立即核对 ' + esc(id) + '">立即核对</button>' +
       '<button class="mini-btn" data-action="receipt-quiet" data-id="' + esc(id) + '" aria-label="不再提醒这条核对记录 ' + esc(id) + '">' + (isUnverified ? '忽略' : '不再提醒') + '</button>';
-    return '<article class="card receipt-card ' + (isUnverified ? 'unverified' : 'pending-card unknown') + '"><div class="rec-head">' + headChip + '<b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
+    return '<article class="card receipt-card ' + (isUnverified ? 'unverified' : 'pending-card unknown') + '" data-mkey="receipt:' + esc(id) + '"><div class="rec-head">' + headChip + '<b class="rec-channel">' + esc(feat) + '</b><span class="rec-target">' + esc(target) + '</span><span class="rec-time">' + esc(fmtWhen(r.created_at)) + '</span></div>' +
       '<p class="rec-detail">' + esc(detail) + '</p>' +
       (preview ? '<div class="receipt-preview"><p>' + esc(preview) + '</p></div>' : '') +
       tech +
@@ -1153,7 +1166,7 @@
       : '<div class="empty compact">没有待处理的未送达记录</div>';
     const dismissedCount = (store.failedDismissed || []).length;
     const dismissed = dismissedCount
-      ? '<details class="dismissed-history" data-history="failed"' + (store.failedDismissedOpen ? ' open' : '') + '><summary>已忽略的历史失败 ' + dismissedCount + ' 条</summary>' +
+      ? '<details class="dismissed-history" data-history="failed"' + dkeyAttr('history:failed', store.failedDismissedOpen) + '><summary>已忽略的历史失败 ' + dismissedCount + ' 条</summary>' +
         (store.failedDismissedOpen ? '<div class="grid" style="margin-top:8px">' + store.failedDismissed.map((r) => receiptCard(r, true, true)).join('') + '</div>' : '') + '</details>'
       : '';
     return active + dismissed;
@@ -1196,7 +1209,7 @@
     const id = t.id || '';
     const active = !!t.active;
     const failures = Number(t.failures || 0);
-    return '<article class="card task-card"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
+    return '<article class="card task-card" data-mkey="task:' + esc(id) + '"><div class="rec-head"><span class="chip ' + (active ? 'ok' : 'outline') + '">' + (active ? '已启用' : '已停用') + '</span><b class="rec-channel">' + esc(t.feature || '—') + '</b></div>' +
       '<div class="card-meta"><span class="chip outline wrap" title="任务 ID">' + esc(id) + '</span><span class="chip">间隔 ' + esc(fmtEvery(t.every_seconds)) + '</span><span class="chip">下次 ' + esc(fmtWhen(t.next_run)) + '</span><span class="chip ' + (failures ? 'err' : '') + '">失败 ' + esc(failures) + ' 次</span></div>' +
       ((t.last_error || '') ? '<div class="task-error">最近错误：' + esc(t.last_error) + '</div>' : '') +
       '<div class="card-actions"><button class="mini-btn primary" data-action="task-run" data-id="' + esc(id) + '" aria-label="立即运行任务 ' + esc(id) + '">立即运行</button>' +
@@ -1282,9 +1295,9 @@
       '<span class="chip">类型 ' + esc(j.kind || '—') + '</span>'
     ].filter(Boolean).join('');
     const payload = payloadKeys.length || payloadSize
-      ? '<details class="job-payload"><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>'
+      ? '<details class="job-payload"' + dkeyAttr('job-payload:' + id) + '><summary>载荷摘要（' + payloadKeys.length + ' 个字段 · ' + payloadSize + ' 字节，正文不展开）</summary><pre>' + esc(payloadKeys.join(', ') || '(非对象载荷)') + '</pre></details>'
       : '';
-    return '<article class="card job-card" data-job-id="' + esc(id) + '">' +
+    return '<article class="card job-card" data-job-id="' + esc(id) + '" data-mkey="job:' + esc(id) + '">' +
       '<div class="job-main">' +
         '<span class="chip job-status ' + jobStatusClass(status) + '">' + esc(statusLabel) + '</span>' +
         '<div class="job-copy"><b class="job-title">' + esc(featureName) + '</b><span class="job-kind">' + esc(kindLabel) + (duration ? ' · ' + esc(duration) : '') + '</span></div>' +
@@ -1292,7 +1305,7 @@
       '</div>' +
       (j.error ? '<div class="task-error">最近一次没有成功：' + esc(j.error) + '</div>' : '') +
       '<div class="job-foot">' +
-        '<details class="job-tech"><summary><span>技术详情</span><span class="job-tech-hint">编号、重试与载荷</span></summary>' +
+        '<details class="job-tech"' + dkeyAttr('job-tech:' + id) + '><summary><span>技术详情</span><span class="job-tech-hint">编号、重试与载荷</span></summary>' +
           '<div class="job-tech-body"><div class="card-meta">' + metaBits + '</div>' + resultHtml + payload + '</div>' +
         '</details>' +
         (actions ? '<div class="job-actions">' + actions + '</div>' : '') +
@@ -1353,7 +1366,7 @@
     const pendingCount = Math.max(pendingShown, pendingSummary);
     const unverifiedCount = (store.unverifiedReceipts && store.unverifiedReceipts.length) || 0;
     const unverifiedHtml = unverifiedCount
-      ? '<details class="unverified-history" data-history="unverified"' + (store.unverifiedOpen ? ' open' : '') + '><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary>' +
+      ? '<details class="unverified-history" data-history="unverified"' + dkeyAttr('history:unverified', store.unverifiedOpen) + '><summary>已停止自动核对的记录 ' + unverifiedCount + ' 条</summary>' +
         (store.unverifiedOpen ? '<p class="section-note">这些记录已停止后台自动核对，不再提醒；可手动核对一次或忽略收起。</p><div class="grid" style="margin-top:8px">' + store.unverifiedReceipts.map((r) => receiptCard(r, false)).join('') + '</div>' : '') + '</details>'
       : '';
     return '<div class="page">' +
@@ -1366,9 +1379,9 @@
       '<p class="section-note">这里只显示系统正在自动核实的记录，核对完成后会自动消失，不需要你手动确认。每条消息也可以单独「立即核对」或「不再提醒」。</p>' +
       renderReceipts() + '</section>' + unverifiedHtml +
       '<div class="card recovery-hero"><div class="switch-row"><div><div class="label">知微 v' + esc(d.host.version) + ' 运行正常' + (doc.ok ? '' : ' · 有提醒') + '</div><div class="hint" id="rec-host-hint">' + esc(bootText) + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div>' +
-      '<details class="adv-details"><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
+      '<details class="adv-details"' + dkeyAttr('adv:recovery-host') + '><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
-      '<details class="adv-details recovery-adv"><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）</summary><div class="adv-body">' +
+      '<details class="adv-details recovery-adv"' + dkeyAttr('adv:recovery-platform') + '><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）</summary><div class="adv-body">' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
@@ -2540,7 +2553,7 @@
           const name = featureDisplayName(feat);
           const v = f.channels[feat];
           const count = uniq(splitList(v.white).concat(splitList(v.black))).length;
-          return '<details class="adv-details scope-row" data-scope="' + esc(feat) + '" data-restricted="' + (count ? '1' : '0') + '"><summary><span class="scope-row-title"><b>' + esc(name) + '</b><small>' + (count ? '限制 ' + count + ' 个会话' : '不限') + '</small></span></summary><div class="adv-body">' +
+          return '<details class="adv-details scope-row" data-scope="' + esc(feat) + '" data-restricted="' + (count ? '1' : '0') + '"' + dkeyAttr('scope:' + feat) + '><summary><span class="scope-row-title"><b>' + esc(name) + '</b><small>' + (count ? '限制 ' + count + ' 个会话' : '不限') + '</small></span></summary><div class="adv-body">' +
             '<div class="channel-cols">' + scopeEditorHtml('', feat, 'white') + scopeEditorHtml('', feat, 'black') + '</div>' +
             '<div class="scope-row-foot"><button class="mini-btn" data-action="clear-channel" data-feature="' + esc(feat) + '">清空范围</button></div></div></details>';
         }).join('') + '<div class="empty compact" id="scope-empty" hidden>没有找到这个功能</div></div>' : '');
@@ -2727,7 +2740,7 @@
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="scale-title">字号</b><span>整页按比例放大，排版不挤</span></div><fieldset class="segmented" aria-labelledby="scale-title">' + SCALES.map(([value, label]) => '<label class="segment"><input type="radio" name="scale" value="' + value + '" data-appa="scale"' + (Math.abs(value - scale) < 0.0001 ? ' checked' : '') + '>' + esc(label) + '</label>').join('') + '</fieldset></div>' +
         '</div>' +
       '</section>' +
-      '<details class="adv-details appearance-more"' + (store.appearanceMoreOpen ? ' open' : '') + '><summary><span>更多自定义 · 对比度、行距、版心与自选色</span></summary><div class="adv-body">' +
+      '<details class="adv-details appearance-more"' + dkeyAttr('appearance:more', store.appearanceMoreOpen) + '><summary><span>更多自定义 · 对比度、行距、版心与自选色</span></summary><div class="adv-body">' +
         '<div class="appearance-settings appearance-settings-plain">' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="contrast-title">对比度</b><span>跟随系统时，打开系统增强对比度会自动加强</span></div><fieldset class="segmented" aria-labelledby="contrast-title">' + THEME_CONTRASTS.map(([id, label]) => radio('contrast', id, prefs.contrast === id, label)).join('') + '</fieldset></div>' +
           '<div class="appearance-setting"><div class="appearance-setting-label"><b id="line-title">行距</b><span>正文与列表的呼吸感</span></div><fieldset class="segmented" aria-labelledby="line-title">' + READING_LINES.map(([id, label]) => radio('reading-line', id, id === reading.line, label, 'line-height')).join('') + '</fieldset></div>' +
@@ -3765,7 +3778,8 @@
       if (panel.textContent !== text) {
         const atBottom = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 24;
         const top = panel.scrollTop;
-        panel.textContent = text;
+        if (panel.firstChild && panel.firstChild.nodeType === 3 && panel.childNodes.length === 1) panel.firstChild.nodeValue = text;
+        else panel.textContent = text;
         panel.scrollTop = atBottom ? panel.scrollHeight : top;
       }
     }
@@ -3897,6 +3911,82 @@
     if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 320 });
     else setTimeout(run, 120);
   }
+  // —— 6.9 折叠状态持久化 + 恢复/任务页 keyed DOM morph ——
+  // 后台轮询更新数据时不再整页重建：保留 <details> 节点、焦点、文本选择与滚动位置，
+  // 仅就地更新变化的属性/文本；折叠展开状态跨重绘与跨页面记住。
+  function collectOpenDetails(rootEl) {
+    if (!rootEl || !rootEl.querySelectorAll) return;
+    rootEl.querySelectorAll('details[data-dkey]').forEach((d) => {
+      const key = d.dataset.dkey;
+      if (!key) return;
+      if (d.open) store.openDetails.add(key); else store.openDetails.delete(key);
+    });
+  }
+  function morphAttrs(oldEl, newEl) {
+    const next = new Set(newEl.getAttributeNames());
+    for (const name of oldEl.getAttributeNames()) if (!next.has(name)) oldEl.removeAttribute(name);
+    for (const name of next) {
+      const val = newEl.getAttribute(name);
+      if (oldEl.getAttribute(name) !== val) oldEl.setAttribute(name, val);
+    }
+  }
+  function morphChildren(oldParent, newParent) {
+    const oldKids = Array.from(oldParent.childNodes);
+    const newKids = Array.from(newParent.childNodes);
+    const keyed = new Map();
+    for (const node of oldKids) {
+      if (node.nodeType !== 1) continue;
+      const key = node.getAttribute('data-mkey');
+      if (key && !keyed.has(key)) keyed.set(key, node);
+    }
+    const isCompat = (o, n) => !!o && o.nodeType === n.nodeType && (n.nodeType !== 1 || o.tagName === n.tagName);
+    const used = new Set();
+    const desired = [];
+    for (let i = 0; i < newKids.length; i++) {
+      const fresh = newKids[i];
+      let pick = null;
+      const hasKey = fresh.nodeType === 1 && !!fresh.getAttribute('data-mkey');
+      if (hasKey) {
+        pick = keyed.get(fresh.getAttribute('data-mkey')) || null;
+      } else {
+        for (let j = i; j < oldKids.length; j++) {
+          const old = oldKids[j];
+          if (used.has(old)) continue;
+          if (old.nodeType === 1 && old.getAttribute('data-mkey')) continue;
+          if (isCompat(old, fresh)) { pick = old; break; }
+        }
+      }
+      if (pick && !used.has(pick) && isCompat(pick, fresh)) {
+        used.add(pick);
+        morphNode(pick, fresh);
+        desired.push(pick);
+      } else {
+        desired.push(fresh);
+      }
+    }
+    for (const old of oldKids) {
+      if (!used.has(old) && old.parentNode === oldParent) oldParent.removeChild(old);
+    }
+    for (let i = 0; i < desired.length; i++) {
+      const node = desired[i];
+      const cur = oldParent.childNodes[i] || null;
+      if (cur !== node) oldParent.insertBefore(node, cur);
+    }
+    while (oldParent.childNodes.length > desired.length) oldParent.removeChild(oldParent.lastChild);
+  }
+  function morphNode(oldNode, newNode) {
+    if (oldNode.nodeType !== newNode.nodeType) return false;
+    if (oldNode.nodeType === 3 || oldNode.nodeType === 8) {
+      if (oldNode.nodeValue !== newNode.nodeValue) oldNode.nodeValue = newNode.nodeValue;
+      return true;
+    }
+    if (oldNode.nodeType !== 1) return true;
+    if (oldNode.tagName !== newNode.tagName) return false;
+    morphAttrs(oldNode, newNode);
+    morphChildren(oldNode, newNode);
+    return true;
+  }
+  const MORPH_TABS = new Set(['recovery', 'jobs']);
   function render(force = false, opts = {}) {
     if (navPreload > 0 && !opts.navCommit) return false;
     const content = $('#content');
@@ -3918,8 +4008,21 @@
     if (reuseNode) {
       content.replaceChildren(reuseNode);
     } else {
+      const oldRoot = content.firstElementChild;
+      const morphable = sameTab && MORPH_TABS.has(store.tab) && oldRoot && oldRoot.classList.contains('page');
+      if (morphable) collectOpenDetails(content);
       const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
-      content.innerHTML = html;
+      let morphed = false;
+      if (morphable) {
+        const tpl = document.createElement('template');
+        tpl.innerHTML = html;
+        const fresh = tpl.content.firstElementChild;
+        if (fresh && fresh.classList && fresh.classList.contains('page') && fresh.tagName === oldRoot.tagName) {
+          try { morphed = morphNode(oldRoot, fresh); }
+          catch (err) { console.warn('console morph fallback', err); morphed = false; }
+        }
+      }
+      if (!morphed) content.innerHTML = html;
     }
     updateTopbarTitle();
     if (store.tab === 'logs') {
@@ -4812,6 +4915,15 @@
     } catch (err) { toast(err.message || String(err), true); }
   });
   document.addEventListener('toggle', (e) => {
+    const t = e.target;
+    if (t && t.nodeType === 1 && t.tagName === 'DETAILS') {
+      const key = t.dataset ? (t.dataset.dkey || '') : '';
+      if (key) { if (t.open) store.openDetails.add(key); else store.openDetails.delete(key); }
+      if (t.classList.contains('appearance-more')) store.appearanceMoreOpen = t.open;
+      const hist = t.dataset ? (t.dataset.history || '') : '';
+      if (hist === 'failed') { store.failedDismissedOpen = t.open; if (t.open && !t.querySelector('.grid')) render(true); }
+      if (hist === 'unverified') { store.unverifiedOpen = t.open; if (t.open && !t.querySelector('.grid')) render(true); }
+    }
     const d = e.target && e.target.closest ? e.target.closest('.appearance-more') : null;
     if (d) store.appearanceMoreOpen = d.open;
     const f = e.target && e.target.matches && e.target.matches('details.filter-options') ? e.target : null;
@@ -4991,15 +5103,103 @@
     const focus = () => { if (!$('.search-row').hidden) $('#search').focus(); };
     if ($('.search-row').hidden) enterTab('home').then(focus); else focus();
   });
-  async function toggleTheme() {
-    themePreview = '';
+  let themeVtRunning = false;
+  function syncThemeToggle() {
+    const btn = $('#btn-theme');
+    if (!btn) return;
     const dark = root.dataset.theme === 'dark';
-    await appearance.set({ mode: dark ? 'light' : 'dark' });
-    if ((store.tab === 'settings' || store.tab === 'appearance') && !store.sheet) render(true);
+    btn.setAttribute('aria-pressed', String(dark));
+    const label = dark ? '切换到浅色模式' : '切换到深色模式';
+    if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+    if (btn.title !== label) btn.title = label;
+  }
+  // Magic UI Animated Theme Toggler 的百分比 clip-path 方案（#989）：所有坐标按视口百分比，
+  // 避免 Chrome 在高 DPR / 非整数缩放下把首帧像素坐标缩错位；圆半径按规范归一化对角线换算。
+  function themeTransitionClip(button) {
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const rect = button.getBoundingClientRect();
+    const x = Math.min(Math.max(rect.left + rect.width / 2, 0), w);
+    const y = Math.min(Math.max(rect.top + rect.height / 2, 0), h);
+    const maxRadius = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
+    const xp = (x / w * 100).toFixed(3) + '%';
+    const yp = (y / h * 100).toFixed(3) + '%';
+    const ref = Math.hypot(w, h) / Math.SQRT2;
+    const rp = (maxRadius / ref * 100).toFixed(3) + '%';
+    return { from: 'circle(0% at ' + xp + ' ' + yp + ')', to: 'circle(' + rp + ' at ' + xp + ' ' + yp + ')' };
+  }
+  // Kokonut 日月形变：光点收拢成月牙、光线依次收束；用 WAAPI 从旧计算值过渡到新主题状态。
+  function morphThemeIcon(toDark) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const rays = Array.from(document.querySelectorAll('#btn-theme .theme-ray'));
+    const disc = document.querySelector('#btn-theme .theme-disc');
+    const bite = document.querySelector('#btn-theme .theme-bite');
+    const items = [];
+    rays.forEach((el, i) => items.push({ el, kind: 'ray', i }));
+    if (disc) items.push({ el: disc, kind: 'disc', i: 0 });
+    if (bite) items.push({ el: bite, kind: 'bite', i: 0 });
+    if (!items.length) return;
+    const snap = items.map(({ el }) => { const cs = getComputedStyle(el); return { transform: cs.transform, opacity: cs.opacity }; });
+    items.forEach((item, idx) => {
+      const from = snap[idx];
+      const isRay = item.kind === 'ray';
+      const delay = isRay ? (toDark ? item.i * 18 : 80 + item.i * 20) : item.kind === 'bite' ? (toDark ? 60 : 0) : (toDark ? 40 : 0);
+      const duration = item.kind === 'bite' ? 380 : isRay ? 260 : 360;
+      try {
+        item.el.animate([{ transform: from.transform, opacity: from.opacity }, {}], {
+          duration, delay, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'backwards',
+        });
+      } catch {}
+    });
+  }
+  function toggleTheme(button) {
+    themePreview = '';
+    if (themeVtRunning) return;
+    const btn = button || $('#btn-theme');
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    const apply = () => {
+      if (btn) morphThemeIcon(next === 'dark');
+      appearance.setMode(next, { sync: true });
+      syncThemeToggle();
+      if ((store.tab === 'settings' || store.tab === 'appearance') && !store.sheet) render(true);
+    };
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!btn || reduced || typeof document.startViewTransition !== 'function' || window.innerWidth <= 0 || window.innerHeight <= 0) {
+      apply();
+      return;
+    }
+    const clip = themeTransitionClip(btn);
+    const cleanup = () => {
+      themeVtRunning = false;
+      delete root.dataset.themeVt;
+      root.style.removeProperty('--theme-vt-duration');
+      root.style.removeProperty('--theme-vt-from');
+    };
+    root.dataset.themeVt = 'active';
+    root.style.setProperty('--theme-vt-duration', '460ms');
+    root.style.setProperty('--theme-vt-from', clip.from);
+    themeVtRunning = true;
+    let transition;
+    try { transition = document.startViewTransition(apply); }
+    catch { cleanup(); apply(); return; }
+    if (transition.finished && typeof transition.finished.finally === 'function') transition.finished.finally(cleanup).catch(() => {});
+    else cleanup();
+    if (transition.ready && typeof transition.ready.then === 'function') {
+      transition.ready.then(() => {
+        if (!themeVtRunning) return;
+        try {
+          root.animate(
+            { clipPath: [clip.from, clip.to] },
+            { duration: 460, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards', pseudoElement: '::view-transition-new(root)' }
+          );
+        } catch {}
+      }).catch(() => {});
+    }
   }
   async function refreshNow() {
     try { await refresh(false); toast('已刷新'); } catch {}
   }
+  const themeBtn = $('#btn-theme');
+  if (themeBtn) themeBtn.addEventListener('click', () => toggleTheme(themeBtn));
   $('#btn-help').addEventListener('click', openHelp);
   $('#sheet-close').addEventListener('click', hideSheet);
   $('#scrim').addEventListener('click', hideSheet);
@@ -10193,7 +10393,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=6.7.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=6.9.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }
