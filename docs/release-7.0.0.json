@@ -279,6 +279,8 @@
       "source": "docs/performance/console-7.0.0.json"
     }
   },
-  "commits": {},
-  "github_release": ""
+  "commits": {
+    "acumen": "b492eaaec39f0ef1a7593e809fe63ef327f85766"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v7.0.0"
 }
