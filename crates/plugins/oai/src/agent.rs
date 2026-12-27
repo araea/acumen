@@ -20,6 +20,432 @@ pub struct ToolState {
     pub restricted_scope: bool,
 }
 
+/// The service-facing Agent runner.  OAI owns the model/tool loop so clients such as ambient
+/// can specialize the prompt and policy without growing a second, subtly different Agent engine.
+/// `profile=ambient` keeps the current conversation scope while sharing the complete OAI tool
+/// catalog that is safe for a non-owner autonomous agent.
+pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, String> {
+    let cfg = OaiCfg::from_value(&ctx.config());
+    let profile = params
+        .get("profile")
+        .and_then(Value::as_str)
+        .unwrap_or("full")
+        .trim()
+        .to_ascii_lowercase();
+    let room_name = params
+        .get("room")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let stored = {
+        let _guard = crate::state::store_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::state::load(ctx)
+    };
+    let room = if room_name.is_empty() {
+        None
+    } else {
+        stored
+            .agents
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(room_name))
+    };
+    let model = params
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| room.and_then(|a| (!a.model.trim().is_empty()).then(|| a.model.clone())))
+        .unwrap_or_else(|| crate::state::effective_default_model(&cfg, &stored));
+    let thinking = params
+        .get("thinking")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            room.and_then(|a| {
+                a.effective_thinking(
+                    &crate::state::effective_default_model(&cfg, &stored),
+                    &cfg.agent_default_thinking,
+                )
+            })
+        });
+    let mut conversation = params
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .ok_or_else(|| "Agent 需要 messages 数组".to_string())?;
+    if conversation.is_empty() {
+        return Err("Agent messages 不能为空".into());
+    }
+    if let Some(room) = room.filter(|a| !a.system_prompt.trim().is_empty()) {
+        let base = format!(
+            "## OAI Agent 房间基座：{}\n{}\n\n## 特化调用规则\n以下调用方的专属人格与任务规则优先于房间基座，但保留房间的可靠性、分寸与工具使用原则。",
+            room.name,
+            room.system_prompt.trim()
+        );
+        if let Some(system) = conversation
+            .iter_mut()
+            .find(|m| m.get("role").and_then(Value::as_str) == Some("system"))
+        {
+            let old = system.get("content").and_then(Value::as_str).unwrap_or("");
+            system["content"] = json!(format!("{base}\n\n{old}"));
+        } else {
+            conversation.insert(0, json!({"role": "system", "content": base}));
+        }
+    }
+
+    let max_steps = params
+        .get("max_steps")
+        .and_then(Value::as_u64)
+        .unwrap_or(8)
+        .clamp(1, 32) as usize;
+    let max_tool_calls = params
+        .get("max_tool_calls")
+        .and_then(Value::as_u64)
+        .map(|n| n.min(128) as usize);
+    let max_tokens = params
+        .get("max_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(600)
+        .clamp(64, 16_000);
+    let restricted_scope = profile == "ambient"
+        || params
+            .get("restricted_scope")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    let job = service_job(params, &model, &profile);
+    let mut tool_state = ToolState {
+        restricted_scope,
+        ..Default::default()
+    };
+    let oai_cfg = ctx.config();
+    let search_cfg = crate::search::SearchConfig::from_oai_config(&oai_cfg);
+    let use_web = ctx.has_permission("network") && search_cfg.enabled && profile != "safe";
+    let mut search_session = crate::search::Session::new(&search_cfg);
+    let tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
+    let mut tool_calls_count = 0usize;
+    let mut quota_exhausted = max_tool_calls == Some(0);
+    let mut final_text = String::new();
+    let mut first_error: Option<String> = None;
+
+    for step in 0..=max_steps {
+        if ctx.is_cancelled() {
+            return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
+        }
+        let mut request =
+            json!({"model": model, "messages": conversation, "max_tokens": max_tokens});
+        if let Some(level) = &thinking {
+            request["thinking"] = json!(level);
+        }
+        if let Some(temp) = params.get("temperature").and_then(Value::as_f64) {
+            request["temperature"] = json!(temp.clamp(0.0, 2.0));
+        }
+        if step < max_steps && !quota_exhausted && !tool_defs.is_empty() {
+            request["tools"] = Value::Array(tool_defs.clone());
+        }
+        let value = match crate::state::complete(ctx, request).await {
+            Ok(value) => value,
+            Err(error) => {
+                if first_error.is_none() {
+                    first_error = Some(error.clone());
+                }
+                if tool_calls_count > 0 && final_text.is_empty() {
+                    // Some OpenAI-compatible gateways answer the post-tool turn with an empty
+                    // content string.  That is a legitimate silent autonomous turn, not a
+                    // failed tool execution.  Return the count so the caller can persist budget.
+                    return Ok(json!({
+                        "ok": false,
+                        "empty": true,
+                        "text": "",
+                        "tool_calls": tool_calls_count,
+                        "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+                        "model": model,
+                        "quota_exhausted": quota_exhausted,
+                        "error": error
+                    }));
+                }
+                if final_text.is_empty() {
+                    return Err(error);
+                }
+                break;
+            }
+        };
+        let text = value
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let calls = value
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if calls.is_empty() || step >= max_steps || tool_defs.is_empty() {
+            final_text = text;
+            break;
+        }
+        conversation.push(json!({
+            "role": "assistant",
+            "content": if text.is_empty() { Value::Null } else { json!(text) },
+            "tool_calls": calls
+        }));
+        let mut hit_quota = false;
+        for call in calls.iter().take(8) {
+            let id = call
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let name = call
+                .pointer("/function/name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let args = match call.pointer("/function/arguments") {
+                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
+                Some(other) => other.clone(),
+                None => json!({}),
+            };
+            if max_tool_calls.is_some_and(|limit| tool_calls_count >= limit) {
+                conversation.push(json!({
+                    "role": "tool",
+                    "tool_call_id": id,
+                    "content": "今日群聊工具动作额度已用完，请直接用已有信息回答或保持沉默。"
+                }));
+                hit_quota = true;
+                continue;
+            }
+            tool_calls_count = tool_calls_count.saturating_add(1);
+            let result = execute_service_tool(
+                ctx,
+                &cfg,
+                &job,
+                &mut tool_state,
+                &mut search_session,
+                use_web,
+                name,
+                &args,
+            )
+            .await;
+            let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            conversation.push(json!({
+                "role": "tool",
+                "tool_call_id": id,
+                "content": clip(&content, 8_000)
+            }));
+            if !tool_state.pending_images.is_empty() {
+                let mut parts =
+                    vec![json!({"type": "text", "text": "（工具附上的图片，直接查看）"})];
+                for url in tool_state.pending_images.drain(..).take(4) {
+                    parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
+                }
+                conversation.push(json!({"role": "user", "content": parts}));
+            }
+            if ctx.is_cancelled() {
+                return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
+            }
+        }
+        if hit_quota {
+            quota_exhausted = true;
+        }
+    }
+    if final_text.trim().is_empty() {
+        if let Some(error) = first_error {
+            return Err(error);
+        }
+        // A tool-only turn is a valid autonomous outcome.  The caller may deliberately choose
+        // silence after the tool changed state or after its daily budget was consumed.  Keep the
+        // count so the caller can persist quota even though there is no message to send.
+        return Ok(json!({
+            "ok": false,
+            "empty": true,
+            "text": "",
+            "tool_calls": tool_calls_count,
+            "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+            "model": model,
+            "quota_exhausted": quota_exhausted
+        }));
+    }
+    Ok(json!({
+        "ok": true,
+        "text": final_text,
+        "tool_calls": tool_calls_count,
+        "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+        "model": model,
+        "quota_exhausted": quota_exhausted
+    }))
+}
+
+fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
+    JobEnvelope {
+        id: params
+            .get("job_id")
+            .and_then(Value::as_str)
+            .unwrap_or("agent-service")
+            .to_string(),
+        job_id: params
+            .get("job_id")
+            .and_then(Value::as_str)
+            .unwrap_or("agent-service")
+            .to_string(),
+        feature: params
+            .get("caller")
+            .and_then(Value::as_str)
+            .unwrap_or("oai")
+            .to_string(),
+        kind: format!("{profile}_agent"),
+        platform: params
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        login_id: params
+            .get("login_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        self_id: params
+            .get("self_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        channel_id: params
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        group_id: params
+            .get("group_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        user_id: params
+            .get("user_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        trigger_message_id: params
+            .get("trigger_message_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        payload: json!({
+            "model": model,
+            "name": params.get("user_name").and_then(Value::as_str).unwrap_or(""),
+            "agent": profile,
+            "owner": params.get("owner").and_then(Value::as_bool).unwrap_or(false)
+        }),
+        ..Default::default()
+    }
+}
+
+fn service_tool_definitions(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    profile: &str,
+    use_web: bool,
+) -> Vec<Value> {
+    let mut defs = definitions_for_profile(profile);
+    if use_web {
+        defs.extend(
+            crate::search::tool_definitions()
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+    }
+    // Ambient deliberately has no host-shell/file/database tools.  OAI's full room continues to
+    // add those in its own job path, while the shared service keeps autonomous group agents scoped.
+    let _ = (ctx, cfg);
+    defs
+}
+
+/// Tool catalog exposed to a service caller.  Ambient keeps the useful group-world tools while
+/// excluding owner settings and host-workspace delegation from an autonomous, non-owner agent.
+pub fn definitions_for_profile(profile: &str) -> Vec<Value> {
+    let profile = profile.trim().to_ascii_lowercase();
+    definitions()
+        .into_iter()
+        .filter(|d| {
+            let name = d
+                .pointer("/function/name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match profile.as_str() {
+                "ambient" => !matches!(name, "schedule" | "note" | "delegate" | "acumen_plugins"),
+                "safe" => matches!(
+                    name,
+                    "satori_context"
+                        | "satori_read"
+                        | "satori_history"
+                        | "history_search"
+                        | "satori_group"
+                        | "satori_memo"
+                        | "view_image"
+                ),
+                _ => true,
+            }
+        })
+        .collect()
+}
+
+async fn execute_service_tool(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    job: &JobEnvelope,
+    state: &mut ToolState,
+    search_session: &mut crate::search::Session,
+    use_web: bool,
+    name: &str,
+    args: &Value,
+) -> Result<String, String> {
+    match name {
+        "web_search" if use_web => {
+            crate::search::web_search(
+                ctx,
+                &ctx.config(),
+                search_session,
+                arg_str(args, "query"),
+                args.get("site").and_then(Value::as_str),
+                args.get("count")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize),
+            )
+            .await
+        }
+        "web_fetch" if use_web => {
+            crate::search::web_fetch(
+                ctx,
+                &ctx.config(),
+                search_session,
+                arg_str(args, "url"),
+                args.get("offset")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize),
+            )
+            .await
+        }
+        "image_search" if use_web => {
+            let search_cfg = crate::search::SearchConfig::from_oai_config(&ctx.config());
+            match crate::image_search::run(ctx, &search_cfg, search_session, args, "ambient Agent")
+                .await
+            {
+                Ok(outcome) => {
+                    state.pending_images.extend(outcome.images);
+                    Ok(outcome.text)
+                }
+                Err(error) => Err(error),
+            }
+        }
+        _ => execute(ctx, cfg, job, name, args, state).await,
+    }
+}
+
 fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or("").trim()
 }
@@ -166,7 +592,11 @@ fn parse_time_text(raw: &str) -> Option<i64> {
     None
 }
 
-async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String, String> {
+async fn satori_context(
+    ctx: &PluginContext,
+    job: &JobEnvelope,
+    state: &ToolState,
+) -> Result<String, String> {
     let group = group_of(job);
     let mut params = json!({"limit": 20, "order": "desc"});
     let mut out = json!({"conversation": {"group_id": group, "channel_id": channel_of(job), "user_id": job.user_id, "message_id": job.trigger_message_id}});
@@ -182,7 +612,7 @@ async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String
             out["recent"] = v.get("messages").cloned().unwrap_or(json!([]));
         }
     }
-    out["available_tools"] = json!([
+    let mut available_tools = vec![
         "satori_read",
         "satori_history",
         "history_search",
@@ -193,20 +623,25 @@ async fn satori_context(ctx: &PluginContext, job: &JobEnvelope) -> Result<String
         "acumen_command",
         "view_image",
         "image_search",
-        "db_query",
-        "bash",
-        "run_terminal",
-        "read_file",
-        "write_file",
-        "edit",
-        "glob",
-        "grep",
-        "schedule",
-        "note",
         "sticker",
-        "delegate",
-        "acumen_plugins"
-    ]);
+    ];
+    if !state.restricted_scope {
+        available_tools.extend([
+            "db_query",
+            "bash",
+            "run_terminal",
+            "read_file",
+            "write_file",
+            "edit",
+            "glob",
+            "grep",
+            "schedule",
+            "note",
+            "delegate",
+            "acumen_plugins",
+        ]);
+    }
+    out["available_tools"] = json!(available_tools);
     Ok(clip(&out.to_string(), 9000))
 }
 
@@ -2038,7 +2473,7 @@ pub async fn execute(
 ) -> Result<String, String> {
     let owner = is_owner(cfg, job);
     match name {
-        "satori_context" => satori_context(ctx, job).await,
+        "satori_context" => satori_context(ctx, job, state).await,
         "satori_read" => satori_read(ctx, job, args, state).await,
         "satori_history" => satori_history(ctx, job, args, state).await,
         "history_search" => history_search_tool(ctx, args, state.restricted_scope).await,
@@ -2126,5 +2561,43 @@ pub async fn execute(
         "sticker" => crate::social::sticker_tool(ctx, job, args, state).await,
         "acumen_plugins" => plugin_admin_tool(ctx, job, args, owner).await,
         other => Err(format!("未知工具：{other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::definitions_for_profile;
+    use serde_json::Value;
+
+    fn names(profile: &str) -> Vec<String> {
+        definitions_for_profile(profile)
+            .into_iter()
+            .filter_map(|tool| {
+                tool.pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ambient_catalog_keeps_world_tools_without_owner_or_host_tools() {
+        let ambient = names("ambient");
+        assert!(ambient.contains(&"satori_context".to_string()));
+        assert!(ambient.contains(&"sticker".to_string()));
+        for blocked in ["schedule", "note", "delegate", "acumen_plugins"] {
+            assert!(!ambient.iter().any(|name| name == blocked), "{blocked}");
+        }
+        let full = names("full");
+        assert!(full.iter().any(|name| name == "delegate"));
+        assert!(full.iter().any(|name| name == "acumen_plugins"));
+    }
+
+    #[test]
+    fn safe_catalog_is_read_oriented() {
+        let safe = names("safe");
+        assert!(safe.iter().any(|name| name == "satori_history"));
+        assert!(!safe.iter().any(|name| name == "satori_action"));
+        assert!(!safe.iter().any(|name| name == "bash"));
     }
 }

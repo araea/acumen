@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "themes": {
+    "light": {
+      "success_bg": "rgb(4, 120, 87)",
+      "success_color": "rgb(240, 253, 244)",
+      "error_bg": "rgb(220, 38, 38)",
+      "error_color": "rgb(250, 250, 250)",
+      "token_success": "rgb(4, 120, 87)",
+      "token_error": "rgb(220, 38, 38)",
+      "success_matches_token": true,
+      "error_matches_token": true,
+      "success_distinct_from_error": true,
+      "recovery_empty_markup_present": true
+    },
+    "dark": {
+      "success_bg": "rgb(52, 211, 153)",
+      "success_color": "rgb(2, 44, 34)",
+      "error_bg": "rgb(248, 113, 113)",
+      "error_color": "rgb(69, 10, 10)",
+      "token_success": "rgb(52, 211, 153)",
+      "token_error": "rgb(248, 113, 113)",
+      "success_matches_token": true,
+      "error_matches_token": true,
+      "success_distinct_from_error": true,
+      "recovery_empty_markup_present": true
+    }
+  }
+}

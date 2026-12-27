@@ -1,3 +1,12 @@
+## 1.8.0：复用 OAI Agent 房间运行时
+
+搭话仍是独立插件，负责「什么时候说、以什么人格说、说完如何落盘」，模型与工具循环改由 OAI 的 `agent_run` 服务统一执行。每次发言默认复用 OAI 的「管家大人」房间基座，再叠加 persona/self/rules/voice、世界模拟、群身份、回忆与群管策略。
+
+- `profile=ambient` 保持当前会话作用域，允许群聊查询、Satori 动作、共享表情、图片查看与联网工具。
+- 跨群/跨私聊全局历史、OAI full 房间的宿主 shell、工作区和数据库工具不向搭话 Agent 暴露。
+- `tool_action_budget` 仍由 ambient 按北京时间每日持久化，剩余额度作为 `max_tool_calls` 交给 OAI，模型被取消或最终没有开口时已执行的工具调用也会正确计入。
+- OAI 不可用时保持原有失败静默策略，不影响搭话插件自身的门控、记忆与状态面板。
+
 # 群聊搭话（ambient 1.6.0）
 
 ## 3.11.0（ambient 1.6.0）：长期回忆检索
@@ -41,7 +50,7 @@ sticker_max>0 时，群消息中的第一张 http(s) 图片由后台 sticker 任
 
 - 多模态：images_enabled/image_limit 把最近消息图片下载、解码转 PNG 并缩到最长边 1024 后随判定与发言请求附上（image_url data URL）；失败不影响文字判定。
 - 说话增强：voice_samples 注入最近群友说话样本；自动记录自己最近若干句用于防复读；每 20 条消息沉淀一条「见闻」（observations_limit）；identity_enabled 缓存群名/本群名片/群头衔并注入；quote_probability 按概率引用最近一条群友消息。
-- 工具：tools_enabled 时调用 oai 服务 agent_tools/agent_tool 使用 satori_context/read/history/group/api/action/memo、view_image、acumen_command，最多 tool_steps 轮；写动作/指令代办按 tool_action_budget 每日限额，读数不扣；工具附上的图片回填给模型继续看。
+- 工具：调用 OAI 的 `agent_run`，使用 `satori_context/read/history/group/api/action/memo`、共享表情、`view_image`、联网搜索与 `acumen_command`，最多 `tool_steps` 轮；写动作/指令代办按 `tool_action_budget` 每日限额，读数不扣；工具附上的图片回填给模型继续看。关闭 `tools_enabled` 时仍复用房间人格，只把本轮工具额度设为 0。
 - 答疑与新人：assist_questions 对疑问句放宽门槛并加提示；assist_newcomers 结合 group_increase 事件在新人入群窗口内跳过判定主动招呼。
 - 节奏：adaptive_enabled/adaptive_relax 连续差一点过线后放宽；burst_ahead 在突发多条消息时延迟判定；cooldown_escalation 最近 15 分钟说过话则抬高门槛；daily_budget 超出后抬价 15 分，budget_breakthrough 允许特别高分仍说一句。
 

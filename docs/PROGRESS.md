@@ -37,6 +37,15 @@
 
 # 知微 Acumen 进展
 
+## 8.0.0（2026-12-27）Agent 运行时集中化、搭话复用 OAI 房间与恢复页空态语义修复
+
+- 宿主/控制台 8.0.0；SDK 6.1.0；proto 3.9.0；oai 2.1.0、ambient 1.8.0，其余 26 个插件包不变。
+- 重构：OAI 新增 `oai.agent_run` 作为唯一 Agent 运行时（房间基座、模型解析、工具目录、联网工具、工具循环、取消、步数与调用预算，兼容旧 `agent_tools`/`agent_tool`）；ambient 删除重复工具循环，复用 OAI「管家大人」房间（`profile=ambient`）并保留人格、世界模拟、情绪、群身份、回忆、复盘学习、受控群管与每日工具预算。
+- 安全边界与预算：ambient 保持当前群/私聊作用域，可使用群聊、历史、Satori、共享表情、看图与联网能力，但不暴露跨会话全局历史、宿主 shell、工作区、数据库、提醒、手记、子助手与插件管理，`satori_context` 能力清单与实际一致；关闭工具时仍复用同一房间人格，仅将本轮 `max_tool_calls` 设为 0；每日预算持久化，耗尽时使用模型适配层语义稳定回退文字。
+- 体验修复：运行状态空态 `.recovery-alert-icon.ok` 显式使用成功语义色，修复「最近没有未送达的消息」左侧图标仍为错误红的问题；源码与压缩生产资源同步，生产浅/深色 DOM 校验均命中 `--md-success` 且不同于 `--md-error`。
+- 测试：`cargo test --locked --offline --workspace` 220 passed / 0 failed / 11 ignored（oai 22、ambient 7、host 23/6 ignored、gles 63/5 ignored）；`tests/ambient.py` 25/25、`tests/oai_agent_full.py` 11/11、`tests/memory_recall.py` 7/7、`tests/tools.py` 13/13、`tests/config_truth.py` 17/17；生产 `ui_prod_check` 37/37、`docs/recovery-icon-8.0.0.json` 通过。
+- 发布与生产：TUF v52→v53（399 目标，45 文件上传/1,159 基线跳过，oai 2.1.0 8,579,841 B / ambient 1.8.0 4,761,108 B）；阿里云 HTTPS 哈希一致（16/16）、immutable + precompressed gzip（console.css 70,092 B 字节一致）；本机生产原子升级 PID 31720（备份 `~/dev/backups/acumen3-pre-8.0.0-20261227-211900`，回滚点 `architecture-upgrade-20261227T131902Z`），28 包/21 启用、oai 2.1.0 worker 31832、ambient 1.8.0 worker 31805、双 Satori online+events_live、worker_errors=[]、doctor/config validate ok、回执 failed 1（历史）/dismissed 50/unresolved 0、`update check` 收敛 v53/8.0.0；GitHub Release v8.0.0。证据 `docs/release-8.0.0.json`、`docs/production-8.0.0.json`、`docs/cloud-verify-8.0.0.json`、`docs/prod-ui-results-8.0.0.json`、`docs/recovery-icon-8.0.0.json`、`docs/OAI.md`、`docs/AMBIENT.md`。
+
 ## 7.0.0（2026-12-27）OAI 2.0 全量智能体修复、Satori/QQ 全能力、数据库/命令通道与 372× 查库
 
 - 宿主/控制台 7.0.0；SDK 6.1.0；proto 3.9.0；oai 2.0.0，其余 27 个插件包不变。

@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.0.0",
-  "display_name": "AI 房间与模型接入",
-  "summary": "多房间 AI 对话与全能力智能体：房间全量档真正挂载完整工具链（聊天历史检索/跨会话 scope=all、Satori 141 项标准方法与 QQ/微信平台专有动作 satori_api、只读数据库 db_query、真实宿主 shell bash、工作区文件与 proot 沙箱、群聊动作/提醒/手记/表情/子助手/插件管理）；admins 留空不限制、填写后仅名单账号可用全量工具；支持供应商/模型/思考/提示词、图片视觉、语音 ASR/TTS、长回复卡片图、图像/音乐/视频/Midjourney 生成、共享视觉描述与长期历史全文检索",
+  "version": "2.1.0",
+  "display_name": "OAI Agent 房间与模型接入",
+  "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、宿主命令、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -605,6 +605,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "全量智能体能力修复与升级（oai 2.0.0）：① 修复 admins 留空时 full 档所有本地/群聊/Satori/终端工具全部消失的问题（空名单=不限制，填写后仅名单账号可用；兼容 manual_self 的 qq-client: 身份）；② 修复 satori_api 无法调用能力目录里的平台专有动作（裸动作名自动走 /v1/internal/ 路由，并按目录 mutating/kind 统一读写权限与 internal/ 参数支持；QQ 141 项/微信 33 项全部可调）；③ 修复 QQ 聊天记录检索与跨会话回忆：satori_history 支持 scope=all/platform/关键词/时间边界/200 条分页，history_search 支持 scope=all 跨群跨私聊跨账号；④ 新增宿主 db_query（只读 SQLite 连接、列名/行截断/参数绑定/超时，可查主库与 search.db）与 exec_command（真实宿主 shell，环境注入实例路径、进程组超时终止、输出限流）以及工作区/子智能体支持；⑤ 全量档默认挂载完整工具与系统能力提示、单轮步数 6→24、工具输出与上下文压缩阈值上调；⑥ 新增 bash 真实宿主 shell 工具与 db_query 工具并保留 run_terminal 隔离沙箱；⑦ 新增 satori_api action=logins 查看全部账号与能力/limits，list/describe 返回完整参数说明。",
+  "release_notes": "Agent 运行时集中化（oai 2.1.0）：新增 oai.agent_run 服务，统一房间基座、工具目录、联网工具、工具循环、调用预算与会话作用域；ambient 通过该服务复用「管家大人」房间并保持自身人格/世界模拟策略。原 agent_tools/agent_tool 服务保持兼容。",
   "version_epoch": 1
 }

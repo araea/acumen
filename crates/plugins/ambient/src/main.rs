@@ -1695,18 +1695,7 @@ async fn speak(
         json!(user_parts[0].get("text").cloned().unwrap_or(json!("")))
     };
 
-    // 工具调用（复用 oai 的群聊能力层；有额度与步数上限）
-    let tools: Vec<Value> = if cfg.tools_enabled {
-        ctx.service_call_with_timeout("oai", "agent_tools", json!({}), 5_000)
-            .await
-            .ok()
-            .and_then(|v| v.get("tools").and_then(Value::as_array).cloned())
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let max_steps = cfg.tool_steps.max(1) as usize;
-    let mut conversation = vec![
+    let conversation = vec![
         json!({"role": "system", "content": system}),
         json!({"role": "user", "content": user_content}),
     ];
@@ -1723,141 +1712,80 @@ async fn speak(
     } else {
         0
     };
-    let mut tools_called = 0u32;
-    let mut quota_exhausted = false;
-    let mut cancelled = false;
-    if tools.is_empty() || !cfg.tools_enabled {
-        let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
-        if let Some(temp) = cfg.temperature {
-            params["temperature"] = json!(temp);
-        }
-        match call_oai_text(ctx, params).await {
-            Ok(text) => raw = text,
-            Err(error) => model_error = Some(error),
-        }
+    let remaining_budget = if cfg.tool_action_budget > 0 {
+        Some(cfg.tool_action_budget.saturating_sub(budget_used))
     } else {
-        for step in 0..=max_steps {
-            let mut params = json!({ "model": reply_model, "messages": conversation, "thinking": cfg.thinking, "max_tokens": 600 });
-            if let Some(temp) = cfg.temperature {
-                params["temperature"] = json!(temp);
-            }
-            if step < max_steps && !quota_exhausted {
-                params["tools"] = json!(tools);
-            }
-            let value = match call_oai(ctx, params).await {
-                Ok(v) => v,
-                Err(error) => {
-                    model_error = Some(error);
-                    break;
-                }
-            };
-            let text = value
+        None
+    };
+    // 即使关闭工具，也走 OAI Agent 房间运行时，让人格、房间基座和错误处理保持一致。
+    // Some(0) 明确禁止本轮执行工具，同时允许模型完成普通文本回复。
+    let max_tool_calls = if cfg.tools_enabled {
+        remaining_budget
+    } else {
+        Some(0)
+    };
+    let (platform, login_id, self_id, channel_id, user_id, trigger_message_id) = event
+        .map(|e| {
+            (
+                e.platform.clone(),
+                e.login_id.clone(),
+                e.self_id.clone(),
+                e.channel_id.clone(),
+                e.user_id.clone(),
+                e.message_id.clone(),
+            )
+        })
+        .unwrap_or_default();
+    let mut tools_called = 0u32;
+    let cancelled = match ctx
+        .service_call_with_timeout(
+            "oai",
+            "agent_run",
+            json!({
+                "caller": "ambient",
+                "profile": "ambient",
+                "room": "管家大人",
+                "model": reply_model,
+                "thinking": cfg.thinking,
+                "messages": conversation,
+                "max_steps": cfg.tool_steps.max(1),
+                "max_tokens": 600,
+                "max_tool_calls": max_tool_calls,
+                "temperature": cfg.temperature,
+                "platform": platform,
+                "login_id": login_id,
+                "self_id": self_id,
+                "channel_id": channel_id,
+                "group_id": group.unwrap_or(""),
+                "user_id": user_id,
+                "trigger_message_id": trigger_message_id,
+                "user_name": "",
+                "owner": false
+            }),
+            180_000,
+        )
+        .await
+    {
+        Ok(value) => {
+            raw = value
                 .get("text")
                 .and_then(Value::as_str)
                 .unwrap_or("")
-                .trim()
                 .to_string();
-            let calls = value
-                .get("tool_calls")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            if calls.is_empty() || step >= max_steps {
-                raw = text;
-                break;
-            }
-            conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
-            let mut hit_quota = false;
-            for call in calls.iter().take(4) {
-                let id = call
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let name = call
-                    .pointer("/function/name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let args: Value = match call.pointer("/function/arguments") {
-                    Some(Value::String(raw_args)) => {
-                        serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}))
-                    }
-                    Some(other) => other.clone(),
-                    None => json!({}),
-                };
-                if cfg.tool_action_budget > 0 && budget_used >= cfg.tool_action_budget {
-                    conversation.push(json!({"role": "tool", "tool_call_id": id, "content": "今日群聊工具动作额度已用完，请直接用已有信息回答或保持沉默。"}));
-                    hit_quota = true;
-                    continue;
-                }
-                budget_used += 1;
-                tools_called += 1;
-                let (platform, login_id, self_id, channel_id, user_id) = event
-                    .map(|e| {
-                        (
-                            e.platform.clone(),
-                            e.login_id.clone(),
-                            e.self_id.clone(),
-                            e.channel_id.clone(),
-                            e.user_id.clone(),
-                        )
-                    })
-                    .unwrap_or_default();
-                let res = ctx.service_call_with_timeout("oai", "agent_tool", json!({
-                    "name": name, "args": args, "model": reply_model,
-                    "platform": platform, "login_id": login_id, "self_id": self_id,
-                    "channel_id": channel_id, "group_id": group.unwrap_or(""), "user_id": user_id, "user_name": "",
-                }), 60_000).await;
-                let (content, images) = match res {
-                    Ok(v) => {
-                        let ok = v.get("ok").and_then(Value::as_bool).unwrap_or(false);
-                        let c = if ok {
-                            v.get("result")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string()
-                        } else {
-                            format!(
-                                "工具执行失败：{}",
-                                v.get("error").and_then(Value::as_str).unwrap_or("")
-                            )
-                        };
-                        let imgs: Vec<String> = v
-                            .get("images")
-                            .and_then(Value::as_array)
-                            .map(|a| {
-                                a.iter()
-                                    .filter_map(|x| x.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        (c, imgs)
-                    }
-                    Err(error) => (format!("工具调用失败：{}", error.message), Vec::new()),
-                };
-                conversation.push(json!({"role": "tool", "tool_call_id": id, "content": content.chars().take(8000).collect::<String>()}));
-                if !images.is_empty() {
-                    let mut parts = vec![json!({"type": "text", "text": "（工具附上的图片）"})];
-                    for url in images.into_iter().take(3) {
-                        parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
-                    }
-                    conversation.push(json!({"role": "user", "content": parts}));
-                }
-                if ctx.is_cancelled() {
-                    cancelled = true;
-                    break;
-                }
-            }
-            if cancelled {
-                break;
-            }
-            if hit_quota {
-                quota_exhausted = true;
-            }
+            tools_called = value.get("tool_calls").and_then(Value::as_u64).unwrap_or(0) as u32;
+            value
+                .get("cancelled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
         }
-    }
+        Err(error) => {
+            model_error = Some(error.to_string());
+            false
+        }
+    };
     // 只要真的调用过工具就把当日预算落盘：哪怕这一轮最终没开口或被打断，也不能让额度清零重算。
     if tools_called > 0 {
+        budget_used = budget_used.saturating_add(tools_called);
         let _g = state_lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut data = load_data(ctx);
         let chat2 = data.chats.entry(key.to_string()).or_default();

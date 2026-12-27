@@ -1,3 +1,12 @@
+## 8.0.0
+
+**Agent 运行时集中化与恢复页语义修复：OAI 成为唯一 Agent 能力层，搭话插件复用 OAI「管家大人」房间并保留世界人格特化策略；运行状态空状态的成功图标改用绿色语义色。**
+
+- **统一 Agent 引擎**：OAI 新增 `oai.agent_run` 服务，集中处理房间基座、模型解析、工具目录、联网搜索/抓图、工具循环、取消、步数与调用预算。ambient 不再维护第二套模型-工具循环，后续 Agent 能力只需在 OAI 增加一次。
+- **安全特化**：ambient 使用 `profile=ambient`，继承 OAI 房间的可靠性与分寸原则，保留当前群/私聊作用域、每日动作预算、人格与世界模拟；跨会话全局检索、宿主 shell、文件与数据库工具仍由 OAI full 房间独享。原 `agent_tools`/`agent_tool` 服务保持兼容。
+- **运行状态空态**：`.recovery-alert-icon.ok` 显式使用成功色，修复「最近没有未送达的消息」左侧图标仍显示错误红的问题，并同步源码与压缩生产资源。
+- **版本**：OAI 2.1.0，ambient 1.8.0。
+
 ## 7.0.0
 
 **OAI 2.0 全量智能体修复与升级：full 档默认可用（admins 留空不再静默吞掉全部本地/群聊/Satori/终端工具）、Satori 协议与 QQ 141 项/微信 33 项平台专有动作自动 `/v1/internal/` 路由、`satori_history`/`history_search` 跨群跨私聊跨账号 scope=all 与 SQL 关键词过滤、宿主只读 `db_query` 与真实宿主 shell `exec_command`（`bash` 工具）让 Agent 直接查库/跑命令、单轮步数 24 与完整能力提示；查库 372.6× 提速（宿主/控制台 7.0.0；SDK 6.1.0；proto 3.9.0；oai 2.0.0，其余 27 包不变）。**

@@ -593,6 +593,10 @@ summary::marker { content: ''; }
   width: 28px; height: 28px; border-radius: 50%; flex: none; display: grid; place-items: center;
   background: var(--md-error); color: var(--md-on-error); font-weight: 800; font-size: .875rem; line-height: 1;
 }
+.recovery-alert-icon.ok {
+  background: var(--md-success);
+  color: var(--md-on-success);
+}
 .recovery-alert-text { min-width: 0; flex: 1; }
 .recovery-alert-text .label { font-size: .9375rem; font-weight: 800; }
 .recovery-alert .hint { margin-top: 3px; line-height: 1.5; }

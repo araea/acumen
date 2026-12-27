@@ -1,0 +1,158 @@
+{
+  "ok": true,
+  "base": "https://120.26.241.127/bot-updates/acumen-v3",
+  "checks": {
+    "metadata/timestamp.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "b4a0f252d205d2889388007e4ff89d01d8ae63c22eb6f22bfa393b6cf7fede9d",
+      "size": 471,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "metadata/53.targets.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "1a29a6838c0e388a9701ae6a758b0438653d57cdd1c21599deae389fb1778de6",
+      "size": 365467,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "metadata/53.snapshot.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "b5da75011df65efbec221891e6e6e4695045fb40e3367328d68f0b87e20a9d64",
+      "size": 472,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "2fdbd76f1cc13ff959f681ab8075b539fe249f978b1055fde301a823e4a78a91",
+      "size": 51,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/latest.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "eff65bb9ba24ee1e8a13a0de9d8ccfdc562c27d6f45d310c8a79f297e0387c06",
+      "size": 48,
+      "cache_control": "no-cache",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/bundle.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "54ff3303fec424ca15d58ed5e950a0030f2a89ff458fd6481adf10674afe0e14",
+      "size": 5458,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/index.html": {
+      "status": 200,
+      "match": true,
+      "sha256": "636be0fa379d6316ecf0ad8c75f06cecf7023878bcc3316fb76c9265b54ab3bd",
+      "size": 23683,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/app.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "fb7554bb966c62d603369a6501308e987d4db34da659b741a1e8079f14ddb2ea",
+      "size": 546583,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/console.css": {
+      "status": 200,
+      "match": true,
+      "sha256": "29d8b0c24a1c612b6d8cd13a1e8e07e99ead256a42c24d7a012509dbb26f8f5a",
+      "size": 70092,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": "gzip",
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/sw.js": {
+      "status": 200,
+      "match": true,
+      "sha256": "8b32e1ec3a81b2e0dfc0001505d5b5c0d3470a6f565336a37ab641e4f8095d2d",
+      "size": 1695,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/icon.svg": {
+      "status": 200,
+      "match": true,
+      "sha256": "7a834bd7f4326999d57475d62fc531a926c079d7ce2f8d550ce5d6d380261cf1",
+      "size": 1418,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "console/8.0.0/icon-16.png": {
+      "status": 200,
+      "match": true,
+      "sha256": "db240ca3433f54ae8cbd7f9cdce120be05b381ce9589660c89a2cc3dde6b2671",
+      "size": 598,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/8.0.0/core.json": {
+      "status": 200,
+      "match": true,
+      "sha256": "36c5800593af5a63bec71d7e3341b2c5250c8d0186a6c809d3cff94a0d17d37b",
+      "size": 939,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "core/8.0.0/acumen-8.0.0-android-aarch64.gz": {
+      "status": 200,
+      "match": true,
+      "sha256": "3dd359382aca8e743d96aff20d0854d1489fa8d9ee36dff282d60f1b650787c1",
+      "size": 13594395,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "targets/901f6cc21beb250389fd0ff14064e02be2d47f0709741813d134329f7662f7b2.ambient-1.8.0-e1-android-aarch64-termux.apkg": {
+      "status": 200,
+      "match": true,
+      "sha256": "901f6cc21beb250389fd0ff14064e02be2d47f0709741813d134329f7662f7b2",
+      "size": 4761108,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    },
+    "targets/7a7661bec0746ba7a7837b9ab99a97a702449d7757f4072eeee8ad07291c4d63.oai-2.1.0-e1-android-aarch64-termux.apkg": {
+      "status": 200,
+      "match": true,
+      "sha256": "7a7661bec0746ba7a7837b9ab99a97a702449d7757f4072eeee8ad07291c4d63",
+      "size": 8579841,
+      "cache_control": "public, max-age=31536000, immutable",
+      "content_encoding": null,
+      "vary": "Accept-Encoding"
+    }
+  },
+  "precompressed_evidence": {
+    "path": "console/8.0.0/console.css",
+    "accept_encoding": "gzip",
+    "content_encoding": "gzip",
+    "vary": "Accept-Encoding",
+    "sidecar_bytes": 70092,
+    "byte_identical_local_gz": true
+  }
+}

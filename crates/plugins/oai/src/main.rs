@@ -3411,30 +3411,41 @@ impl Plugin for Oai {
                 }))
             }
             "agent_tools" => {
-                let allowed = [
-                    "satori_context",
-                    "satori_read",
-                    "satori_history",
-                    "history_search",
-                    "satori_group",
-                    "satori_api",
-                    "satori_action",
-                    "satori_memo",
-                    "view_image",
-                    "acumen_command",
-                ];
-                let tools: Vec<Value> = agent::definitions()
-                    .into_iter()
-                    .filter(|d| {
-                        let name = d
-                            .pointer("/function/name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        allowed.contains(&name)
-                    })
-                    .collect();
-                Ok(json!({"tools": tools}))
+                let profile = params
+                    .get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("legacy");
+                let tools = if profile == "ambient" {
+                    agent::definitions_for_profile(profile)
+                } else {
+                    let allowed = [
+                        "satori_context",
+                        "satori_read",
+                        "satori_history",
+                        "history_search",
+                        "satori_group",
+                        "satori_api",
+                        "satori_action",
+                        "satori_memo",
+                        "view_image",
+                        "acumen_command",
+                    ];
+                    agent::definitions()
+                        .into_iter()
+                        .filter(|d| {
+                            let name = d
+                                .pointer("/function/name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("");
+                            allowed.contains(&name)
+                        })
+                        .collect()
+                };
+                Ok(json!({"tools": tools, "profile": profile}))
             }
+            "agent_run" => agent::run_service(ctx, &params)
+                .await
+                .map_err(|e| ProtoError::new("agent_failed", e)),
             "agent_tool" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
                 let allowed = [

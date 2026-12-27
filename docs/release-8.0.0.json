@@ -1,0 +1,216 @@
+{
+  "version": "8.0.0",
+  "recorded_at": 1798377700,
+  "host": "8.0.0",
+  "console": "8.0.0",
+  "proto": "3.9.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {
+    "oai": "2.1.0",
+    "ambient": "1.8.0"
+  },
+  "plugins_unchanged": 26,
+  "summary": "Agent 运行时集中化与恢复页语义修复：OAI 新增 oai.agent_run 统一承载房间基座、模型、工具目录、联网工具、工具循环、取消与步数/调用预算，成为唯一 Agent 能力层；搭话插件复用 OAI「管家大人」房间并保留世界人格特化策略、当前会话作用域隔离与每日工具预算；运行状态空状态的成功图标改用绿色语义色（.recovery-alert-icon.ok 显式 --md-success/--md-on-success），同步源码与压缩生产资源。",
+  "host_binary": {
+    "size": 33069680,
+    "sha256": "319e1fa445ec525540dfa889a406e499ad9dee72d955396309f914d5e8c2eb0b"
+  },
+  "packages": {
+    "oai": {
+      "filename": "oai-2.1.0-e1-android-aarch64-termux.apkg",
+      "size": 8579841,
+      "sha256": "7a7661bec0746ba7a7837b9ab99a97a702449d7757f4072eeee8ad07291c4d63"
+    },
+    "ambient": {
+      "filename": "ambient-1.8.0-e1-android-aarch64-termux.apkg",
+      "size": 4761108,
+      "sha256": "901f6cc21beb250389fd0ff14064e02be2d47f0709741813d134329f7662f7b2"
+    }
+  },
+  "console_bundle": {
+    "sha256": "54ff3303fec424ca15d58ed5e950a0030f2a89ff458fd6481adf10674afe0e14",
+    "version": "8.0.0",
+    "files": 35,
+    "download_files": 36,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_bytes": 437633,
+    "console_css_gzip_bytes": 70092,
+    "app_js_gzip_bytes": 155732,
+    "console_css_sha256": "1c084a2ddee059340171e38ed73d309e6398eca96a2cee68734aa09f4b004c47"
+  },
+  "core": {
+    "published": true,
+    "version": "8.0.0",
+    "filename": "acumen-8.0.0-android-aarch64.gz",
+    "size": 13594395,
+    "sha256": "3dd359382aca8e743d96aff20d0854d1489fa8d9ee36dff282d60f1b650787c1",
+    "binary_size": 33069680,
+    "binary_sha256": "319e1fa445ec525540dfa889a406e499ad9dee72d955396309f914d5e8c2eb0b"
+  },
+  "tuf": {
+    "baseline_timestamp_version": 52,
+    "timestamp_version": 53,
+    "targets_version": 53,
+    "snapshot_version": 53,
+    "timestamp_sha256": "b4a0f252d205d2889388007e4ff89d01d8ae63c22eb6f22bfa393b6cf7fede9d",
+    "targets_sha256": "1a29a6838c0e388a9701ae6a758b0438653d57cdd1c21599deae389fb1778de6",
+    "snapshot_sha256": "b5da75011df65efbec221891e6e6e4695045fb40e3367328d68f0b87e20a9d64",
+    "targets_total": 399,
+    "published_files": 45,
+    "skipped_base_files": 1159
+  },
+  "artifacts": {
+    "acumen-8.0.0-android-aarch64.gz": {
+      "size": 13582941,
+      "sha256": "197e1ace3626bd2f10fac53d70fd6c24fa0fe48503314e710eb477e014a66c1a"
+    },
+    "acumen-v3-8.0.0-offline.tar.gz": {
+      "size": 59215104,
+      "sha256": "ac3197d7f1d56269df101c6545e072e541daa927f9601e8b9c009ce82ec16324"
+    },
+    "acumen-v3-8.0.0-repo.tar.gz": {
+      "size": 44868903,
+      "sha256": "3aa7fa0315671fe8474cec1170a505cec69b3b5104bb6531957e9ba59b283518"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31344,
+      "sha256": "18777c4a2b8f5629299e3f0ea2d7a0aad76be786dbd25ba842c0a2f45f221a9f"
+    }
+  },
+  "tests": {
+    "cargo_workspace": "220 passed / 0 failed / 11 ignored",
+    "cargo_host": "23 passed / 0 failed / 6 ignored",
+    "cargo_oai": "22 passed / 0 failed",
+    "cargo_ambient": "7 passed / 0 failed",
+    "ambient": "25/25",
+    "oai_agent_full": "11/11",
+    "memory_recall": "7/7",
+    "oai_tools": "13/13",
+    "config_truth": "17/17",
+    "ui_prod_check": "37/37",
+    "recovery_icon": "light/dark: .recovery-alert-icon.ok 命中 --md-success 且不同于 --md-error",
+    "source": "docs/ambient-results.json, docs/oai-agent-full-results.json, docs/memory-recall-results.json, docs/oai-tools-results.json, docs/recovery-icon-8.0.0.json"
+  },
+  "cloud": {
+    "host": "120.26.241.127",
+    "path": "/var/www/bot-updates/acumen-v3",
+    "https_verified": true,
+    "caddy_active": true,
+    "os": "Debian 13 x86_64",
+    "console_core_latest": "8.0.0",
+    "timestamp_version": 53,
+    "published_files": 45,
+    "skipped_base_files": 1159,
+    "precompressed_evidence": {
+      "path": "console/8.0.0/console.css",
+      "accept_encoding": "gzip",
+      "content_encoding": "gzip",
+      "vary": "Accept-Encoding",
+      "sidecar_bytes": 70092,
+      "byte_identical_local_gz": true
+    },
+    "ssh_bot_channel": "bot (atomic publish + sha256 verification; 45 files uploaded, 1159 unchanged skipped)",
+    "note": "阿里云保持只读静态分发 + Caddy 边缘缓存；@acumenV3Immutable 继续 precompressed zstd/gzip 直出构建期 .gz 侧车，latest/metadata no-cache；ssh bot 为原子发布+校验通道，不部署 bot 进程（QQ/微信内核仅 Android）。"
+  },
+  "local_production": {
+    "recorded_at": 1798377700,
+    "host": "8.0.0",
+    "pid": 31720,
+    "host_sha256": "319e1fa445ec525540dfa889a406e499ad9dee72d955396309f914d5e8c2eb0b",
+    "console": "8.0.0",
+    "oai": "2.1.0",
+    "ambient": "1.8.0",
+    "proto_note": "proto 3.9.0 / sdk 6.1.0",
+    "packages": 28,
+    "enabled": 21,
+    "connections": [
+      {
+        "login_id": "red:3373167460",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      },
+      {
+        "login_id": "wechat:wxid_8zxjsghrk8vz41",
+        "connected": true,
+        "events_live": true,
+        "online": true
+      }
+    ],
+    "worker_errors": [],
+    "receipts_summary": {
+      "failed": 1,
+      "failed_dismissed": 50,
+      "unresolved": 0
+    },
+    "update_status": {
+      "console_remote": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "path": "console/8.0.0",
+        "version": "8.0.0"
+      },
+      "core_remote": {
+        "base": "https://120.26.241.127/bot-updates/acumen-v3",
+        "filename": "acumen-8.0.0-android-aarch64.gz",
+        "notes": "知微 8.0.0 Agent 运行时集中化与恢复页语义修复",
+        "path": "core/8.0.0",
+        "platform": {
+          "abi": "termux",
+          "arch": "aarch64",
+          "dynamic_libs": [
+            "libc.so",
+            "libm.so",
+            "libdl.so"
+          ],
+          "min_api": 24,
+          "os": "android",
+          "page_sizes": [
+            4096,
+            16384
+          ]
+        },
+        "sha256": "3dd359382aca8e743d96aff20d0854d1489fa8d9ee36dff282d60f1b650787c1",
+        "size": 13594395,
+        "version": "8.0.0"
+      },
+      "last_check_at": 1798377555
+    },
+    "console_assets_files": 35,
+    "console_bundle_sha256": "54ff3303fec424ca15d58ed5e950a0030f2a89ff458fd6481adf10674afe0e14",
+    "oai_worker": {
+      "pid": 31832,
+      "version": "2.1.0",
+      "alive": true
+    },
+    "ambient_worker": {
+      "pid": 31805,
+      "version": "1.8.0",
+      "alive": true
+    },
+    "ambient_agent": {
+      "enabled": true,
+      "tools_enabled": true,
+      "tool_steps": 4,
+      "tool_action_budget": 12,
+      "reply_model": "deepseek/deepseek-flash",
+      "room_reuse": "OAI 管家大人房间（oai.agent_run profile=ambient）",
+      "scope": "当前群 / 私聊会话"
+    },
+    "backup": "/data/data/com.termux/files/home/dev/backups/acumen3-pre-8.0.0-20261227-211900",
+    "rollback": "~/dev/acumen3/backups/architecture-upgrade-20261227T131902Z",
+    "doctor_ok": true,
+    "config_validate_ok": true,
+    "update_check": {
+      "timestamp_version": 53,
+      "targets_version": 53,
+      "snapshot_version": 53,
+      "history_count": 399,
+      "updated": true
+    },
+    "cloud_verify": "docs/cloud-verify-8.0.0.json (16/16)",
+    "ui_prod_check": "docs/prod-ui-results-8.0.0.json (37/37)",
+    "recovery_icon_check": "docs/recovery-icon-8.0.0.json (light/dark: .recovery-alert-icon.ok 均命中 --md-success 且不同于 --md-error)"
+  },
+  "commits": {},
+  "github_release": ""
+}
