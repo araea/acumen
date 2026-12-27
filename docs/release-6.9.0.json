@@ -211,6 +211,8 @@
     "cloud_verify": "docs/cloud-verify-6.9.0.json",
     "ui_prod_check": "docs/prod-ui-results-6.9.0.json (37/37)"
   },
-  "commits": {},
-  "github_release": ""
+  "commits": {
+    "acumen": "2d2cc113b4cfb0e65c6869775e93e2c090068d84"
+  },
+  "github_release": "https://github.com/araea/acumen/releases/tag/v6.9.0"
 }
