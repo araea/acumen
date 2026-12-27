@@ -228,6 +228,8 @@
     "perf": "docs/performance/console-9.0.0-prod.json (cold 361ms / warm 123ms / FCP 160ms / errors 0)",
     "notes": "生产 oai 2.2.0 / ambient 1.8.0 worker alive，song 1.2.0 / video_parse 1.2.0 已安装按需休眠；双 Satori online+events_live+connected；worker_errors=[]；回执 failed 0 / dismissed 51 / unresolved 0；update check 收敛 TUF v54 远端 console/core 9.0.0。"
   },
-  "commits": {},
+  "commits": {
+    "acumen": "0342ffd57ce7ef9270d3ec40961312b90c2ea575"
+  },
   "github_release": "https://github.com/araea/acumen/releases/tag/v9.0.0"
 }
