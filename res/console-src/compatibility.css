@@ -1,0 +1,297 @@
+/*
+   知微 · clarity compatibility layer
+   --------------------------------------------------------------------------
+   The console uses expressive CSS when the browser can evaluate it.  Older
+   Android System WebView builds fail an entire custom-property value when they
+   meet light-dark(), color-mix(), or an unsupported viewport unit.  The result
+   is a transparent sheet over a blurred page, which is especially confusing on
+   MIUI 12.5.  This file is deliberately last in the cascade.  It gives every
+   important surface a plain-color baseline and removes glass effects whenever
+   the boot probe marks the browser as legacy.
+*/
+
+html[data-cap~="legacy"] {
+  /* Plain-color baseline.  Modern browsers may opt into richer values below. */
+  --background: var(--md-sys-color-surface-container-low);
+  --foreground: var(--md-sys-color-on-surface);
+  --card: var(--md-sys-color-surface-container-lowest);
+  --card-foreground: var(--md-sys-color-on-surface);
+  --popover: var(--md-sys-color-surface-container-lowest);
+  --popover-foreground: var(--md-sys-color-on-surface);
+  --muted: var(--md-sys-color-surface-container);
+  --muted-foreground: var(--md-sys-color-on-surface-variant);
+  --accent: var(--md-sys-color-surface-container);
+  --accent-foreground: var(--md-sys-color-on-surface);
+  --border: var(--md-sys-color-outline-variant);
+  --input: var(--md-sys-color-outline-variant);
+  --signal-soft: rgba(5, 150, 105, .12);
+  --zw-canvas: var(--background);
+  --zw-plate: var(--card);
+  --zw-plate-inset: var(--background);
+  --zw-plate-hover: var(--accent);
+  --zw-hairline: var(--border);
+  --zw-card-line: var(--border);
+  --zw-topbar-bg: var(--background);
+  --zw-nav-bg: var(--card);
+  --zw-track: var(--md-sys-color-surface-container-high);
+  --zw-track-on: var(--card);
+  --zw-glimmer-halo: rgba(82, 82, 91, .25);
+  --zw-success-halo: rgba(4, 120, 87, .22);
+  --zw-glow: transparent;
+  --zw-glow-strong: transparent;
+  --zw-nav-highlight: rgba(255, 255, 255, .4);
+  --zw-hero-line: rgba(9, 9, 11, .18);
+  --zw-hero-glow: rgba(5, 150, 105, .4);
+  --zw-float-shadow: 0 18px 40px -18px rgba(0, 0, 0, .28), 0 2px 6px -2px rgba(0, 0, 0, .08);
+  --zw-swipe-shadow: 0 0 56px -8px rgba(0, 0, 0, .32);
+  --zw-shadow-1: 0 1px 2px rgba(0, 0, 0, .06);
+  --zw-shadow-2: 0 8px 24px -12px rgba(0, 0, 0, .18);
+  --zw-shadow-3: var(--zw-float-shadow);
+  --md-sys-elevation-level2: 0 1px 2px rgba(0, 0, 0, .22), 0 3px 10px 2px rgba(0, 0, 0, .12);
+  --md-sys-elevation-level3: 0 6px 18px 4px rgba(0, 0, 0, .16), 0 2px 4px rgba(0, 0, 0, .22);
+  --md-scrim: rgba(0, 0, 0, .52);
+  --md-state-hover: rgba(23, 23, 23, .08);
+  --md-state-press: rgba(23, 23, 23, .15);
+  --md-sys-motion-spatial-fast-easing: cubic-bezier(.2, 0, 0, 1);
+  --md-sys-motion-spatial-default-easing: cubic-bezier(.2, 0, 0, 1);
+  --md-sys-motion-spatial-slow-easing: cubic-bezier(.2, 0, 0, 1);
+  --md-sys-motion-effects-fast-easing: cubic-bezier(.2, 0, 0, 1);
+  --md-sys-motion-effects-default-easing: cubic-bezier(.2, 0, 0, 1);
+  --md-sys-motion-effects-slow-easing: cubic-bezier(.2, 0, 0, 1);
+}
+
+html[data-cap~="legacy"][data-theme="dark"] {
+  --background: var(--md-sys-color-surface);
+  --foreground: var(--md-sys-color-on-surface);
+  --card: var(--md-sys-color-surface-container-low);
+  --card-foreground: var(--md-sys-color-on-surface);
+  --popover: var(--md-sys-color-surface-container);
+  --popover-foreground: var(--md-sys-color-on-surface);
+  --muted: var(--md-sys-color-surface-container);
+  --muted-foreground: var(--md-sys-color-on-surface-variant);
+  --accent: var(--md-sys-color-surface-container-high);
+  --accent-foreground: var(--md-sys-color-on-surface);
+  --border: var(--md-sys-color-outline-variant);
+  --input: var(--md-sys-color-surface-container-highest);
+  --signal-soft: rgba(52, 211, 153, .14);
+  --zw-canvas: var(--background);
+  --zw-plate: var(--card);
+  --zw-plate-inset: var(--muted);
+  --zw-plate-hover: var(--accent);
+  --zw-hairline: var(--border);
+  --zw-card-line: var(--border);
+  --zw-topbar-bg: var(--background);
+  --zw-nav-bg: var(--popover);
+  --zw-track: var(--muted);
+  --zw-track-on: var(--md-sys-color-surface-container-highest);
+  --zw-glimmer-halo: rgba(161, 161, 170, .25);
+  --zw-success-halo: rgba(52, 211, 153, .24);
+  --zw-nav-highlight: rgba(255, 255, 255, .14);
+  --zw-hero-line: rgba(244, 244, 245, .18);
+  --zw-hero-glow: rgba(52, 211, 153, .32);
+  --zw-float-shadow: 0 18px 44px -18px rgba(0, 0, 0, .68), 0 2px 6px -2px rgba(0, 0, 0, .38);
+  --zw-swipe-shadow: 0 0 56px -8px rgba(0, 0, 0, .55);
+  --zw-shadow-1: 0 1px 2px rgba(0, 0, 0, .22);
+  --zw-shadow-2: 0 8px 24px -12px rgba(0, 0, 0, .46);
+  --zw-shadow-3: var(--zw-float-shadow);
+  --md-sys-elevation-level2: 0 1px 2px rgba(0, 0, 0, .32), 0 3px 10px 2px rgba(0, 0, 0, .24);
+  --md-sys-elevation-level3: 0 6px 18px 4px rgba(0, 0, 0, .32), 0 2px 4px rgba(0, 0, 0, .32);
+  --md-scrim: rgba(0, 0, 0, .64);
+  --md-state-hover: rgba(250, 250, 250, .08);
+  --md-state-press: rgba(250, 250, 250, .14);
+}
+
+/* Re-enable the richer token blend only where it is known to parse. */
+@supports (color: color-mix(in srgb, #000 50%, transparent)) {
+  :root {
+    --signal-soft: color-mix(in srgb, var(--signal) 12%, transparent);
+    --zw-topbar-bg: color-mix(in srgb, var(--background) 86%, transparent);
+    --zw-nav-bg: color-mix(in srgb, var(--card) 90%, transparent);
+    --zw-hairline: color-mix(in srgb, var(--border) 70%, transparent);
+    --md-scrim: color-mix(in srgb, #000 52%, transparent);
+  }
+  [data-theme="dark"] {
+    --signal-soft: color-mix(in srgb, var(--signal) 14%, transparent);
+    --zw-topbar-bg: color-mix(in srgb, var(--background) 86%, transparent);
+    --zw-nav-bg: color-mix(in srgb, var(--card) 90%, transparent);
+    --md-scrim: color-mix(in srgb, #000 64%, transparent);
+  }
+}
+
+/* Belt and suspenders: if the inline probe is blocked, still replace every
+   light-dark()/color-mix() dependent token with plain colors. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --background: #fafafa;
+    --foreground: #09090b;
+    --card: #ffffff;
+    --card-foreground: #09090b;
+    --popover: #ffffff;
+    --popover-foreground: #09090b;
+    --muted: #f4f4f5;
+    --muted-foreground: #52525b;
+    --accent: #f4f4f5;
+    --accent-foreground: #09090b;
+    --border: #e4e4e7;
+    --input: #e4e4e7;
+    --zw-canvas: #fafafa;
+    --zw-plate: #ffffff;
+    --zw-plate-inset: #fafafa;
+    --zw-plate-hover: #f4f4f5;
+    --zw-hairline: #e4e4e7;
+    --zw-card-line: #e4e4e7;
+    --zw-topbar-bg: #fafafa;
+    --zw-nav-bg: #ffffff;
+    --zw-track: #e4e4e7;
+    --zw-track-on: #ffffff;
+    --signal-soft: rgba(5, 150, 105, .12);
+    --md-scrim: rgba(0, 0, 0, .52);
+  }
+  [data-theme="dark"] {
+    --background: #09090b;
+    --foreground: #fafafa;
+    --card: #111113;
+    --card-foreground: #fafafa;
+    --popover: #18181b;
+    --popover-foreground: #fafafa;
+    --muted: #18181b;
+    --muted-foreground: #a1a1aa;
+    --accent: #27272a;
+    --accent-foreground: #fafafa;
+    --border: #27272a;
+    --input: #27272a;
+    --zw-canvas: #09090b;
+    --zw-plate: #111113;
+    --zw-plate-inset: #18181b;
+    --zw-plate-hover: #27272a;
+    --zw-hairline: #27272a;
+    --zw-card-line: #27272a;
+    --zw-topbar-bg: #09090b;
+    --zw-nav-bg: #18181b;
+    --zw-track: #18181b;
+    --zw-track-on: #3f3f46;
+    --signal-soft: rgba(52, 211, 153, .14);
+    --md-scrim: rgba(0, 0, 0, .64);
+  }
+}
+
+/* Capability probe set by index.html before the stylesheet is requested. */
+html[data-cap~="legacy"] body {
+  min-height: 100vh;
+  background-color: var(--background);
+  background-image: none;
+}
+html[data-cap~="legacy"] .app-shell { min-height: 100vh; }
+html[data-cap~="legacy"] .top-bar,
+html[data-cap~="legacy"] .nav-dock,
+html[data-cap~="legacy"] .dock-peek,
+html[data-cap~="legacy"] .drag-peek,
+html[data-cap~="legacy"] .cfg-toolbar,
+html[data-cap~="legacy"] .sheet-savebar,
+html[data-cap~="legacy"] .sheet-backtop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-cap~="legacy"] .top-bar { background: var(--background) !important; }
+html[data-cap~="legacy"] .nav-dock,
+html[data-cap~="legacy"] .dock-peek { background: var(--md-sys-color-surface-container-high) !important; }
+html[data-cap~="legacy"] .cfg-toolbar,
+html[data-cap~="legacy"] .sheet-savebar,
+html[data-cap~="legacy"] .sheet-backtop { background: var(--card) !important; }
+
+/* Modal surfaces must be opaque on legacy WebView. */
+html[data-cap~="legacy"] .sheet,
+html[data-cap~="legacy"] .picker-modal,
+html[data-cap~="legacy"] .m3-dialog,
+html[data-cap~="legacy"] .palette {
+  background: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-cap~="legacy"] .scrim,
+html[data-cap~="legacy"] .picker-scrim,
+html[data-cap~="legacy"] #confirm-scrim,
+html[data-cap~="legacy"] #palette-scrim {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgba(0, 0, 0, .52) !important;
+}
+html[data-cap~="legacy"][data-theme="dark"] .scrim,
+html[data-cap~="legacy"][data-theme="dark"] .picker-scrim,
+html[data-cap~="legacy"][data-theme="dark"] #confirm-scrim,
+html[data-cap~="legacy"][data-theme="dark"] #palette-scrim { background: rgba(0, 0, 0, .64) !important; }
+
+/* :has(input:checked) is unavailable on old WebView; app.js mirrors checked state with data-on. */
+html[data-cap~="legacy"] .segment[data-on] { color: var(--md-sys-color-on-surface); font-weight: 720; }
+html[data-cap~="legacy"] .segment[data-on]::before { opacity: 1; }
+html[data-cap~="legacy"] .swatch[data-on],
+html[data-cap~="legacy"] .variant[data-on],
+html[data-cap~="legacy"] .paper-card[data-on] {
+  border-color: var(--md-sys-color-primary);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--md-sys-color-primary);
+}
+html[data-cap~="legacy"] .swatch[data-on] .swatch-disc .ico,
+html[data-cap~="legacy"] .variant[data-on] .variant-check,
+html[data-cap~="legacy"] .paper-card[data-on] .variant-check { opacity: 1; transform: none; }
+
+/* Do not leave a transparent, clickable scrim behind a closing sheet. */
+html[data-cap~="legacy"] .scrim:not(.show) {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html[data-cap~="legacy"] .scrim.show {
+  display: block !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+html[data-cap~="legacy"] .sheet,
+html[data-cap~="legacy"] .picker-modal,
+html[data-cap~="legacy"] .m3-dialog,
+html[data-cap~="legacy"] .palette { transition-timing-function: cubic-bezier(.2, 0, 0, 1) !important; }
+
+/* Unsupported viewport units get a stable viewport fallback. */
+html[data-cap~="legacy"] .sheet,
+html[data-cap~="legacy"] .picker-modal,
+html[data-cap~="legacy"] .palette,
+html[data-cap~="legacy"] .photo-lightbox figure { max-height: 90vh !important; }
+html[data-cap~="legacy"] .log-view,
+html[data-cap~="legacy"] .oai-msg-list { max-height: 62vh !important; }
+
+/* When the probe cannot run, the @supports fallback still protects the shell. */
+@supports not (color: color-mix(in srgb, #000 50%, transparent)) {
+  .top-bar { background: var(--background) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .nav-dock { background: var(--md-sys-color-surface-container-high) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .sheet, .picker-modal, .m3-dialog, .palette { background: var(--popover) !important; }
+  .scrim, .picker-scrim, #confirm-scrim, #palette-scrim { background: rgba(0, 0, 0, .52) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+
+/* Unsupported viewport units: mirror every dvh declaration with vh so sheets,
+   logs and panels keep a bounded height even when the probe did not run. */
+@supports not (height: 100dvh) {
+  html, body, .app-shell { min-height: 100vh; }
+  .sheet, .picker-modal, .m3-dialog, .palette, .photo-lightbox figure { max-height: 90vh; }
+  #sheet.sheet-wide { max-height: 92vh; }
+  .panel-frame { height: min(62vh, 560px); }
+  .log-view { max-height: 62vh; }
+  .diff-view { max-height: 52vh; }
+  .photo-lightbox figure { max-height: 86vh; }
+  .photo-lightbox img { max-height: 76vh; }
+  .oai-msg-list { max-height: 52vh; }
+  .event-view { height: min(60vh, 540px); }
+  .sticker-stage { max-height: 44vh; }
+  .sticker-stage img { max-height: 40vh; }
+  .palette-list { max-height: min(52vh, 420px); }
+  .side-brand-status, .nav-dock { max-height: 100vh; }
+  @media (min-width: 780px) { .nav-dock { height: 100vh; } }
+  @media (max-width: 779.98px) { .sheet { max-height: 90vh; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-cap~="legacy"] *, html[data-cap~="legacy"] *::before, html[data-cap~="legacy"] *::after {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
+}

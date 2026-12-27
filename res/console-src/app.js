@@ -359,7 +359,12 @@
   document.addEventListener('acumen:appearance', syncThemeToggle);
   appearance.apply();
   syncThemeToggle();
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!themePreview && appearance.prefs().mode === 'system') appearance.apply(); });
+  // MediaQueryList.addEventListener arrived after the WebView shipped with
+  // several MIUI 12.5 devices.  Keep the system-theme sync on both APIs.
+  const colorSchemeQuery = matchMedia('(prefers-color-scheme: dark)');
+  const syncSystemTheme = () => { if (!themePreview && appearance.prefs().mode === 'system') appearance.apply(); };
+  if (typeof colorSchemeQuery.addEventListener === 'function') colorSchemeQuery.addEventListener('change', syncSystemTheme);
+  else if (typeof colorSchemeQuery.addListener === 'function') colorSchemeQuery.addListener(syncSystemTheme);
 
   const splitList = (text) => String(text || '').split(/[\n,，;；]+/).map((x) => x.trim()).filter(Boolean);
   const uniq = (list) => { const out = []; for (const x of list) if (x && !out.includes(x)) out.push(x); return out; };
@@ -472,6 +477,9 @@
       setHidden(bf, failed === 0);
     }
     document.querySelectorAll('.brand-status-row').forEach((srow) => srow.classList.toggle('has-alert', unresolved > 0 || failed > 0));
+    // :has() is unavailable on older Android WebView; mirror the badge state on body so the
+    // responsive brand collapse in express.css works everywhere.
+    document.body.dataset.topBadge = unresolved > 0 || failed > 0 ? '1' : '';
   }
   function updateEntries() {
     const d = store.data; if (!d) return [];
@@ -1079,7 +1087,7 @@
     let detail = String(r.detail || '—');
     for (const value of [r.text, r.group_id, r.channel_id, r.self_id, r.user_id]) {
       const raw = String(value || '').trim();
-      if (raw) detail = detail.replaceAll(raw, '[已隐藏]');
+      if (raw) detail = detail.split(raw).join('[已隐藏]');
     }
     detail = detail
       .replace(/https?:\/\/[^\s"'<>]+/gi, '[链接已隐藏]')
@@ -1972,11 +1980,11 @@
     const parts = path.split('.');
     let obj = store.settingsForm;
     for (const part of parts.slice(0, -1)) {
-      if (!Object.hasOwn(obj, part)) return;
+      if (!Object.prototype.hasOwnProperty.call(obj, part)) return;
       obj = obj[part];
     }
-    const key = parts.at(-1);
-    if (!Object.hasOwn(obj, key)) return;
+    const key = parts[parts.length - 1];
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) return;
     obj[key] = value;
     if (value && /^bots\.\d+\.token$/.test(path)) {
       const m = path.match(/^bots\.(\d+)\.token$/);
@@ -2005,6 +2013,7 @@
     const start = store.settingsTab === 'connections' && !store.settings.settings.bots.length;
     bar.hidden = !dirty && !start;
     $('#settings-dirty').hidden = !dirty;
+    bar.dataset.clean = dirty ? '0' : '1';
     const btn = bar.querySelector('[data-action="save-settings"]');
     btn.disabled = !dirty;
     const ready = store.settingsForm.bots.some((b) => b.enabled && b.protocol === 'satori');
@@ -2717,6 +2726,14 @@
       '<div class="grid">' + (cards || '<div class="empty"><strong>没有匹配的插件</strong>调整分类或快捷筛选，或清除筛选查看全部 ' + all.length + ' 个插件。</div>') + '</div></div>';
   }
   /* ==================== 外观与主题页 ==================== */
+  // Keep selected states visible even when the WebView cannot evaluate :has(input:checked).
+  function syncChoiceMarks(scope) {
+    const rootEl = scope && scope.querySelectorAll ? scope : document;
+    rootEl.querySelectorAll('label.segment, label.swatch, label.variant, label.paper-card').forEach((label) => {
+      const input = label.querySelector('input[type="radio"], input[type="checkbox"]');
+      if (input) label.toggleAttribute('data-on', !!input.checked);
+    });
+  }
   function appearanceSwatch(hex, label, checked, engine) {
     const s = engine ? engine.sample(hex, 'tonal') : { primary: hex, secondary: '#e4e6e9', tertiary: '#8e8a83' };
     return '<label class="swatch" style="--_seed:' + hex + ';--_a:' + s.primary + ';--_b:' + s.secondary + ';--_c:' + s.tertiary + '">' +
@@ -4038,7 +4055,7 @@
     if (tabChanged && store.lastTab && store.lastSig) cachePageNode(store.lastTab, content.firstElementChild, store.lastSig);
     content.classList.remove('quiet');
     if (reuseNode) {
-      content.replaceChildren(reuseNode);
+      content.textContent = ''; content.appendChild(reuseNode);
     } else {
       const oldRoot = content.firstElementChild;
       const morphable = sameTab && MORPH_TABS.has(store.tab) && oldRoot && oldRoot.classList.contains('page');
@@ -4056,6 +4073,7 @@
       }
       if (!morphed) content.innerHTML = html;
     }
+    syncChoiceMarks(content);
     updateTopbarTitle();
     if (store.tab === 'logs') {
       if (store.logsMode === 'events') updateEventView({ reset: true });
@@ -5325,6 +5343,10 @@
   document.addEventListener('change', async (e) => {
     const t = e.target;
     if (!t || !t.closest) return;
+    if (t.type === 'radio' || t.type === 'checkbox') {
+      const label = t.closest('label.segment, label.swatch, label.variant, label.paper-card');
+      if (label) label.toggleAttribute('data-on', !!t.checked);
+    }
     if (t.closest('#appearance')) {
       try {
         if (t.name === 'paper') {
@@ -6521,14 +6543,17 @@
   function proRenderSaveBar() {
     const bar = $('#sheet-savebar');
     if (!bar) return;
+    const sheetEl = $('#sheet');
     if (!store.sheet || store.sheet.type !== 'plugin' || !store.data) {
       if (!bar.hidden) bar.hidden = true;
       bar.classList.remove('is-dirty');
+      if (sheetEl) sheetEl.classList.remove('has-savebar');
       return;
     }
     const pkg = store.data.plugins.find((p) => p.id === store.sheet.id);
     if (!pkg || pluginConfigPanel(pkg) || (!(pkg.config_schema || []).length && !proHasAnyDraft(pkg))) {
       if (!bar.hidden) bar.hidden = true;
+      if (sheetEl) sheetEl.classList.remove('has-savebar');
       return;
     }
     const info = proSheetDirtyKeys(pkg.id);
@@ -6553,6 +6578,7 @@
     }
     bar.classList.toggle('is-dirty', info.count > 0);
     bar.hidden = false;
+    if (sheetEl) sheetEl.classList.add('has-savebar');
   }
   function proHasAnyDraft(pkg) {
     const drafts = store.drafts[pkg.id] || {};
@@ -8614,6 +8640,7 @@
     proCfgSyncBackTop(false);
     setTimeout(() => { if (!store.sheet) renderIfChanged(); }, 0);
     const bar = $('#sheet-savebar'); if (bar) bar.hidden = true;
+    sheet.classList.remove('has-savebar');
     const back = store.focusReturn; store.focusReturn = null;
     setTimeout(() => { if (!sheet.classList.contains('open')) { sheet.hidden = true; scrim.hidden = true; } }, 320);
     if (back && typeof back.focus === 'function' && document.contains(back)) setTimeout(() => { try { back.focus({ preventScroll: true }); scrollTo(0, window.scrollY); } catch {} }, 0);

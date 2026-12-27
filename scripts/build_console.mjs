@@ -9,7 +9,9 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const SRC = path.join(ROOT, 'res/console-src');
 const OUT = path.join(ROOT, 'res/console');
 const ESBUILD_VERSION = '0.28.2';
-const CSS_ORDER = ['tokens.css','app.css','pro.css','workspace.css','library.css','editor.css','ui.css','logs.css','studio.css','shadcn.css','usability.css','brand.css'];
+// Keep the capability fallback last so it can safely override expressive
+// enhancements on older Android System WebView builds.
+const CSS_ORDER = ['tokens.css','app.css','pro.css','workspace.css','library.css','editor.css','ui.css','logs.css','studio.css','shadcn.css','usability.css','brand.css','express.css','compatibility.css'];
 function findEsbuild() {
   if (process.env.ESBUILD_BIN) return process.env.ESBUILD_BIN;
   const local = path.join(ROOT, 'node_modules/.bin/esbuild');
@@ -29,7 +31,11 @@ function minify(text, loader, outfile) {
   const src = path.join(tmpdir, 'in.' + loader);
   const dst = path.join(tmpdir, 'out.' + (loader === 'css' ? 'css' : 'js'));
   fs.writeFileSync(src, text);
-  try { esbuild([src, '--minify', '--target=es2020', '--legal-comments=none', `--outfile=${dst}`]); return fs.readFileSync(dst, 'utf8'); }
+  // Android System WebView bundled with MIUI 12.5 can be Chromium 80–96.
+  // Transpile JS to ES2017 and lower modern CSS shorthands to the Chrome 88
+  // baseline so one unsupported syntax feature cannot stop the console booting.
+  const target = loader === 'css' ? 'chrome88' : 'es2017';
+  try { esbuild([src, '--minify', `--target=${target}`, '--legal-comments=none', `--outfile=${dst}`]); return fs.readFileSync(dst, 'utf8'); }
   finally { fs.rmSync(tmpdir, { recursive: true, force: true }); }
 }
 const combined = CSS_ORDER.map((f) => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');

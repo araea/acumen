@@ -54,19 +54,15 @@
     "e2e.logs_filter": {
       "ok": true,
       "detail": {
-        "before": 39,
-        "after": 8
+        "before": 35,
+        "after": 7
       }
-    },
-    "e2e.migrate_verify_ui": {
-      "ok": true,
-      "detail": "未通过(无迁移记录)"
     },
     "e2e.audit_filter": {
       "ok": true,
       "detail": {
-        "before": 27,
-        "after": 7
+        "before": 26,
+        "after": 6
       }
     }
   }

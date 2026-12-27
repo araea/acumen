@@ -1,3 +1,14 @@
+## 10.1.0
+
+**旧版 Android WebView（MIUI 12.5）弹层透明修复、Material 3 Expressive 表达层与双叶「明眸微芽」新 Logo（宿主/控制台 10.1.0；SDK 6.1.0；proto 3.10.0；28 个插件包全部不变；TUF 保持 v54）。**
+
+- **旧 WebView 兼容（截图问题根因）**：`index.html` 首帧样式表之前运行能力探测，检查 `color-mix()`、`light-dark()`、`100dvh`、`:has()`、`:is()`、`inset`、`aspect-ratio` 与 `backdrop-filter`，写入 `html[data-cap]`；新增最后加载的 `res/console-src/compatibility.css`，为 legacy 路径重建纯色/纯 rgba 令牌，弹层/选择器/确认框/命令面板与遮罩强制不透明并关闭毛玻璃，关闭后的遮罩彻底不可见且不拦截点击；补充 `@supports not (light-dark/color-mix/100dvh)` 三组纯 CSS 兜底。`:has(input:checked)` 选中态由 JS 镜像为 `data-on`，顶部徽标让位与配置保存栏回退分别由 `data-top-badge`、`has-savebar` 驱动；移除 `replaceChildren`、`.at()`、`replaceAll`、`Object.hasOwn` 等较新 API，内联脚本移除可选链与空捕获。
+- **构建基线**：`scripts/build_console.mjs` 将 JS 降到 ES2017、CSS 降到 Chrome 88 语法基线，把 `compatibility.css` 固定在最后；`console.css` 444,937→460,160 B（gzip 70,977→73,389 B，+2.4 KB），`app.js` 558,467→539,670 B（gzip 159,386→154,353 B，-5.0 KB）。
+- **Material 3 Expressive 设计层**：新增 `res/console-src/express.css`（纯 transform/opacity/rgba，旧 WebView 同样可用）：顶栏三枚操作收拢为无描边图标按钮；按钮、卡片、首页快捷入口、导航图标、主题开关统一弹簧按压与 1–2px 抬升；数字使用等宽数字，长标题平衡换行；`prefers-reduced-motion` 下归零位移。
+- **双叶「明眸微芽」Logo**：3 套方案在 16–512px 与深色底实测对比后选用 G 方案（眼睛上缘两片对称嫩芽、种子高光、Zinc 渐变 `#27272A→#18181B→#09090B` + 翡翠种子 `#10B981→#6EE7B7`）；16px 独立像素网格 favicon；`make-icons.py` 重生 16 项资产并同步 manifest、`index.html` 内联 `#i-logo` 与全部内容哈希；`make-icons.py --check` 16/16。
+- **验收**：新增 `scripts/ui_compat_legacy.mjs`，在真实 Chromium 中强制降级 `CSS.supports()` 验证旧 WebView 路径 **20/20**（首页/弹层/遮罩/深色/外观选中态/溢出/异常，`docs/compat-legacy-10.1.0.json`）；生产只读 `ui_prod_check` **38/38**；`ui_v69_e2e` **26/26**、`ui_shadcn_e2e` **27/27**（工具格数量随旧迁移入口移除 8→7 修正）、`ui_brand_home_e2e` **19/19**、`ui_usability_67_e2e` **23/23**、`ui_contrast_v6` **46 状态 0 违规**；`tests/console.py` 通过、`tests/console_pro.py` **77/77**、`tests/ui_prod_check.py` 通过、`tests/ui_compat.py` **7/7**。生产只读性能：暖就绪 160ms、切页 52.7ms、命令面板 40ms、浮坞拖动 1.40ms/帧、0 JS 异常（`docs/performance/console-10.1.0.json`）。
+- **发布与生产**：宿主 26,700,752 B sha256 `9981489535f6c37015c80dea2f11b12ae67915978f140b421f70b2408d69ed1a`；`dist/release-10.1.0` 生成 host gz 11,559,264 B、offline 57,362,751 B、repo 45,049,737 B、SDK 31,461 B、`install.sh` 129,663 B；阿里云发布 console/10.1.0（34 文件）与 core/10.1.0（gz 11,568,360 B），上传 38 文件/跳过 1276 基线，TUF 保持 v54，HTTPS 核验 33/33（`docs/cloud-verify-10.1.0.json`）；本机生产 `~/acumen` 原子升级 10.1.0（PID 23333，回滚点 `backups/architecture-upgrade-20261227T184009Z`），28 包/21 启用、双 Satori online+events_live+connected、`worker_errors=[]`、回执 failed 0/unresolved 0、`update check` 收敛 console/core 10.1.0；GitHub Release `v10.1.0`。证据 `docs/design-10.1.0.md`、`docs/release-10.1.0.json`、`docs/production-10.1.0.json`、`docs/prod-ui-results-10.1.0.json`、`docs/screenshots/v1010/`。
+
 ## 10.0.0 后续清理
 
 **移除一次性 1.x 升级迁移通道与旧版本历史兼容代码；保留新版全部功能、数据格式、历史消息读取与冻结密码学常量。**

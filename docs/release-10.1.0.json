@@ -1,0 +1,83 @@
+{
+  "version": "10.1.0",
+  "recorded_at": 1798397522,
+  "host": "10.1.0",
+  "console": "10.1.0",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {},
+  "plugins_unchanged": 28,
+  "summary": "旧版 Android WebView（MIUI 12.5）弹层透明/发灰修复与兼容层；Material 3 Expressive 表达性设计层；双叶「明眸微芽」新 Logo 与全量内容哈希图标。",
+  "host_binary": {
+    "size": 26700752,
+    "sha256": "9981489535f6c37015c80dea2f11b12ae67915978f140b421f70b2408d69ed1a"
+  },
+  "console_bundle": {
+    "sha256": "33855dc447283213808c8d7cd61973dd9e75337c2bea7d31197b263d91ba9960",
+    "version": "10.1.0",
+    "files": 32,
+    "download_files": 33,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css_bytes": 460160,
+    "console_css_gzip_bytes": 73389,
+    "app_js_gzip_bytes": 154353
+  },
+  "core": {
+    "published": true,
+    "version": null,
+    "filename": null,
+    "size": null,
+    "sha256": null,
+    "binary_size": null,
+    "binary_sha256": null
+  },
+  "tuf": {
+    "baseline_timestamp_version": 54,
+    "timestamp_version": 54,
+    "targets_version": 54,
+    "snapshot_version": 54,
+    "timestamp_sha256": "81543270d1fb67495c49e32dfbcb0194051c6f1ff6833e549ffaa7a305e9633f",
+    "targets_total": 401,
+    "published_files": 38,
+    "skipped_base_files": 1276,
+    "note": "插件包全部未变更，TUF metadata 保持 v54"
+  },
+  "artifacts": {
+    "acumen-10.1.0-android-aarch64.gz": {
+      "size": 11559264,
+      "sha256": "d45b1a1fc5ca950486546fad5049517055f39ec896a49b8ad4a109d2223467af"
+    },
+    "acumen-v3-10.1.0-offline.tar.gz": {
+      "size": 57362751,
+      "sha256": "242a87ac3cd59867dd128bfea620d74f997f48fff5648d0b2fab516a24e477dd"
+    },
+    "acumen-v3-10.1.0-repo.tar.gz": {
+      "size": 45049737,
+      "sha256": "016db9d2460d07f5ec6447e26024bad3d91a3347a22e8f0d5f3231a016e9a250"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31461,
+      "sha256": "9658338e809de2b1ff1d79603bd8852609e4d4d7e1a46218fef82fe1e2fe2d97"
+    },
+    "install.sh": {
+      "size": 129663,
+      "sha256": "b969ef496ce290b067995b18c5f79716abbc2cacf4e955c7b9a253015b1cd290"
+    }
+  },
+  "tests": {
+    "ui_compat_legacy": "20/20",
+    "ui_prod_check": "38/38",
+    "ui_v69_e2e": "26/26",
+    "ui_shadcn_e2e": "27/27",
+    "ui_brand_home_e2e": "19/19",
+    "ui_usability_67_e2e": "23/23",
+    "ui_contrast_v6": "46 states 0 violations",
+    "tests/console.py": "passed",
+    "tests/console_pro.py": "77/77",
+    "tests/ui_prod_check.py": "passed",
+    "tests/ui_compat.py": "7/7",
+    "make-icons.py --check": "16/16"
+  },
+  "cloud_verify": "docs/cloud-verify-10.1.0.json",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v10.1.0"
+}

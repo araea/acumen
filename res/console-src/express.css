@@ -1,0 +1,207 @@
+/* ============================================================================
+   知微 10.1 · expressive clarity
+   ---------------------------------------------------------------------------
+   A thin Material 3 Expressive finishing layer on top of shadcn/ui tokens.
+   It stays deliberately dependency-free and uses only transforms, opacity and
+   plain rgba shadows so the same feedback works on modern and legacy WebView.
+   - quiet toolbar icon buttons with spring press feedback
+   - cards / hero / quick tiles lift by 1–2px on hover and compress on press
+   - selection, sheet and badge fallbacks that mirror :has() state for old
+     Android WebView builds
+   ========================================================================== */
+
+:root {
+  --exp-spring: cubic-bezier(.22, 1.28, .36, 1);
+  --exp-out: cubic-bezier(.2, 0, 0, 1);
+  --exp-fast: 140ms;
+  --exp-med: 240ms;
+  --exp-lift: 0 14px 30px -18px rgba(0, 0, 0, .28), 0 2px 6px -2px rgba(0, 0, 0, .06);
+}
+[data-theme="dark"] {
+  --exp-lift: 0 16px 36px -20px rgba(0, 0, 0, .72), 0 2px 8px -2px rgba(0, 0, 0, .42);
+}
+
+/* —— 顶栏：把三枚操作收成安静的图标按钮，消除重复描边 —— */
+:root body .top-actions { gap: 2px; }
+:root body .top-actions > button,
+:root body .top-actions .theme-toggle {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 12px;
+  transition:
+    background var(--exp-fast) var(--exp-out),
+    color var(--exp-fast) var(--exp-out),
+    border-color var(--exp-fast) var(--exp-out),
+    transform var(--exp-med) var(--exp-spring);
+}
+:root body .top-actions > button:hover,
+:root body .top-actions > button:focus-visible {
+  background: var(--accent);
+  color: var(--foreground);
+  border-color: transparent;
+}
+:root body .top-actions > button:active { transform: scale(.9); }
+
+/* —— 搜索框：聚焦时轻微上浮，焦点环使用兼容 WebView 的 rgba 阴影 —— */
+:root body .search-field {
+  border-radius: 12px;
+  transition:
+    border-color var(--exp-fast) var(--exp-out),
+    box-shadow var(--exp-med) var(--exp-out),
+    transform var(--exp-med) var(--exp-spring);
+}
+:root body .search-field:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, .16);
+  transform: translateY(-1px);
+}
+
+/* —— 纸面：抬升只给可点击纸片，按压有明确回弹 —— */
+:root body .card,
+:root body .settings-card,
+:root body .filter-panel {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+}
+:root body .card.tappable,
+:root body .hub-tile,
+:root body .appearance-card,
+:root body .home-page .quick-tile,
+:root body .home-page .home-hero {
+  transition:
+    background var(--exp-fast) var(--exp-out),
+    border-color var(--exp-fast) var(--exp-out),
+    box-shadow var(--exp-med) var(--exp-out),
+    transform var(--exp-med) var(--exp-spring);
+}
+:root body .card.tappable:hover,
+:root body .hub-tile:hover,
+:root body .appearance-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--exp-lift);
+}
+:root body .card.tappable:active,
+:root body .hub-tile:active,
+:root body .appearance-card:active { transform: scale(.985); }
+
+/* —— 首页在岗卡与快捷入口 —— */
+:root body .home-page .home-hero {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 22px 54px -34px rgba(5, 150, 105, .35);
+}
+:root body .home-page .home-hero:hover {
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .05), 0 28px 64px -34px rgba(5, 150, 105, .42);
+}
+:root body .home-page .hero-actions .lead-action {
+  box-shadow: 0 10px 22px -14px rgba(0, 0, 0, .5);
+  transition:
+    background var(--exp-fast) var(--exp-out),
+    color var(--exp-fast) var(--exp-out),
+    box-shadow var(--exp-med) var(--exp-out),
+    transform var(--exp-med) var(--exp-spring);
+}
+:root body .home-page .hero-actions .lead-action:hover { transform: translateY(-1px); }
+:root body .home-page .hero-actions .lead-action:active { transform: scale(.96); }
+:root body .home-page .quick-tile:hover { transform: translateY(-2px); box-shadow: var(--exp-lift); }
+:root body .home-page .quick-tile:active { transform: scale(.96); }
+
+/* —— 按钮、筛选与分段控件：统一用弹簧曲线回应按压 —— */
+:root body .tonal-btn,
+:root body .mini-btn,
+:root body .icon-btn,
+:root body .filter-chip,
+:root body .quick-chip,
+:root body .segment-btn,
+:root body .appearance-back,
+:root body .switch .thumb {
+  transition:
+    background var(--exp-fast) var(--exp-out),
+    border-color var(--exp-fast) var(--exp-out),
+    color var(--exp-fast) var(--exp-out),
+    box-shadow var(--exp-fast) var(--exp-out),
+    transform var(--exp-med) var(--exp-spring);
+}
+:root body .tonal-btn:active,
+:root body .mini-btn:active,
+:root body .icon-btn:active,
+:root body .filter-chip:active,
+:root body .quick-chip:active,
+:root body .segment-btn:active,
+:root body .appearance-back:active { transform: scale(.96); }
+
+/* —— 导航：激活图标轻微放大，浮坞指示器带柔和落影 —— */
+:root body .nav-dock .nav-icon {
+  transition: transform var(--exp-med) var(--exp-spring), color var(--exp-fast) var(--exp-out);
+}
+:root body .nav-dock .nav-item.active .nav-icon,
+:root body .nav-dock .nav-item[aria-current="page"] .nav-icon { transform: scale(1.06); }
+:root body .nav-dock .nav-item:active .nav-icon { transform: scale(.9); }
+:root body .nav-dock .nav-pill { box-shadow: 0 6px 14px -8px rgba(0, 0, 0, .4); }
+
+/* —— 数字与标题：读数的等宽数字，长标题的平衡换行 —— */
+:root body .num,
+:root body .metric b,
+:root body .hero-metric b,
+:root body .stat b,
+:root body .job-filter-n,
+:root body .status-line,
+:root body .log-time { font-variant-numeric: tabular-nums; }
+:root body .page-title,
+:root body .hero-title,
+:root body .card-title,
+:root body .settings-heading h2 { text-wrap: balance; }
+:root body .page-sub,
+:root body .card-meta,
+:root body .task-copy small { text-wrap: pretty; }
+
+/* —— 无 :has() 回退：保存栏显示时把「顶部」按钮抬高；干净时去掉保存栏底壳 —— */
+:root body .sheet.has-savebar .sheet-backtop { bottom: calc(72px + env(safe-area-inset-bottom)); }
+:root body #settings-save[data-clean="1"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+:root body #settings-save[data-clean="1"] button { width: 100%; }
+
+/* —— 无 :has() 回退：状态徽标出现时，非首页移动端让品牌文字让位 —— */
+@media (max-width: 779.98px) {
+  :root body:not([data-tab="home"])[data-top-badge="1"] .top-bar .brand-text {
+    max-width: 0;
+    opacity: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+  :root body:not([data-tab="home"])[data-top-badge="1"] .top-bar .brand {
+    gap: 0;
+    padding: 0;
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body .top-actions > button:active,
+  :root body .card.tappable:active,
+  :root body .hub-tile:active,
+  :root body .appearance-card:active,
+  :root body .home-page .quick-tile:active,
+  :root body .home-page .hero-actions .lead-action:active,
+  :root body .tonal-btn:active,
+  :root body .mini-btn:active,
+  :root body .icon-btn:active,
+  :root body .filter-chip:active,
+  :root body .quick-chip:active,
+  :root body .segment-btn:active,
+  :root body .appearance-back:active,
+  :root body .nav-dock .nav-item:active .nav-icon { transform: none !important; }
+  :root body .nav-dock .nav-item.active .nav-icon,
+  :root body .nav-dock .nav-item[aria-current="page"] .nav-icon { transform: none; }
+  :root body .search-field:focus-within,
+  :root body .card.tappable:hover,
+  :root body .hub-tile:hover,
+  :root body .appearance-card:hover,
+  :root body .home-page .quick-tile:hover,
+  :root body .home-page .hero-actions .lead-action:hover { transform: none; }
+}

@@ -14,49 +14,71 @@
 <meta name="apple-mobile-web-app-title" content="知微">
 <meta name="format-detection" content="telephone=no">
 <title>知微 · 控制台</title>
-<link rel="icon" href="icon.svg?v=e6f8c6d7d2" type="image/svg+xml" sizes="any">
-<link rel="icon" href="icon-192.png?v=f905e9fbf0" type="image/png" sizes="192x192">
-<link rel="icon" href="icon-32.png?v=b90196042c" type="image/png" sizes="32x32">
-<link rel="icon" href="icon-16.png?v=e4f12f271d" type="image/png" sizes="16x16">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=9d27ff447a" sizes="180x180">
-<link rel="mask-icon" href="icon-monochrome.svg?v=2faa8d1772" color="#18181b">
-<link rel="manifest" href="manifest.webmanifest?v=ce70e1cf20">
+<script>
+  // Capability probe runs before the first stylesheet.  MIUI 12.5 may ship a
+  // Chromium 80–96 WebView even when the phone reports a newer framework.
+  // Marking that path early lets the final CSS layer choose opaque paper
+  // surfaces instead of letting an invalid token make a sheet transparent.
+  (function () {
+    try {
+      var css = window.CSS;
+      var supports = css && typeof css.supports === 'function' ? css.supports.bind(css) : function () { return false; };
+      var modernColor = supports('color', 'color-mix(in srgb, #000 50%, transparent)');
+      var modernTheme = supports('color', 'light-dark(#000, #fff)');
+      var modernViewport = supports('height', '100dvh');
+      var modernSelector = supports('selector(:has(*))') && supports('selector(:is(a))');
+      var modernLayout = supports('inset', '0') && supports('aspect-ratio', '1');
+      var style = document.createElement('div').style;
+      var backdrop = 'backdropFilter' in style || 'webkitBackdropFilter' in style;
+      document.documentElement.dataset.cap = modernColor && modernTheme && modernViewport && modernSelector && modernLayout && backdrop ? 'modern' : 'legacy';
+    } catch (e) {
+      document.documentElement.dataset.cap = 'legacy';
+    }
+  }());
+</script>
+<link rel="icon" href="icon.svg?v=4f5d1b8be4" type="image/svg+xml" sizes="any">
+<link rel="icon" href="icon-192.png?v=d3905d09e2" type="image/png" sizes="192x192">
+<link rel="icon" href="icon-32.png?v=d9c46ee10e" type="image/png" sizes="32x32">
+<link rel="icon" href="icon-16.png?v=0a9ca590a6" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=6497a2f009" sizes="180x180">
+<link rel="mask-icon" href="icon-monochrome.svg?v=a7191bbf44" color="#18181b">
+<link rel="manifest" href="manifest.webmanifest?v=71465e1a6f">
 <script>
   // 首帧之前应用本机缓存的外观与阅读偏好：不闪默认色，不等待外观引擎。
   try {
-    const raw = JSON.parse(localStorage.getItem('acumen.appearance.v1') || 'null');
+    const raw = JSON.parse(localStorage.getItem('acumen.appearance.v1') || 'null') || {};
     const legacy = localStorage.getItem('acumen_theme');
     const q = new URLSearchParams(location.search).get('theme');
-    const p = raw?.prefs || {};
+    const p = raw.prefs || {};
     const mode = p.mode || legacy || 'system';
     const forced = (q === 'dark' || q === 'light') ? q : null;
     const dark = forced === 'dark' || (!forced && (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)));
     const root = document.documentElement;
     root.dataset.theme = dark ? 'dark' : 'light';
-    if (raw?.engine === 5 && raw.css) {
+    if (raw.engine === 5 && raw.css) {
       const sheet = document.createElement('style'); sheet.id = 'zw-theme'; sheet.textContent = raw.css; document.head.appendChild(sheet);
     }
     if (p.contrast === 'high' || p.contrast === 'medium') root.dataset.contrast = 'high';
-    if (raw?.scale && raw.scale !== 1) root.style.fontSize = (raw.scale * 100) + '%';
-    const rd = raw?.reading || {};
+    if (raw.scale && raw.scale !== 1) root.style.fontSize = (raw.scale * 100) + '%';
+    const rd = raw.reading || {};
     const lineMap = { compact: 1.52, standard: 1.66, relaxed: 1.84 };
     const widthMap = { narrow: 980, standard: 1180, wide: 1340 };
     root.style.setProperty('--zw-reading-line', String(lineMap[rd.line] || 1.66));
     root.style.setProperty('--zw-content-max', (widthMap[rd.width] || 1180) + 'px');
     root.dataset.readingLine = rd.line || 'standard';
     root.dataset.readingWidth = rd.width || 'standard';
-    if (raw?.surface) {
-      document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    if (raw.surface) {
+      document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
         meta.content = dark ? raw.surface.dark : raw.surface.light;
         meta.media = 'all';
       });
     }
-  } catch {}
+  } catch (e) {}
 </script>
-<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css workspace.css library.css editor.css ui.css logs.css studio.css shadcn.css usability.css brand.css -->
-<link rel="stylesheet" href="console.css?v=10.0.0">
-<link rel="preload" href="workspace.js?v=10.0.0" as="script">
-<link rel="preload" href="app.js?v=10.0.0" as="script">
+<!-- console.css 由 res/console-src 构建：tokens.css app.css pro.css workspace.css library.css editor.css ui.css logs.css studio.css shadcn.css usability.css brand.css express.css compatibility.css -->
+<link rel="stylesheet" href="console.css?v=10.1.0">
+<link rel="preload" href="workspace.js?v=10.1.0" as="script">
+<link rel="preload" href="app.js?v=10.1.0" as="script">
 </head>
 <body data-boot="loading">
 <a class="skip-link" href="#content">跳到正文</a>
@@ -95,7 +117,7 @@
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15m0 0-3.5-3.5M19 8l-3.5 3.5M20 16H5m0 0 3.5-3.5M16 16l-3.5 3.5"/></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5V9M9.7 13h4.6"/></symbol>
   <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3ZM18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2Z"/></symbol>
-  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="acumen-bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/><stop offset="1" stop-color="#09090B"/></linearGradient><radialGradient id="acumen-glow" cx=".78" cy=".12" r=".72"><stop stop-color="#34D399" stop-opacity=".22"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient><linearGradient id="acumen-seed" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#acumen-bg)"/><rect width="64" height="64" rx="15" fill="url(#acumen-glow)"/><g transform="translate(32 32) scale(1.0000) translate(-32 -32)"><path d="M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z" fill="none" stroke="#FAFAFA" stroke-width="4.2" stroke-linejoin="round"/><circle cx="32" cy="33.3" r="6.2" fill="url(#acumen-seed)"/><path d="M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z" fill="url(#acumen-seed)"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 64 64"><defs><linearGradient id="acumen-bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/><stop offset="1" stop-color="#09090B"/></linearGradient><radialGradient id="acumen-glow" cx=".78" cy=".12" r=".72"><stop stop-color="#34D399" stop-opacity=".28"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient><linearGradient id="acumen-seed" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#acumen-bg)"/><rect width="64" height="64" rx="15" fill="url(#acumen-glow)"/><g transform="translate(32 32) scale(1.0000) translate(-32 -32)"><path d="M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z" fill="none" stroke="#FAFAFA" stroke-width="4.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="33.8" r="6.2" fill="url(#acumen-seed)"/><path d="M34.2 21C34.5 16.8 37.6 13.9 42.7 13.1C42.1 17.5 39.4 20.6 34.2 21Z" fill="url(#acumen-seed)"/><path d="M34.8 22C33.8 19 34.2 16.1 36 13.5C37.9 16 38 19.1 34.8 22Z" fill="url(#acumen-seed)"/><path d="M27.6 31.2C28.8 29.6 30.8 29 32.8 29.4" fill="none" stroke="#ECFDF5" stroke-width="1.35" stroke-linecap="round" opacity=".55"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></symbol>
 
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2.2-.9 2.2-1.9 0-.8-.4-1.3-.4-2 0-.8.7-1.4 1.6-1.4h1.8A3.8 3.8 0 0 0 21 11.9C21 6.9 17 3 12 3Z"/><circle cx="7.7" cy="11.6" r="1"/><circle cx="10" cy="7.4" r="1"/><circle cx="14.5" cy="7.2" r="1"/><circle cx="17.4" cy="10.6" r="1"/></symbol>
@@ -258,8 +280,8 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <button type="button" class="log-jump-latest" id="log-jump-latest" data-action="logs-jump-latest" hidden><span class="jump-dot" aria-hidden="true"></span><svg class="ico" aria-hidden="true"><use href="#i-top"/></svg><span class="jump-label">回到最新</span></button>
 <div id="busy" class="busy" hidden aria-hidden="true"><span class="spinner"></span></div>
-<script src="workspace.js?v=10.0.0"></script>
-<script src="app.js?v=10.0.0"></script>
+<script src="workspace.js?v=10.1.0"></script>
+<script src="app.js?v=10.1.0"></script>
 <script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},9000);</script>
 </body>
 </html>
