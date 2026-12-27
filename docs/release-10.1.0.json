@@ -80,5 +80,5 @@
   },
   "cloud_verify": "docs/cloud-verify-10.1.0.json",
   "github_release": "https://github.com/araea/acumen/releases/tag/v10.1.0",
-  "commit": "3bb4e005ad1d92b0ca7de00357bfb10839a7f8ef"
+  "commit": "01a73e2610788bd088bd79a7820d7dee35573771"
 }
