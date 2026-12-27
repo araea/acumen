@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "10.1.0"
+version = "11.0.1"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -518,6 +518,19 @@ name = "acumen-storage"
 version = "5.0.0"
 dependencies = [
  "libsqlite3-sys",
+]
+
+[[package]]
+name = "acumen-update"
+version = "1.0.0"
+dependencies = [
+ "acumen-proto",
+ "acumen-sdk",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

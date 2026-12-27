@@ -45,6 +45,7 @@ members = [
     "crates/plugins/song",
     "crates/plugins/oai",
     "crates/plugins/ambient",
+    "crates/plugins/update",
     "crates/mock-satori",
     "crates/probe-plugin",
     "crates/video-links",

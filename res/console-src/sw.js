@@ -1,7 +1,7 @@
-/* 知微控制台 10.1 · 离线外壳缓存。只缓存同源版本化静态资源；页面导航、manifest 与 /api 永远走网络。 */
-const VERSION = 'acumen-console-10.1.0';
+/* 知微控制台 11.0.1 · 离线外壳缓存。只缓存同源版本化静态资源；页面导航、manifest 与 /api 永远走网络。 */
+const VERSION = 'acumen-console-11.0.1';
 const SHELL = [
-  'console.css?v=10.1.0', 'workspace.js?v=10.1.0', 'app.js?v=10.1.0', 'theme.js'
+  'console.css?v=11.0.1', 'workspace.js?v=11.0.1', 'app.js?v=11.0.1', 'theme.js'
 ];
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

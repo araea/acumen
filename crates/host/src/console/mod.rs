@@ -348,6 +348,7 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
             "/api/social/stickers/{id}/image",
             get(api_social_sticker_image),
         )
+        .route("/api/plugins/batch", post(api_plugin_batch))
         .route("/api/plugins/{id}/enable", post(api_plugin_enable))
         .route("/api/plugins/{id}/remove", post(api_plugin_remove))
         .route("/api/plugins/{id}/rollback", post(api_plugin_rollback))

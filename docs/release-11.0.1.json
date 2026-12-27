@@ -1,0 +1,104 @@
+{
+  "version": "11.0.1",
+  "recorded_at": 1798403915,
+  "host": "11.0.1",
+  "console": "11.0.1",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {
+    "update": "1.0.0"
+  },
+  "plugins_unchanged": 28,
+  "plugins_total": 29,
+  "summary": "WebUI 指令速查/帮助与指令与「管理与高级信息」重排、聊天指令一键更新框架与插件插件、插件批量安装/卸载、批量更新一次 reconcile 与缓存归一化指令检索。",
+  "host_binary": {
+    "size": 26442384,
+    "sha256": "1a662dc5c848d5e472c9f5fbe41a87141c8f40969af601550ed6106797b502f5"
+  },
+  "update_package": {
+    "filename": "update-1.0.0-e1-android-aarch64-termux.apkg",
+    "size": 1945554,
+    "sha256": "6c1fd1946b47a114b494d40335f59069a737b27474995e26a6434c8d10334ca0"
+  },
+  "console_bundle": {
+    "version": "11.0.1",
+    "files": 33,
+    "download_files": 34,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "sha256": "58c22a31a500ec09e207f51a1b14a87f7cd7b8b21917cb080e913ee397b02110",
+    "console_css_bytes": 478308,
+    "console_css_gzip_bytes": 76065,
+    "app_js_gzip_bytes": 157430
+  },
+  "tuf": {
+    "baseline_timestamp_version": 54,
+    "timestamp_version": 55,
+    "targets_version": 55,
+    "snapshot_version": 55,
+    "timestamp_sha256": "c9e8941f31ba248521b60d2061aff3a36e0d0b2a2361e89e8c3a980367e2b2d5",
+    "targets_sha256": "a101d6c84162f568152e05b9badad3132ed1db635103ba18fac8c9fedfff7ed3",
+    "snapshot_sha256": "75e02c14647dc21ccbc27700d89bcd08152bc9f12607d56278ab3362b1d65d2e",
+    "targets_total": 402,
+    "published_files_release": 38,
+    "skipped_base_files": 1351,
+    "note": "仅新增 update 1.0.0 目标；console/core latest 写 11.0.1"
+  },
+  "core": {
+    "version": "11.0.1",
+    "filename": "acumen-11.0.1-android-aarch64.gz",
+    "size": 11442829,
+    "sha256": "0ec9883a174b7ce181b0074a8c7747f5ac7e830cf78560b643d128c30862c6fe",
+    "binary_size": 26442384,
+    "binary_sha256": "1a662dc5c848d5e472c9f5fbe41a87141c8f40969af601550ed6106797b502f5"
+  },
+  "artifacts": {
+    "acumen-11.0.1-android-aarch64.gz": {
+      "size": 11435339,
+      "sha256": "59cd4386bbfc1cbc93e49d362d6f9e1f646bae1856b28a718644bce03e101870"
+    },
+    "acumen-v3-11.0.1-offline.tar.gz": {
+      "size": 57971785,
+      "sha256": "5cd54c2f678fa6fbf7b708381ed1d5bce9175131ac4cedd5ea6f0e76e45e9d7c"
+    },
+    "acumen-v3-11.0.1-repo.tar.gz": {
+      "size": 45777362,
+      "sha256": "6774744653ab0e3fc39352e201b96ea46e375faf7cf4beb894d8e04751909456"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31481,
+      "sha256": "b027eee0a063f2115433bf4bc614073ddf8be175cbb13aae43682edd4e0f9bfe"
+    },
+    "install.sh": {
+      "size": 129663,
+      "sha256": "28423915ece35c2fa8336bc2c872c470bb34ff335abc29c4e239971db6d70c3e"
+    }
+  },
+  "tests": {
+    "tests/update_plugin.py": "18/18",
+    "scripts/ui_v11_e2e.mjs": "30/30",
+    "tests/update.py": "14/14",
+    "tests/plugins.py": "306/306",
+    "tests/console.py": "passed",
+    "tests/console_pro.py": "77/77",
+    "tests/config_truth.py": "17/17",
+    "tests/host_apis.py": "20/20",
+    "tests/versions.py": "14/14",
+    "cargo test -p acumen-host": "27 passed / 6 ignored",
+    "cargo test -p acumen-proto": "13 passed",
+    "ui_prod_check": "38/38",
+    "ui_shadcn_e2e": "27/27",
+    "ui_usability_67_e2e": "23/23",
+    "ui_brand_home_e2e": "19/19",
+    "ui_v69_e2e": "26/26",
+    "ui_v10_e2e": "9/9",
+    "ui_compat_legacy": "20/20",
+    "ui_contrast_v6": "46 states 0 violations",
+    "make-icons.py --check": "16/16",
+    "make-console-tokens.py --check": "passed"
+  },
+  "cloud_verify": "docs/cloud-verify-11.0.1.json",
+  "design": "docs/design-11.0.1.md",
+  "screenshots": "docs/screenshots/v1100/",
+  "github_release": "",
+  "commit": ""
+}

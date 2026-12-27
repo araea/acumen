@@ -40,6 +40,7 @@ PLUGINS = [
     ("song", "crates/plugins/song/manifest.json", "acumen-song"),
     ("oai", "crates/plugins/oai/manifest.json", "acumen-oai"),
     ("ambient", "crates/plugins/ambient/manifest.json", "acumen-ambient"),
+    ("update", "crates/plugins/update/manifest.json", "acumen-update"),
 ]
 EXTRA_FILES = {
     "lurker": [("crates/plugins/lurker/res/lurker.html", "res/lurker.html")],

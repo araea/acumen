@@ -1,3 +1,14 @@
+## 11.0.1
+
+**WebUI 指令速查/帮助与指令重做、管理与高级信息排版修复、聊天指令一键更新插件与插件批量管理（宿主/控制台 11.0.1；SDK 6.1.0、proto 3.10.0；新增 update 1.0.0，其余 28 包不变；TUF v54→v55）。**
+
+- **指令速查与「帮助与指令」**：去掉嵌套卡片与灰底代码块/示例块，改为平面排版列表；前缀翡翠色、命令等宽粗体、参数次级文字，示例以 `·` 分隔并可点按复制；复制按钮带图标与「已复制」原位反馈；别名/作用域/其他前缀收为安静元信息行。帮助搜索缓存归一化 haystack；修复帮助吸顶条与滚动区 12px 露字；修复弹层焦点陷阱误把 SVG `<use href>` 当作可聚焦元素（`tests/console_pro.py` 77/77）。
+- **管理与高级信息**：插件详情底部改为双栏（桌面）/单栏（移动）：权限逐条带勾选图标不再拼接成一串，权限标识折叠；安装信息 chips 截断、维护按钮统一等宽网格；说明文字去掉灰色盒子改项目符号列表；保持原选择器与测试兼容。
+- **一键更新插件（新）**：`update` 1.0.0 提供 `!更新`/`!升级`/`!update`，支持检查、状态、插件 [名称]、框架、页面、核心、确认、回滚、帮助；默认只应用安全更新，锁版/跨主版本/新增权限项列出原因，可「更新 确认」一并应用；群聊仅群主/管理员或管理员名单，私聊与号主亲手消息可用，可在配置改为仅管理员名单；核心更新约 5 秒后自动重启并健康检查。宿主新增 `system_update` 服务（`status/check/apply/rollback_core`，全局互斥、审计）、`update::apply_many` 批量一次 reconcile、`App::install_packages_batch`/`uninstall_packages`、`pkg::install_batch_each`、`coreupdate::apply_core_with_delay`；更新插件自身延迟到回复后安装。
+- **插件批量管理**：已安装页与发现页新增「批量管理」入口、轻量勾选行、全选/取消全选、底部悬浮操作栏（移动端在 Dock 上方）、统一确认清单与部分失败保留选择；宿主新增 `POST /api/plugins/batch`（install/update/uninstall，1–256 项）并写审计。
+- **性能**：帮助搜索中位 0.9 ms；指令筛选首次 1.8 ms → 预热中位 0.1 ms（约 18×）；批量勾选切换 0.183 ms/次且 DOM 节点复用；生产冷就绪 236 ms / 暖就绪 156 ms / 切页 68.5 ms / 命令面板 41.5 ms / Dock 拖拽 1.095 ms/帧（`docs/performance/ui-v11.json`、`docs/performance/console-11.0.1.json`）。
+- **验收**：`tests/update_plugin.py` 18/18 与 `scripts/ui_v11_e2e.mjs` 30/30；`tests/update.py` 14/14、`tests/plugins.py` 306/306、`tests/console_pro.py` 77/77、`tests/config_truth.py` 17/17、`tests/host_apis.py` 20/20、`tests/versions.py` 14/14、`tests/console.py` 通过；`cargo test -p acumen-host` 27 passed/6 ignored、proto 13 passed；生产只读 `ui_prod_check` 38/38、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_brand_home_e2e` 19/19、`ui_v69_e2e` 26/26、`ui_v10_e2e` 9/9、`ui_compat_legacy` 20/20、`ui_contrast_v6` 46 状态 0 违规；云端校验 27/27（`docs/cloud-verify-11.0.1.json`）。
+
 ## 10.1.0
 
 **旧版 Android WebView（MIUI 12.5）弹层透明修复、Material 3 Expressive 表达层与双叶「明眸微芽」新 Logo（宿主/控制台 10.1.0；SDK 6.1.0；proto 3.10.0；28 个插件包全部不变；TUF 保持 v54）。**

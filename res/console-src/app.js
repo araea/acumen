@@ -27,7 +27,7 @@
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logUserPaused: false, logsAway: 0, logsBusy: false,
     logsMode: 'system', eventsData: null, eventsError: '', eventsBusy: false, eventsFilter: 'all', eventsQuery: '', eventsGroup: '', eventsPlatform: '', eventsFollow: true, eventsUserPaused: false, eventsAway: 0, eventStream: null, eventStreamOn: false, eventRenderLimit: 200, eventFlushTimer: null,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
-    sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
+    sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {}, batch: { mode: false, tab: '', sel: {}, busy: false, progress: '' },
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
     oaiData: null, oaiError: '', oaiResult: null, oaiBusy: false, oaiTab: 'providers', oaiRoom: null, oaiRoomLoading: false, oaiRoomError: '', oaiRoomEdit: null, oaiRoomOriginal: '', gallery: {}, galleryBusy: '', galleryProgress: '', photoReturn: null, stickerQuery: '', stickerBusy: '', stickerProgress: '',
@@ -639,6 +639,177 @@
     if (need) stats.push(need + ' 个需设置');
     return { all, updateIds, quickDefs, section, quick, activeQuick, list, idSet: new Set(list.map((p) => p.id)), sortMode, grouped, bodyHtml, stats, total: all.length, shown: list.length };
   }
+  /* ==================== 批量管理：已安装页批量卸载 / 发现页批量安装更新 ==================== */
+  function batchTabOn(tab) { return !!(store.batch && store.batch.mode && store.batch.tab === tab); }
+  function batchRowVisible(row) { return !row.hidden && !row.closest('[hidden]'); }
+  function resetBatchState() { store.batch = { mode: false, tab: '', sel: {}, busy: false, progress: '' }; }
+  function batchSkipLabel(reason) {
+    return ({ pinned: '已锁版', up_to_date: '已是最新', not_installed: '未安装', not_in_catalog: '目录里没有', channel_mismatch: '更新通道不匹配', platform_mismatch: '平台不兼容', protocol_incompatible: '协议不兼容', host_too_old: '需要先更新宿主', major_upgrade_requires_confirmation: '跨主版本需确认', permission_change_requires_confirmation: '新增权限需确认', schema_irreversible: '数据结构不可回退', install_failed: '安装失败', download_failed: '下载失败', not_found: '未找到' })[reason] || '已跳过';
+  }
+  function batchBarHtml(tab) {
+    return '<div class="batch-bar" id="batch-bar" role="region" aria-label="批量操作">' +
+      '<div class="batch-bar-info"><b class="batch-count" data-batch-count aria-live="polite">未选择</b><span class="batch-hint" data-batch-hint>' + (tab === 'installed' ? '轻点功能即可多选，支持筛选后继续选' : '可安装未安装的功能，或更新有新版本的功能') + '</span></div>' +
+      '<div class="batch-bar-actions">' +
+        '<button type="button" class="batch-link" data-action="batch-select-all">全选</button>' +
+        '<button type="button" class="batch-link" data-action="batch-exit">取消</button>' +
+        '<button type="button" class="tonal-btn ' + (tab === 'installed' ? 'danger' : 'primary') + ' batch-primary" data-action="' + (tab === 'installed' ? 'batch-uninstall' : 'batch-install') + '" disabled>' + (tab === 'installed' ? '卸载所选' : '安装所选') + '</button>' +
+      '</div></div>';
+  }
+  function batchStart(tab) {
+    store.batch = { mode: true, tab, sel: {}, busy: false, progress: '' };
+    render(true);
+    const first = document.querySelector('#content .batch-row');
+    if (first) { try { first.focus({ preventScroll: true }); } catch {} }
+  }
+  function batchExit() {
+    if (store.batch && store.batch.busy) return;
+    resetBatchState();
+    render(true);
+  }
+  function batchToggle(id) {
+    const b = store.batch;
+    if (!b || !b.mode || b.busy) return;
+    const row = document.querySelector('#content .batch-row[data-id="' + CSS.escape(id) + '"]');
+    if (row && row.dataset.batchSelectable !== '1') {
+      if (b.tab === 'available') {
+        const entry = (store.data.catalog || []).find((e) => e.id === id);
+        const inst = entry && installedForEntry(entry);
+        if (inst && inst.pinned) toast('「' + (inst.display_name || id) + '」已锁版，自动更新会跳过；可在详情解除锁版');
+        else toast('「' + ((entry && entry.display_name) || id) + '」已是最新版本，无需更新');
+      }
+      return;
+    }
+    if (b.sel[id]) delete b.sel[id]; else b.sel[id] = true;
+    syncBatchDom();
+  }
+  function batchSelectAll() {
+    const b = store.batch;
+    if (!b || !b.mode || b.busy) return;
+    const rows = Array.from(document.querySelectorAll('#content .batch-row[data-batch-selectable="1"]')).filter(batchRowVisible);
+    const ids = rows.map((row) => row.dataset.id);
+    const allOn = ids.length > 0 && ids.every((id) => b.sel[id]);
+    if (allOn) ids.forEach((id) => { delete b.sel[id]; });
+    else ids.forEach((id) => { b.sel[id] = true; });
+    syncBatchDom();
+  }
+  function syncBatchDom() {
+    const b = store.batch;
+    if (!b || !b.mode) return;
+    const bar = $('#batch-bar');
+    if (!bar) return;
+    const ids = Object.keys(b.sel || {}).filter((id) => b.sel[id]);
+    let visibleSelectable = 0, selectedVisible = 0;
+    document.querySelectorAll('#content .batch-row').forEach((row) => {
+      const on = !!b.sel[row.dataset.id];
+      row.classList.toggle('is-selected', on);
+      row.setAttribute('aria-checked', String(on));
+      if (row.dataset.batchSelectable === '1' && batchRowVisible(row)) {
+        visibleSelectable += 1;
+        if (on) selectedVisible += 1;
+      }
+    });
+    const count = ids.length;
+    const countEl = bar.querySelector('[data-batch-count]');
+    const hintEl = bar.querySelector('[data-batch-hint]');
+    if (countEl) countEl.textContent = count ? ('已选 ' + count + ' 项') : '未选择';
+    if (hintEl) hintEl.textContent = count ? '轻点可取消选择' : (b.tab === 'installed' ? '轻点功能即可多选，支持筛选后继续选' : '可安装未安装的功能，或更新有新版本的功能');
+    const allEl = bar.querySelector('[data-action="batch-select-all"]');
+    const allOn = visibleSelectable > 0 && selectedVisible === visibleSelectable;
+    if (allEl) { allEl.textContent = allOn ? '取消全选' : '全选'; allEl.disabled = visibleSelectable === 0; }
+    const primary = bar.querySelector('.batch-primary');
+    if (primary) {
+      primary.disabled = count === 0 || b.busy;
+      if (b.busy) primary.textContent = b.progress || '处理中…';
+      else if (b.tab === 'installed') primary.textContent = count ? ('卸载所选（' + count + '）') : '卸载所选';
+      else {
+        const chosen = ids.map((id) => (store.data.catalog || []).find((e) => e.id === id)).filter(Boolean);
+        const anyUpdate = chosen.some((e) => { const inst = installedForEntry(e); return inst && newerEntry(e, inst); });
+        const anyInstall = chosen.some((e) => !installedForEntry(e));
+        const label = anyUpdate && anyInstall ? '安装 / 更新' : anyUpdate ? '更新' : '安装';
+        primary.textContent = count ? (label + '所选（' + count + '）') : (anyUpdate ? '更新所选' : '安装所选');
+      }
+    }
+    bar.classList.toggle('is-busy', !!b.busy);
+    bar.querySelectorAll('.batch-link').forEach((el) => { el.disabled = !!b.busy; });
+  }
+  function batchEntryHtml(tab) {
+    const on = batchTabOn(tab);
+    return '<button type="button" class="batch-entry' + (on ? ' on' : '') + '" data-action="' + (on ? 'batch-exit' : 'batch-start') + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + workspace.svg(on ? 'check' : 'grid') + '<span>' + (on ? '完成' : '批量管理') + '</span></button>';
+  }
+  async function runBatchUninstall() {
+    const b = store.batch;
+    if (!b || b.busy) return;
+    const ids = Object.keys(b.sel || {}).filter((id) => b.sel[id]);
+    if (!ids.length) return;
+    const pkgs = ids.map((id) => (store.data.plugins || []).find((p) => p.id === id) || { id, display_name: id });
+    const names = pkgs.map((p) => p.display_name || p.id);
+    const summaryHtml = '<ul class="batch-confirm-list">' + names.slice(0, 12).map((n) => '<li>' + esc(n) + '</li>').join('') + (names.length > 12 ? '<li>等共 ' + names.length + ' 项</li>' : '') + '</ul>';
+    if (!(await confirmDialog({ title: '批量卸载 ' + ids.length + ' 个插件？', body: '将移除这 ' + ids.length + ' 个插件的代码并停用其功能；配置与业务数据默认保留，之后可从「发现新功能」重新安装。', summaryHtml, confirmLabel: '卸载 ' + ids.length + ' 项', danger: true }))) return;
+    b.busy = true; b.progress = '正在卸载 ' + ids.length + ' 项…'; syncBatchDom(); setBusy(1);
+    try {
+      const res = await api('/api/plugins/batch', { method: 'POST', body: { action: 'uninstall', ids } });
+      const results = res.results || [];
+      const okIds = results.filter((r) => r.ok).map((r) => r.id);
+      const failed = results.filter((r) => !r.ok);
+      b.busy = false; b.progress = '';
+      okIds.forEach((id) => { delete b.sel[id]; });
+      failed.forEach((r) => { b.sel[r.id] = true; });
+      if (failed.length === 0) {
+        resetBatchState();
+        toast('已卸载 ' + okIds.length + ' 项，配置与数据已保留');
+      } else {
+        toast('已卸载 ' + okIds.length + ' 项，' + failed.length + ' 项失败：' + (failed[0].error || '请重试'), true);
+      }
+      await refresh(true);
+      render(true);
+    } catch (err) {
+      b.busy = false; b.progress = '';
+      toast('批量卸载失败：' + (err.message || err), true);
+      syncBatchDom();
+    } finally { setBusy(-1); }
+  }
+  async function runBatchInstall() {
+    const b = store.batch;
+    if (!b || b.busy) return;
+    const ids = Object.keys(b.sel || {}).filter((id) => b.sel[id]);
+    if (!ids.length) return;
+    const entries = ids.map((id) => (store.data.catalog || []).find((e) => e.id === id)).filter(Boolean);
+    if (!entries.length) return;
+    const rows = entries.map((e) => {
+      const inst = installedForEntry(e);
+      const isUpdate = !!(inst && newerEntry(e, inst));
+      return { isUpdate, text: isUpdate ? ((e.display_name || e.id) + ' v' + inst.version + ' → v' + e.version + '（更新）') : ((e.display_name || e.id) + ' v' + e.version + '（安装）') };
+    });
+    const updates = rows.filter((r) => r.isUpdate).length;
+    const installs = rows.length - updates;
+    const totalSize = entries.reduce((n, e) => n + Number(e.size || 0), 0);
+    const summaryHtml = '<ul class="batch-confirm-list">' + rows.slice(0, 12).map((r) => '<li>' + esc(r.text) + '</li>').join('') + (rows.length > 12 ? '<li>等共 ' + rows.length + ' 项</li>' : '') + '</ul>';
+    const title = '批量' + (updates && installs ? '安装与更新' : updates ? '更新' : '安装') + ' ' + entries.length + ' 个插件？';
+    const label = (updates && installs ? '安装 / 更新 ' : updates ? '更新 ' : '安装 ') + entries.length + ' 项';
+    if (!(await confirmDialog({ title, body: '将从更新目录下载并校验签名，总大小约 ' + fmtSize(totalSize) + '；已安装插件的配置与数据会保留。', summaryHtml, confirmLabel: label }))) return;
+    b.busy = true; b.progress = (updates && installs ? '正在安装 / 更新 ' : updates ? '正在更新 ' : '正在安装 ') + entries.length + ' 项…'; syncBatchDom(); setBusy(1);
+    try {
+      const res = await api('/api/plugins/batch', { method: 'POST', body: { action: 'install', ids, accept_major: true } });
+      const applied = res.applied || [];
+      const skipped = res.skipped || [];
+      b.busy = false; b.progress = '';
+      if (applied.length > 0) {
+        const important = skipped.filter((x) => !['up_to_date', 'not_installed'].includes(x.reason || ''));
+        resetBatchState();
+        toast('已' + (updates && installs ? '安装 / 更新' : updates ? '更新' : '安装') + ' ' + applied.length + ' 项' + (important.length ? '，跳过 ' + important.length + ' 项：' + batchSkipLabel(important[0].reason) : ''));
+      } else {
+        const first = skipped[0];
+        toast('未执行：' + (first ? (batchSkipLabel(first.reason) + (first.detail ? ' · ' + first.detail : '')) : '没有可应用的更新'), true);
+      }
+      await refresh(true);
+      render(true);
+    } catch (err) {
+      b.busy = false; b.progress = '';
+      toast('批量安装失败：' + (err.message || err), true);
+      syncBatchDom();
+    } finally { setBusy(-1); }
+  }
+
   function renderInstalled() {
     const d = store.data;
     const all = d.plugins || [];
@@ -659,11 +830,13 @@
         return '<button type="button" class="recent-chip" ' + attrs + ' title="' + esc(name + ' · ' + recentTimeLabel(r.at)) + '"><span class="recent-dot tone-' + pluginSection(p) + '">' +
           workspace.svg(workspace.iconOf(p)) + '</span><span class="recent-name">' + esc(name) + '</span></button>';
       }).join('') + '</div></section>' : '';
-    return '<div class="page library-page installed-page ' + (v.grouped ? 'grouped' : 'flat') + '">' +
-      '<div class="library-top"><header class="library-heading"><h2>我的功能</h2><p>' + esc(v.stats.join(' · ')) + '</p></header>' + workspace.tabs(true) + '</div>' +
+    const batchOn = batchTabOn('installed');
+    return '<div class="page library-page installed-page ' + (v.grouped ? 'grouped' : 'flat') + (batchOn ? ' is-batch' : '') + '">' +
+      '<div class="library-top"><div class="library-head-row"><header class="library-heading"><h2>我的功能</h2><p>' + esc(v.stats.join(' · ')) + '</p></header>' + batchEntryHtml('installed') + '</div>' + workspace.tabs(true) + '</div>' +
       filterBarHtml('installed', v.total, sectionCountsFor(all, pluginSection), v.quickDefs, v.shown,
         [['default', '按用途分组'], ['name', '按名称'], ['status', '问题优先'], ['recent', '最近使用']]) +
-      recentHtml + '<div class="library-results" data-library-results="installed" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.list.length === all.length ? '1' : '0') + '" data-view="' + esc('installed:' + (v.grouped ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.bodyHtml + '</div></div>';
+      recentHtml + '<div class="library-results" data-library-results="installed" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.list.length === all.length ? '1' : '0') + '" data-view="' + esc('installed:' + (v.grouped ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.bodyHtml + '</div>' +
+      (batchOn ? batchBarHtml('installed') : '') + '</div>';
   }
   function installedForEntry(entry) {
     const d = store.data;
@@ -804,11 +977,13 @@
     if (!all.length) {
       return '<div class="page library-page available-page grouped"><div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>更新目录为空</p></header>' + workspace.tabs(false) + '</div><div class="library-results" data-library-results="available"><div class="empty"><strong>更新目录为空</strong>检查更新后，就可以在这里安装新功能。<br>' + workspace.link('updates','前往更新') + '</div></div></div>';
     }
-    return '<div class="page library-page available-page ' + (v.sortMode === 'default' ? 'grouped' : 'flat') + '">' +
-      '<div class="library-top"><header class="library-heading"><h2>发现新功能</h2><p>' + esc(v.avStats.join(' · ')) + '</p></header>' + workspace.tabs(false) + '</div>' +
+    const batchOn = batchTabOn('available');
+    return '<div class="page library-page available-page ' + (v.sortMode === 'default' ? 'grouped' : 'flat') + (batchOn ? ' is-batch' : '') + '">' +
+      '<div class="library-top"><div class="library-head-row"><header class="library-heading"><h2>发现新功能</h2><p>' + esc(v.avStats.join(' · ')) + '</p></header>' + batchEntryHtml('available') + '</div>' + workspace.tabs(false) + '</div>' +
       filterBarHtml('available', v.total, sectionCountsFor(all, catalogSection), v.quickDefs, v.shown,
         [['default', '按用途分组'], ['name', '按名称'], ['size', '按体积']]) +
-      '<div class="library-results" data-library-results="available" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.sorted.length === all.length ? '1' : '0') + '" data-view="' + esc('available:' + (v.sortMode === 'default' ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.rec + v.listHtml + '</div></div>';
+      '<div class="library-results" data-library-results="available" data-complete="' + (!store.query.trim() && v.section === 'all' && v.quick === 'all' && v.sorted.length === all.length ? '1' : '0') + '" data-view="' + esc('available:' + (v.sortMode === 'default' ? 'grouped' : 'flat') + ':' + v.sortMode) + '">' + v.rec + v.listHtml + '</div>' +
+      (batchOn ? batchBarHtml('available') : '') + '</div>';
   }
   function updateLibraryFilterDom(curPage, tab, v, sortOptions) {
     const curFilter = curPage.querySelector('.filter-panel');
@@ -910,6 +1085,7 @@
       }
     }
     updateLibraryFilterDom(curPage, tab, view, sortOptions);
+    if (store.batch && store.batch.mode) syncBatchDom();
     if (curPage.className !== pageClass) curPage.className = pageClass;
     const heading = curPage.querySelector('.library-heading p');
     if (heading && heading.textContent !== statsText) heading.textContent = statsText;
@@ -3745,11 +3921,11 @@
     }
     if (tab === 'installed') {
       const plugins = d.plugins.map(p => [p.id,p.version,p.display_name,p.pinned,pluginAllDisabled(p),pluginHasErrors(p)]);
-      return JSON.stringify([tab, store.query, store.sectionFilter, store.quickFilter, store.sorts.installed, plugins, updateEntries().map(r => r.pkg.id)]);
+      return JSON.stringify([tab, store.query, store.sectionFilter, store.quickFilter, store.sorts.installed, plugins, updateEntries().map(r => r.pkg.id), batchTabOn('installed') ? 1 : 0]);
     }
     if (tab === 'available') {
       const cat = (d.catalog || []).map((e) => [e.id, e.version, e.version_epoch, e.display_name, e.summary, e.tagline, e.size, e.section, e.rank, e.panel_count, (e.permissions || []).length, (e.features || []).length]);
-      return JSON.stringify(['available', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.available, cat, (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch])]);
+      return JSON.stringify(['available', store.query, store.sectionFilter, store.quickFilter, store.sorts && store.sorts.available, cat, (d.plugins || []).map((p) => [p.id, p.version, p.version_epoch]), batchTabOn('available') ? 1 : 0]);
     }
     if (tab === 'updates') {
       const updates = updateEntries().filter(({ entry, pkg }) => matchesText(pluginSearchText(pkg) + (entry.summary || ''), store.query)).map(({ entry, pkg }) => [pkg.id, pkg.version, pkg.pinned, entry.version, entry.summary, entry.size, (entry.permissions || []).length]);
@@ -4081,6 +4257,7 @@
       requestAnimationFrame(() => updateLogJumpPill());
     }
     store.lastSig = sig; store.lastTab = store.tab; store.renderCount += 1;
+    if (store.batch && store.batch.mode) syncBatchDom();
     updateNavActive();
     if (store.tab === 'recovery') updateVolatile();
     const searchRow = document.querySelector('.search-row');
@@ -4603,6 +4780,12 @@
       else if (action === 'jobs-refresh') { setBusy(1); await loadJobsData(); render(true); setBusy(-1); }
       else if (action === 'job-cancel') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/cancel', { method: 'POST', body: {} }); toast('任务已取消，过期结果将被丢弃'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
       else if (action === 'job-retry') { setBusy(1); try { await api('/api/jobs/' + encodeURIComponent(el.dataset.id) + '/retry', { method: 'POST', body: {} }); toast('任务已重新排队'); await loadJobsData(); await refresh(true); } finally { setBusy(-1); } }
+      else if (action === 'batch-start') batchStart(store.tab);
+      else if (action === 'batch-exit') batchExit();
+      else if (action === 'batch-toggle') batchToggle(el.dataset.id || '');
+      else if (action === 'batch-select-all') batchSelectAll();
+      else if (action === 'batch-uninstall') await runBatchUninstall();
+      else if (action === 'batch-install') await runBatchInstall();
       else if (action === 'open-plugin') openPlugin(el.dataset.id, !!el.dataset.field, { field: el.dataset.field });
       else if (action === 'open-panel') openPanel(el.dataset.id, el.dataset.panel);
       else if (action === 'gallery-upload') { const root = el.closest('.gallery-field'); const input = root && root.querySelector('.gallery-file'); if (input) input.click(); }
@@ -5291,7 +5474,7 @@
     }
     if (e.key === 'Tab' && store.sheet) {
       const sheet = $('#sheet');
-      const focusables = Array.from(sheet.querySelectorAll('button, [href], input:not([type="hidden"]), select, textarea, iframe, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
+      const focusables = Array.from(sheet.querySelectorAll('button, a[href], input:not([type="hidden"]), select, textarea, iframe, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && x.offsetParent !== null);
       if (!focusables.length) return;
       const first = focusables[0], last = focusables[focusables.length - 1];
       const inside = sheet.contains(document.activeElement);
@@ -5517,10 +5700,20 @@
         return;
       }
     }
-    if (btn?.isConnected && btn.textContent !== '已复制') {
-      const old = btn.textContent;
-      btn.textContent = '已复制';
-      setTimeout(() => { if (btn.isConnected) btn.textContent = old; }, 1500);
+    if (btn?.isConnected) {
+      const label = btn.querySelector ? btn.querySelector('[data-copy-label]') : null;
+      if (label) {
+        if (!btn.classList.contains('is-copied')) {
+          const old = label.textContent;
+          btn.classList.add('is-copied');
+          label.textContent = '已复制';
+          setTimeout(() => { if (btn.isConnected) { btn.classList.remove('is-copied'); label.textContent = old; } }, 1500);
+        }
+      } else if (btn.textContent !== '已复制') {
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => { if (btn.isConnected) btn.textContent = old; }, 1500);
+      }
     }
     toast(message || '已复制：' + (text.length > 36 ? text.slice(0, 36) + '…' : text));
   }
@@ -5540,29 +5733,42 @@
     return out;
   }
   function proRenderCmdItem(c, prefixes, terms, isHelp) {
-    const full = proCmdFull(c, prefixes);
-    const minCmd = c.prefix === false ? c.name : (((prefixes && prefixes[0]) || '/') + c.name);
-    const allPrefixes = (prefixes || ['/']).filter((p) => p && p !== (prefixes[0] || '/'));
-    const notes = proHi(c.note || '（暂无说明）', terms);
+    const firstPrefix = (prefixes && prefixes[0]) || '/';
+    const minCmd = c.prefix === false ? c.name : (firstPrefix + c.name);
+    const allPrefixes = (prefixes || ['/']).filter((p) => p && p !== firstPrefix);
+    const args = String(c.args || '').trim();
+    const noteHtml = proHi(c.note || '暂无说明', terms);
     const aliases = (c.aliases || []).filter(Boolean);
     const examples = (c.examples || []).filter(Boolean).slice(0, 3);
     const scopeChip = proScopeLabel(c.scope);
-    const noPrefixChip = c.prefix === false ? '<span class="mini-tag">免前缀发送</span>' : '';
-    const otherPrefixes = (c.prefix === false || !allPrefixes.length) ? '' : allPrefixes.slice(0, 2).map((p) => '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(p + c.name) + '" title="复制另一种前缀写法">' + esc(p + c.name) + '</button>').join('');
-    const aliasHtml = aliases.length ? '<div class="cmd-meta"><span class="mini-tag">别名</span>' + aliases.map((a) => {
-      const txt = c.prefix === false ? a : ((prefixes[0] || '/') + a);
-      return '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(txt) + '" title="点击复制">' + proHi(a, terms) + '</button>';
-    }).join('') + '</div>' : '';
-    const exHtml = examples.length ? '<div class="cmd-ex"><span class="cmd-ex-label">示例</span>' + examples.map((ex) => {
-      return '<button type="button" class="cmd-ex-btn" data-action="pro-copy" data-copy="' + esc(ex) + '" title="复制示例"><code>' + esc(ex) + '</code></button>';
-    }).join('') + '</div>' : '';
-    const detailHtml = c.detail ? '<details class="help-detail"><summary>参数与用法细节</summary><p class="p-desc" style="white-space:pre-wrap">' + esc(c.detail) + '</p></details>' : '';
+    const otherPrefixes = (c.prefix === false || !allPrefixes.length) ? '' : allPrefixes.slice(0, 2).map((p) =>
+      '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(p + c.name) + '" title="复制另一种前缀写法">' + esc(p + c.name) + '</button>').join('');
+    const aliasHtml = aliases.length
+      ? '<span class="cmd-meta-sep" aria-hidden="true"></span><span class="cmd-meta-label">别名</span>' + aliases.map((a) => {
+          const txt = c.prefix === false ? a : (firstPrefix + a);
+          return '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(txt) + '" title="点击复制 ' + esc(txt) + '">' + proHi(a, terms) + '</button>';
+        }).join('')
+      : '';
+    const metaHtml = (scopeChip || c.prefix === false || otherPrefixes || aliases.length)
+      ? '<div class="cmd-meta">' +
+          (scopeChip ? '<span class="cmd-tag">' + esc(scopeChip) + '</span>' : '') +
+          (c.prefix === false ? '<span class="cmd-tag">免前缀发送</span>' : '') +
+          (otherPrefixes ? '<span class="cmd-meta-sep" aria-hidden="true"></span><span class="cmd-meta-label">其他前缀</span>' + otherPrefixes : '') +
+          aliasHtml + '</div>'
+      : '';
+    const exHtml = examples.length
+      ? '<div class="cmd-ex"><span class="cmd-ex-label">示例</span>' + examples.map((ex, i) =>
+          (i ? '<span class="cmd-ex-sep" aria-hidden="true">·</span>' : '') +
+          '<button type="button" class="cmd-ex-btn" data-action="pro-copy" data-copy="' + esc(ex) + '" title="点击复制示例"><code>' + proHi(ex, terms) + '</code></button>').join('') + '</div>'
+      : '';
+    const detailHtml = c.detail ? '<details class="help-detail"><summary>参数与用法细节</summary><p class="p-desc">' + esc(c.detail) + '</p></details>' : '';
+    const codeHtml = (c.prefix === false ? '' : '<span class="cmd-prefix">' + proHi(firstPrefix, terms) + '</span>') +
+      '<span class="cmd-name">' + proHi(c.name, terms) + '</span>' +
+      (args ? '<span class="cmd-args"> ' + proHi(args, terms) + '</span>' : '');
     return '<div class="' + (isHelp ? 'help-cmd ' : '') + 'cmd-item" tabindex="-1" data-cmd-copy="' + esc(minCmd) + '">' +
-      '<div class="cmd-top" title="点击指令复制可直接执行的短命令"><code class="help-code">' + proHi(full, terms) + '</code>' +
-      '<button type="button" class="cmd-copy" data-action="pro-copy" data-copy="' + esc(minCmd) + '" aria-label="复制指令 ' + esc(minCmd) + '">复制</button></div>' +
-      '<div class="cmd-note">' + notes + '</div>' +
-      (scopeChip || noPrefixChip || otherPrefixes ? '<div class="cmd-meta">' + (scopeChip ? '<span class="mini-tag">' + esc(scopeChip) + '</span>' : '') + noPrefixChip + otherPrefixes + '</div>' : '') +
-      (aliases.length ? '<div class="cmd-meta"><span class="mini-tag">别名</span>' + aliases.map((a) => { const txt = c.prefix === false ? a : ((prefixes[0] || '/') + a); return '<button type="button" class="cmd-alias-btn" data-action="pro-copy" data-copy="' + esc(txt) + '" title="点击复制">' + proHi(a, terms) + '</button>'; }).join('') + '</div>' : '') + exHtml + detailHtml + '</div>';
+      '<div class="cmd-top" title="点击指令复制可直接执行的短命令"><code class="help-code">' + codeHtml + '</code>' +
+      '<button type="button" class="cmd-copy" data-action="pro-copy" data-copy="' + esc(minCmd) + '" aria-label="复制指令 ' + esc(minCmd) + '">' + workspace.svg('copy') + '<span data-copy-label>复制</span></button></div>' +
+      '<p class="cmd-note">' + noteHtml + '</p>' + metaHtml + exHtml + detailHtml + '</div>';
   }
 
   function openHelp(opts = {}) {
@@ -5603,8 +5809,26 @@
       '<select class="input help-jump" data-help-jump aria-label="选择插件速查">' + jumpOpts + '</select></details>' +
       '</div><div class="help-layout"><div class="help-side" id="help-side" aria-label="插件目录"></div><div id="help-results" style="min-width:0"></div></div>';
   }
+  function proHelpCmdHay(cache, c) {
+    let hay = cache.cmds.get(c);
+    if (hay === undefined) {
+      hay = proNfkc([c.name, (c.aliases || []).join(' '), c.note, c.args, c.detail || '', (c.examples || []).join(' ')].join(' '));
+      cache.cmds.set(c, hay);
+    }
+    return hay;
+  }
+  function proHelpPluginHay(cache, f) {
+    let hay = cache.plugins.get(f);
+    if (hay === undefined) {
+      hay = proNfkc([f.display_name, f.id, f.tagline, f.summary, (f.keywords || []).join(' ')].join(' '));
+      cache.plugins.set(f, hay);
+    }
+    return hay;
+  }
   function proHelpFilterData() {
     const h = store.help || { features: [], prefixes: ['/'] };
+    if (!h.__hayCache) h.__hayCache = { cmds: new WeakMap(), plugins: new WeakMap() };
+    const hayCache = h.__hayCache;
     const prefixes = h.prefixes || ['/'];
     const q = (store.helpQuery || '').trim();
     const terms = proTerms(q);
@@ -5626,8 +5850,8 @@
       if (cat !== 'all' && helpSection(f) !== cat) continue;
       if (!searching && pid !== 'all' && f.id !== pid) continue;
       const cmds = f.commands || [];
-      const pluginSelfMatch = searching && proMatchTerms([f.display_name, f.id, f.tagline, f.summary, (f.keywords || []).join(' ')].join(' '), terms);
-      const matched = searching ? cmds.filter((c) => pluginSelfMatch || proMatchTerms([c.name, (c.aliases || []).join(' '), c.note, c.args, c.detail || '', (c.examples || []).join(' ')].join(' '), terms)) : cmds;
+      const pluginSelfMatch = searching && terms.every((t) => proHelpPluginHay(hayCache, f).includes(t));
+      const matched = searching ? cmds.filter((c) => pluginSelfMatch || terms.every((t) => proHelpCmdHay(hayCache, c).includes(t))) : cmds;
       const points = proExtractPoints(f.help_text, cmds);
       const notesMatch = searching && matched.length === 0 && !pluginSelfMatch && proMatchTerms(f.help_text || '', terms);
       if (!matched.length && !notesMatch) continue;
@@ -5642,7 +5866,7 @@
         '<summary><div class="hp-title"><b>' + proHi(f.display_name, terms) + '</b>' + (tagline ? '<span>' + esc(tagline) + '</span>' : '') + '</div>' +
         (f.enabled === false ? '<span class="chip outline">已停用</span>' : '') +
         '<span class="hp-count">' + (matched.length ? (matched.length + ' 条') : '说明') + '</span></summary>' +
-        '<div class="help-plugin-body">' + (cmdsHtml || '<div class="p-empty-inline">指令说明见下方要点</div>') + notesHtml + '</div></details>');
+        '<div class="help-plugin-body">' + (cmdsHtml ? '<div class="cmd-list help-cmd-list">' + cmdsHtml + '</div>' : '<div class="p-empty-inline">指令说明见下方要点</div>') + notesHtml + '</div></details>');
     }
     sideItems.unshift('<button type="button" class="help-side-item' + (pid === 'all' ? ' active' : '') + '" data-action="help-pick-plugin" data-pid="all"><span>全部插件</span><small>' + (h.features || []).length + '</small></button>');
     const summaryText = q
@@ -7293,9 +7517,11 @@
     const items = Array.from(box.querySelectorAll('.cmd-item'));
     let shown = 0;
     for (const it of items) {
-      const hay = it.querySelector('.cmd-top code')?.textContent || '';
-      const txt = it.textContent || '';
-      const on = proMatchTerms(hay + ' ' + txt, terms);
+      if (it._cmdHay === undefined) {
+        const head = it.querySelector('.cmd-top code')?.textContent || '';
+        it._cmdHay = proNfkc(head + ' ' + (it.textContent || ''));
+      }
+      const on = !terms.length || terms.every((t) => it._cmdHay.includes(t));
       it.hidden = !on;
       if (on) shown += 1;
     }
@@ -7468,24 +7694,56 @@
 
     if ((pkg.commands || []).length) {
       const cmds = pkg.commands;
-      html += '<div id="sec-commands"></div><div class="cmd-filter-box section-head" style="display:block">' +
-        '<div class="section-head" style="margin-bottom:4px"><h2>指令速查</h2><span data-cmd-count>共 ' + cmds.length + ' 条</span></div>' +
+      html += '<section id="sec-commands" class="cmd-filter-box cmd-quickref" aria-labelledby="sec-commands-title">' +
+        '<header class="section-head cmd-quickref-head"><h2 id="sec-commands-title">指令速查</h2><span data-cmd-count>共 ' + cmds.length + ' 条</span></header>' +
         (cmds.length >= 4 ? '<div class="cmd-tools"><input class="input" type="search" data-cmd-filter placeholder="筛选本插件指令：名字、别名、说明（可多词）" aria-label="筛选本插件指令"></div>' : '') +
         '<div class="cmd-list">' + cmds.map((c) => proRenderCmdItem(c, proPrefixes(), [], false)).join('') + '</div>' +
-        '<div class="help-empty" data-cmd-empty hidden>没有匹配的指令</div></div>';
+        '<div class="help-empty" data-cmd-empty hidden>没有匹配的指令</div></section>';
     }
 
     const prevList = pkg.previous_versions || [];
     const perms = pkg.permissions || [];
-    html += '<div id="sec-about"></div><details class="adv-details plugin-manage"><summary>管理与高级信息（锁版、回退、卸载、权限与说明）</summary><div class="adv-body">' +
-      (perms.length ? '<div class="perm-block"><div class="perm-title">它会用到这些能力</div><div class="perm-list">' + perms.map((p) => '<span class="perm-item">' + esc(permHuman(p)) + '</span>').join('') + '</div><div class="card-meta" style="margin-top:6px">' + perms.map((p) => '<span class="chip outline">' + esc(p) + '</span>').join('') + '</div></div>' : '') +
-      '<div class="card-meta"><span class="chip outline">' + esc(pkg.source || '') + '</span><span class="chip">' + fmtSize(pkg.size) + '</span><span class="chip outline">' + esc(pkg.id) + '</span>' + (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') + '</div>' +
-      '<div class="card-actions"><button type="button" class="mini-btn" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '">' + (pkg.pinned ? '解除锁版' : '锁定版本（跳过自动更新）') + '</button>' +
-      (prevList.length ? '<button type="button" class="mini-btn" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">回退到 v' + esc(prevList[prevList.length - 1]) + '</button>' : '') +
-      '<button type="button" class="mini-btn danger" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">卸载</button></div>' +
-      (pkg.help_text ? '<ul class="list-plain" style="margin-top:10px">' + String(pkg.help_text).split(/[；;]+/).map((x) => x.trim()).filter((x) => x.length > 2).slice(0, 8).map((l) => '<li>' + esc(l) + '</li>').join('') + '</ul>' : '') +
-      ((pkg.requires || []).length ? '<div class="sheet-section-title"><span>依赖</span><span>' + pkg.requires.length + ' 项</span></div><ul class="list-plain">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选' : ' · 必需') + '</li>').join('') + '</ul>' : '') +
-      '</div></details><p class="hint-inline">卸载只移除插件代码并停用功能；配置与业务数据会保留，之后可从「可获取」重新安装。</p>';
+    const helpPoints = pkg.help_text
+      ? String(pkg.help_text).split(/[；;\n]+/).map((x) => x.trim()).filter((x) => x.length > 2).slice(0, 12)
+      : [];
+    const permItemsHtml = perms.length
+      ? '<ul class="perm-list pm-perms">' + perms.map((p) => '<li class="perm-item">' + workspace.svg('check') + '<span>' + esc(permHuman(p)) + '</span></li>').join('') + '</ul>'
+      : '<p class="pm-empty">这个插件不需要额外能力。</p>';
+    const permRawHtml = perms.length
+      ? '<details class="pm-raw"><summary>查看权限标识</summary><div class="card-meta">' + perms.map((p) => '<span class="chip outline">' + esc(p) + '</span>').join('') + '</div></details>'
+      : '';
+    const lockLabel = pkg.pinned ? '解除锁版' : '锁定版本';
+    const lockTitle = pkg.pinned ? '解除锁版后，自动更新会重新包含这个插件' : '锁定后自动更新会跳过这个插件';
+    html += '<div id="sec-about"></div>' +
+      '<details class="adv-details plugin-manage">' +
+      '<summary>' +
+        '<span class="pm-summary-copy"><b>管理与高级信息</b><span>权限、安装信息与维护操作</span></span>' +
+        '<span class="pm-summary-meta">v' + esc(pkg.version) + ' · ' + fmtSize(pkg.size) + '</span>' +
+      '</summary>' +
+      '<div class="adv-body pm-body">' +
+        '<div class="pm-grid">' +
+          '<section class="pm-pane pm-pane-perms">' +
+            '<h3 class="pm-pane-title">它会用到这些能力</h3>' + permItemsHtml + permRawHtml +
+          '</section>' +
+          '<section class="pm-pane pm-pane-install">' +
+            '<h3 class="pm-pane-title">安装与维护</h3>' +
+            '<div class="card-meta pm-meta">' +
+              (pkg.source ? '<span class="chip outline pm-source" title="' + esc(pkg.source) + '">' + esc(pkg.source) + '</span>' : '') +
+              '<span class="chip">' + fmtSize(pkg.size) + '</span>' +
+              '<span class="chip outline">' + esc(pkg.id) + '</span>' +
+              (pkg.pinned ? '<span class="chip warn">已锁版</span>' : '') +
+            '</div>' +
+            '<div class="card-actions pm-actions">' +
+              '<button type="button" class="mini-btn pm-action" data-action="lock-plugin" data-id="' + esc(pkg.id) + '" data-pinned="' + (pkg.pinned ? '0' : '1') + '" title="' + esc(lockTitle) + '">' + workspace.svg('shield') + '<span>' + lockLabel + '</span></button>' +
+              (prevList.length ? '<button type="button" class="mini-btn pm-action" data-action="rollback-plugin" data-id="' + esc(pkg.id) + '">' + workspace.svg('history') + '<span>回退到 v' + esc(prevList[prevList.length - 1]) + '</span></button>' : '') +
+              '<button type="button" class="mini-btn danger pm-action" data-action="remove-plugin" data-id="' + esc(pkg.id) + '">' + workspace.svg('trash') + '<span>卸载</span></button>' +
+            '</div>' +
+            '<p class="pm-hint">卸载只移除插件代码并停用功能；配置与业务数据会保留，之后可从「发现新功能」重新安装。</p>' +
+          '</section>' +
+        '</div>' +
+        (helpPoints.length ? '<section class="pm-pane pm-pane-notes"><h3 class="pm-pane-title">使用说明</h3><ul class="list-plain pm-notes">' + helpPoints.map((line) => '<li>' + esc(line) + '</li>').join('') + '</ul></section>' : '') +
+        ((pkg.requires || []).length ? '<section class="pm-pane pm-pane-deps"><h3 class="pm-pane-title">依赖</h3><ul class="list-plain pm-deps">' + pkg.requires.map((r) => '<li><b>' + esc(r.id) + '</b> ' + esc(r.version || '*') + (r.optional ? ' · 可选' : ' · 必需') + '</li>').join('') + '</ul></section>' : '') +
+      '</div></details>';
     return html;
   }
 
@@ -8719,6 +8977,7 @@
       if (tab === 'ambient' || tab === 'oai') touchRecentPlugin(tab, { target: true });
     }
     const switching = prevTab !== tab;
+    if (switching && store.batch && store.batch.mode) resetBatchState();
     const seq = ++navSeq;
     const hadRendered = !!store.lastSig && !!store.lastTab && store.booted;
     if (switching) {

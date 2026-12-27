@@ -134,7 +134,7 @@ const help = await evaluate("(() => ({ open: document.querySelector('#sheet').cl
 check('help_sheet_opens', help.open && help.title.includes('帮助') && help.cmds >= 1, help);
 const trap = await evaluate(`(() => {
   const sheet = document.querySelector('#sheet');
-  const f = Array.from(sheet.querySelectorAll('button,[href],input:not([type="hidden"]),select,textarea,iframe,[tabindex]:not([tabindex="-1"])')).filter((e) => !e.disabled && e.offsetParent !== null);
+  const f = Array.from(sheet.querySelectorAll('button,a[href],input:not([type="hidden"]),select,textarea,iframe,[tabindex]:not([tabindex="-1"])')).filter((e) => !e.disabled && e.offsetParent !== null);
   if (!f.length) return false;
   f[f.length - 1].focus();
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));

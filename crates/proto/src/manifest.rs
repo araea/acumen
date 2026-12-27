@@ -31,6 +31,7 @@ pub const PERMISSIONS: &[&str] = &[
     "plugin_admin",
     "exec_command",
     "db_query",
+    "system_update",
 ];
 
 fn default_true() -> bool {

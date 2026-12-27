@@ -1,0 +1,165 @@
+{
+  "manifest_version": 1,
+  "id": "update",
+  "version": "1.0.0",
+  "display_name": "一键更新",
+  "summary": "在聊天里用一条指令检查并更新宿主框架、控制台页面和插件，自动跳过锁版并回报结果",
+  "tagline": "聊天指令一键升级框架与插件",
+  "section": "system",
+  "rank": 12,
+  "keywords": [
+    "更新",
+    "升级",
+    "版本",
+    "update",
+    "upgrade"
+  ],
+  "commands": [
+    {
+      "name": "更新",
+      "aliases": [
+        "升级",
+        "update"
+      ],
+      "args": "[检查|状态|插件 [名称]|框架|页面|核心|确认|回滚|帮助]",
+      "note": "一键检查并更新框架、控制台和插件",
+      "scope": "any",
+      "prefix": true,
+      "examples": [
+        "!更新",
+        "!更新 检查",
+        "!更新 插件 点歌"
+      ],
+      "detail": "默认检查并安装安全更新（跳过锁版、跨主版本或新增权限的插件）；发「更新 确认」连同需要确认的更新一并应用。可用「更新 插件 <名称>」「更新 框架」「更新 页面」「更新 核心」「更新 回滚」「更新 状态」。群聊仅群主/管理员或管理员名单可用，私聊可直接使用；可在配置里收紧为仅管理员名单。"
+    }
+  ],
+  "help_text": "更新插件把「检查更新、应用插件、热更新控制台页面、下载并重启宿主核心」收进一个聊天指令。默认只应用安全更新：锁版插件、跨主版本或新增权限的插件会先跳过并说明原因；发「更新 确认」即可一并应用。核心更新会保留旧版本并自动健康检查，失败时自动回滚；也可以用「更新 回滚」手动回到上一版。",
+  "protocol": {
+    "min": 2,
+    "max": 2
+  },
+  "platform": {
+    "os": "android",
+    "arch": "aarch64",
+    "abi": "termux",
+    "min_api": 24,
+    "page_sizes": [
+      4096,
+      16384
+    ],
+    "dynamic_libs": [
+      "libc.so",
+      "libm.so",
+      "libdl.so"
+    ]
+  },
+  "permissions": [
+    "send_message",
+    "log",
+    "system_update"
+  ],
+  "features": [
+    "update"
+  ],
+  "provides": [],
+  "uses": [],
+  "requires": [],
+  "config": [
+    {
+      "key": "enabled",
+      "label": "启用",
+      "kind": "bool",
+      "default": true,
+      "description": "接受更新指令",
+      "section": "基本"
+    },
+    {
+      "key": "managers",
+      "label": "谁可以用更新指令",
+      "kind": "enum",
+      "default": "staff",
+      "choices": [
+        "staff",
+        "admin",
+        "open"
+      ],
+      "choice_labels": {
+        "staff": "群主/管理员或私聊",
+        "admin": "仅管理员名单",
+        "open": "所有人（不推荐）"
+      },
+      "description": "staff：群聊需要群主或管理员，私聊可直接使用；admin：仅下方管理员名单；open：不限制。号主亲手发的消息始终可用。",
+      "section": "权限"
+    },
+    {
+      "key": "admins",
+      "label": "管理员名单",
+      "kind": "list",
+      "default": [],
+      "description": "始终允许使用更新指令的账号，可填 QQ 号或微信 ID",
+      "section": "权限",
+      "widget": "users"
+    },
+    {
+      "key": "accept_major",
+      "label": "默认应用需确认的更新",
+      "kind": "bool",
+      "default": false,
+      "description": "开启后「更新」默认连同跨主版本或新增权限的插件一起更新（等同「更新 确认」）",
+      "section": "更新策略",
+      "advanced": true
+    },
+    {
+      "key": "update_console",
+      "label": "同时更新控制台页面",
+      "kind": "bool",
+      "default": true,
+      "description": "应用更新时热更新已签名的控制台页面资源",
+      "section": "更新策略"
+    },
+    {
+      "key": "update_core",
+      "label": "同时更新宿主核心",
+      "kind": "bool",
+      "default": true,
+      "description": "有新核心版本时下载、验签并安全重启（保留回滚点）",
+      "section": "更新策略"
+    },
+    {
+      "key": "reply_mode",
+      "label": "回复方式",
+      "kind": "enum",
+      "default": "summary",
+      "choices": [
+        "summary",
+        "minimal"
+      ],
+      "choice_labels": {
+        "summary": "分步结果",
+        "minimal": "一句话结论"
+      },
+      "description": "更新完成后回复详细清单或一句话结论",
+      "section": "基本",
+      "advanced": true
+    }
+  ],
+  "subscriptions": [
+    {
+      "hook": "pipeline",
+      "topics": [
+        "message.created"
+      ],
+      "priority": 30,
+      "filter": {
+        "command_only": true
+      }
+    }
+  ],
+  "panels": [],
+  "resources": [],
+  "entry": "bin/acumen-update",
+  "config_version": 1,
+  "state_schema": 1,
+  "release_notes": "新增：聊天指令一键检查并更新宿主框架、控制台页面与插件，支持检查/状态/插件/框架/页面/核心/确认/回滚与管理员权限。",
+  "version_epoch": 1
+}

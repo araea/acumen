@@ -8,6 +8,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     ai_news: 'bell', song: 'note', repeater: 'swap', anti_recall: 'shield', keyword_guard: 'shield',
     stats: 'chart', video_parse: 'play', autoreply: 'chat', echo: 'terminal', recall: 'history',
     group_title: 'star', webshot: 'compass', live_remind: 'play', gles: 'archive', channel_info: 'plug',
+    update: 'update',
   };
   const intents = {
     welcome: ['入群欢迎', '修改欢迎语、配图和入群验证', '新人 迎新 加群 进群 审批'],
@@ -19,6 +20,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     keyword_guard: ['关键词防护', '管理违禁词和处理规则', '禁言 敏感词 屏蔽 过滤'],
     help: ['帮助', '设置群里的帮助指令', '命令'],
     sticker: ['表情包', '保存和查看群里的表情图片', '贴纸 斗图'],
+    update: ['一键更新', '用聊天指令更新框架与插件', '升级 版本 更新'],
   };
   const settings = [
     ['连接机器人', '添加账号、修改地址或口令', 'plug', 'settings', 'connections', '登录 离线 重连 掉线 satori QQ 微信'],
@@ -247,7 +249,16 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     return '<div class="library-tabs" role="group" aria-label="功能目录">' +
       tab('installed', '已安装', installed, 'grid') + tab('available', '发现新功能', !installed, 'compass') + '</div>';
   }
+  const inBatch = (tab) => !!(store.batch && store.batch.mode && store.batch.tab === tab);
   function featureCard(p, updating) {
+    if (inBatch('installed')) {
+      const selected = !!(store.batch.sel && store.batch.sel[p.id]);
+      return '<article class="card tappable plugin-card task-row batch-row' + (selected ? ' is-selected' : '') + '" role="checkbox" aria-checked="' + (selected ? 'true' : 'false') + '" tabindex="0" data-action="batch-toggle" data-id="' + esc(p.id) + '" data-batch-selectable="1">' +
+        '<span class="batch-check" aria-hidden="true">' + svg('check') + '</span>' +
+        pluginGlyph(p) + '<div class="task-copy"><h3>' + esc(title(p)) + '</h3><small>' + esc(sub(p)) +
+        '</small></div><span class="section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + status(p, updating) +
+        '</article>';
+    }
     return '<article class="card tappable plugin-card task-row" role="button" tabindex="0" ' + detail(p.id) + '>' +
       pluginGlyph(p) + '<div class="task-copy"><h3>' + esc(title(p)) + '</h3><small>' + esc(sub(p)) +
       '</small></div><span class="section-chip">' + esc(sectionLabel(pluginSection(p))) + '</span>' + status(p, updating) +
@@ -255,6 +266,15 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   }
   function catalogRow({e,installed,canUpdate}) {
     const state = !installed ? stateBadge('安装','get') : canUpdate ? stateBadge('可更新','update') : stateBadge('已安装','off');
+    if (inBatch('available')) {
+      const pkg = installedForEntry(e);
+      const selectable = !pkg || canUpdate;
+      const selected = !!(store.batch.sel && store.batch.sel[e.id]);
+      return '<button type="button" class="task-row avail-row batch-row' + (selected ? ' is-selected' : '') + (selectable ? '' : ' is-muted') + '" role="checkbox" aria-checked="' + (selected ? 'true' : 'false') + '" data-batch-selectable="' + (selectable ? '1' : '0') + '" data-action="batch-toggle" data-id="' + esc(e.id) + '">' +
+        '<span class="batch-check" aria-hidden="true">' + svg('check') + '</span>' +
+        pluginGlyph(e) + '<span class="task-copy"><b>' + esc(title(e)) + '</b><small>' + esc(sub(e)) + '</small></span>' +
+        state + (pkg && pkg.pinned && canUpdate ? '<span class="state-off">已锁版</span>' : '') + '</button>';
+    }
     return row(catalog(e.id),pluginGlyph(e),title(e),sub(e),state,'avail-row');
   }
   return { renderHome, renderResults, featureCard, catalogRow, tabs, svg, jump, link, title, iconOf: (p) => icons[p.id] || sectionIcon[pluginSection(p)] || 'grid' };

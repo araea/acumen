@@ -18,6 +18,133 @@ pub(crate) async fn api_plugin_enable(
     Ok(Json(json!({"ok": true, "feature": id, "enabled": enabled})))
 }
 
+pub(crate) async fn api_plugin_batch(
+    State(st): State<Arc<ConsoleState>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+    Json(body): Json<Value>,
+) -> ApiResult {
+    if !authorized(&st, &headers, &q) {
+        return Err(unauthorized());
+    }
+    let action = body
+        .get("action")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let ids: Vec<String> = body
+        .get("ids")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "请选择至少一个插件".into()));
+    }
+    if ids.len() > 256 {
+        return Err((StatusCode::BAD_REQUEST, "一次最多操作 256 个插件".into()));
+    }
+    match action.as_str() {
+        "install" | "update" => {
+            let accept_major = body
+                .get("accept_major")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let report = crate::update::apply_many(&st.app, Some(&ids), accept_major, None, 0)
+                .await
+                .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+            let applied_ids: Vec<&str> = report
+                .get("applied")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.get("id").and_then(Value::as_str))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let skipped_ids: Vec<&str> = report
+                .get("skipped")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.get("id").and_then(Value::as_str))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let detail = json!({
+                "action": "install", "requested": ids,
+                "applied": applied_ids, "skipped": skipped_ids,
+            });
+            let _ = st.app.db.execute(
+                "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+                &[
+                    crate::db::SqlVal::Int(now_secs()),
+                    crate::db::SqlVal::Text("console".into()),
+                    crate::db::SqlVal::Text("plugins.batch_install".into()),
+                    crate::db::SqlVal::Text(detail.to_string()),
+                ],
+            );
+            Ok(Json(json!({
+                "ok": true,
+                "action": "install",
+                "applied": report.get("applied").cloned().unwrap_or_else(|| json!([])),
+                "skipped": report.get("skipped").cloned().unwrap_or_else(|| json!([])),
+                "deferred": report.get("deferred").cloned().unwrap_or_else(|| json!([])),
+            })))
+        }
+        "uninstall" => {
+            let results = st.app.uninstall_packages(&ids).await;
+            let mut list = Vec::with_capacity(results.len());
+            let mut removed = 0usize;
+            let mut failed = 0usize;
+            for (id, result) in results {
+                match result {
+                    Ok(message) => {
+                        removed += 1;
+                        list.push(json!({"id": id, "ok": true, "message": message}));
+                    }
+                    Err(error) => {
+                        failed += 1;
+                        list.push(json!({"id": id, "ok": false, "error": error}));
+                    }
+                }
+            }
+            let detail = json!({
+                "action": "uninstall", "requested": ids,
+                "removed": removed, "failed": failed,
+            });
+            let _ = st.app.db.execute(
+                "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+                &[
+                    crate::db::SqlVal::Int(now_secs()),
+                    crate::db::SqlVal::Text("console".into()),
+                    crate::db::SqlVal::Text("plugins.batch_uninstall".into()),
+                    crate::db::SqlVal::Text(detail.to_string()),
+                ],
+            );
+            Ok(Json(json!({
+                "ok": true,
+                "action": "uninstall",
+                "results": list,
+                "removed": removed,
+                "failed": failed,
+            })))
+        }
+        other => Err((
+            StatusCode::BAD_REQUEST,
+            format!("未知批量操作：{other}（install|uninstall）"),
+        )),
+    }
+}
+
 pub(crate) async fn api_plugin_remove(
     State(st): State<Arc<ConsoleState>>,
     Path(id): Path<String>,

@@ -1,0 +1,143 @@
+{
+  "version": "11.0.1",
+  "recorded_at": 1798403239,
+  "passed": 27,
+  "total": 27,
+  "checks": [
+    {
+      "name": "console_latest_version",
+      "ok": true,
+      "detail": "{'path': 'console/11.0.1', 'version': '11.0.1'}"
+    },
+    {
+      "name": "core_latest_version",
+      "ok": true,
+      "detail": "{'path': 'core/11.0.1', 'version': '11.0.1'}"
+    },
+    {
+      "name": "timestamp_version_55",
+      "ok": true,
+      "detail": "55"
+    },
+    {
+      "name": "timestamp_hash_matches_local",
+      "ok": true,
+      "detail": "c9e8941f31ba248521b60d2061aff3a36e0d0b2a2361e89e8c3a980367e2b2d5"
+    },
+    {
+      "name": "timestamp_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "snapshot_55_hash",
+      "ok": true,
+      "detail": "75e02c14647dc21ccbc27700d89bcd08152bc9f12607d56278ab3362b1d65d2e"
+    },
+    {
+      "name": "targets_55_hash",
+      "ok": true,
+      "detail": "402"
+    },
+    {
+      "name": "console_bundle_hash",
+      "ok": true,
+      "detail": "58c22a31a500ec09e207f51a1b14a87f7cd7b8b21917cb080e913ee397b02110"
+    },
+    {
+      "name": "console_css_gz_upload",
+      "ok": true,
+      "detail": "(76065, '54a87e18cf70d494e24fb5eacce8ac1793bba06de4ea6a542a2245d5ca3af845')"
+    },
+    {
+      "name": "console_css_precompressed_gzip",
+      "ok": true,
+      "detail": "{'ce': 'gzip', 'cc': 'public, max-age=31536000, immutable', 'size': 76065}"
+    },
+    {
+      "name": "console_all_33_files_hash",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "console_bundle_34_files",
+      "ok": true,
+      "detail": "34"
+    },
+    {
+      "name": "core_json_hash",
+      "ok": true,
+      "detail": "8d87ce53ffcdbf91ee4a3b25486598242336a49238ff5065ed73c40101d8faaf"
+    },
+    {
+      "name": "core_gz_hash",
+      "ok": true,
+      "detail": "(11442829, '0ec9883a174b7ce181b0074a8c7747f5ac7e830cf78560b643d128c30862c6fe')"
+    },
+    {
+      "name": "core_gz_immutable",
+      "ok": true,
+      "detail": "('public, max-age=31536000, immutable', 'application/gzip')"
+    },
+    {
+      "name": "update_target_present",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "update_target_hash",
+      "ok": true,
+      "detail": "1945554"
+    },
+    {
+      "name": "update_target_immutable",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_install.sh",
+      "ok": true,
+      "detail": "(129663, '28423915ece35c2fa8336bc2c872c470bb34ff335abc29c4e239971db6d70c3e')"
+    },
+    {
+      "name": "extra_header_install.sh",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_notes.md",
+      "ok": true,
+      "detail": "(2599, '242cc21fbe4ba081e47182dc3cd844cdba1d1d5fdc2bcff144005bdc6643254e')"
+    },
+    {
+      "name": "extra_header_notes.md",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS",
+      "ok": true,
+      "detail": "(382, '28a68f365e870cee1830f8b55219d460a4200774b1b2ff3985d78a5049482dc8')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS-11.0.1.txt",
+      "ok": true,
+      "detail": "(382, '28a68f365e870cee1830f8b55219d460a4200774b1b2ff3985d78a5049482dc8')"
+    },
+    {
+      "name": "extra_acumen-v3-11.0.1-offline.tar.gz",
+      "ok": true,
+      "detail": "(57971785, '5cd54c2f678fa6fbf7b708381ed1d5bce9175131ac4cedd5ea6f0e76e45e9d7c')"
+    },
+    {
+      "name": "install_sh_default_ver",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

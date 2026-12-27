@@ -497,7 +497,7 @@ fn write_executable(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn schedule_restart() -> bool {
+fn schedule_restart(delay_ms: u64) -> bool {
     let Ok(cmd) = crate::util::env_var("ACUMEN_POWER_RESTART_CMD") else {
         return false;
     };
@@ -505,14 +505,23 @@ fn schedule_restart() -> bool {
     if cmd.is_empty() {
         return false;
     }
+    let delay = delay_ms.clamp(200, 60_000);
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1200));
+        std::thread::sleep(std::time::Duration::from_millis(delay));
         let _ = std::process::Command::new("sh").arg("-c").arg(&cmd).spawn();
     });
     true
 }
 
 pub async fn apply_core(app: &Arc<App>) -> Result<Value, String> {
+    apply_core_with_delay(app, 1200).await
+}
+
+/// 与 apply_core 相同，但允许调用方指定重启延迟（聊天指令先回报结果再重启）。
+pub async fn apply_core_with_delay(
+    app: &Arc<App>,
+    restart_delay_ms: u64,
+) -> Result<Value, String> {
     if let Some(p) = read_pending(&app.instance)
         && p.status == "pending"
     {
@@ -608,7 +617,7 @@ pub async fn apply_core(app: &Arc<App>) -> Result<Value, String> {
         );
         return Err(p.error);
     }
-    let restarting = schedule_restart();
+    let restarting = schedule_restart(restart_delay_ms);
     set_status(
         &app.instance,
         "core",
@@ -673,7 +682,7 @@ pub fn on_start(app: &Arc<App>) -> Result<(), String> {
             json!({"status": "rolled_back", "version": p.from_version, "from": p.to_version, "at": now_secs(), "error": err}),
         );
         app.log_line(&format!("core update rollback: {err}"));
-        schedule_restart();
+        schedule_restart(1200);
         return Err(err);
     }
     write_pending(&app.instance, &p)?;
@@ -739,7 +748,7 @@ pub fn rollback_core(app: &Arc<App>) -> Result<Value, String> {
     p.healthy_at = None;
     p.error.clear();
     let _ = write_pending(&app.instance, &p);
-    let restarting = schedule_restart();
+    let restarting = schedule_restart(1200);
     set_status(
         &app.instance,
         "core",

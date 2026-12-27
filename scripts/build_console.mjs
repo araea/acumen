@@ -11,7 +11,7 @@ const OUT = path.join(ROOT, 'res/console');
 const ESBUILD_VERSION = '0.28.2';
 // Keep the capability fallback last so it can safely override expressive
 // enhancements on older Android System WebView builds.
-const CSS_ORDER = ['tokens.css','app.css','pro.css','workspace.css','library.css','editor.css','ui.css','logs.css','studio.css','shadcn.css','usability.css','brand.css','express.css','compatibility.css'];
+const CSS_ORDER = ['tokens.css','app.css','pro.css','workspace.css','library.css','editor.css','ui.css','logs.css','studio.css','shadcn.css','usability.css','refine11.css','brand.css','express.css','compatibility.css'];
 function findEsbuild() {
   if (process.env.ESBUILD_BIN) return process.env.ESBUILD_BIN;
   const local = path.join(ROOT, 'node_modules/.bin/esbuild');

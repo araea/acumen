@@ -28,7 +28,7 @@
     {
       "name": "update.platform_filtered_apply",
       "ok": true,
-      "detail": "{'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '2.1.1', 'version': '3.0.0'}], 'skipped': []}"
+      "detail": "{'applied': [{'id': 'echo', 'name': '消息回显', 'permissions_added': [], 'previous': '2.1.1', 'version': '3.0.0'}], 'deferred': [], 'skipped': []}"
     },
     {
       "name": "update.applied_android_package",
@@ -48,7 +48,7 @@
     {
       "name": "update.slow_target_exceeding_timeout_succeeds",
       "ok": true,
-      "detail": "{'elapsed': 4.4, 'report': {'applied': [{'id': 'echo', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'skipped': []}}"
+      "detail": "{'elapsed': 4.3, 'report': {'applied': [{'id': 'echo', 'name': '消息回显', 'permissions_added': [], 'previous': '3.0.0', 'version': '3.0.1'}], 'deferred': [], 'skipped': []}}"
     },
     {
       "name": "update.catalog_epoch_aware_latest_per_id",

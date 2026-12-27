@@ -198,6 +198,68 @@ pub fn install_batch(
     Ok(outcomes)
 }
 
+/// 批量安装但逐项返回结果：单个包失败不会中断其它包的安装，全部完成后统一落盘并同步文件系统。
+/// 返回 (逐项结果, 是否有包发生变化)，供宿主在一次事务与一次 reconcile 内完成批量安装。
+pub fn install_batch_each(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    entries: &[(String, Vec<u8>)],
+    trust: &TrustEnvelope,
+    allow_downgrade: bool,
+) -> Result<(Vec<Result<InstallOutcome, String>>, bool), String> {
+    let mut results: Vec<Result<InstallOutcome, String>> = Vec::with_capacity(entries.len());
+    let mut state_changed = false;
+    let mut config_changed = false;
+    for (source, bytes) in entries {
+        match install_bytes_inner(
+            instance,
+            state,
+            config,
+            bytes,
+            trust,
+            source,
+            allow_downgrade,
+            false,
+            true,
+        ) {
+            Ok(outcome) => {
+                if outcome.changed {
+                    state_changed = true;
+                }
+                if !outcome.config_seeded.is_empty() {
+                    config_changed = true;
+                }
+                results.push(Ok(outcome));
+            }
+            Err(err) => results.push(Err(err)),
+        }
+    }
+    if state_changed {
+        for outcome in results
+            .iter()
+            .filter_map(|r| r.as_ref().ok())
+            .filter(|o| o.changed)
+        {
+            if let Some(pkg) = state.packages.get(&outcome.id) {
+                let dir = state.version_dir(instance, &outcome.id, &pkg.version);
+                sync_tree(&dir);
+                if let Some(parent) = dir.parent() {
+                    fsync_dir(parent);
+                }
+            }
+        }
+        fsync_dir(&instance.packages_dir());
+    }
+    if config_changed {
+        config.save(&instance.config_path())?;
+    }
+    if state_changed {
+        state.save(instance)?;
+    }
+    Ok((results, state_changed))
+}
+
 fn sync_tree(dir: &std::path::Path) {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {

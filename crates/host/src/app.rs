@@ -438,6 +438,60 @@ impl App {
         Ok(outcome)
     }
 
+    /// 批量安装/更新插件：一次事务锁、一次文件锁、一次 reconcile，逐项返回结果。
+    pub async fn install_packages_batch(
+        self: &Arc<Self>,
+        packages: &[(String, Vec<u8>)],
+        allow_downgrade: bool,
+    ) -> Result<Vec<Result<crate::pkg::InstallOutcome, String>>, String> {
+        if packages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _txn: TxnTicket = self.txn.enter().await;
+        let (results, cfg, state) = {
+            let _file_lock = self.instance.lock()?;
+            let mut cfg = HostConfig::load(&self.instance.config_path())?;
+            let mut state = InstalledState::load(&self.instance)?;
+            let (results, _changed) = crate::pkg::install_batch_each(
+                &self.instance,
+                &mut state,
+                &mut cfg,
+                packages,
+                &self.trust,
+                allow_downgrade,
+            )?;
+            for outcome in results.iter().filter_map(|r| r.as_ref().ok()) {
+                if let Some(pkg) = state.packages.get(&outcome.id) {
+                    for feature in pkg.manifest.feature_ids() {
+                        let _ = self.db.execute(
+                            "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+                            &[
+                                crate::db::SqlVal::Text(format!("schema:{feature}")),
+                                crate::db::SqlVal::Text(pkg.manifest.state_schema.to_string()),
+                            ],
+                        );
+                    }
+                }
+            }
+            (results, cfg, state)
+        };
+        let changed = results.iter().any(|r| matches!(r, Ok(o) if o.changed));
+        if changed {
+            self.rebuild_and_reconcile(cfg, state).await?;
+            for outcome in results
+                .iter()
+                .filter_map(|r| r.as_ref().ok())
+                .filter(|o| o.changed)
+            {
+                self.log_line(&format!(
+                    "installed {} {} (batch)",
+                    outcome.id, outcome.version
+                ));
+            }
+        }
+        Ok(results)
+    }
+
     pub async fn start_watcher(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -606,6 +660,68 @@ impl App {
         self.rebuild_and_reconcile(cfg, state).await?;
         self.log_line(&format!("uninstalled {id} (data kept)"));
         Ok(msg)
+    }
+
+    /// 批量卸载插件：逐项保留失败信息，成功项共用一次 rebuild/reconcile。
+    pub async fn uninstall_packages(
+        self: &Arc<Self>,
+        ids: &[String],
+    ) -> Vec<(String, Result<String, String>)> {
+        let mut unique: Vec<String> = Vec::new();
+        for id in ids {
+            let id = id.trim();
+            if !id.is_empty() && !unique.iter().any(|x| x == id) {
+                unique.push(id.to_string());
+            }
+        }
+        if unique.is_empty() {
+            return Vec::new();
+        }
+        let _txn: TxnTicket = self.txn.enter().await;
+        let mut results: Vec<(String, Result<String, String>)> = Vec::new();
+        let mut any = false;
+        let loaded = {
+            let _file_lock = match self.instance.lock() {
+                Ok(lock) => lock,
+                Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
+            };
+            let mut cfg = match HostConfig::load(&self.instance.config_path()) {
+                Ok(v) => v,
+                Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
+            };
+            let mut state = match InstalledState::load(&self.instance) {
+                Ok(v) => v,
+                Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
+            };
+            for id in &unique {
+                match crate::pkg::uninstall(&self.instance, &mut state, &mut cfg, id) {
+                    Ok(msg) => {
+                        any = true;
+                        results.push((id.clone(), Ok(msg)));
+                    }
+                    Err(e) => results.push((id.clone(), Err(e))),
+                }
+            }
+            (cfg, state)
+        };
+        if any {
+            let (cfg, state) = loaded;
+            if let Err(e) = self.rebuild_and_reconcile(cfg, state).await {
+                return results
+                    .into_iter()
+                    .map(|(id, r)| match r {
+                        Ok(_) => (id, Err(format!("卸载已完成但热加载失败：{e}"))),
+                        Err(err) => (id, Err(err)),
+                    })
+                    .collect();
+            }
+            let removed: Vec<&str> = results
+                .iter()
+                .filter_map(|(id, r)| r.as_ref().ok().map(|_| id.as_str()))
+                .collect();
+            self.log_line(&format!("uninstalled batch: {} (data kept)", removed.join(",")));
+        }
+        results
     }
 
     pub async fn rollback_feature(

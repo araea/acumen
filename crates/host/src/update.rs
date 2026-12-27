@@ -754,6 +754,19 @@ pub async fn apply(
     id_filter: Option<&str>,
     accept_major: bool,
 ) -> Result<Value, String> {
+    let ids = id_filter.map(|s| vec![s.to_string()]);
+    apply_many(app, ids.as_deref(), accept_major, None, 0).await
+}
+
+/// 批量应用更新/安装：同一批下载完成后共用一次事务与一次 reconcile。
+/// `defer_id` 命中的包（通常是正在执行聊天指令的更新插件自身）会延迟到回复发出后再安装。
+pub async fn apply_many(
+    app: &Arc<App>,
+    ids: Option<&[String]>,
+    accept_major: bool,
+    defer_id: Option<&str>,
+    defer_secs: u64,
+) -> Result<Value, String> {
     let entries = catalog(app)?;
     if entries.is_empty() {
         return Err("更新目录为空，请先检查更新".into());
@@ -764,6 +777,28 @@ pub async fn apply(
     }
     let cfg = app.config.read().unwrap_or_else(|e| e.into_inner()).clone();
     let state = app.state.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let wanted: Option<HashSet<String>> = ids.map(|list| {
+        list.iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    });
+    let catalog_ids: HashSet<String> = entries
+        .iter()
+        .filter_map(|e| e.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let names: std::collections::HashMap<String, String> = entries
+        .iter()
+        .filter_map(|e| {
+            let id = e.get("id").and_then(Value::as_str)?;
+            let name = e
+                .get("display_name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(id);
+            Some((id.to_string(), name.to_string()))
+        })
+        .collect();
     let mut sorted = entries;
     sorted.sort_by(|a, b| {
         let ea = a["version_epoch"].as_u64().unwrap_or(0);
@@ -783,14 +818,17 @@ pub async fn apply(
     let mut seen = HashSet::new();
     let mut applied = Vec::new();
     let mut skipped = Vec::new();
+    let mut pending: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut deferred_plan: Vec<(String, String, Option<String>, Vec<u8>)> = Vec::new();
+    let mut deferred_info = Vec::new();
     for entry in sorted {
         let pkg_id = entry
             .get("id")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        if let Some(filter) = id_filter
-            && pkg_id != filter
+        if let Some(wanted) = &wanted
+            && !wanted.contains(&pkg_id)
         {
             continue;
         }
@@ -868,16 +906,7 @@ pub async fn apply(
                 skipped.push(json!({"id": pkg_id, "version": version, "reason": "major_upgrade_requires_confirmation"}));
                 continue;
             }
-            let new_perms: Vec<&str> = entry
-                .get("permissions")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
-            let added: Vec<&str> = new_perms
-                .iter()
-                .filter(|p| !pkg.manifest.permissions.contains(&p.to_string()))
-                .copied()
-                .collect();
+            let added = entry_added_permissions(&entry, pkg);
             if !added.is_empty() && !accept_major {
                 skipped.push(json!({"id": pkg_id, "version": version, "reason": "permission_change_requires_confirmation", "added_permissions": added}));
                 continue;
@@ -909,19 +938,151 @@ pub async fn apply(
                 );
                 continue;
             }
-        } else if id_filter.is_none() {
+        } else if wanted.is_none() {
             skipped.push(json!({"id": pkg_id, "version": version, "reason": "not_installed"}));
             continue;
         }
+        let is_deferred = installed.is_some()
+            && defer_id.is_some_and(|target| target == pkg_id.as_str());
         match download_target(&repos, &entry).await {
-            Ok(bytes) => match app.install_package(&bytes, "repo", false).await {
-                Ok(outcome) => applied.push(json!({"id": outcome.id, "version": outcome.version, "previous": outcome.previous, "permissions_added": outcome.permissions_added})),
-                Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "install_failed", "detail": error})),
-            },
+            Ok(bytes) => {
+                if is_deferred {
+                    let previous = installed.as_ref().map(|p| p.version.clone());
+                    deferred_plan.push((pkg_id, version, previous, bytes));
+                } else {
+                    pending.push((pkg_id, version, bytes));
+                }
+            }
             Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "download_failed", "detail": error})),
         }
     }
-    Ok(json!({"applied": applied, "skipped": skipped}))
+    if let Some(wanted) = &wanted {
+        for id in wanted {
+            if !catalog_ids.contains(id) {
+                skipped.push(json!({"id": id, "version": "", "reason": "not_in_catalog"}));
+            }
+        }
+    }
+    if !pending.is_empty() {
+        let pending_info: Vec<(String, String)> = pending
+            .iter()
+            .map(|(id, version, _)| (id.clone(), version.clone()))
+            .collect();
+        let packages: Vec<(String, Vec<u8>)> = pending
+            .into_iter()
+            .map(|(id, _version, bytes)| (id, bytes))
+            .collect();
+        match app.install_packages_batch(&packages, false).await {
+            Ok(results) => {
+                for ((pkg_id, version), result) in pending_info.into_iter().zip(results.into_iter()) {
+                    match result {
+                        Ok(outcome) => applied.push(json!({"id": outcome.id, "version": outcome.version, "previous": outcome.previous, "permissions_added": outcome.permissions_added})),
+                        Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "install_failed", "detail": error})),
+                    }
+                }
+            }
+            Err(error) => {
+                for (pkg_id, version) in pending_info {
+                    skipped.push(json!({"id": pkg_id, "version": version, "reason": "install_failed", "detail": error.clone()}));
+                }
+            }
+        }
+    }
+    for (pkg_id, version, previous, bytes) in deferred_plan {
+        let delay = defer_secs.clamp(1, 60);
+        let app_c = app.clone();
+        let pid = pkg_id.clone();
+        let ver = version.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(delay)).await;
+            match app_c.install_package(&bytes, "repo", false).await {
+                Ok(outcome) => app_c.log_line(&format!(
+                    "deferred update installed {} {} (from {})",
+                    outcome.id,
+                    outcome.version,
+                    outcome.previous.unwrap_or_default()
+                )),
+                Err(error) => app_c.log_line(&format!("deferred update failed {pid} {ver}: {error}")),
+            }
+        });
+        deferred_info.push(json!({
+            "id": pkg_id, "version": version, "previous": previous,
+            "scheduled": true, "delay_seconds": delay
+        }));
+    }
+    for item in applied.iter_mut().chain(skipped.iter_mut()) {
+        if let Some(id) = item.get("id").and_then(Value::as_str).map(str::to_string)
+            && let Some(obj) = item.as_object_mut()
+        {
+            let name = names.get(&id).cloned().unwrap_or_else(|| id.clone());
+            obj.insert("name".into(), json!(name));
+        }
+    }
+    Ok(json!({"applied": applied, "skipped": skipped, "deferred": deferred_info}))
+}
+
+/// 某个更新条目是否比已安装版本更新（版本代次优先，其次语义版本）。
+pub(crate) fn entry_is_newer_for(entry: &Value, pkg: &crate::pkg::InstalledPackage) -> bool {
+    let epoch = entry
+        .get("version_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    let Some(target) = entry
+        .get("version")
+        .and_then(Value::as_str)
+        .and_then(Semver::parse)
+    else {
+        return false;
+    };
+    let Some(current) = Semver::parse(&pkg.version) else {
+        return false;
+    };
+    epoch > pkg.version_epoch || (epoch == pkg.version_epoch && target > current)
+}
+
+/// 条目相对已安装包新增的权限列表。
+pub(crate) fn entry_added_permissions(
+    entry: &Value,
+    pkg: &crate::pkg::InstalledPackage,
+) -> Vec<String> {
+    entry
+        .get("permissions")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .filter(|p| !pkg.manifest.permissions.contains(&p.to_string()))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 更新在应用到已安装插件前是否需要额外确认：跨主版本或新增权限。
+pub(crate) fn entry_needs_confirmation(
+    entry: &Value,
+    pkg: &crate::pkg::InstalledPackage,
+) -> (bool, Vec<String>) {
+    let epoch = entry
+        .get("version_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as u32;
+    let mut reasons = Vec::new();
+    if let (Some(target), Some(current)) = (
+        entry
+            .get("version")
+            .and_then(Value::as_str)
+            .and_then(Semver::parse),
+        Semver::parse(&pkg.version),
+    ) && epoch == pkg.version_epoch
+        && target.major != current.major
+    {
+        reasons.push("major_upgrade_requires_confirmation".to_string());
+    }
+    if !entry_added_permissions(entry, pkg).is_empty() {
+        reasons.push("permission_change_requires_confirmation".to_string());
+    }
+    (!reasons.is_empty(), reasons)
 }
 
 pub async fn auto_loop(app: Arc<App>) {

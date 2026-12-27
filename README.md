@@ -24,6 +24,6 @@ curl -fsSL https://github.com/araea/acumen/releases/latest/download/install.sh |
 acumen console
 ```
 
-浏览器会自动打开并登录本机 Web 控制台。在 Termux 里直接输入 `acumen` 可随时查看全部命令与启动/停止方式；桌面小组件也有 `acumen-启动`、`acumen-停止`、`acumen-状态`、`acumen-控制台`、`acumen-帮助` 等快捷方式。之后安装插件、修改配置、查看日志和使用全部功能，都在控制台里完成。
+浏览器会自动打开并登录本机 Web 控制台。在聊天里发 `!更新`（或 `!更新 检查`）可让知微检查并更新宿主框架、控制台页面与插件；在 Termux 里直接输入 `acumen` 可随时查看全部命令与启动/停止方式；桌面小组件也有 `acumen-启动`、`acumen-停止`、`acumen-状态`、`acumen-控制台`、`acumen-帮助` 等快捷方式。之后安装插件、修改配置、查看日志和使用全部功能，都在控制台里完成。
 
 需要指定版本或离线安装时，运行 `bash install.sh --help` 查看安装器选项。

@@ -23,6 +23,7 @@ mod receipts_svc;
 mod resources;
 mod routes;
 mod social;
+mod system_update;
 pub(crate) use admin::*;
 pub(crate) use agent::*;
 pub(crate) use catalog::*;
@@ -38,6 +39,7 @@ pub(crate) use receipts_svc::*;
 pub(crate) use resources::*;
 pub(crate) use routes::*;
 pub(crate) use social::*;
+pub(crate) use system_update::*;
 
 pub(crate) fn require_grant(
     app: &Arc<App>,
@@ -214,6 +216,7 @@ pub async fn handle_plugin_request(
         "plugin_admin" => plugin_admin(app, worker, params).await,
         "db_query" => db_query(app, worker, params).await,
         "exec_command" => exec_command(app, worker, params).await,
+        "system_update" => system_update_service(app, worker, params).await,
         other => Err(ProtoError::new(
             "unknown_method",
             format!("unknown service method {other}"),
