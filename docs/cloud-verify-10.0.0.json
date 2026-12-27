@@ -1,0 +1,147 @@
+{
+  "items": {
+    "console/latest.json": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "def0be5a1577cc841ff8223cd99b651a2f7944e09f283ea9a0118510b9437afd",
+      "remote_sha256": "def0be5a1577cc841ff8223cd99b651a2f7944e09f283ea9a0118510b9437afd",
+      "size": 53,
+      "cache_control": "no-cache"
+    },
+    "core/latest.json": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "ee421d23bc0ccd8152973f554da60f4a255be4704d11812e5ffc0a0b659aadf6",
+      "remote_sha256": "ee421d23bc0ccd8152973f554da60f4a255be4704d11812e5ffc0a0b659aadf6",
+      "size": 50,
+      "cache_control": "no-cache"
+    },
+    "metadata/timestamp.json": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "81543270d1fb67495c49e32dfbcb0194051c6f1ff6833e549ffaa7a305e9633f",
+      "remote_sha256": "81543270d1fb67495c49e32dfbcb0194051c6f1ff6833e549ffaa7a305e9633f",
+      "size": 471,
+      "cache_control": "no-cache"
+    },
+    "console/10.0.0/bundle.json": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "21be7cf37c9faa55647997cbd2060a8892fd7904dfd81eeccc419c65d7bb775e",
+      "remote_sha256": "21be7cf37c9faa55647997cbd2060a8892fd7904dfd81eeccc419c65d7bb775e",
+      "size": 5013,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/console.css": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "f9f187dd97b0718c86af26b00037d0cf2e71629da8a6877a3d96f1e2d7addd51",
+      "remote_sha256": "f9f187dd97b0718c86af26b00037d0cf2e71629da8a6877a3d96f1e2d7addd51",
+      "size": 444937,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/app.js": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "7b8bfcbea43d672077e184ceabebbabdc0789c666860f0b71977ae8be12c7ea4",
+      "remote_sha256": "7b8bfcbea43d672077e184ceabebbabdc0789c666860f0b71977ae8be12c7ea4",
+      "size": 558467,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/workspace.js": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "599b6364e2adb23cd42c682ef58612081d8e47b849c58237f452420b6f2f8334",
+      "remote_sha256": "599b6364e2adb23cd42c682ef58612081d8e47b849c58237f452420b6f2f8334",
+      "size": 18383,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/index.html": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "f934dbd985e6ed5c188ea9e620bc4b2ce942fb51a2bd071f056290dae2b963a8",
+      "remote_sha256": "f934dbd985e6ed5c188ea9e620bc4b2ce942fb51a2bd071f056290dae2b963a8",
+      "size": 23820,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/sw.js": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "e236854e144e81acc89b9d2f5720d6e9599f0eae6ae01744587067198b9f5c07",
+      "remote_sha256": "e236854e144e81acc89b9d2f5720d6e9599f0eae6ae01744587067198b9f5c07",
+      "size": 1699,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "console/10.0.0/icon.svg": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "e6f8c6d7d2cbcb8e267c3161f9d07e04829bf7d944f0fc544cb163ad6849b913",
+      "remote_sha256": "e6f8c6d7d2cbcb8e267c3161f9d07e04829bf7d944f0fc544cb163ad6849b913",
+      "size": 1254,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "core/10.0.0/core.json": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "bdabfd0c8df56a01f825237ca962c3cda21b857a6e2afb7310ef62aa408de197",
+      "remote_sha256": "bdabfd0c8df56a01f825237ca962c3cda21b857a6e2afb7310ef62aa408de197",
+      "size": 880,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "core/10.0.0/acumen-10.0.0-android-aarch64.gz": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "3db5d0c328e05ee0eef77c7fdcfe81bc01f4bfa925bd3b010df6bc6081512aa1",
+      "remote_sha256": "3db5d0c328e05ee0eef77c7fdcfe81bc01f4bfa925bd3b010df6bc6081512aa1",
+      "size": 11771354,
+      "cache_control": "public, max-age=31536000, immutable"
+    },
+    "install.sh": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "72f4186ec34d975d54197c0f5806111251f2690614bee5b082a683bcf51828b1",
+      "remote_sha256": "72f4186ec34d975d54197c0f5806111251f2690614bee5b082a683bcf51828b1",
+      "size": 144535,
+      "cache_control": "no-cache"
+    },
+    "SHA256SUMS": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "170cb72cb9ae3b13a12005370b44bf05eaf089c9652177e66dd46f0d7d0c14f9",
+      "remote_sha256": "170cb72cb9ae3b13a12005370b44bf05eaf089c9652177e66dd46f0d7d0c14f9",
+      "size": 382,
+      "cache_control": "no-cache"
+    },
+    "SHA256SUMS-10.0.0.txt": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "170cb72cb9ae3b13a12005370b44bf05eaf089c9652177e66dd46f0d7d0c14f9",
+      "remote_sha256": "170cb72cb9ae3b13a12005370b44bf05eaf089c9652177e66dd46f0d7d0c14f9",
+      "size": 382,
+      "cache_control": "no-cache"
+    },
+    "notes.md": {
+      "ok": true,
+      "status": 200,
+      "local_sha256": "c9de69103a57f65a45c0defdbafa6559550254be965afa69e82280b6e86a4de3",
+      "remote_sha256": "c9de69103a57f65a45c0defdbafa6559550254be965afa69e82280b6e86a4de3",
+      "size": 1912,
+      "cache_control": "no-cache"
+    },
+    "acumen-v3-10.0.0-offline.tar.gz": {
+      "ok": true,
+      "via": "ssh",
+      "local_sha256": "8612ce05296f855c7f53eef60f1c734a6b18b527c87ab79767c49618597e4280",
+      "remote_sha256": "8612ce05296f855c7f53eef60f1c734a6b18b527c87ab79767c49618597e4280",
+      "size": 57540300
+    }
+  },
+  "css_gzip": {
+    "encoding": "gzip",
+    "cache_control": "public, max-age=31536000, immutable",
+    "vary": "Accept-Encoding",
+    "bytes": 70977,
+    "local_gz_bytes": 70977
+  },
+  "ok": true
+}

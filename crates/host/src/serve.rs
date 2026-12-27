@@ -12,7 +12,7 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     );
     crate::coreupdate::on_start(&app)?;
     let _tx = app.start_pipeline();
-    app.satori.clone().start(&app);
+    app.satori.clone().start(&app).await;
     app.reload_from_disk(true).await?;
     app.start_watcher().await;
     let sched_app = app.clone();

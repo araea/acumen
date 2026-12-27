@@ -53,7 +53,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
   function group(heading, content, more = '') {
     return '<section class="work-section"><div class="work-heading"><h2>' + esc(heading) + '</h2>' + more + '</div><div class="work-list">' + content + '</div></section>';
   }
-  const link = (to, text) => '<button type="button" class="work-link" ' + jump(to) + '>' + esc(text) + svg('next') + '</button>';
+  const link = (to, text, part = '') => '<button type="button" class="work-link" ' + jump(to, part) + '>' + esc(text) + svg('next') + '</button>';
   const stateBadge = (text, tone) => '<span class="state-' + tone + '">' + esc(text) + '</span>';
   function status(p, updating) {
     if (pluginHasErrors(p)) return stateBadge('需设置', 'error');
@@ -189,7 +189,7 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
         '<span class="account-copy"><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></span>' +
         '<span class="account-state' + (on ? ' on' : linking ? ' linking' : '') + '"><i></i>' + state + '</span></button>';
     }).join('') : '<div class="account-row account-empty"><span class="account-avatar" aria-hidden="true"><span class="account-avatar-fallback">+</span></span><span class="account-copy"><b>还没有连接账号</b><small>添加 QQ 或微信的 Satori 连接后就能收发消息</small></span><span class="account-state"><i></i>未连接</span></div>';
-    const accountSection = '<section class="home-section" aria-labelledby="home-accounts-title"><div class="home-section-head"><h2 id="home-accounts-title">机器人账号</h2>' + link('settings', '连接设置') + '</div><div class="accounts-card">' + accountRows + '</div></section>';
+    const accountSection = '<section class="home-section" aria-labelledby="home-accounts-title"><div class="home-section-head"><h2 id="home-accounts-title">机器人账号</h2>' + link('settings', '连接设置', 'connections') + '</div><div class="accounts-card">' + accountRows + '</div></section>';
     const logLines = (d.logs || []).map(parseHomeLog).filter(Boolean).slice(-5).reverse();
     const logRows = logLines.length ? logLines.map((x) => '<div class="home-log-row" data-level="' + x.level + '"><time>' + esc(x.at || '—') + '</time><span>' + esc(x.text) + '</span></div>').join('') : '<div class="empty compact">还没有日志</div>';
     const logSection = '<section class="home-section" aria-labelledby="home-log-title"><div class="home-section-head"><h2 id="home-log-title">实时动态</h2>' + link('logs', '日志与事件') + '</div><div class="home-log-card" id="overview-log"><div class="home-log-list">' + logRows + '</div></div></section>';

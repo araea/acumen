@@ -6,11 +6,15 @@
 
 use crate::app::App;
 use crate::config::BotConfig;
+use crate::satori_module::{known_module, probe_all, ModuleSnapshot, ModuleState};
 use acumen_adapter::{AdapterConfig, AdapterHub, ConnectionSnapshot, EventSink, InboundEvent};
 use acumen_auth::Grant;
 use acumen_contract::AdapterError;
-use serde_json::Value;
-use std::sync::Arc;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 pub use acumen_adapter::parse_content;
 pub type SatoriError = AdapterError;
@@ -19,18 +23,26 @@ pub use acumen_contract::{Capability, MediaRef};
 
 pub struct SatoriManager {
     hub: Arc<AdapterHub>,
+    resolved: RwLock<Vec<AdapterConfig>>,
+    module_snapshots: RwLock<Vec<ModuleSnapshot>>,
+    module_error: RwLock<Option<String>>,
+    watcher_started: AtomicBool,
+    wake: tokio::sync::Notify,
 }
 
 impl SatoriManager {
     pub fn new() -> Self {
-        Self {
-            hub: AdapterHub::new(Arc::new(|line| eprintln!("{line}"))),
-        }
+        Self::with_log(Arc::new(|line| eprintln!("{line}")))
     }
 
     pub fn with_log(log: Arc<dyn Fn(String) + Send + Sync>) -> Self {
         Self {
             hub: AdapterHub::new(log),
+            resolved: RwLock::new(Vec::new()),
+            module_snapshots: RwLock::new(Vec::new()),
+            module_error: RwLock::new(None),
+            watcher_started: AtomicBool::new(false),
+            wake: tokio::sync::Notify::new(),
         }
     }
 
@@ -75,21 +87,105 @@ impl SatoriManager {
         self.hub.http_client()
     }
 
-    fn adapter_configs(app: &App) -> Vec<AdapterConfig> {
+    fn bots(app: &App) -> Vec<BotConfig> {
         app.config
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .bots
-            .iter()
-            .filter(|bot: &&BotConfig| {
-                bot.enabled && bot.protocol == "satori" && !bot.url.trim().is_empty()
-            })
-            .map(|bot| AdapterConfig {
-                id: bot.id.clone(),
-                endpoint: bot.url.clone(),
-                token: bot.token.clone(),
-            })
-            .collect()
+            .clone()
+    }
+
+    fn needs_module_probe(bots: &[BotConfig]) -> bool {
+        bots.iter()
+            .any(|bot| bot.protocol == "satori" && bot.module.as_deref().is_some_and(|m| known_module(m).is_some()))
+    }
+
+    pub fn module_snapshots(&self) -> Vec<ModuleSnapshot> {
+        self.module_snapshots
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn module_probe_error(&self) -> Option<String> {
+        self.module_error
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn module_snapshot(&self, id: &str) -> Option<ModuleSnapshot> {
+        self.module_snapshots()
+            .into_iter()
+            .find(|snap| snap.id == id)
+    }
+
+    async fn compute_configs(
+        app: &App,
+    ) -> (Vec<AdapterConfig>, Vec<ModuleSnapshot>, Option<String>) {
+        let bots = Self::bots(app);
+        let (modules, error) = if Self::needs_module_probe(&bots) {
+            probe_all().await
+        } else {
+            (HashMap::<String, ModuleState>::new(), None)
+        };
+        let mut snapshots = Vec::new();
+        if Self::needs_module_probe(&bots) {
+            for spec in &crate::satori_module::SPECS {
+                let state = modules.get(spec.id).cloned().unwrap_or_else(|| ModuleState {
+                    readable: false,
+                    ..Default::default()
+                });
+                snapshots.push(state.snapshot(spec, error.as_deref()));
+            }
+        }
+        let mut configs = Vec::new();
+        for bot in &bots {
+            if !bot.enabled || bot.protocol != "satori" {
+                continue;
+            }
+            let url = bot.url.trim();
+            if url.is_empty() {
+                let Some(module_id) = bot.module.as_deref().map(str::trim).filter(|m| !m.is_empty()) else {
+                    continue;
+                };
+                let Some(spec) = known_module(module_id) else {
+                    continue;
+                };
+                let Some(state) = modules.get(spec.id) else {
+                    continue;
+                };
+                if !state.available() {
+                    continue;
+                }
+                let endpoint = state.endpoint(spec);
+                let token = if !bot.token.trim().is_empty() {
+                    bot.token.trim().to_string()
+                } else {
+                    state.token.clone().unwrap_or_default()
+                };
+                configs.push(AdapterConfig {
+                    id: bot.id.clone(),
+                    endpoint,
+                    token,
+                });
+            } else {
+                configs.push(AdapterConfig {
+                    id: bot.id.clone(),
+                    endpoint: url.trim_end_matches('/').to_string(),
+                    token: bot.token.trim().to_string(),
+                });
+            }
+        }
+        (configs, snapshots, error)
+    }
+
+    async fn resolve_and_store(self: &Arc<Self>, app: &Arc<App>) -> Vec<AdapterConfig> {
+        let (configs, snapshots, error) = Self::compute_configs(app).await;
+        *self.resolved.write().unwrap_or_else(|e| e.into_inner()) = configs.clone();
+        *self.module_snapshots.write().unwrap_or_else(|e| e.into_inner()) = snapshots;
+        *self.module_error.write().unwrap_or_else(|e| e.into_inner()) = error;
+        configs
     }
 
     fn sink(app: &Arc<App>) -> Arc<dyn EventSink> {
@@ -97,14 +193,100 @@ impl SatoriManager {
         Arc::new(move |event: InboundEvent| app.submit_event(event))
     }
 
-    pub fn start(self: &Arc<Self>, app: &Arc<App>) {
-        let configs = Self::adapter_configs(app);
+    pub async fn start(self: &Arc<Self>, app: &Arc<App>) {
+        let configs = self.resolve_and_store(app).await;
         self.hub.start(configs, Self::sink(app));
+        self.ensure_watcher(app);
     }
 
-    pub fn restart(self: &Arc<Self>, app: &Arc<App>) {
-        let configs = Self::adapter_configs(app);
+    pub async fn restart(self: &Arc<Self>, app: &Arc<App>) {
+        let configs = self.resolve_and_store(app).await;
         self.hub.restart(configs, Self::sink(app));
+        self.ensure_watcher(app);
+        self.wake.notify_one();
+    }
+
+    /// 模块热联动：只在本机模块账号离线时按退避重新读取端口/令牌；已在线时不打扰 su，
+    /// 模块重启或令牌变化导致掉线后会立即发现新值并只重启有变化的连接。
+    fn ensure_watcher(self: &Arc<Self>, app: &Arc<App>) {
+        if self.watcher_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let manager = self.clone();
+        let app = app.clone();
+        tokio::spawn(async move {
+            let mut delay = 2u64;
+            loop {
+                if app.shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+                    _ = manager.wake.notified() => { delay = 2; continue; }
+                }
+                if app.shutdown.load(Ordering::Relaxed) {
+                    break;
+                }
+                let bots = Self::bots(&app);
+                let module_bots: Vec<BotConfig> = bots
+                    .into_iter()
+                    .filter(|bot| {
+                        bot.enabled
+                            && bot.protocol == "satori"
+                            && bot.url.trim().is_empty()
+                            && bot.module.as_deref().is_some_and(|m| known_module(m).is_some())
+                    })
+                    .collect();
+                if module_bots.is_empty() {
+                    delay = 15;
+                    continue;
+                }
+                let current = manager
+                    .resolved
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let conns = manager.hub.connections();
+                let needs_resolve = module_bots.iter().any(|bot| {
+                    let endpoint = current
+                        .iter()
+                        .find(|cfg| cfg.id == bot.id)
+                        .map(|cfg| cfg.endpoint.trim_end_matches('/').to_string());
+                    match endpoint {
+                        None => true,
+                        Some(endpoint) => !conns.iter().any(|conn| {
+                            conn.available()
+                                && conn.endpoint.trim_end_matches('/') == endpoint
+                        }),
+                    }
+                });
+                if !needs_resolve {
+                    delay = 20;
+                    continue;
+                }
+                let (next, snapshots, error) = Self::compute_configs(&app).await;
+                let changed = next.len() != current.len()
+                    || next.iter().zip(current.iter()).any(|(a, b)| {
+                        a.id != b.id || a.endpoint != b.endpoint || a.token != b.token
+                    });
+                *manager.resolved.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
+                *manager.module_snapshots.write().unwrap_or_else(|e| e.into_inner()) = snapshots;
+                *manager.module_error.write().unwrap_or_else(|e| e.into_inner()) = error;
+                if changed {
+                    manager.hub.restart(next, Self::sink(&app));
+                    delay = 2;
+                } else {
+                    delay = (delay * 2).min(30);
+                }
+            }
+        });
+    }
+
+    pub fn module_status_json(&self) -> Value {
+        json!({
+            "modules": self.module_snapshots(),
+            "error": self.module_probe_error(),
+        })
     }
 
     pub fn snapshot(&self) -> Value {

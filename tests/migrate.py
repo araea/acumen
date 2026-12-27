@@ -403,7 +403,7 @@ def test_v1_migration():
     bots = cfg.get("bots", [])
     ok("v1m.bots_default_enabled_and_preserved", len(bots) == 2 and bots[0]["enabled"] is True and bots[0]["protocol"] == "satori"
        and bots[0]["url"] == "http://127.0.0.1:13001" and bots[0]["token"] == "v1-qq-token-secret" and bots[0]["module"] == "satori_qq"
-       and bots[1]["enabled"] is True and bots[1]["url"] == "http://127.0.0.1:5601", [{k: v for k, v in b.items() if k != "token"} for b in bots])
+       and bots[1]["enabled"] is True and bots[1]["url"] == "" and bots[1]["token"] == "" and bots[1]["module"] == "satori_wx", [{k: v for k, v in b.items() if k != "token"} for b in bots])
 
     ar = cfg["plugins"]["anti_recall"]
     want_ar = {"red:group:123456", "red:private:654321", "wechat:private:wxid_friend1", "wechat:group:778899@chatroom", "wechat:private:wxid_boss"}

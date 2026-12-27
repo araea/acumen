@@ -1,3 +1,14 @@
+## 10.0.0
+
+**首页「连接设置」直达账号页、知弦/知言模块自动联动与热重载、旧版 1.x 一次性升级迁移、Termux 打开自动唤醒与小白友好帮助；宿主/控制台 10.0.0（SDK 6.1.0；proto 3.10.0；28 个插件包全部不变；TUF 保持 v54）。**
+
+- **首页「连接设置」自动切到「账号」**：根因是首页分区标题链接 `link('settings', '连接设置')` 调用 `jump(to)` 时没传分区参数，`data-part` 为空，进入设置后停在默认「日常」。现在链接与首页账号行统一带 `connections` 分区，点击后直接选中并渲染「设置 → 账号」（`ui_v10_e2e` 实测 9/9，生产只读同过）。
+- **本机模块自动联动**：新增 `crates/host/src/satori_module.rs`，启用且地址留空的 `satori_qq` / `satori_wx` 账号自动读取本机模块端口与访问令牌（一次 `su` 同时读取两个模块，优先直读），无需手填 token；模块缺失/关闭/无授权在控制台给出中文提示；只在模块账号离线时按 2→4→…30s 退避重新读取，模块换端口/换令牌/重启导致掉线后自动重启连接；手动填写令牌优先，配置页新增「自动跟随」「已覆盖」「改用模块令牌（token_clear）」，列表/设置接口只给 `token_set` 不回显令牌。`config validate` 允许已知模块留空 url；`tests/module_follow.py` 7/7 验证初始自动连接、热换端口令牌、手动令牌覆盖与清除恢复。
+- **旧版 1.167.0 一次性升级迁移（临时通道）**：`install.sh --migrate-v1` 自动识别旧版目录（含旧 home 记录），停止旧 runit 服务/面板/进程与旧 root 守护，暂存旧目录与旧 CLI/服务/说明后可一键恢复；全新安装 10.0.0 后执行 `migrate --auto`（`ACUMEN_MIGRATE_DISCARD_OLD=1` 直读源库导入历史、不额外复制旧库/旧目录备份），按新插件 schema 跳过已删除或类型不兼容的旧字段并保留未知旧键与插件数据，迁移配置（旧版 `module` 账号变为自动跟随、显式 url/token 保留）、插件数据与历史消息/日统计；核验通过后清理旧目录、旧面板服务、旧 CLI、迁移计划/预迁移备份/legacy 目录，按要求不保留旧版备份；失败自动恢复旧版。`tests/v1_upgrade_install.py` 27/27 覆盖成功迁移、模块自动连接、历史导入、残留清理与失败恢复。
+- **小白友好**：安装器在 Termux `.bashrc` 写入受管自动唤醒块（尊重手动停止标记 `down`）；`acumen` 无参数/`help` 输出完整中文指令清单；新增 `acumen-帮助` 桌面快捷方式；安装完成说明重写为启动/停止/帮助/自动联动/不保留旧备份等直接可抄的步骤。
+- **安装与云端特化**：安装器在线下载源新增阿里云镜像 `https://120.26.241.127/bot-updates/acumen-v3` 优先、GitHub 与加速站回退；云端同步托管 `install.sh`、`notes.md`、`SHA256SUMS*` 与离线整包并经 Caddy `@acumenV3` no-cache 路由（版本化 console/core 保持 immutable + precompressed gzip 直出）；本机生产升级 10.0.0、双 Satori 在线、`worker_errors=[]`，并将生产账号切换为模块自动跟随（`url=""`、`token=""`，微信令牌由模块实时读取）。
+- **验收**：`cargo test --workspace` 全过（host 27 passed / 6 ignored，新增 4 项模块解析单测）；`tests/install.py` 105/105（8/8 场景）、`tests/migrate.py` 63/63、`tests/console.py`、`tests/config_truth.py` 17/17、`tests/update_assets.py` 全过；`scripts/ui_v10_e2e.mjs` 9/9、生产只读 `ui_prod_check` **38/38**、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_contrast_v6` 46 状态 0 违规、`ui_brand_home_e2e` 全过；`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过；云端 HTTPS 校验 17/17 与 `install.sh`哈希一致。
+
 ## 9.0.0
 
 **WebUI 五项体验修复与升级：OAI 专页直达修复、插件配置定位栏与回到顶部、点歌 B 站 Cookie 从视频解析一键同步、Zinc + 翡翠「明眸微芽」新 Logo（更小 PWA 主体）、运行状态成功图标垂直居中；配置滚动定位 2000 段压力基准 144.5×（宿主/控制台 9.0.0；SDK 6.1.0；proto 3.10.0；song 1.2.0；oai 2.2.0，其余 26 包不变）。**

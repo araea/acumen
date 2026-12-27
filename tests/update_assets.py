@@ -94,16 +94,19 @@ def main():
     ok("auto.default_true", "auto = true" in cfg)
     repo = WORK / "repo"
     run([ac2, "repo", "init", "--dir", repo])
-    console_ver = "9.9.9"
+    cargo_early = (ROOT / "crates/host/Cargo.toml").read_text(encoding="utf-8")
+    mv = re.search(r'(?m)^version\s*=\s*"([0-9]+)\.[0-9]+\.[0-9]+"', cargo_early)
+    test_ver = f"{int(mv.group(1)) + 1}.9.9" if mv else "9.9.9"
+    console_ver = test_ver
     assets = WORK / "console-assets"
     run([ac2, "assets", "pack", "--dir", ROOT / "res/console", "--out", assets, "--version", console_ver])
     rep_c = json.loads(run([ac2, "repo", "publish-console", "--dir", repo, "--assets", assets, "--version", console_ver]).stdout)
     ok("publish.console_repo_layout", rep_c.get("published") and (repo / "console/latest.json").exists() and (repo / "console" / console_ver / "bundle.json").exists())
     old_bin = root / "bin" / "acumen"; old_bin.parent.mkdir(parents=True, exist_ok=True)
-    old_bytes = fake_elf("OLD-CORE-3.11.1"); new_bytes = fake_elf("NEW-CORE-9.9.9")
+    old_bytes = fake_elf("OLD-CORE-3.11.1"); new_bytes = fake_elf(f"NEW-CORE-{test_ver}")
     old_bin.write_bytes(old_bytes); os.chmod(old_bin, 0o755)
     new_src = WORK / "acumen-new"; new_src.write_bytes(new_bytes)
-    core_ver = "9.9.9"
+    core_ver = test_ver
     rep_k = json.loads(run([ac2, "repo", "publish-core", "--dir", repo, "--binary", new_src, "--version", core_ver, "--notes", "ui test"]).stdout)
     ok("publish.core_repo_layout", rep_k.get("published") and (repo / "core/latest.json").exists() and (repo / "core" / core_ver / "core.json").exists())
     console_port = free_port(); token = "updateassetstoken0123456789"

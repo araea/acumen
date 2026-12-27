@@ -455,6 +455,77 @@ fn convert_plugin_targets(
     }
 }
 
+fn field_value_valid(field: &acumen_proto::ConfigField, value: &serde_json::Value) -> bool {
+    let type_ok = match field.kind.as_str() {
+        "bool" => value.is_boolean(),
+        "int" => value.is_i64() || value.is_u64(),
+        "float" => value.is_number(),
+        "string" | "secret" | "text" => value.is_string(),
+        "enum" => value
+            .as_str()
+            .is_some_and(|s| field.choices.is_empty() || field.choices.iter().any(|c| c == s)),
+        "list" => value.is_array(),
+        "table" => value.is_object(),
+        _ => true,
+    };
+    if !type_ok {
+        return false;
+    }
+    if let Some(n) = value.as_f64() {
+        if let Some(min) = field.min
+            && n < min
+        {
+            return false;
+        }
+        if let Some(max) = field.max
+            && n > max
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// 旧版配置里可能有新版已删除或类型已变化的字段：删除会让当前校验失败的旧值，其余未知键原样保留。
+fn sanitize_plugin_table(
+    instance: &Instance,
+    feature: &str,
+    table: &mut toml::Table,
+    warnings: &mut Vec<String>,
+) {
+    let Ok(state) = crate::pkg::InstalledState::load(instance) else {
+        return;
+    };
+    let Some(pkg) = state
+        .packages
+        .values()
+        .find(|pkg| pkg.manifest.feature_ids().iter().any(|id| id == feature))
+    else {
+        return;
+    };
+    let Ok(serde_json::Value::Object(json_table)) =
+        serde_json::to_value(toml::Value::Table(table.clone()))
+    else {
+        return;
+    };
+    let mut drop_keys = Vec::new();
+    for field in &pkg.manifest.config {
+        let Some(value) = json_table.get(&field.key) else {
+            continue;
+        };
+        if !field_value_valid(field, value) {
+            drop_keys.push(field.key.clone());
+        }
+    }
+    for key in drop_keys {
+        if table.remove(&key).is_some() {
+            warnings.push(format!(
+                "插件 [{feature}] 的旧字段 {key} 与当前版本不兼容，已跳过并使用新默认值"
+            ));
+        }
+    }
+}
+
 pub fn plan(instance: &Instance, from: &Path) -> Result<MigratePlan, String> {
     let from_abs = from
         .canonicalize()
@@ -571,8 +642,10 @@ pub fn plan(instance: &Instance, from: &Path) -> Result<MigratePlan, String> {
                 .unwrap_or("satori");
             if protocol == "satori" && url.trim().is_empty() {
                 let module = t.get("module").and_then(toml::Value::as_str).unwrap_or("");
-                let guessed = infer_bot_url(module, "", &existing_bots, i);
-                conflicts.push(format!("bots[{i}]（模块 {module}）未写 url，已按本机模块默认/现有连接推断为 {guessed}，请核对实现端地址与令牌"));
+                if crate::satori_module::known_module(module).is_none() {
+                    let guessed = infer_bot_url(module, "", &existing_bots, i);
+                    conflicts.push(format!("bots[{i}]（模块 {module}）未写 url，已按本机模块默认/现有连接推断为 {guessed}，请核对实现端地址与令牌"));
+                }
             }
         }
     }
@@ -694,6 +767,9 @@ fn infer_bot_url(module: &str, explicit: &str, existing: &[BotConfig], idx: usiz
     if !explicit.trim().is_empty() {
         return explicit.trim().to_string();
     }
+    if crate::satori_module::known_module(module).is_some() {
+        return String::new();
+    }
     if let Some(found) = existing.iter().find(|b| {
         (!module.is_empty() && b.module.as_deref() == Some(module))
             || (!module.is_empty() && b.id == module)
@@ -728,6 +804,8 @@ struct MigrationState {
     baseline_messages: i64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     error: String,
+    #[serde(default)]
+    discard_old: bool,
 }
 
 fn state_file(instance: &Instance) -> PathBuf {
@@ -820,40 +898,46 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
         }
     };
 
+    let discard_old = std::env::var("ACUMEN_MIGRATE_DISCARD_OLD").as_deref() == Ok("1");
     let plan_dir = migration_dir(instance, &plan.plan_id);
     ensure_dir(&plan_dir).map_err(|e| e.to_string())?;
-    let pre_dir = instance.backups_dir().join(format!(
-        "pre-migration-{}-{}-{}",
-        plan.plan_id,
-        now_secs(),
-        random_hex(4)
-    ));
-    ensure_dir(&pre_dir).map_err(|e| e.to_string())?;
-    let items: Vec<(&str, PathBuf)> = vec![
-        ("config.toml", instance.config_path()),
-        ("state", instance.state_dir()),
-        ("data", instance.data_dir()),
-        ("packages", instance.packages_dir()),
-        ("resources", instance.root.join("resources")),
-        ("trust", instance.root.join("trust")),
-    ];
-    for (name, path) in &items {
-        if path.exists() {
-            if path.is_dir() {
-                copy_tree(path, &pre_dir.join(name))
-                    .map_err(|e| format!("备份 {name} 失败: {e}"))?;
-            } else {
-                std::fs::copy(path, pre_dir.join(name))
-                    .map_err(|e| format!("备份 {name} 失败: {e}"))?;
+    let pre_dir = if discard_old {
+        PathBuf::new()
+    } else {
+        let pre_dir = instance.backups_dir().join(format!(
+            "pre-migration-{}-{}-{}",
+            plan.plan_id,
+            now_secs(),
+            random_hex(4)
+        ));
+        ensure_dir(&pre_dir).map_err(|e| e.to_string())?;
+        let items: Vec<(&str, PathBuf)> = vec![
+            ("config.toml", instance.config_path()),
+            ("state", instance.state_dir()),
+            ("data", instance.data_dir()),
+            ("packages", instance.packages_dir()),
+            ("resources", instance.root.join("resources")),
+            ("trust", instance.root.join("trust")),
+        ];
+        for (name, path) in &items {
+            if path.exists() {
+                if path.is_dir() {
+                    copy_tree(path, &pre_dir.join(name))
+                        .map_err(|e| format!("备份 {name} 失败: {e}"))?;
+                } else {
+                    std::fs::copy(path, pre_dir.join(name))
+                        .map_err(|e| format!("备份 {name} 失败: {e}"))?;
+                }
             }
         }
-    }
-    atomic_write(
-        &pre_dir.join(".backup-complete"),
-        now_secs().to_string().as_bytes(),
-        0o600,
-    )
-    .map_err(|e| e.to_string())?;
+        atomic_write(
+            &pre_dir.join(".backup-complete"),
+            now_secs().to_string().as_bytes(),
+            0o600,
+        )
+        .map_err(|e| e.to_string())?;
+        pre_dir
+    };
     atomic_write(
         &plan_dir.join("old_config.toml"),
         config_text.as_bytes(),
@@ -883,6 +967,7 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
         pre_migration_dir: pre_dir.to_string_lossy().to_string(),
         baseline_messages: native_count_before,
         error: String::new(),
+        discard_old,
     };
     write_state(instance, &state)?;
 
@@ -891,22 +976,26 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
             toml::from_str(&config_text).map_err(|e| format!("旧配置解析失败: {e}"))?;
         let old_data = from.join("data");
         let legacy_data = instance.data_dir().join("legacy");
-        ensure_dir(&legacy_data).map_err(|e| e.to_string())?;
+        if !discard_old {
+            ensure_dir(&legacy_data).map_err(|e| e.to_string())?;
+        }
 
         for summary in &plan.data_summary {
             let src = old_data.join(&summary.name);
             if !src.is_dir() {
                 continue;
             }
-            let dst = legacy_data.join(&summary.name);
-            copy_tree(&src, &dst).map_err(|e| format!("备份目录 {}: {e}", summary.name))?;
+            if !discard_old {
+                let dst = legacy_data.join(&summary.name);
+                copy_tree(&src, &dst).map_err(|e| format!("备份目录 {}: {e}", summary.name))?;
+            }
             if PLUGIN_PACKAGES.contains(&summary.name.as_str()) {
                 let plugin_dst = instance.plugin_data_dir(&summary.name);
                 copy_tree(&src, &plugin_dst)
                     .map_err(|e| format!("迁移插件数据 {}: {e}", summary.name))?;
             }
         }
-        if old_data.is_dir() {
+        if !discard_old && old_data.is_dir() {
             let root_copy = legacy_data.join("root");
             if let Ok(entries) = std::fs::read_dir(&old_data) {
                 for entry in entries.flatten() {
@@ -928,20 +1017,26 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
         let mut history_archive: Option<Value> = None;
         let old_bot_db = old_data.join("bot.db");
         if old_bot_db.exists() {
-            for suffix in ["", "-wal", "-shm"] {
-                let p = PathBuf::from(format!("{}{}", legacy_db_staged.to_string_lossy(), suffix));
-                if p.exists() {
-                    std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+            let import_db = if discard_old {
+                // 一次性迁移不保留旧版备份：直接从只读源库导入，避免再复制一份大库。
+                old_bot_db.clone()
+            } else {
+                for suffix in ["", "-wal", "-shm"] {
+                    let p = PathBuf::from(format!("{}{}", legacy_db_staged.to_string_lossy(), suffix));
+                    if p.exists() {
+                        std::fs::remove_file(&p).map_err(|e| e.to_string())?;
+                    }
                 }
-            }
-            let src = Db::open_readonly(&old_bot_db)?;
-            src.backup_to(&legacy_db_staged)?;
-            drop(src);
+                let src = Db::open_readonly(&old_bot_db)?;
+                src.backup_to(&legacy_db_staged)?;
+                drop(src);
+                legacy_db_staged.clone()
+            };
 
-            // 把旧库 message_records 与日聚合承接到目标 acumen.db，核验通过后把原库移入 backups/history-archive/。
+            // 把旧库 message_records 与日聚合承接到目标 acumen.db，核验通过后归档（或按一次性模式直接丢弃源目录）。
             let imp_args = vec![
                 "--file".to_string(),
-                legacy_db_staged.to_string_lossy().to_string(),
+                import_db.to_string_lossy().to_string(),
                 "--batch".to_string(),
                 "50000".to_string(),
             ];
@@ -953,12 +1048,16 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
             {
                 return Err(format!("历史记录导入未完成: {imp}"));
             }
-            let ver = crate::history::verify_file(instance, legacy_db_staged.clone())?;
+            let ver = crate::history::verify_file(instance, import_db.clone())?;
             if ver.get("ok").and_then(Value::as_bool) != Some(true) {
                 return Err(format!("历史导入校验未通过: {ver}"));
             }
-            let arch = crate::history::archive_file(instance, &legacy_db_staged, None)?;
-            history_archive = Some(arch);
+            if discard_old {
+                history_archive = Some(json!({"archived": false, "discarded": true}));
+            } else {
+                let arch = crate::history::archive_file(instance, &legacy_db_staged, None)?;
+                history_archive = Some(arch);
+            }
             history_import = Some(imp);
         }
 
@@ -1077,6 +1176,7 @@ pub fn apply(instance: &Instance, plan_id: &str, stop_old: bool) -> Result<Value
             if let Some(section) = value.as_table() {
                 let mut t = section.clone();
                 convert_plugin_targets(key, &mut t, &cfg.channels, &mut target_notes);
+                sanitize_plugin_table(instance, key, &mut t, &mut target_notes);
                 cfg.plugins.insert(key.clone(), toml::Value::Table(t));
             }
         }
@@ -1174,7 +1274,22 @@ pub fn verify(instance: &Instance) -> Result<Value, String> {
             }
         }
     }
-    if plan.db.is_some() {
+    if plan.db.is_some() && state.discard_old {
+        let source = PathBuf::from(&plan.from).join("data/bot.db");
+        let ok = if source.exists() {
+            crate::history::verify_file(instance, source)
+                .ok()
+                .and_then(|v| v.get("ok").and_then(Value::as_bool))
+                .unwrap_or(false)
+        } else {
+            true
+        };
+        push(
+            "sqlite_backup",
+            ok,
+            "一次性迁移：历史已直接导入并核验，旧库随旧实例清理".into(),
+        );
+    } else if plan.db.is_some() {
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Ok(entries) = std::fs::read_dir(instance.backups_dir().join("history-archive")) {
             for e in entries.flatten() {
@@ -1228,6 +1343,18 @@ pub fn verify(instance: &Instance) -> Result<Value, String> {
         push("sqlite_backup", ok, detail);
     }
     for summary in &plan.data_summary {
+        if state.discard_old {
+            if PLUGIN_PACKAGES.contains(&summary.name.as_str()) {
+                let dst = instance.plugin_data_dir(&summary.name);
+                let server = dir_summary(&dst, &summary.name, false).unwrap_or_default();
+                push(
+                    &format!("plugin_data:{}", summary.name),
+                    server.files > 0 || summary.files == 0,
+                    format!("{} files / {} bytes", server.files, server.bytes),
+                );
+            }
+            continue;
+        }
         let dst = instance.data_dir().join("legacy").join(&summary.name);
         let server = dir_summary(&dst, &summary.name, false).unwrap_or_default();
         let ok = server.files >= summary.files && server.bytes >= summary.bytes;

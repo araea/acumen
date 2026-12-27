@@ -15,7 +15,7 @@ main() (
     umask 077
 
     # ================= 发布常量（新版本只需改这里） =================
-    DEFAULT_VERSION="9.0.0"
+    DEFAULT_VERSION="10.0.0"
     DEFAULT_TUF_REPO="https://120.26.241.127/bot-updates/acumen-v3"
     GITHUB_RELEASE_BASE="https://github.com/araea/acumen/releases/download"
     OFFICIAL_REPO="araea/acumen"
@@ -45,6 +45,12 @@ TRUSTJSON_EOF
     NO_BOTS="${ACUMEN_SKIP_BOTS:-0}"
     DRY_RUN="${ACUMEN_DRY_RUN:-0}"
     SKIP_CONSOLE=0
+    MIGRATE_V1=0
+    V1_OLD_ROOT=""
+    V1_STAGE=""
+    V1_PRESERVE=""
+    V1_ACTIVE=0
+    MIGRATED_V1=0
     QQ_URL="${ACUMEN_QQ_SATORI_URL:-http://127.0.0.1:3001}"
     WX_URL="${ACUMEN_WX_SATORI_URL:-http://127.0.0.1:5601}"
     CONSOLE_PORT="${ACUMEN_CONSOLE_PORT:-0}"
@@ -62,6 +68,7 @@ TRUSTJSON_EOF
     BIN_LINK_DIR_OVERRIDE="${ACUMEN_BIN_LINK_DIR:-}"
     TERMUX_PROPERTIES_OVERRIDE="${ACUMEN_TERMUX_PROPERTIES:-}"
     LOCK_FILE_OVERRIDE="${ACUMEN_LOCK_FILE:-}"
+    BASHRC_OVERRIDE="${ACUMEN_BASHRC:-}"
 
     usage() {
         cat <<'HELP_EOF'
@@ -83,6 +90,7 @@ TRUSTJSON_EOF
   --satori-qq-url <URL>    QQ Satori 地址（默认 http://127.0.0.1:3001）
   --satori-wx-url <URL>    微信 Satori 地址（默认 http://127.0.0.1:5601）
   --no-bots                跳过 QQ/微信模块探测与账号写入
+  --migrate-v1             从 1.x 旧版一次性升级：迁移配置/数据后清理旧版（不保留备份）
   --skip-deps              跳过 pkg 依赖安装（仍检查必需命令是否存在）
   --no-root                不配置 root 开机守护与系统电池白名单
   --no-service             不生成/管理 runit 服务（只装文件与插件）
@@ -133,6 +141,26 @@ HELP_EOF
         rm -rf -- "$target"
     }
 
+    # 一次性迁移清理：只允许删除实例内迁移产物、旧实例目录或备份目录，不做无校验的递归删除。
+    purge_tree() {
+        local target="${1:-}" base="${SANDBOX_BASE:-}"
+        case "$target" in ""|"/"|"."|".."|"$HOME_DIR"|"$PREFIX_DIR"|*$'\n'*|*$'\r'*|*" "* ) return 1 ;; esac
+        case "$target" in /*) ;; *) return 1 ;; esac
+        if [ -n "$base" ]; then
+            case "$target" in "$base"/*) ;; *) return 1 ;; esac
+        else
+            case "$target" in "$HOME_DIR"/*|"$PREFIX_DIR"/*|/data/local/tmp/*) ;; *) return 1 ;; esac
+        fi
+        python3 - "$target" <<'PY'
+import os, shutil, sys
+path = sys.argv[1]
+if os.path.islink(path) or os.path.isfile(path):
+    os.unlink(path)
+elif os.path.isdir(path):
+    shutil.rmtree(path)
+PY
+    }
+
     # ================= 解析命令行参数 =================
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -154,6 +182,7 @@ HELP_EOF
             --no-service) NO_SERVICE=1; shift ;;
             --no-start) NO_START=1; shift ;;
             --no-bots) NO_BOTS=1; shift ;;
+            --migrate-v1|--from-v1) MIGRATE_V1=1; YES_MODE=1; NONINTERACTIVE=1; shift ;;
             --skip-console) SKIP_CONSOLE=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             -h|--help) usage; exit 0 ;;
@@ -192,7 +221,9 @@ HELP_EOF
         [ -n "$BOOT_DIR_OVERRIDE" ] || BOOT_DIR="$SANDBOX_BASE/boot"
         [ -n "$BIN_LINK_DIR_OVERRIDE" ] || BIN_LINK_DIR="$SANDBOX_BASE/bin-link"
         [ -n "$TERMUX_PROPERTIES_OVERRIDE" ] || TERMUX_PROPERTIES="$SANDBOX_BASE/termux.properties"
+        [ -n "$BASHRC_OVERRIDE" ] || BASHRC_OVERRIDE="$SANDBOX_BASE/bashrc"
     fi
+    BASHRC_FILE="${BASHRC_OVERRIDE:-$HOME_DIR/.bashrc}"
 
     [[ "$SERVICE" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || fail "服务名不合法：$SERVICE（只能用字母数字点横线，且以字母数字开头）"
     [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.]+)?$ ]] || fail "版本号格式不对：$VERSION"
@@ -237,6 +268,117 @@ HELP_EOF
         fail "没有检测到 Android Termux 环境。请在 Termux 应用里直接运行本脚本。"
     fi
 
+    # ================= 旧版 1.x 一次性升级检测（迁移完成后此段会被清理） =================
+    v1_is_instance() {
+        local dir="$1"
+        [ -d "$dir" ] && [ -f "$dir/config.toml" ] && [ -x "$dir/acumen" ] && [ ! -f "$dir/bin/acumen" ] && [ ! -f "$dir/state/packages.json" ] && { [ -f "$dir/data/bot.db" ] || [ -d "$dir/data" ]; }
+    }
+    find_v1_root() {
+        local cand recorded=""
+        if [ -f "$PREFIX_DIR/var/lib/acumen/home" ]; then
+            recorded=$(head -n 1 "$PREFIX_DIR/var/lib/acumen/home" 2>/dev/null || true)
+        fi
+        for cand in "${ACUMEN_V1_HOME:-}" "$ROOT" "$recorded" "$HOME_DIR/acumen"; do
+            [ -n "$cand" ] || continue
+            if v1_is_instance "$cand"; then
+                (cd -- "$cand" 2>/dev/null && pwd -P)
+                return 0
+            fi
+        done
+        return 1
+    }
+    restore_v1_on_failure() {
+        [ "${V1_ACTIVE:-0}" = "1" ] || return 0
+        local _sv="$(command -v sv 2>/dev/null || echo "$PREFIX_DIR/bin/sv")"
+        if [ -n "${SVC:-}" ] && [ -d "$SVC" ]; then
+            touch "$SVC/down" 2>/dev/null || true
+            if [ -x "$_sv" ] && [ -e "$SVC/supervise/ok" ]; then
+                SVDIR="${SVDIR_DIR:-}" "$_sv" -w 6 down "$SVC" </dev/null 9>&- >/dev/null 2>&1 || true
+            fi
+        fi
+        python3 - "${ROOT:-}" <<'PY'
+import os, signal, sys, time
+root = os.path.realpath(sys.argv[1]).rstrip('/') if sys.argv[1] else ''
+if root:
+    def targets():
+        out = []
+        for name in os.listdir('/proc'):
+            if not name.isdigit():
+                continue
+            try:
+                exe = os.readlink(f'/proc/{name}/exe').replace(' (deleted)', '')
+            except Exception:
+                continue
+            if exe == root or exe.startswith(root + '/'):
+                out.append(int(name))
+        return out
+    for pid in targets():
+        try: os.kill(pid, signal.SIGTERM)
+        except Exception: pass
+    deadline = time.time() + 5
+    while time.time() < deadline and targets():
+        time.sleep(0.2)
+    for pid in targets():
+        try: os.kill(pid, signal.SIGKILL)
+        except Exception: pass
+PY
+        if [ -n "${ROOT:-}" ] && [ -e "$ROOT" ]; then purge_tree "$ROOT" || true; fi
+        if [ -n "${V1_STAGE:-}" ] && [ -d "$V1_STAGE" ]; then
+            if [ -n "${V1_OLD_ROOT:-}" ] && [ -e "$V1_OLD_ROOT" ]; then purge_tree "$V1_OLD_ROOT" || true; fi
+            mv -- "$V1_STAGE" "$V1_OLD_ROOT" 2>/dev/null || true
+        fi
+        if [ -n "${V1_PRESERVE:-}" ] && [ -d "$V1_PRESERVE" ]; then
+            if [ -f "$V1_PRESERVE/bin-acumen" ]; then
+                mkdir -p -- "$BIN_LINK_DIR" 2>/dev/null || true
+                mv -f -- "$V1_PRESERVE/bin-acumen" "$BIN_LINK_DIR/acumen" 2>/dev/null || true
+            fi
+            if [ -f "$V1_PRESERVE/var-home" ]; then
+                mkdir -p -- "$PREFIX_DIR/var/lib/acumen" 2>/dev/null || true
+                mv -f -- "$V1_PRESERVE/var-home" "$PREFIX_DIR/var/lib/acumen/home" 2>/dev/null || true
+            fi
+            if [ -d "$V1_PRESERVE/svc-main" ] && [ -n "${SVC:-}" ]; then
+                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
+                mv -- "$V1_PRESERVE/svc-main" "$SVC" 2>/dev/null || true
+            fi
+            if [ -d "$V1_PRESERVE/svc-acumen" ] && [ "$SVDIR_DIR/acumen" != "${SVC:-}" ]; then
+                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
+                mv -- "$V1_PRESERVE/svc-acumen" "$SVDIR_DIR/acumen" 2>/dev/null || true
+            fi
+            if [ -d "$V1_PRESERVE/svc-panel" ]; then
+                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
+                mv -- "$V1_PRESERVE/svc-panel" "$SVDIR_DIR/acumen-panel" 2>/dev/null || true
+            fi
+            if [ "$SANDBOX_MODE" != "1" ] && [ -s "$V1_PRESERVE/keeper.sh" ] && command -v su >/dev/null 2>&1; then
+                timeout 15 su -c "cat > '/data/adb/service.d/$SERVICE.sh' && chmod 0755 '/data/adb/service.d/$SERVICE.sh' && sh '/data/adb/service.d/$SERVICE.sh' start" < "$V1_PRESERVE/keeper.sh" 9>&- >/dev/null 2>&1 || true
+            fi
+            purge_tree "$V1_PRESERVE" 2>/dev/null || true
+        fi
+        if [ -x "$_sv" ]; then
+            for _s in "$SVDIR_DIR/acumen" "$SVDIR_DIR/acumen-panel" "${SVC:-}"; do
+                [ -n "$_s" ] && [ -d "$_s" ] || continue
+                if [ ! -e "$_s/down" ]; then
+                    SVDIR="$SVDIR_DIR" "$_sv" -w 5 up "$_s" </dev/null 9>&- >/dev/null 2>&1 || true
+                fi
+            done
+        fi
+    }
+    if [ "$MIGRATE_V1" = "1" ]; then
+        V1_OLD_ROOT="$(find_v1_root || true)"
+        [ -n "$V1_OLD_ROOT" ] || fail "没有找到 1.x 旧版知微实例（需要旧目录里有 config.toml、acumen 可执行文件与 data/）。"
+        case "$V1_OLD_ROOT" in ""|"/"|"$HOME_DIR"|"$PREFIX_DIR"|*$'\n'*|*$'\r'*|*" "*) fail "旧版实例目录不合适：$V1_OLD_ROOT" ;; esac
+        if [ -n "$SANDBOX_BASE" ]; then
+            case "$V1_OLD_ROOT" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版目录 $V1_OLD_ROOT 不在沙箱 $SANDBOX_BASE 内，已拒绝执行" ;; esac
+        fi
+        V1_STAGE="$(dirname -- "$V1_OLD_ROOT")/.acumen-v1-stage-$$"
+        V1_PRESERVE="${SANDBOX_BASE:-$HOME_DIR}/.acumen-v1-preserve-$$"
+        if [ -n "$SANDBOX_BASE" ]; then
+            case "$V1_STAGE" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版暂存目录不在沙箱内" ;; esac
+            case "$V1_PRESERVE" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版保留目录不在沙箱内" ;; esac
+        fi
+        [ ! -e "$V1_STAGE" ] || fail "旧版暂存目录已存在：$V1_STAGE"
+        [ ! -e "$V1_PRESERVE" ] || fail "旧版保留目录已存在：$V1_PRESERVE"
+    fi
+
     # dry-run：纯只读预检，不创建任何目录、不获取锁、不下载
     if [ "$DRY_RUN" = "1" ]; then
         say "【演练模式】以下只是安装计划，不会下载文件、写目录或改动服务。"
@@ -253,7 +395,10 @@ HELP_EOF
         fi
         say "  快捷方式目录：$SHORTCUTS_DIR"
         say "  跳过依赖安装：$SKIP_DEPS；非交互：$([ "$YES_MODE" = 1 ] || [ "$NONINTERACTIVE" = 1 ] && echo 是 || echo 否)"
-        if [ -x "$ROOT/bin/acumen" ]; then
+        if [ "$MIGRATE_V1" = "1" ] && [ -n "$V1_OLD_ROOT" ]; then
+            say "  检测到 1.x 旧版实例：$V1_OLD_ROOT"
+            say "  本次为一次性升级迁移：迁移配置、插件数据与聊天记录到 $ROOT，核验通过后清理旧版（不保留旧版备份）。"
+        elif [ -x "$ROOT/bin/acumen" ]; then
             say "  检测到已有实例：$("$ROOT/bin/acumen" version 2>/dev/null </dev/null || echo 版本未知)，本次将是平滑升级并备份。"
         else
             say "  本次为全新安装。"
@@ -275,6 +420,63 @@ PY
     fi
 
     # 非 dry-run 才建目录与拿锁
+    if [ "$MIGRATE_V1" = "1" ]; then
+        step "0/7 正在停止旧版 1.x 并准备一次性升级…"
+        mkdir -p -- "$V1_PRESERVE" 2>/dev/null || fail "无法创建旧版临时保留目录 $V1_PRESERVE"
+        chmod 700 "$V1_PRESERVE" 2>/dev/null || true
+        trap 'rc=$?; if [ "${install_ok:-0}" != "1" ] && [ "${V1_ACTIVE:-0}" = "1" ]; then restore_v1_on_failure || true; fi; exit $rc' EXIT INT TERM HUP
+        _v1_sv="$(command -v sv 2>/dev/null || echo "$PREFIX_DIR/bin/sv")"
+        for _old_svc in "$SVC" "$SVDIR_DIR/acumen" "$SVDIR_DIR/acumen-panel"; do
+            [ -d "$_old_svc" ] || continue
+            if [ -x "$_v1_sv" ] && [ -e "$_old_svc/supervise/ok" ]; then
+                SVDIR="$SVDIR_DIR" "$_v1_sv" -w 8 down "$_old_svc" </dev/null 9>&- >/dev/null 2>&1 || true
+            fi
+        done
+        python3 - "$V1_OLD_ROOT" <<'PY'
+import os, signal, sys, time
+old = os.path.realpath(sys.argv[1]).rstrip('/')
+def targets():
+    out = []
+    for name in os.listdir('/proc'):
+        if not name.isdigit():
+            continue
+        try:
+            exe = os.readlink(f'/proc/{name}/exe').replace(' (deleted)', '')
+        except Exception:
+            continue
+        if exe == old or exe.startswith(old + '/'):
+            out.append(int(name))
+    return out
+for pid in targets():
+    try: os.kill(pid, signal.SIGTERM)
+    except Exception: pass
+deadline = time.time() + 6
+while time.time() < deadline and targets():
+    time.sleep(0.2)
+for pid in targets():
+    try: os.kill(pid, signal.SIGKILL)
+    except Exception: pass
+PY
+        if [ "$SANDBOX_MODE" != "1" ] && command -v su >/dev/null 2>&1; then
+            timeout 10 su -c "cat '/data/adb/service.d/$SERVICE.sh' 2>/dev/null || cat /data/adb/service.d/acumen.sh 2>/dev/null" </dev/null 9>&- > "$V1_PRESERVE/keeper.sh" 2>/dev/null || true
+            timeout 10 su -c "for f in '/data/adb/service.d/$SERVICE.sh' /data/adb/service.d/acumen.sh; do [ -f \"\$f\" ] && sh \"\$f\" stop >/dev/null 2>&1 || true; done" </dev/null 9>&- >/dev/null 2>&1 || true
+        fi
+        for _pair in "$SVC|svc-main" "$SVDIR_DIR/acumen|svc-acumen" "$SVDIR_DIR/acumen-panel|svc-panel"; do
+            _src="${_pair%%|*}"; _tag="${_pair##*|}"
+            [ -d "$_src" ] || continue
+            [ -e "$V1_PRESERVE/$_tag" ] && continue
+            mv -- "$_src" "$V1_PRESERVE/$_tag" 2>/dev/null || true
+        done
+        if [ -f "$BIN_LINK_DIR/acumen" ] && ! grep -q '^# acumen-managed-shim' "$BIN_LINK_DIR/acumen" 2>/dev/null; then
+            mv -f -- "$BIN_LINK_DIR/acumen" "$V1_PRESERVE/bin-acumen" 2>/dev/null || true
+        fi
+        if [ -f "$PREFIX_DIR/var/lib/acumen/home" ]; then
+            mv -f -- "$PREFIX_DIR/var/lib/acumen/home" "$V1_PRESERVE/var-home" 2>/dev/null || true
+        fi
+        mv -- "$V1_OLD_ROOT" "$V1_STAGE" || fail "无法移动旧版目录 $V1_OLD_ROOT"
+        V1_ACTIVE=1
+        ok "已停止并暂存旧版 1.x（正式迁移完成后旧版目录与残留会全部清理，不保留备份）"
+    fi
     mkdir -p -- "$ROOT" || fail "无法创建实例目录 $ROOT（请检查存储权限或空间）"
     ROOT="$(cd -- "$ROOT" 2>/dev/null && pwd -P)" || fail "无法进入实例目录 $ROOT"
     if [ -n "$SANDBOX_BASE" ]; then
@@ -562,7 +764,10 @@ PY
         local rc=$?
         trap - EXIT
         trap - INT TERM HUP
-        if [ "${install_ok:-0}" != "1" ] && [ "${mutated:-0}" = "1" ] && [ -n "${backup_dir:-}" ] && [ -d "$backup_dir" ]; then
+        if [ "${install_ok:-0}" != "1" ] && [ "${V1_ACTIVE:-0}" = "1" ]; then
+            printf '\n[恢复旧版] 一次性升级未完成，正在恢复旧版 1.x 目录与服务…\n' >&2
+            restore_v1_on_failure || true
+        elif [ "${install_ok:-0}" != "1" ] && [ "${mutated:-0}" = "1" ] && [ -n "${backup_dir:-}" ] && [ -d "$backup_dir" ]; then
             printf '\n[自动回滚] 安装未通过自检，正在恢复到安装前状态…\n' >&2
             do_rollback || true
         elif [ "${install_ok:-0}" != "1" ]; then
@@ -872,6 +1077,7 @@ PY
         done
         printf 'dir\t%s\n' "$GITHUB_RELEASE_BASE/v$VERSION"
         if [ "$SANDBOX_MODE" != "1" ] && [ "${ACUMEN_DISABLE_DEFAULT_MIRRORS:-0}" != "1" ]; then
+            printf 'root\t%s\n' "https://120.26.241.127/bot-updates/acumen-v3"
             printf 'proxy\t%s\n' "https://gh-proxy.com/"
             printf 'proxy\t%s\n' "https://ghfast.top/"
         fi
@@ -1268,6 +1474,58 @@ PY
         ok "签名控制台资源已安装"
     fi
 
+    if [ "$MIGRATE_V1" = "1" ] && [ "$V1_ACTIVE" = "1" ]; then
+        step "4.5/7 正在迁移旧版 1.x 的配置、插件数据与聊天记录…"
+        if ! ACUMEN_MIGRATE_DISCARD_OLD=1 "$ROOT/bin/acumen" migrate --auto --from "$V1_STAGE" --root "$ROOT" --no-rollback </dev/null 9>&- >"$tmp/migrate.out" 2>"$tmp/migrate.err"; then
+            tail -n 12 "$tmp/migrate.err" | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1<redacted>/g' >&2 || true
+            tail -n 12 "$tmp/migrate.out" | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1<redacted>/g' >&2 || true
+            fail "旧版 1.x 迁移失败，正在恢复旧版目录与配置。"
+        fi
+        if ! host_cli migrate --verify --root "$ROOT" >"$tmp/migrate-verify.json" 2>"$tmp/migrate-verify.err"; then
+            cat "$tmp/migrate-verify.json" "$tmp/migrate-verify.err" 2>/dev/null | tail -n 15 >&2 || true
+            fail "迁移后一致性核验未通过，正在恢复旧版目录与配置。"
+        fi
+        if ! python3 - "$tmp/migrate-verify.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+if d.get("ok") is not True:
+    for c in d.get("checks", []):
+        if not c.get("ok"):
+            print(f"  {c.get('name')}: {c.get('detail')}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+        then
+            fail "迁移后核验报告包含失败项，正在恢复旧版目录与配置。"
+        fi
+        python3 - "$ROOT" <<'PY' || true
+import glob, json, os, sys
+root = sys.argv[1]
+for path in sorted(glob.glob(os.path.join(root, "migration", "*", "report.json"))):
+    try:
+        rep = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        continue
+    imp = rep.get("history_import") or {}
+    imported = imp.get("imported_rows") if isinstance(imp, dict) else None
+    features = rep.get("features") or []
+    migrated = [f.get("id") for f in features if f.get("status") == "migrated"]
+    builtin = [f.get("id") for f in features if f.get("status") == "builtin"]
+    print(f"  配置节迁移：{len(migrated)} 个插件{('（' + '、'.join(migrated[:10]) + ('…' if len(migrated) > 10 else '') + '）') if migrated else ''}；内化系统模块 {len(builtin)} 个，不保留旧配置副本")
+    if imported is not None:
+        print(f"  聊天记录承接：{imported} 条已导入新版数据库")
+    notes = rep.get("target_conversions") or []
+    for n in notes[:4]:
+        print("  · " + str(n))
+    warnings = rep.get("warnings") or []
+    if warnings:
+        print(f"  旧版字段提示（{len(warnings)} 项，不影响启动）：")
+        for w in warnings[:6]:
+            print("  · " + str(w)[:160])
+PY
+        MIGRATED_V1=1
+        ok "旧版配置、插件数据与聊天记录已迁移并通过核验"
+    fi
+
     # ================= 5/7 更新源与基础配置（保留已有配置与密钥） =================
     step "5/7 正在配置插件更新源并保留你的现有设置…"
     NEW_REPOS_JSON=$(python3 - "$ROOT/config.toml" "${TUF_REPOS[@]}" <<'PY'
@@ -1287,7 +1545,7 @@ PY
         ok "插件更新源已配置（保留已有其它更新源）"
     fi
 
-    if [ "$PRE_EXISTING" != "1" ]; then
+    if [ "$PRE_EXISTING" != "1" ] && [ "$MIGRATED_V1" != "1" ]; then
         host_cli config set command_prefix '["!"]' --root "$ROOT" >"$tmp/cfg-prefix.out" 2>"$tmp/cfg-prefix.err" || warn "设置默认指令前缀未生效（不影响启动）。"
     fi
 
@@ -1348,11 +1606,11 @@ PY
     fi
 
     if [ "$NO_BOTS" != "1" ]; then
-        step "正在安全探测本机 QQ / 微信 Satori 模块（只读接口，不发任何消息）…"
+        step "正在联动本机 QQ / 微信 Satori 模块（自动读取端口与令牌，只读探测，绝不发消息）…"
         ACUMEN_SANDBOX_MODE="$SANDBOX_MODE" python3 - \
             "$ROOT/config.toml" "$QQ_URL" "$WX_URL" "$QQ_EXPLICIT_FLAG" "$WX_EXPLICIT_FLAG" "$INTERACTIVE" "$SANDBOX_MODE" \
             "$tmp/bots.json" "$tmp/satori-summary.json" <<'PY'
-import http.client, json, os, select, sys, termios, tomllib, urllib.parse
+import http.client, json, os, select, subprocess, sys, termios, tomllib, urllib.parse
 
 cfg_path, qq_url, wx_url = sys.argv[1], sys.argv[2], sys.argv[3]
 qq_explicit = sys.argv[4] == "1"
@@ -1375,6 +1633,26 @@ existing_bots = raw_cfg.get("bots") or []
 if not isinstance(existing_bots, list):
     existing_bots = []
 
+MODULES = {
+    "satori_qq": {
+        "label": "QQ 模块（知弦 satori-qq）",
+        "module_name": "知弦 satori-qq",
+        "default_url": "http://127.0.0.1:3001",
+        "default_port": 3001,
+        "file": "config.json",
+        "json": True,
+    },
+    "satori_wx": {
+        "label": "微信模块（知言 satori-wx）",
+        "module_name": "知言 satori-wx",
+        "default_url": "http://127.0.0.1:5601",
+        "default_port": 5601,
+        "file": "satori-wx.conf",
+        "json": False,
+    },
+}
+MODULE_STATES = None
+
 def clean_display_url(url):
     try:
         u = urllib.parse.urlsplit(url if "://" in url else "http://" + url)
@@ -1386,6 +1664,125 @@ def clean_display_url(url):
         return f"{u.scheme or 'http'}://{host}{port}{path}".rstrip("/")
     except Exception:
         return "(自定义地址)"
+
+def parse_module_text(bid, text, state):
+    if text is None:
+        return
+    if MODULES[bid]["json"]:
+        try:
+            value = json.loads(text)
+        except Exception:
+            state["readable"] = False
+            return
+        port = value.get("port")
+        if isinstance(port, int) and 0 < port < 65536:
+            state["port"] = port
+        tok = value.get("token")
+        if isinstance(tok, str) and tok.strip():
+            state["token"] = tok.strip()
+    else:
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key, value = key.strip(), value.strip()
+            if key == "port" and value.isdigit() and 0 < int(value) < 65536:
+                state["port"] = int(value)
+            elif key == "token" and value:
+                state["token"] = value
+
+def read_modules():
+    root = os.environ.get("ACUMEN_SATORI_MODULE_ROOT") or "/data/adb/modules"
+    states = {bid: {"installed": False, "disabled": False, "readable": True, "port": None, "token": None} for bid in MODULES}
+    need_su = False
+    try:
+        os.stat(root)
+    except FileNotFoundError:
+        return states
+    except PermissionError:
+        need_su = True
+    if not need_su:
+        for bid, spec in MODULES.items():
+            d = os.path.join(root, bid)
+            try:
+                os.stat(d)
+            except FileNotFoundError:
+                continue
+            except PermissionError:
+                need_su = True
+                break
+            st = states[bid]
+            st["installed"] = True
+            try:
+                st["disabled"] = os.path.exists(os.path.join(d, "disable"))
+            except PermissionError:
+                need_su = True
+                break
+            try:
+                with open(os.path.join(d, spec["file"]), encoding="utf-8") as fp:
+                    text = fp.read()
+            except FileNotFoundError:
+                text = None
+            except PermissionError:
+                need_su = True
+                break
+            except Exception:
+                text = None
+                st["readable"] = False
+            parse_module_text(bid, text, st)
+    if not need_su:
+        return states
+    def shq(s):
+        return "'" + str(s).replace("'", "'\\''") + "'"
+    parts = []
+    for bid, spec in MODULES.items():
+        parts.append(f"""printf '<<<ID:%s>>>\\n' {shq(bid)}
+d={shq(root)}/{shq(bid)}
+if [ ! -d \"$d\" ]; then printf '<<<MISSING>>>\\n'; continue; fi
+printf '<<<INSTALLED>>>\\n'
+[ -f \"$d/disable\" ] && printf '<<<DISABLED>>>\\n'
+f=\"$d\"/{shq(spec['file'])}
+if [ -f \"$f\" ]; then printf '<<<CONFIG>>>\\n'; cat \"$f\" 2>/dev/null; printf '\\n<<<END>>>\\n'; else printf '<<<NOCONFIG>>>\\n'; fi""")
+    script = "\n".join(parts) + "\nexit 0"
+    try:
+        r = subprocess.run(["su", "-c", script], stdin=subprocess.DEVNULL, close_fds=True, capture_output=True, text=True, timeout=8)
+        if r.returncode != 0:
+            raise RuntimeError("su failed")
+    except Exception:
+        for st in states.values():
+            st["readable"] = False
+        return states
+    cur = None
+    in_cfg = False
+    buf = []
+    for line in (r.stdout or "").splitlines():
+        t = line.strip()
+        if t.startswith("<<<ID:") and t.endswith(">>>"):
+            cur = t[6:-3]
+            in_cfg = False
+            buf = []
+            continue
+        if cur not in states:
+            continue
+        st = states[cur]
+        if t == "<<<MISSING>>>":
+            continue
+        if t == "<<<INSTALLED>>>":
+            st["installed"] = True
+        elif t == "<<<DISABLED>>>":
+            st["disabled"] = True
+        elif t == "<<<NOCONFIG>>>":
+            pass
+        elif t == "<<<CONFIG>>>":
+            in_cfg = True
+            buf = []
+        elif t == "<<<END>>>":
+            in_cfg = False
+            parse_module_text(cur, "\n".join(buf), st)
+        elif in_cfg:
+            buf.append(line)
+    return states
 
 def probe(base_url, token):
     """返回 OK / AUTH / BADTOKEN / OFFLINE。只调用只读 /v1/meta（回退 /v1/login.get），2 秒超时，绝不发消息。"""
@@ -1471,77 +1868,119 @@ def ask_token_no_echo(label):
 summary = {}
 
 def decide(bot_id, label, module_name, default_url, explicit_url, url_forced):
+    global MODULE_STATES
     existing = None
     for b in existing_bots:
         if isinstance(b, dict) and b.get("id") == bot_id:
             existing = b
             break
     if existing is not None and str(existing.get("protocol") or "satori") not in ("", "satori"):
-        # 同名但是非 satori 协议的条目不动，也不另造重复 id
         summary[bot_id] = {"enabled": bool(existing.get("enabled")), "state": "custom_skipped"}
         print(f"  配置里已有同名的非 Satori 连接 {bot_id}，已原样保留不动。")
         return None
 
-    url = (explicit_url if url_forced else ((existing or {}).get("url") or "").strip()) or default_url
-    url = url.strip().rstrip("/") or default_url
+    existing_url = str((existing or {}).get("url") or "").strip().rstrip("/")
     old_tok = ""
     if existing and isinstance(existing.get("token"), str):
         t = existing["token"].strip()
         if t and t != "********":
             old_tok = t
+    url_forced = bool(url_forced)
+    explicit = str(explicit_url or "").strip().rstrip("/")
+    custom_url = ""
+    if url_forced:
+        custom_url = explicit or default_url
+    elif existing_url and existing_url != default_url and "://" in existing_url:
+        custom_url = existing_url
 
-    res = probe(url, old_tok)
-    enabled = False
-    tok = old_tok
-    state = "offline"
-    disp = clean_display_url(url)
-
-    if res == "OK":
-        enabled = True
-        state = "online"
-        print(f"  已检测到{label}在线（{disp}），已自动为你接入并启用。")
-    elif res in ("AUTH", "BADTOKEN"):
-        state = "need_token"
-        if interactive:
-            entered = ask_token_no_echo(label)
-            if entered:
-                r2 = probe(url, entered)
-                if r2 == "OK":
-                    tok = entered
-                    enabled = True
-                    state = "online"
-                    print(f"  口令验证通过，{label}已接入并启用。")
+    # 自定义地址：沿用只读探测 + 可选口令输入，保持完全可控。
+    if custom_url:
+        url = custom_url
+        res = probe(url, old_tok)
+        enabled = False
+        tok = old_tok
+        state = "offline"
+        disp = clean_display_url(url)
+        if res == "OK":
+            enabled = True
+            state = "online"
+            print(f"  已检测到{label}在线（{disp}），已自动为你接入并启用。")
+        elif res in ("AUTH", "BADTOKEN"):
+            state = "need_token"
+            if interactive:
+                entered = ask_token_no_echo(label)
+                if entered:
+                    r2 = probe(url, entered)
+                    if r2 == "OK":
+                        tok = entered
+                        enabled = True
+                        state = "online"
+                        print(f"  口令验证通过，{label}已接入并启用。")
+                    else:
+                        tok = entered
+                        enabled = False
+                        print(f"  输入的口令暂未通过{module_name}验证；口令已只保存在本地权限 0600 的配置里，连接先保持停用。核对口令后可到知微控制台修改并启用。")
                 else:
-                    tok = entered
-                    enabled = False
-                    print(f"  输入的口令暂未通过{module_name}验证；口令已只保存在本地权限 0600 的配置里，连接先保持停用。核对口令后可到知微控制台修改并启用。")
+                    print(f"  {label}需要口令（token）验证，已跳过输入并写好「未启用」配置。之后可在知微控制台填入 token 启用，或重跑本安装脚本。")
             else:
-                print(f"  {label}需要口令（token）验证，已跳过输入并写好「未启用」配置。之后可在知微控制台填入 token 启用，或重跑本安装脚本。")
+                enabled = False
+                if res == "BADTOKEN" and old_tok:
+                    print(f"  {label}没通过本地已保存口令的校验，已先保持该连接停用（原 token 保留不删除）。核对后在知微控制台启用即可。")
+                else:
+                    print(f"  {label}开启了口令（token）验证：已把配置写好但保持「未启用」，不会卡住安装。拿到模块 token 后在知微控制台填入并启用即可。")
         else:
-            enabled = False
-            if res == "BADTOKEN" and old_tok:
-                print(f"  {label}没通过本地已保存口令的校验，已先保持该连接停用（原 token 保留不删除）。核对后在知微控制台启用即可。")
+            state = "offline"
+            if existing is not None:
+                enabled = bool(existing.get("enabled", False))
+                print(f"  暂时没连上{label}（{disp}，模块可能未开启）。已保留你原有的连接设置（启用={'是' if enabled else '否'}）。")
             else:
-                print(f"  {label}开启了口令（token）验证：已把配置写好但保持「未启用」，不会卡住安装。拿到模块 token 后在知微控制台填入并启用即可。")
-    else:
+                enabled = False
+                print(f"  暂未检测到{label}的 Satori 服务（{disp} 未响应）。如果装了「{module_name}」模块，请先在模块里开启 Satori；已为你写好未启用的模板，开好模块后在知微控制台启用或重跑本脚本即可。没装该模块可忽略。")
+        summary[bot_id] = {"enabled": enabled, "state": state, "url": disp}
+        if existing is not None:
+            merged = dict(existing)
+            merged.update({"id": bot_id, "protocol": "satori", "url": url, "token": tok, "enabled": bool(enabled)})
+            return merged
+        return {"id": bot_id, "enabled": bool(enabled), "protocol": "satori", "url": url, "token": tok}
+
+    # 本机模块联动：地址留空，每次连接自动读取模块当前端口与令牌；手填 token 可覆盖。
+    if MODULE_STATES is None:
+        MODULE_STATES = read_modules()
+    st = MODULE_STATES[bot_id]
+    spec = MODULES[bot_id]
+    port = st.get("port") or spec["default_port"]
+    disp = f"http://127.0.0.1:{port}"
+    tok = old_tok
+    enabled = False
+    state = "offline"
+    if not st.get("readable"):
+        state = "need_root"
+        print(f"  {label}已安装，但暂时读不到模块设置：请检查 Termux 的 root 授权（或在控制台手动填写地址与令牌）。")
+    elif not st.get("installed"):
         state = "offline"
         if existing is not None:
-            enabled = bool(existing.get("enabled", False))
-            print(f"  暂时没连上{label}（{disp}，模块可能未开启）。已保留你原有的连接设置（启用={'是' if enabled else '否'}）。")
+            print(f"  暂未检测到{label}模块（{disp} 未安装）；已保留原连接设置，装好模块后打开对应账号即可自动连接。")
         else:
-            enabled = False
-            print(f"  暂未检测到{label}的 Satori 服务（{disp} 未响应）。如果装了「{module_name}」模块，请先在模块里开启 Satori；已为你写好未启用的模板，开好模块后在知微控制台启用或重跑本脚本即可。没装该模块可忽略。")
-
+            print(f"  暂未检测到{label}模块；已写好跟随配置但保持未启用，装好模块后启用即可自动连接。")
+    elif st.get("disabled"):
+        state = "offline"
+        print(f"  {label}已在 root 管理器中关闭；打开模块后启用账号即可自动连接。")
+    else:
+        enabled = True
+        state = "online"
+        mod_tok = st.get("token") or ""
+        if tok:
+            tok = "" if (mod_tok and tok == mod_tok) else tok
+        if tok:
+            print(f"  已检测到{label}：自动跟随模块端口（{disp}），并保留你手动填写的访问令牌。")
+        else:
+            print(f"  已检测到{label}：自动跟随模块端口与令牌（{disp}），无需手填。")
     summary[bot_id] = {"enabled": enabled, "state": state, "url": disp}
     if existing is not None:
         merged = dict(existing)
-        merged["id"] = bot_id
-        merged["protocol"] = "satori"
-        merged["url"] = url
-        merged["token"] = tok
-        merged["enabled"] = bool(enabled)
+        merged.update({"id": bot_id, "protocol": "satori", "url": "", "token": tok, "enabled": bool(enabled), "module": bot_id})
         return merged
-    return {"id": bot_id, "enabled": bool(enabled), "protocol": "satori", "url": url, "token": tok}
+    return {"id": bot_id, "enabled": bool(enabled), "protocol": "satori", "url": "", "token": tok, "module": bot_id}
 
 m_qq = decide("satori_qq", "QQ 模块（知弦 satori-qq）", "知弦 satori-qq", "http://127.0.0.1:3001", qq_url, qq_explicit)
 m_wx = decide("satori_wx", "微信模块（知言 satori-wx）", "知言 satori-wx", "http://127.0.0.1:5601", wx_url, wx_explicit)
@@ -1951,17 +2390,25 @@ cmd_wake() {
 
 cmd_help() {
     cat <<EOF
-知微实例管理命令（实例：$ROOT · 服务：$SERVICE）
-  acumen-ctl start       启动知微并等待就绪
-  acumen-ctl stop        停止知微（保留 down 标记，守护不会自动拉起）
-  acumen-ctl restart     重启知微
-  acumen-ctl status      查看运行状态、Satori 连接与插件健康（不打印口令）
-  acumen-ctl console     用浏览器一键打开控制台（口令只在后台传递，不回显）
-  acumen-ctl open        先看状态再打开控制台
-  acumen-ctl logs [功能] [-f]  查看日志（自动隐藏口令与 token）
-  acumen-ctl doctor      输出环境与插件诊断 JSON
-  acumen-ctl update [check|apply]  检查 / 应用插件在线更新
-  acumen-ctl config ...  管理 config.toml 配置（走宿主统一校验与备份）
+知微（Acumen）管理命令（实例：$ROOT · 服务：$SERVICE）
+
+在 Termux 里直接输入 acumen 加命令即可，例如 acumen status：
+  acumen               看这份命令清单
+  acumen start         启动知微并等待就绪
+  acumen stop          停止知微（保留停止标记，开机守护不会偷偷拉起）
+  acumen restart       重启知微
+  acumen status        查看运行状态、QQ/微信连接与保活情况（不打印口令）
+  acumen console       一键打开 Web 控制台（口令只在后台传递，不回显）
+  acumen open          先看状态再打开控制台
+  acumen logs [功能] [-f]  查看日志，自动隐藏口令与 token（-f 持续跟随）
+  acumen doctor        输出环境与插件诊断 JSON
+  acumen update [check|apply]  检查 / 应用插件在线更新
+  acumen config ...    管理 config.toml 配置（统一校验并自动备份）
+
+日常最省事：
+  · 桌面小组件快捷方式：acumen-启动 / acumen-停止 / acumen-状态 / acumen-控制台 / acumen-帮助
+  · 打开 Termux 时会自动唤醒并拉起知微（手动停止后不会自动拉起）
+  · 机器人默认自动跟随本机知弦 QQ 与知言微信模块的端口和令牌
 EOF
 }
 
@@ -1993,7 +2440,7 @@ case "${1:-help}" in
     config) shift || true; "$BIN" config --root "$ROOT" "$@" </dev/null 9>&- ;;
     wake) cmd_wake ;;
     version|--version) "$BIN" version </dev/null 9>&- ;;
-    help|-h|--help) cmd_help ;;
+    help|帮助|-h|--help|?) cmd_help ;;
     *) warn "不认识命令「${1}」"; cmd_help; exit 2 ;;
 esac
 CTL_BODY_EOF
@@ -2137,7 +2584,8 @@ PY
     write_shortcut "acumen-日志" logs
     write_shortcut "acumen-doctor" doctor
     write_shortcut "acumen-检查更新" update
-    ok "桌面快捷方式已写入 $SHORTCUTS_DIR（启动 / 停止 / 重启 / 状态 / 控制台）"
+    write_shortcut "acumen-帮助" help
+    ok "桌面快捷方式已写入 $SHORTCUTS_DIR（启动 / 停止 / 重启 / 状态 / 控制台 / 帮助）"
 
     # ---- 开机启动（Termux:Boot）与外部快捷方式权限 ----
     if [ "$NO_SERVICE" != "1" ]; then
@@ -2191,6 +2639,45 @@ PY
         if [ "$SANDBOX_MODE" != "1" ] && [ -z "$TERMUX_PROPERTIES_OVERRIDE" ]; then
             command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings >/dev/null 2>&1 || true
         fi
+        # 打开 Termux 时自动唤醒并拉起服务（尊重手动停止的 down 标记）
+        python3 - "$BASHRC_FILE" "$CTL_FILE" <<'PY' || true
+import os, sys
+path, ctl = sys.argv[1], sys.argv[2]
+try:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+except Exception:
+    text = ""
+begin = "# >>> acumen-autostart >>>"
+end = "# <<< acumen-autostart <<<"
+lines = text.splitlines()
+kept = []
+skip = False
+for line in lines:
+    if line.strip() == begin:
+        skip = True
+        continue
+    if line.strip() == end:
+        skip = False
+        continue
+    if not skip:
+        kept.append(line)
+while kept and not kept[-1].strip():
+    kept.pop()
+block = [
+    begin,
+    "if [ -t 0 ] && [ -x " + "'" + ctl.replace("'", "'\\''") + "'" + " ]; then",
+    "  " + "'" + ctl.replace("'", "'\\''") + "'" + " wake >/dev/null 2>&1 || true",
+    "fi",
+    end,
+]
+out = "\n".join(kept + ([""] if kept else []) + block) + "\n"
+tmp = path + ".tmp"
+with open(tmp, "w", encoding="utf-8") as fp:
+    fp.write(out)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PY
     fi
 
     # ---- root 开机守护脚本（内嵌与仓库 scripts/keeper.sh 逐字节一致的模板） ----
@@ -2619,11 +3106,35 @@ for bid, label in (("satori_qq", "QQ（知弦 satori-qq）"), ("satori_wx", "微
     st = v.get("state")
     if st == "need_token":
         print(f"  待补 token：{label} 模块要求口令验证，token 填好前连接不会启用（也不会影响其它功能）。")
+    elif st == "need_root":
+        print(f"  待授权：{label} 已安装，但暂时读不到模块设置，请在 KernelSU / Magisk 里给 Termux 授予 root 权限。")
     elif st == "offline":
-        print(f"  待开模块：{label} 暂未探测到在线服务，开好模块后在控制台启用或重跑本脚本即可自动接入。")
+        print(f"  待开模块：{label} 暂未检测到可用模块，装好并打开模块后在控制台启用账号即可自动连接。")
 PY
     fi
 
+    if [ "$V1_ACTIVE" = "1" ]; then
+        step "正在清理旧版 1.x 残留（按要求不保留旧版备份）…"
+        if [ -n "$ROOT" ]; then
+            purge_tree "$ROOT/migration" 2>/dev/null || true
+            purge_tree "$ROOT/backups" 2>/dev/null || true
+            purge_tree "$ROOT/data/legacy" 2>/dev/null || true
+            rm -f -- "$ROOT/state/migration.json" "$ROOT/state/migration2.json" 2>/dev/null || true
+        fi
+        if [ -n "$V1_STAGE" ]; then purge_tree "$V1_STAGE" 2>/dev/null || true; fi
+        if [ -n "$V1_PRESERVE" ]; then purge_tree "$V1_PRESERVE" 2>/dev/null || true; fi
+        if [ "$SANDBOX_MODE" != "1" ]; then
+            for _oldlog in "$PREFIX_DIR/var/log/sv/acumen" "$PREFIX_DIR/var/log/sv/acumen-panel"; do
+                [ -e "$_oldlog" ] && purge_tree "$_oldlog" 2>/dev/null || true
+            done
+            if [ "$SERVICE" != "acumen" ] && command -v su >/dev/null 2>&1; then
+                timeout 8 su -c "rm -f /data/adb/service.d/acumen.sh" </dev/null 9>&- >/dev/null 2>&1 || true
+            fi
+        fi
+        V1_ACTIVE=0
+        MIGRATED_V1=2
+        ok "旧版目录、旧服务/面板与迁移临时文件已清理（未保留旧版备份）"
+    fi
     install_ok=1
 
     # ================= 最终大白话使用说明 =================
@@ -2635,37 +3146,40 @@ PY
 ============================================================
   安装目录：$ROOT
   后台服务：runit 服务名 $SERVICE（进程崩了由 runit 自动拉起）
+$([ "$MIGRATED_V1" = "2" ] && echo "  升级迁移：已从 1.x 旧版迁移配置、插件数据与聊天记录；旧版残留已清理，不保留旧版备份。" || true)
   运行方式：$([ "$SUPERVISION_MODE" = "none" ] && echo "未启动（你指定了不启动参数）" || ([ "$SUPERVISION_MODE" = "runit" ] && echo "runit 托管运行中" || echo "直接托管运行中，重开 Termux 后 runit 自动接管"))
 
-【1. 日常开关与桌面快捷方式（最简单）】
-  已写好 5 个快捷方式文件到 $SHORTCUTS_DIR ：
-    acumen-启动  /  acumen-停止  /  acumen-重启
-    acumen-状态  /  acumen-控制台
+【1. 日常开关、帮助与桌面快捷方式（最简单）】
+  已写好 11 个快捷方式文件到 $SHORTCUTS_DIR ：
+    acumen-启动 / acumen-停止 / acumen-重启 / acumen-状态 / acumen-控制台
+    acumen-打开控制台 / acumen-状态并打开 / acumen-日志 / acumen-检查更新 / acumen-doctor / acumen-帮助
   在 Termux 桌面/桌面小组件（Termux:Widget）里添加同名快捷方式，点一下就能用。
-  也可以在 Termux 里输入命令（若 acumen 命令被旧实例占用，用后面的完整路径）：
-    启动   acumen start      （或：$CTL_FILE start）
-    停止   acumen stop       （或：$CTL_FILE stop）
-    重启   acumen restart    （或：$CTL_FILE restart）
-    状态   acumen status     （或：$CTL_FILE status）
-    日志   acumen logs       （自动隐藏口令）
+  也可以在 Termux 里输入命令（直接输入 acumen 就会列出全部指令）：
+    查看帮助  acumen help     （或：$CTL_FILE help）
+    启动      acumen start    （或：$CTL_FILE start）
+    停止      acumen stop     （或：$CTL_FILE stop）
+    重启      acumen restart  （或：$CTL_FILE restart）
+    状态      acumen status   （或：$CTL_FILE status）
+    日志      acumen logs     （自动隐藏口令）
 
 【2. 打开网页面板（Web 控制台）】
   · 一键打开：点桌面快捷方式「acumen-控制台」，或运行 acumen console（或：$CTL_FILE console）
   · 手动查看：本机地址与登录口令保存在 $ROOT/state/console-url.txt
     （这是带密码的钥匙，切勿发给别人；终端和日志输出默认不回显口令）
 
-【3. 怎么接 QQ 和微信】
-  · QQ：在「知弦 satori-qq」模块里打开 Satori 服务（默认 http://127.0.0.1:3001）
-  · 微信：在「知言 satori-wx」模块里打开 Satori 服务（默认 http://127.0.0.1:5601）
-  · 本次接入情况见上方「Satori 连接状态」。若提示要 token：
-      打开 Web 控制台 → 配置/设置里的账号（bots）→ 填入模块 token 并启用 → 重启知微生效；
-      或者直接重跑一次本安装脚本，交互模式下会提示你输入 token（输入时不显示，只写本地 0600 配置）。
+【3. 怎么接 QQ 和微信（装好模块就自动连）】
+  · QQ：安装并启用「知弦 satori-qq」模块；默认自动跟随模块端口（3001）与令牌，无需手填。
+  · 微信：安装并启用「知言 satori-wx」模块；默认自动跟随模块端口（5601）与令牌，无需手填。
+  · 在 Web 控制台「设置 → 账号」里打开对应开关即可；留空地址与令牌会自动读取模块设置，
+    只有手动填写了地址或访问令牌时才以你的填写为准。
+  · 本次接入情况见上方「Satori 连接状态」；模块暂时没开也没关系，开好后会自动重连。
   · 私钥/签名私钥从不打进安装包；所有插件 .apkg 与控制台资源都经过官方密钥签名校验。
 
 【4. 保活与排障】
 $(if [ "$KEEPER_MODE" != "none" ]; then echo "  已启用 root 开机守护与电池白名单：重启手机或 Termux 被清理后会自动拉起；你手动点停止后不会偷偷拉起。"; else echo "  未启用 root 守护（不影响正常使用）：已配置 Termux:Boot 开机脚本与唤醒锁。建议到系统「电池」设置里把 Termux 设为「不优化」，并安装 Termux:Boot。"; fi)
+  每次打开 Termux 也会自动唤醒并拉起知微（手动停止后不会自动拉起）。
   健康自检命令：acumen doctor（或 $ROOT/bin/acumen doctor --root "$ROOT"）
-  安装前文件备份：$backup_dir
+$([ "$MIGRATED_V1" = "2" ] && echo "  旧版备份：按要求未保留旧版备份（配置、插件数据与聊天记录都已迁移到新版）。" || echo "  安装前文件备份：$backup_dir")
   日志目录：$ROOT/logs
 ============================================================
 DONE_EOF

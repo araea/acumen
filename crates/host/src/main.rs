@@ -32,6 +32,7 @@ mod replay;
 mod repo_publish;
 mod runtime;
 mod satori;
+mod satori_module;
 mod scheduler;
 mod search;
 mod serve;

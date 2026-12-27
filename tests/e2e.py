@@ -340,7 +340,7 @@ def test_migration():
     plan = json.loads(ac2("migrate", "--from", old, "--plan", root=new).stdout)
     statuses = {f["id"]: f["status"] for f in plan["features"]}
     ok("migrate.plan_features", statuses.get("echo") == "migrated" and statuses.get("gles") == "migrated" and statuses.get("autoreply") == "migrated" and statuses.get("qr_scan") == "migrated" and statuses.get("lurker") == "migrated" and statuses.get("video_parse") == "migrated" and statuses.get("song") == "migrated" and statuses.get("oai") == "migrated" and statuses.get("ambient") == "migrated", statuses)
-    ok("migrate.plan_conflict_bot", any("url" in c for c in plan["conflicts"]))
+    ok("migrate.plan_known_module_no_conflict", not any("satori_qq" in c for c in plan["conflicts"]), plan["conflicts"])
     ok("migrate.plan_leaves_old_untouched", (old / "data/gles/paper1.txt").exists() and not (old / "data/legacy").exists())
     res = json.loads(ac2("migrate", "--apply", plan["plan_id"], root=new).stdout)
     ok("migrate.apply_ok", res["ok"] and not res["already_applied"])

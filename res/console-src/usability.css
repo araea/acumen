@@ -687,3 +687,15 @@ html[data-theme-vt="active"]::view-transition-new(root) {
 @media (prefers-reduced-motion: reduce) {
   .sheet-backtop { transition: none; }
 }
+
+/* —— 10.0：本机 Satori 模块自动联动提示 —— */
+.bot-module-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--md-sys-color-primary) 6%, var(--card)); color: var(--md-sys-color-on-surface-variant); font-size: .72rem; line-height: 1.5; }
+.bot-module-note .ico { flex: none; margin-top: 1px; color: var(--md-sys-color-primary); }
+.bot-module-note.warn { border-color: color-mix(in srgb, var(--md-sys-color-warning, #d97706) 35%, var(--border)); background: color-mix(in srgb, #d97706 7%, var(--card)); }
+.bot-module-note.warn .ico { color: #b45309; }
+.bot-row .account-state.warn { color: #b45309; background: color-mix(in srgb, #d97706 9%, var(--card)); border-color: color-mix(in srgb, #d97706 28%, var(--border)); }
+.bot-row .account-state.warn i { background: #d97706; }
+.token-chip.token-clear { border: 0; cursor: pointer; font: inherit; font-size: .62rem; font-weight: 600; margin-left: 6px; padding: 2px 7px; color: var(--md-sys-color-primary); background: color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--card)); min-height: 28px; }
+.token-chip.token-clear:hover { background: color-mix(in srgb, var(--md-sys-color-primary) 16%, var(--card)); }
+.token-chip.cleared { color: var(--md-sys-color-primary); background: color-mix(in srgb, var(--md-sys-color-primary) 10%, var(--card)); }
+@media (max-width: 759px) { .token-chip.token-clear { min-height: 44px; padding: 6px 10px; } }

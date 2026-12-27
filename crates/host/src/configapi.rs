@@ -303,7 +303,7 @@ pub async fn restore_backup(app: &Arc<App>, id: &str) -> Result<Value, String> {
         }
         return Err(format!("恢复后重建失败，已自动写回原配置：{error}"));
     }
-    app.satori.restart(app);
+    app.satori.restart(app).await;
     app.log_line(&format!("config restored from backup {id}"));
     let _ = app.db.execute(
         "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
@@ -442,13 +442,21 @@ fn apply_update_fields(update: &mut UpdateConfig, body: &Value) -> Result<bool, 
 /// 统一设置视图：全部脱敏，凭据只回 token_set/占位。
 pub fn settings_view(app: &App) -> Value {
     let cfg = app.config.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let modules = app.satori.module_snapshots();
     let bots: Vec<Value> = cfg
         .bots
         .iter()
         .map(|b| {
+            let spec = b
+                .module
+                .as_deref()
+                .and_then(crate::satori_module::known_module);
+            let module_status = spec.and_then(|spec| modules.iter().find(|m| m.id == spec.id));
             json!({
                 "id": b.id, "enabled": b.enabled, "protocol": b.protocol, "url": b.url,
                 "module": b.module, "token_set": !b.token.trim().is_empty(),
+                "follows_module": spec.is_some() && b.url.trim().is_empty(),
+                "module_status": module_status,
             })
         })
         .collect();
@@ -485,6 +493,8 @@ pub fn settings_view(app: &App) -> Value {
                 "backups": app.instance.backups_dir(),
             },
         },
+        "modules": modules,
+        "module_error": app.satori.module_probe_error(),
         "backups": list_backups(&app.instance),
     })
 }
@@ -703,6 +713,9 @@ pub async fn apply_settings(
                         Some(s.to_string())
                     };
                 }
+                if obj.get("token_clear").and_then(Value::as_bool) == Some(true) {
+                    bot.token.clear();
+                }
                 if let Some(v) = obj.get("token").and_then(Value::as_str) {
                     let t = v.trim();
                     if t != "********" && !t.is_empty() {
@@ -733,7 +746,7 @@ pub async fn apply_settings(
             .unwrap_or(false);
         if changed.is_empty() {
             if reconnect_only {
-                app.satori.restart(app);
+                app.satori.restart(app).await;
                 app.log_line("satori connections restart requested from console");
                 let _ = app.db.execute(
                     "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
@@ -769,7 +782,7 @@ pub async fn apply_settings(
     // 只有连接配置（bots）变化才重启 Satori 连接：改前缀、黑白名单、主题、更新源不应导致 QQ/微信掉线重连。
     let satori_changed = changed.contains(&"bots");
     if satori_changed {
-        app.satori.restart(app);
+        app.satori.restart(app).await;
     }
     let restart_required = changed.contains(&"console");
     app.log_line(&format!("settings updated: {}", changed.join(",")));

@@ -209,7 +209,16 @@ fn validate_host_semantics(cfg: &HostConfig) -> Vec<String> {
     }
     for bot in &cfg.bots {
         if bot.enabled && bot.protocol == "satori" && bot.url.trim().is_empty() {
-            errors.push(format!("bot {} 已启用但缺少 url", bot.id));
+            match bot.module.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+                None => errors.push(format!("bot {} 已启用但缺少 url 或 module", bot.id)),
+                Some(module) if crate::satori_module::known_module(module).is_none() => {
+                    errors.push(format!(
+                        "bot {} 使用未知模块 {module}（支持 satori_qq、satori_wx）",
+                        bot.id
+                    ));
+                }
+                Some(_) => {}
+            }
         }
     }
     errors

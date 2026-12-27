@@ -1919,10 +1919,14 @@
 
   /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 迁移 / 备份 ==================== */
   function settingsDirty() { return !!store.settingsForm && JSON.stringify(store.settingsForm) !== store.settingsInitial; }
+  const MODULE_LABELS = { satori_qq: '知弦 QQ 模块', satori_wx: '知言微信模块' };
+  const isKnownModule = (m) => Object.prototype.hasOwnProperty.call(MODULE_LABELS, String(m || '').trim());
+  const moduleLabel = (m) => MODULE_LABELS[String(m || '').trim()] || (String(m || '').trim() || '本机模块');
+  const isModuleFollow = (b) => !!b && b.protocol === 'satori' && isKnownModule(b.module) && !String(b.url || '').trim();
   function newAccount(bots) {
     let n = bots.length + 1;
     while (bots.some((b) => b.id === 'bot' + n)) n++;
-    return { id: 'bot' + n, enabled: true, protocol: 'satori', url: '', module: '', token: '', token_set: false, _new: true };
+    return { id: 'bot' + n, enabled: true, protocol: 'satori', url: '', module: '', token: '', token_set: false, token_clear: false, _new: true };
   }
   function buildSettingsForm() {
     if (!store.settings) return;
@@ -1958,7 +1962,7 @@
         dev_assets: (s.console && s.console.dev_assets) || '',
       },
       channels,
-      bots: (s.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol || 'satori', url: b.url || '', module: b.module || '', token: '', token_set: !!b.token_set, _new: false })),
+      bots: (s.bots || []).map((b) => ({ id: b.id, enabled: !!b.enabled, protocol: b.protocol || 'satori', url: b.url || '', module: b.module || '', token: '', token_set: !!b.token_set, token_clear: false, _new: false })),
     };
     // 空实例可直接输入服务地址。空白行也属于基线，改外观或前缀不会创建账号。
     if (!form.bots.length) form.bots.push(newAccount([]));
@@ -1976,6 +1980,11 @@
     const key = parts.at(-1);
     if (!Object.hasOwn(obj, key)) return;
     obj[key] = value;
+    if (value && /^bots\.\d+\.token$/.test(path)) {
+      const m = path.match(/^bots\.(\d+)\.token$/);
+      const bot = m && store.settingsForm.bots[Number(m[1])];
+      if (bot) bot.token_clear = false;
+    }
     if (value && (path === 'gf.enable_blacklist' || path === 'gf.enable_whitelist')) {
       const other = key === 'enable_blacklist' ? 'enable_whitelist' : 'enable_blacklist';
       obj[other] = false;
@@ -2046,7 +2055,8 @@
     if (JSON.stringify(f.bots) !== JSON.stringify(base.bots)) {
       body.bots = f.bots.map((b) => ({
         id: b.id.trim(), enabled: b.enabled, protocol: b.protocol, url: b.url.trim(),
-        module: b.module.trim(), ...(b.token.trim() ? { token: b.token.trim() } : {}),
+        module: b.module.trim(), ...(b.token_clear ? { token_clear: true } : {}),
+        ...(b.token.trim() ? { token: b.token.trim() } : {}),
       }));
     }
     return body;
@@ -2060,8 +2070,13 @@
         if (ids.has(b.id)) return ['connections', row + 'id', '这个标识已被其他账号使用。'];
         ids.add(b.id);
         const old = store.settings.settings.bots.find((x) => x.id === b.id);
-        if (b.protocol !== 'satori' || (!b.enabled && !b.url) || (old && old.url === b.url && old.enabled === b.enabled)) continue;
-        if (!b.url) return ['connections', row + 'url', '请粘贴 Satori 服务地址。'];
+        if (b.protocol !== 'satori') continue;
+        if (!b.url) {
+          if (isKnownModule(b.module)) continue;
+          if (old && old.url === b.url && old.enabled === b.enabled && (old.module || '') === (b.module || '')) continue;
+          return ['connections', row + 'url', '请填写 Satori 服务地址，或在高级选项里填写本机模块 satori_qq / satori_wx。'];
+        }
+        if (old && old.url === b.url && old.enabled === b.enabled && (old.module || '') === (b.module || '')) continue;
         let u;
         try { u = new URL(b.url); } catch {}
         if (!u || !/^https?:\/\//.test(b.url) || /\s/.test(b.url) || b.url.length > 512) return ['connections', row + 'url', '请填写以 http:// 或 https:// 开头的完整服务地址。'];
@@ -2141,7 +2156,9 @@
     if (!conns.length || !b) return null;
     const cleanUrl = (u) => String(u || '').trim().replace(/\/+$/, '');
     const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-    const bUrl = cleanUrl(b.url), bTok = norm([b.module, b.id, b.url].join(' '));
+    const configured = ((store.settings && store.settings.settings && store.settings.settings.bots) || []).find((x) => x.id === b.id) || {};
+    const bUrl = cleanUrl(b.url) || cleanUrl(configured.module_status && configured.module_status.endpoint);
+    const bTok = norm([b.module, b.id, b.url, configured.module_status && configured.module_status.endpoint].join(' '));
     const exact = bUrl && conns.find((c) => cleanUrl(c.endpoint) === bUrl);
     if (exact) return exact;
     if (/qq|red/.test(bTok)) {
@@ -2156,13 +2173,13 @@
     return guess ? conns.find((c) => { const p = String(c.platform || '').toLowerCase(); return p === guess || (guess === 'red' && p === 'qq') || (guess === 'wechat' && p === 'wx'); }) || null : null;
   }
   function accountStatus() {
-    const accounts = (store.settings.settings.bots || []).filter((b) => b.enabled && b.protocol === 'satori' && b.url);
+    const accounts = (store.settings.settings.bots || []).filter((b) => b.enabled && b.protocol === 'satori' && (b.url || isKnownModule(b.module)));
     const conns = (store.data && store.data.satori && store.data.satori.connections) || [];
     const active = conns.filter(connLive);
     const title = active.length ? active.length + ' 个账号在线' : conns.length ? '账号连接中' : accounts.length ? '等待连接' : '还没有启用的连接';
     const note = active.length ? (active.length === conns.length ? '全部连接运行正常，消息收发已就绪' : '部分账号尚未就绪，知微会自动重试')
-      : accounts.length ? '正在等待适配器响应，请检查登录状态、服务地址和令牌；知微会自动重试。'
-      : '启用账号并填写服务地址，保存后即可连接并在这里显示头像与在线状态。';
+      : accounts.length ? '正在等待适配器响应；本机模块账号会自动读取端口与令牌，知微会自动重试。'
+      : '打开本机模块账号的开关，或添加 Satori 服务地址，保存后即可自动连接。';
     const rows = conns.length ? conns.map((c) => {
       const st = connStateLabel(c);
       const plat = platformName(c.platform);
@@ -2187,37 +2204,68 @@
     const first = !s.bots.length;
     const rows = f.bots.map((b, idx) => {
       const path = 'bots.' + idx + '.';
+      const saved = (s.bots || []).find((x) => x.id === b.id) || (s.bots || [])[idx] || {};
       const conn = botMatchConn(b);
       const guess = conn ? String(conn.platform || '').toLowerCase() : botPlatformGuess(b);
       const plat = conn ? platformName(conn.platform) : (guess === 'red' || guess === 'qq' ? 'QQ' : (guess === 'wechat' || guess === 'wx' ? '微信' : ''));
       const isNew = b._new || (first && idx === 0);
       const heading = isNew ? (plat ? '连接' + plat + '账号' : '连接第一个账号') : (plat ? plat + ' 账号' : b.id);
+      const moduleAuto = isModuleFollow(b);
+      const moduleStat = saved.module_status || null;
       const st = conn ? connStateLabel(conn) : null;
-      const badge = st ? '<span class="account-state' + (st.on ? ' on' : st.linking ? ' linking' : '') + '"><i></i>' + st.label + '</span>'
+      let badge = st ? '<span class="account-state' + (st.on ? ' on' : st.linking ? ' linking' : '') + '"><i></i>' + st.label + '</span>'
         : '<span class="account-state"><i></i>' + (b.enabled ? '待连接' : '已停用') + '</span>';
-      const tokenState = b.token_set ? '已保存，留空不变' : '适配器未设置时可留空';
+      if (moduleAuto && b.enabled && moduleStat && (!moduleStat.readable || !moduleStat.installed || moduleStat.disabled)) {
+        badge = '<span class="account-state warn"><i></i>' + (!moduleStat.readable ? '需授权' : !moduleStat.installed ? '未检测到' : '模块已关') + '</span>';
+      }
+      let moduleNote = '';
+      if (moduleAuto) {
+        const label = moduleLabel(b.module);
+        let text = '自动跟随' + label + '：端口与令牌实时读取，模块里改了令牌也无需手抄。';
+        let warn = false;
+        if (!b.enabled) text = label + ' 连接已停用，打开开关后会默认自动连接。';
+        else if (moduleStat) {
+          if (!moduleStat.readable) { text = label + ' 暂时读不到设置：' + (moduleStat.detail || '请检查 Termux 的 root 授权') + '。'; warn = true; }
+          else if (!moduleStat.installed) { text = '未检测到' + label + '，安装并启用模块后会自动连接。'; warn = true; }
+          else if (moduleStat.disabled) { text = label + ' 已在 root 管理器中关闭，打开模块后会恢复连接。'; warn = true; }
+          else text = '自动跟随' + label + ' · ' + String(moduleStat.endpoint || '').replace(/^https?:\/\//, '') + ' · ' + (moduleStat.token_set ? '令牌自动读取' : '无需令牌') + '；手动填写令牌可覆盖。';
+        }
+        moduleNote = '<p class="bot-module-note' + (warn ? ' warn' : '') + '"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-plug"/></svg><span>' + esc(text) + '</span></p>';
+      }
+      const tokenState = moduleAuto
+        ? (b.token_set ? '已填写自定义令牌，留空不改' : '留空自动跟随模块令牌')
+        : (b.token_set ? '已保存，留空不变' : '适配器未设置时可留空');
+      const tokenTitle = moduleAuto ? '访问令牌 <small>可选 · 留空自动跟随模块</small>' : '访问令牌 <small>可选</small>';
+      const tokenChip = b.token_clear
+        ? '<span class="token-chip cleared">保存后改为跟随模块</span>'
+        : (b.token_set ? '<span class="token-chip">' + (moduleAuto ? '已覆盖' : '已保存') + '</span>' : '');
+      const clearTok = moduleAuto && b.token_set && !b.token_clear
+        ? '<button type="button" class="token-chip token-clear" data-action="clear-bot-token" data-idx="' + idx + '">改用模块令牌</button>' : '';
+      const urlLabel = moduleAuto ? 'Satori 服务地址 <small>留空自动跟随模块</small>' : 'Satori 服务地址';
+      const urlPlaceholder = isKnownModule(b.module) ? '留空自动跟随' + moduleLabel(b.module) + '（默认 ' + (b.module === 'satori_wx' ? '5601' : '3001') + ' 端口）' : 'http://127.0.0.1:3001';
       const avatarHtml = conn ? accountAvatarHtml(conn) : '<span class="account-avatar plat-' + (guess === 'wechat' || guess === 'wx' ? 'wechat' : guess === 'red' || guess === 'qq' ? 'qq' : 'other') + '" aria-hidden="true"><span class="account-avatar-fallback">' + (plat === '微信' ? '微' : plat === 'QQ' ? 'Q' : (b._new || first ? '+' : '?')) + '</span></span>';
-      return '<article class="bot-row" data-bot-id="' + esc(b.id) + '">' +
+      return '<article class="bot-row" data-bot-id="' + esc(b.id) + '" data-module-follow="' + (moduleAuto ? '1' : '0') + '">' +
         '<div class="bot-row-head"><div class="bot-identity">' + avatarHtml +
-          '<div class="bot-identity-copy"><h3>' + esc(heading) + '</h3><small><code>' + esc(b.id) + '</code> · Satori' + (conn && conn.name ? ' · ' + esc(conn.name) : '') + '</small></div></div>' +
+          '<div class="bot-identity-copy"><h3>' + esc(heading) + '</h3><small><code>' + esc(b.id) + '</code> · Satori' + (moduleAuto ? ' · ' + esc(moduleLabel(b.module)) : '') + (conn && conn.name ? ' · ' + esc(conn.name) : '') + '</small></div></div>' +
           '<div class="bot-row-controls">' + badge +
           (first && idx === 0 ? '' : '<label class="switch"><input type="checkbox" data-sf-check="' + path + 'enabled" ' + (b.enabled ? 'checked' : '') + ' aria-label="启用 ' + esc(b.id) + '"><span class="track"></span><span class="thumb"></span></label>') + '</div></div>' +
-        (isNew ? '<p>' + (plat ? '登录' + plat + '的 Satori 适配器后，把适配器提供的地址与令牌填在这里。' : '先登录 QQ 或微信的 Satori 适配器，再把适配器提供的地址和令牌填在这里。') + '</p>' : '') +
+        moduleNote +
+        (isNew ? '<p>' + (plat ? '登录' + plat + '的 Satori 适配器后，把适配器提供的地址与令牌填在这里。' : '本机装了知弦或知言模块时，只要在高级选项填写模块名（satori_qq / satori_wx）并留空地址，保存后会自动读取模块端口与令牌。') + '</p>' : '') +
         '<div class="form-grid">' +
-          '<div class="form-row"><label for="bot-url-' + idx + '">Satori 服务地址</label><input class="input" type="url" autocomplete="off" spellcheck="false" id="bot-url-' + idx + '" data-sf="' + path + 'url" value="' + esc(b.url) + '" placeholder="http://127.0.0.1:3001"></div>' +
-          '<div class="form-row"><label for="bot-token-' + idx + '">访问令牌 <small>可选</small>' + (b.token_set ? '<span class="token-chip">已保存</span>' : '') + '</label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="' + path + 'token" placeholder="' + tokenState + '"></div></div>' +
+          '<div class="form-row"><label for="bot-url-' + idx + '">' + urlLabel + '</label><input class="input" type="url" autocomplete="off" spellcheck="false" id="bot-url-' + idx + '" data-sf="' + path + 'url" value="' + esc(b.url) + '" placeholder="' + esc(urlPlaceholder) + '"></div>' +
+          '<div class="form-row"><label for="bot-token-' + idx + '">' + tokenTitle + tokenChip + clearTok + '</label><input class="input" id="bot-token-' + idx + '" type="password" autocomplete="new-password" data-sf="' + path + 'token" placeholder="' + tokenState + '"></div></div>' +
         '<details class="adv-details"><summary>高级选项 · 标识、协议与模块</summary><div class="adv-body"><div class="form-grid">' +
           '<div class="form-row"><label for="bot-id-' + idx + '">本机标识</label><input class="input" id="bot-id-' + idx + '" data-sf="' + path + 'id" value="' + esc(b.id) + '" ' + (b._new ? '' : 'readonly') + '></div>' +
           '<div class="form-row"><label for="bot-proto-' + idx + '">协议</label><select class="input" id="bot-proto-' + idx + '" data-sf="' + path + 'protocol">' + ['satori', 'console'].map((p) => '<option value="' + p + '" ' + (b.protocol === p ? 'selected' : '') + '>' + (p === 'satori' ? 'Satori' : 'Console · 不连接') + '</option>').join('') + '</select></div>' +
-          '<div class="form-row"><label for="bot-mod-' + idx + '">适配器模块</label><input class="input" id="bot-mod-' + idx + '" data-sf="' + path + 'module" value="' + esc(b.module) + '" placeholder="可选"></div>' +
-        '</div><p>本机标识用来区分多个连接。保存后无法更名。</p>' +
+          '<div class="form-row"><label for="bot-mod-' + idx + '">适配器模块</label><input class="input" id="bot-mod-' + idx + '" data-sf="' + path + 'module" value="' + esc(b.module) + '" placeholder="本机模块 satori_qq / satori_wx"></div>' +
+        '</div><p>本机标识用来区分多个连接。保存后无法更名。填写 satori_qq 或 satori_wx 且地址留空时，自动跟随本机模块端口与令牌。</p>' +
         (first && idx === 0 ? '' : '<button class="mini-btn danger" data-action="remove-bot" data-idx="' + idx + '">移除账号</button>') + '</div></details></article>';
     }).join('');
     return '<div class="section-head"><h2>Satori 账号</h2>' +
       (!first ? '<button class="mini-btn" data-action="add-bot">添加账号</button>' : '') + '</div>' +
       (!first ? '<div id="account-status" role="status">' + accountStatus() + '</div>' : '') +
       '<div class="account-grid">' + rows + '</div><p class="settings-note">' +
-      (first ? '保存后知微会自动连接，在这里显示头像与在线状态。' : '修改账号并保存会重新连接全部账号；关闭开关可保留配置。') + '</p>';
+      (first ? '保存后知微会自动连接，在这里显示头像与在线状态。' : '修改账号并保存会重新连接全部账号；本机模块账号留空地址即可自动跟随，手动填写的令牌优先生效。') + '</p>';
   }
   /* ---------- 会话范围编辑：全局过滤 / 功能黑白名单 ---------- */
   function parseScopeValue(raw) {
@@ -4408,6 +4456,13 @@
         render(true);
         const input = $('#bot-url-' + (bots.length - 1));
         input?.focus({ preventScroll: true }); input?.scrollIntoView({ block: 'center' });
+      } else if (action === 'clear-bot-token') {
+        const idx = Number(el.dataset.idx);
+        const bot = store.settingsForm && store.settingsForm.bots && store.settingsForm.bots[idx];
+        if (!bot) return;
+        bot.token = ''; bot.token_set = false; bot.token_clear = true;
+        render(true);
+        toast('保存后将改用模块当前令牌');
       } else if (action === 'remove-bot') {
         const idx = Number(el.dataset.idx); if (!store.settingsForm || !store.settingsForm.bots[idx]) return;
         if (!(await confirmDialog({ title: '移除账号？', body: '移除 ' + store.settingsForm.bots[idx].id + ' 后，保存设置才会断开连接。', confirmLabel: '移除', danger: true }))) return;
@@ -10623,7 +10678,7 @@
   /* ==================== 6.0 PWA 外壳缓存：静态资源瞬时复用，API 永远走网络 ==================== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => {
-      const reg = () => navigator.serviceWorker.register('sw.js?v=7.0.0', { scope: './' }).catch(() => {});
+      const reg = () => navigator.serviceWorker.register('sw.js?v=10.0.0', { scope: './' }).catch(() => {});
       if (typeof requestIdleCallback === 'function') requestIdleCallback(reg, { timeout: 1800 }); else setTimeout(reg, 800);
     }, { once: true });
   }
