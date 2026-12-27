@@ -25,7 +25,7 @@ const (
 )
 
 var pluginVersion = func() string {
-	if v := os.Getenv("ACUMEN2_PACKAGE_VERSION"); v != "" {
+	if v := os.Getenv("ACUMEN_PACKAGE_VERSION"); v != "" {
 		return v
 	}
 	return "3.0.0"

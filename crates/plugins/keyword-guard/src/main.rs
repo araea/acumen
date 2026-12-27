@@ -371,35 +371,17 @@ fn legacy_rule(value: &Value, default_action: &str) -> Option<Rule> {
         ..Default::default()
     })
 }
-async fn load_book(ctx: &PluginContext, cfg: &Value) -> Book {
+async fn load_book(ctx: &PluginContext, _cfg: &Value) -> Book {
     if let Ok(Some(value)) = ctx.kv_get("book").await
         && let Ok(book) = serde_json::from_value::<Book>(value)
     {
         return book;
     }
-    let mut book = Book {
+    Book {
         next_id: 1,
         rules: Vec::new(),
         trash: Vec::new(),
-    };
-    if let Ok(Some(Value::Array(items))) = ctx.kv_get("rules_custom").await {
-        let def_action = default_action_of(cfg);
-        for item in items {
-            if let Some(mut rule) = legacy_rule(&item, &def_action) {
-                rule.id = book.next_id;
-                book.next_id += 1;
-                rule.enabled = true;
-                rule.groups = Vec::new();
-                rule.created_at = now_secs();
-                rule.updated_at = rule.created_at;
-                book.rules.push(rule);
-            }
-        }
-        if !book.rules.is_empty() {
-            let _ = save_book(ctx, &book).await;
-        }
     }
-    book
 }
 async fn save_book(ctx: &PluginContext, book: &Book) -> Result<(), ProtoError> {
     ctx.kv_set("book", serde_json::to_value(book).unwrap_or(json!({})))
@@ -1245,7 +1227,6 @@ async fn guard_message(
     let ignored = id_list(cfg, "exempt_users")
         .into_iter()
         .chain(id_list(cfg, "ignore_users"))
-        .chain(id_list(cfg, "exempt"))
         .chain(id_list(cfg, "admins"))
         .any(|u| u == *user_id);
     if ignored {

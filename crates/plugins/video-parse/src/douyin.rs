@@ -77,8 +77,7 @@ fn from_html(html: &str) -> Option<Source> {
 }
 
 fn page_url(url: &Url) -> Url {
-    if let Ok(base) =
-        std::env::var("ACUMEN_DOUYIN_BASE").or_else(|_| std::env::var("ACUMEN2_DOUYIN_BASE"))
+    if let Ok(base) = std::env::var("ACUMEN_DOUYIN_BASE")
         && let Ok(mut out) = Url::parse(base.trim())
     {
         out.set_path(url.path());

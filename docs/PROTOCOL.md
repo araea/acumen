@@ -52,7 +52,7 @@
   - 定时任务：`schedule_set` 接收 `platform/adapter/login_id` 并持久化到 `tasks` 表；调度 tick 只按任务绑定的 `login_id` 或 `platform(+adapter)` 解析唯一在线连接，解析失败跳过并记录 `last_error`，不向其它平台发送。
 - 查询：`history_query`、`stats_query`、`activity_query`、`text_corpus`、`member_get`、`member_list`、`receipt_get`、`receipt_reconcile`。
 - 状态：`kv_get/kv_set/kv_del`、`schedule_set/schedule_once/schedule_cancel`、`matcher_wait/matcher_submit/matcher_cancel`。
-- 外部与服务：`http_get/http_request/http_download`（私网地址需显式 `ACUMEN2_ALLOW_PRIVATE_HTTP=1`）、`service_call`（需要 `service` 权限且在清单 `uses` 中声明，不能调用自己，回环检测）、`help_catalog`、`features_list`、`notify`、`screenshot`、`resource_open/read/close`、`log`。
+- 外部与服务：`http_get/http_request/http_download`（私网地址需显式 `ACUMEN_ALLOW_PRIVATE_HTTP=1`）、`service_call`（需要 `service` 权限且在清单 `uses` 中声明，不能调用自己，回环检测）、`help_catalog`、`features_list`、`notify`、`screenshot`、`resource_open/read/close`、`log`。
 - 后台任务：`job_submit` / `job_get` / `job_cancel` / `job_cancel_op` / `job_update`，见第 6 节。
 
 权限未声明返回错误码 `permission_denied`；越界目标返回 `cross_channel_denied` / `cross_group_denied` / `cross_scope_denied`；授权失效返回 `stale_token`；发送结果未知返回 `send_unknown`（宿主按回执对账）。
@@ -78,7 +78,7 @@
 - `kind`：1..64 字符，`[A-Za-z0-9_.-]`；`payload` ≤ 256 KiB；`deadline_ms` 100..1800000（默认 120000）；`max_attempts` 1..5（默认 2）；`priority` -100..100。
 - `dedupe_key`：同一功能内全局幂等键，重复提交返回已存在任务（`existing: true`），跨重启有效。
 - `op_key`：同一功能内活动任务（queued/running）键。默认已有同键任务时返回已存在任务；`replace: true` 则先取消旧任务（`error="replaced"`）再新建。用于房间对话打断/追加。
-- 每功能排队+运行中任务数默认上限 256（`ACUMEN2_JOB_QUEUE`），超限返回可重试 `overloaded`；全局并发默认 32（`ACUMEN2_JOB_CONCURRENCY`），每功能并发默认 8（`ACUMEN2_JOB_PER_FEATURE`）。
+- 每功能排队+运行中任务数默认上限 256（`ACUMEN_JOB_QUEUE`），超限返回可重试 `overloaded`；全局并发默认 32（`ACUMEN_JOB_CONCURRENCY`），每功能并发默认 8（`ACUMEN_JOB_PER_FEATURE`）。
 
 任务绑定：创建时的 `plugin_id, feature, package_version`、真实操作者 `actor`（含 `call_chain`）、`login_id`、`channel_id/group_id`、`trigger_message_id`、`allowed_targets`、`deadline_at`。授权 token 在每次运行开始时签发，只对当前 worker generation 有效：
 

@@ -53,8 +53,7 @@ fn deepseek_endpoint(
 }
 
 fn ffmpeg_program() -> String {
-    if let Ok(bin) =
-        std::env::var("ACUMEN_FFMPEG_BIN").or_else(|_| std::env::var("ACUMEN2_FFMPEG_BIN"))
+    if let Ok(bin) = std::env::var("ACUMEN_FFMPEG_BIN")
         && !bin.trim().is_empty()
     {
         return bin;

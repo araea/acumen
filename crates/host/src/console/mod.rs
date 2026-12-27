@@ -19,7 +19,6 @@ mod directory;
 mod gallery;
 mod jobs;
 mod logs;
-mod migrate;
 mod plugins;
 mod receipts;
 mod search;
@@ -29,7 +28,6 @@ pub(crate) use directory::*;
 pub(crate) use gallery::*;
 pub(crate) use jobs::*;
 pub(crate) use logs::*;
-pub(crate) use migrate::*;
 pub(crate) use plugins::*;
 pub(crate) use receipts::*;
 pub(crate) use search::*;
@@ -319,12 +317,6 @@ pub async fn start(app: Arc<App>) -> Result<Option<ConsoleHandle>, String> {
             "/api/config/backups/{id}/restore",
             post(api_config_backup_restore),
         )
-        .route("/api/migrate", get(api_migrate))
-        .route("/api/migrate/verify", post(api_migrate_verify))
-        .route("/api/migrate/scan", post(api_migrate_scan))
-        .route("/api/migrate/plan", post(api_migrate_plan))
-        .route("/api/migrate/apply", post(api_migrate_apply))
-        .route("/api/migrate/rollback", post(api_migrate_rollback))
         .route("/api/cache/clear", post(api_cache_clear))
         .route("/api/plugins/{id}/config", post(api_plugin_config))
         .route(

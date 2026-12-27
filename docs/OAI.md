@@ -136,7 +136,7 @@ OAI 是 Agent 能力的唯一实现层。`oai.agent_run` 接收 `messages`、`ro
 ## 宿主配套能力
 
 - `http_request` 单次响应上限提高到 16 MiB，支持 `body_base64` 上传与 `response_base64` 返回二进制，供 ASR/TTS/媒体下载使用。
-- `send_file` 支持 `audio: true` 生成语音气泡；单文件上限可配 `ACUMEN2_SEND_FILE_MAX_MB`（默认 512 MiB，范围 64-1024），Satori 上传超时 `ACUMEN2_UPLOAD_TIMEOUT_SECS`（默认 300 秒，30-1200）。
+- `send_file` 支持 `audio: true` 生成语音气泡；单文件上限可配 `ACUMEN_SEND_FILE_MAX_MB`（默认 512 MiB，范围 64-1024），Satori 上传超时 `ACUMEN_UPLOAD_TIMEOUT_SECS`（默认 300 秒，30-1200）。
 
 ## 验收
 

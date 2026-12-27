@@ -14,13 +14,7 @@ pub fn key_dir() -> std::path::PathBuf {
         return dir.into();
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    let clean = std::path::PathBuf::from(&home).join(".config/acumen/keys");
-    let legacy = std::path::PathBuf::from(&home).join(".config/acumen2/keys");
-    if clean.exists() || !legacy.exists() {
-        clean
-    } else {
-        legacy
-    }
+    std::path::PathBuf::from(&home).join(".config/acumen/keys")
 }
 
 pub fn load_seed(role: &str) -> Result<String, String> {

@@ -1,5 +1,5 @@
 # 知微 Acumen 3.x 配置示例（真实文件在实例根 config.toml，权限 0600）。
-# 推荐用 Web 控制台「配置中心/设置」或 acumen2 config 修改；密钥可用 ******** 占位保留原值。
+# 推荐用 Web 控制台「配置中心/设置」或 acumen config 修改；密钥可用 ******** 占位保留原值。
 # 本文件只演示常用字段，插件完整键与默认值见各插件 manifest.json 的 config 声明。
 
 command_prefix = ["!"]
@@ -41,10 +41,8 @@ auto = false
 [plugins.ai_news]
 enabled = true
 platform = "red"
-# 显式目标：平台:类型:ID；可在末尾加 |登录ID 绑定账号。旧 groups/private_users 仍兼容。
+# 显式目标：平台:类型:ID；可在末尾加 |登录ID 绑定账号。
 targets = ["red:group:175131947"]
-groups = []
-private_users = []
 aihot_enabled = true
 card_enabled = true
 card_max_items = 6
@@ -53,7 +51,6 @@ card_scale = 2.0
 [plugins.gles]
 enabled = true
 site_url = "https://your-site.example/"
-target = ""
 poll_seconds = 10
 print_pack = true
 print_single_page_two = true

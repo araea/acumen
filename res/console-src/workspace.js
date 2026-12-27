@@ -30,7 +30,6 @@ function createWorkspace({ store, esc, pluginSection, sectionLabel, pluginHasErr
     ['后台任务', '查看进度、取消或重试任务', 'clock', 'jobs', '', '排队'],
     ['记忆', '搜索聊天记录', 'history', 'memory', '', '历史 记录'],
     ['备份与还原', '找回之前的设置', 'archive', 'backups', '', '回退 恢复'],
-    ['迁移旧实例', '从原目录导入数据', 'swap', 'migrate', '', '搬家'],
     ['日志与事件', '查看消息事件与系统运行记录', 'terminal', 'logs', '', '调试 日志 消息 群事件'],
     ['审计记录', '查看操作历史', 'history', 'audit', '', '操作记录'],
     ['高级设置', '连接端口、更新源与系统选项', 'gear', 'settings', 'system', '系统 仓库 地址'],

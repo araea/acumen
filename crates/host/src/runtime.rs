@@ -569,13 +569,6 @@ impl Supervisor {
             .env("ACUMEN_PACKAGE_DIR", entry.dir.clone())
             .env("ACUMEN_PACKAGE_ID", entry.package_id.clone())
             .env("ACUMEN_PACKAGE_VERSION", entry.version.clone())
-            // 兼容旧版已发布插件二进制仍读取 ACUMEN2_* 环境变量（新代码读 ACUMEN_* 优先）
-            .env("ACUMEN2_INSTANCE", app.instance.root.clone())
-            .env("ACUMEN2_FEATURE", feature)
-            .env("ACUMEN2_GENERATION", generation.to_string())
-            .env("ACUMEN2_PACKAGE_DIR", entry.dir.clone())
-            .env("ACUMEN2_PACKAGE_ID", entry.package_id.clone())
-            .env("ACUMEN2_PACKAGE_VERSION", entry.version.clone())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

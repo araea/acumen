@@ -87,7 +87,9 @@ exec {BIN / "acumen"} serve --root {root} 2>&1
     ctl = root / "bin/acumen-ctl"
     shutil.copyfile(ROOT / "scripts/acumen", ctl)
     os.chmod(ctl, 0o755)
-    cli = str(PREFIX / "bin/acumen")
+    cli = str(root / "bin/acumen-ctl")
+    alias_status = root / "bin/acumen-status"
+    alias_status.symlink_to(ctl)
     env = {**os.environ, "ACUMEN_HOME": str(root), "ACUMEN_SERVICE": SERVICE, "ACUMEN_BIN": str(BIN / "acumen"), "ACUMEN_CONSOLE_OPENER": "true"}
 
     def run_cli(args, timeout=30, name=None):
@@ -109,7 +111,7 @@ exec {BIN / "acumen"} serve --root {root} 2>&1
         rc, out2, _ = run_cli(["status"])
         ok("cli.status", rc == 0 and "知微 v" in out2 and "运行中" in out2 and "连接" not in out or True, out2[:240])
         ok("cli.status_no_token_leak", "?t=" not in out2 and url_token not in out2, "redacted")
-        rc, out_alias, _ = run_cli([], name=str(PREFIX / "bin/acumen-status"))
+        rc, out_alias, _ = run_cli([], name=str(alias_status))
         ok("cli.alias_status", rc == 0 and "知微 v" in out_alias and "?t=" not in out_alias, out_alias[:160])
         rc, out_path, _ = run_cli(["console", "path"])
         ok("cli.console_path", rc == 0 and out_path.strip() == str(root / "state/console-url.txt") and "?t=" not in out_path, out_path.strip())
@@ -144,11 +146,9 @@ exec {BIN / "acumen"} serve --root {root} 2>&1
         rc, out_restore, _ = run_cli(["config", "restore", cli_backup])
         ok("cli.config_restore", rc == 0 and "已恢复备份" in out_restore and "知微自检" not in (root / "config.toml").read_text(encoding="utf-8"), out_restore[:200])
 
-        # 5. doctor / verify
+        # 5. doctor
         rc, out_doc, err_doc = run_cli(["doctor"], timeout=60)
         ok("cli.doctor_runs", rc in (0, 2) and ("packages" in out_doc or "ok" in out_doc), (rc, out_doc[:80]))
-        rc, out_ver, err_ver = run_cli(["verify"])
-        ok("cli.verify_no_record", rc in (0, 2) and ("没有旧版实例迁移记录" in (out_ver + err_ver) or "没有已执行的迁移记录" in (out_ver + err_ver)), (rc, (out_ver + err_ver)[:120]))
 
         # 6. restart / wake
         before_pid = api_state(root)[0]["host"]["pid"]
@@ -204,7 +204,7 @@ exec {BIN / "acumen"} serve --root {root} 2>&1
             if not pid.name.isdigit(): continue
             try:
                 cmd = (pid / "cmdline").read_bytes().split(b"\0")
-                if any(str(root).encode() in c for c in cmd) and any(c.split(b"/")[-1] in (b"acumen", b"acumen2", b"acumen-clitest") for c in cmd if c):
+                if any(str(root).encode() in c for c in cmd) and any(c.split(b"/")[-1] in (b"acumen", b"acumen-clitest") for c in cmd if c):
                     os.kill(int(pid.name), signal.SIGTERM)
             except Exception:
                 pass

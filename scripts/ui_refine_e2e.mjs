@@ -53,7 +53,7 @@ try {
   check('settings_instance_name_removed', !settings.name && !settings.hasInstance && settings.prefix && settings.prefixTitle === '指令前缀' && settings.over <= 1, settings);
   await ev("document.querySelector('[data-stab=system]').click()"); await sleep(420);
   const hub = await ev(`(() => ({ tiles: document.querySelectorAll('.hub-tile').length, labels: [...document.querySelectorAll('.hub-tile b')].map((x) => x.textContent), over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.hub-tile')].filter((x) => x.getBoundingClientRect().height < 44).length }))()`);
-  check('settings_tool_hub_complete', hub.tiles === 8 && ['更新与版本', '运行状态与消息送达', '实时日志', '全部插件配置', '审计记录', '配置备份', '迁移与核验', '安装本地插件包'].every((x) => hub.labels.includes(x)) && !hub.small && hub.over <= 1, hub);
+  check('settings_tool_hub_complete', hub.tiles === 7 && ['更新与版本', '运行状态与消息送达', '实时日志', '全部插件配置', '审计记录', '配置备份', '安装本地插件包'].every((x) => hub.labels.includes(x)) && !hub.small && hub.over <= 1, hub);
   await shot('settings-system-390');
   await ev("document.querySelector('.hub-tile[data-to=logs]').click()"); await sleep(900);
   const hubNav = await ev("({ tab: document.body.dataset.tab, dockActive: document.querySelector('.nav-item.active')?.dataset.tab })");
@@ -108,7 +108,7 @@ try {
   })()`);
   check('dock_drag_switches_and_pill_centered', dragRes.tab === 'settings' && dragRes.centered && dragRes.inside && !dragRes.peekShown, dragRes);
 
-  for (const tab of ['memory', 'jobs', 'appearance', 'logs', 'available', 'updates', 'recovery', 'config', 'audit', 'backups', 'migrate', 'oai', 'ambient']) {
+  for (const tab of ['memory', 'jobs', 'appearance', 'logs', 'available', 'updates', 'recovery', 'config', 'audit', 'backups', 'oai', 'ambient']) {
     await nav(tab, 'light', 1300); await sleep(300);
     const info = await ev("({ tab: document.body.dataset.tab, over: document.documentElement.scrollWidth - innerWidth, drawer: !!document.querySelector('#nav-drawer'), root: !!document.querySelector('#content .page') })");
     check('page_' + tab, info.tab === tab && info.over <= 1 && !info.drawer && info.root, info);

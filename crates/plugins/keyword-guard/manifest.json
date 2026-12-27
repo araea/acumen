@@ -176,7 +176,7 @@
       "widget": "users",
       "default": [],
       "section": "豁免名单",
-      "description": "这些账号的发言完全跳过检测，效果与豁免用户一致（旧配置里的 exempt 名单也会一并兼容读取）"
+      "description": "这些账号的发言完全跳过检测，效果与豁免用户一致"
     },
     {
       "key": "managers",

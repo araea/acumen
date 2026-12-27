@@ -248,9 +248,7 @@ async fn fetch_play_info(network: egress::Network, token: &str) -> Result<Value>
             .ok_or_else(|| anyhow!("今日头条播放凭证缺少 GetPlayInfoToken"))?,
         Err(_) => String::from_utf8(bytes).map_err(|_| anyhow!("今日头条播放凭证无效"))?,
     };
-    let base = match std::env::var("ACUMEN_TOUTIAO_VOD_BASE")
-        .or_else(|_| std::env::var("ACUMEN2_TOUTIAO_VOD_BASE"))
-    {
+    let base = match std::env::var("ACUMEN_TOUTIAO_VOD_BASE") {
         Ok(value) if !value.trim().is_empty() => value,
         _ => "https://vod.bytedanceapi.com/".to_owned(),
     };
@@ -381,8 +379,7 @@ fn rank_variants(variants: Vec<Variant>, target_height: u64) -> Vec<Variant> {
 }
 
 fn page_url(url: &Url) -> Url {
-    if let Ok(base) =
-        std::env::var("ACUMEN_TOUTIAO_BASE").or_else(|_| std::env::var("ACUMEN2_TOUTIAO_BASE"))
+    if let Ok(base) = std::env::var("ACUMEN_TOUTIAO_BASE")
         && let Ok(mut out) = Url::parse(base.trim())
     {
         out.set_path(url.path());

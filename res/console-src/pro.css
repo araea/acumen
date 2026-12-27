@@ -330,10 +330,6 @@ details:not([open]) > *:not(summary) { display: none !important; }
 .confirm-box { background: var(--md-surface-container); border-radius: 14px; padding: 12px; margin: 10px 0; border: 1px solid var(--md-outline-variant); }
 .kv-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .kv-chips .chip { max-width: 100%; overflow-wrap: anywhere; white-space: normal; min-height: 28px; height: auto; padding: 3px 9px; font-size: .75rem; }
-.mig-step { display: flex; gap: 10px; padding: 8px 0; align-items: flex-start; }
-.mig-step-n { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: .75rem; font-weight: 800; background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
-.mig-step.done .mig-step-n { background: var(--md-primary); color: var(--md-on-primary); }
-.mig-step.cur .mig-step-n { background: var(--md-primary-container); color: var(--md-on-primary-container); border: 2px solid var(--md-primary); }
 
 /* Toast 动作按钮与暂停态 */
 .toast { display: flex; align-items: center; gap: 12px; border-radius: 20px; max-width: min(92vw, 560px); pointer-events: none; }

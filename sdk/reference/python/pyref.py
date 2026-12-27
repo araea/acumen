@@ -12,7 +12,7 @@ import threading
 import time
 
 PLUGIN_ID = "pyref"
-PLUGIN_VERSION = os.environ.get("ACUMEN2_PACKAGE_VERSION", "3.0.0")
+PLUGIN_VERSION = os.environ.get("ACUMEN_PACKAGE_VERSION", "3.0.0")
 FEATURE = PLUGIN_ID
 MAX_FRAME = 1 << 20
 write_lock = threading.Lock()

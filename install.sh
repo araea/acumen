@@ -45,12 +45,6 @@ TRUSTJSON_EOF
     NO_BOTS="${ACUMEN_SKIP_BOTS:-0}"
     DRY_RUN="${ACUMEN_DRY_RUN:-0}"
     SKIP_CONSOLE=0
-    MIGRATE_V1=0
-    V1_OLD_ROOT=""
-    V1_STAGE=""
-    V1_PRESERVE=""
-    V1_ACTIVE=0
-    MIGRATED_V1=0
     QQ_URL="${ACUMEN_QQ_SATORI_URL:-http://127.0.0.1:3001}"
     WX_URL="${ACUMEN_WX_SATORI_URL:-http://127.0.0.1:5601}"
     CONSOLE_PORT="${ACUMEN_CONSOLE_PORT:-0}"
@@ -90,7 +84,6 @@ TRUSTJSON_EOF
   --satori-qq-url <URL>    QQ Satori 地址（默认 http://127.0.0.1:3001）
   --satori-wx-url <URL>    微信 Satori 地址（默认 http://127.0.0.1:5601）
   --no-bots                跳过 QQ/微信模块探测与账号写入
-  --migrate-v1             从 1.x 旧版一次性升级：迁移配置/数据后清理旧版（不保留备份）
   --skip-deps              跳过 pkg 依赖安装（仍检查必需命令是否存在）
   --no-root                不配置 root 开机守护与系统电池白名单
   --no-service             不生成/管理 runit 服务（只装文件与插件）
@@ -141,26 +134,6 @@ HELP_EOF
         rm -rf -- "$target"
     }
 
-    # 一次性迁移清理：只允许删除实例内迁移产物、旧实例目录或备份目录，不做无校验的递归删除。
-    purge_tree() {
-        local target="${1:-}" base="${SANDBOX_BASE:-}"
-        case "$target" in ""|"/"|"."|".."|"$HOME_DIR"|"$PREFIX_DIR"|*$'\n'*|*$'\r'*|*" "* ) return 1 ;; esac
-        case "$target" in /*) ;; *) return 1 ;; esac
-        if [ -n "$base" ]; then
-            case "$target" in "$base"/*) ;; *) return 1 ;; esac
-        else
-            case "$target" in "$HOME_DIR"/*|"$PREFIX_DIR"/*|/data/local/tmp/*) ;; *) return 1 ;; esac
-        fi
-        python3 - "$target" <<'PY'
-import os, shutil, sys
-path = sys.argv[1]
-if os.path.islink(path) or os.path.isfile(path):
-    os.unlink(path)
-elif os.path.isdir(path):
-    shutil.rmtree(path)
-PY
-    }
-
     # ================= 解析命令行参数 =================
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -182,7 +155,6 @@ PY
             --no-service) NO_SERVICE=1; shift ;;
             --no-start) NO_START=1; shift ;;
             --no-bots) NO_BOTS=1; shift ;;
-            --migrate-v1|--from-v1) MIGRATE_V1=1; YES_MODE=1; NONINTERACTIVE=1; shift ;;
             --skip-console) SKIP_CONSOLE=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             -h|--help) usage; exit 0 ;;
@@ -201,7 +173,7 @@ PY
         case "$r" in https://*|http://127.0.0.1:*|http://localhost:*) ;; *) fail "更新源地址必须走 https（本机测试可用 127.0.0.1 http）：$r" ;; esac
     done
 
-    # 优先级：--root CLI > ACUMEN_INSTALL_ROOT > ACUMEN_HOME > ~/acumen（不读 ACUMEN2_HOME，避免被旧环境变量带去生产目录）
+    # 优先级：--root CLI > ACUMEN_INSTALL_ROOT > ACUMEN_HOME > ~/acumen
     [ -n "$ROOT" ] || ROOT="${ACUMEN_INSTALL_ROOT:-${ACUMEN_HOME:-$HOME_DIR/acumen}}"
     [ -n "$SERVICE" ] || SERVICE="${ACUMEN_INSTALL_SERVICE:-${ACUMEN_SERVICE:-acumen}}"
     [ -n "$SVDIR_OVERRIDE" ] || SVDIR_OVERRIDE="$PREFIX_DIR/var/service"
@@ -268,117 +240,6 @@ PY
         fail "没有检测到 Android Termux 环境。请在 Termux 应用里直接运行本脚本。"
     fi
 
-    # ================= 旧版 1.x 一次性升级检测（迁移完成后此段会被清理） =================
-    v1_is_instance() {
-        local dir="$1"
-        [ -d "$dir" ] && [ -f "$dir/config.toml" ] && [ -x "$dir/acumen" ] && [ ! -f "$dir/bin/acumen" ] && [ ! -f "$dir/state/packages.json" ] && { [ -f "$dir/data/bot.db" ] || [ -d "$dir/data" ]; }
-    }
-    find_v1_root() {
-        local cand recorded=""
-        if [ -f "$PREFIX_DIR/var/lib/acumen/home" ]; then
-            recorded=$(head -n 1 "$PREFIX_DIR/var/lib/acumen/home" 2>/dev/null || true)
-        fi
-        for cand in "${ACUMEN_V1_HOME:-}" "$ROOT" "$recorded" "$HOME_DIR/acumen"; do
-            [ -n "$cand" ] || continue
-            if v1_is_instance "$cand"; then
-                (cd -- "$cand" 2>/dev/null && pwd -P)
-                return 0
-            fi
-        done
-        return 1
-    }
-    restore_v1_on_failure() {
-        [ "${V1_ACTIVE:-0}" = "1" ] || return 0
-        local _sv="$(command -v sv 2>/dev/null || echo "$PREFIX_DIR/bin/sv")"
-        if [ -n "${SVC:-}" ] && [ -d "$SVC" ]; then
-            touch "$SVC/down" 2>/dev/null || true
-            if [ -x "$_sv" ] && [ -e "$SVC/supervise/ok" ]; then
-                SVDIR="${SVDIR_DIR:-}" "$_sv" -w 6 down "$SVC" </dev/null 9>&- >/dev/null 2>&1 || true
-            fi
-        fi
-        python3 - "${ROOT:-}" <<'PY'
-import os, signal, sys, time
-root = os.path.realpath(sys.argv[1]).rstrip('/') if sys.argv[1] else ''
-if root:
-    def targets():
-        out = []
-        for name in os.listdir('/proc'):
-            if not name.isdigit():
-                continue
-            try:
-                exe = os.readlink(f'/proc/{name}/exe').replace(' (deleted)', '')
-            except Exception:
-                continue
-            if exe == root or exe.startswith(root + '/'):
-                out.append(int(name))
-        return out
-    for pid in targets():
-        try: os.kill(pid, signal.SIGTERM)
-        except Exception: pass
-    deadline = time.time() + 5
-    while time.time() < deadline and targets():
-        time.sleep(0.2)
-    for pid in targets():
-        try: os.kill(pid, signal.SIGKILL)
-        except Exception: pass
-PY
-        if [ -n "${ROOT:-}" ] && [ -e "$ROOT" ]; then purge_tree "$ROOT" || true; fi
-        if [ -n "${V1_STAGE:-}" ] && [ -d "$V1_STAGE" ]; then
-            if [ -n "${V1_OLD_ROOT:-}" ] && [ -e "$V1_OLD_ROOT" ]; then purge_tree "$V1_OLD_ROOT" || true; fi
-            mv -- "$V1_STAGE" "$V1_OLD_ROOT" 2>/dev/null || true
-        fi
-        if [ -n "${V1_PRESERVE:-}" ] && [ -d "$V1_PRESERVE" ]; then
-            if [ -f "$V1_PRESERVE/bin-acumen" ]; then
-                mkdir -p -- "$BIN_LINK_DIR" 2>/dev/null || true
-                mv -f -- "$V1_PRESERVE/bin-acumen" "$BIN_LINK_DIR/acumen" 2>/dev/null || true
-            fi
-            if [ -f "$V1_PRESERVE/var-home" ]; then
-                mkdir -p -- "$PREFIX_DIR/var/lib/acumen" 2>/dev/null || true
-                mv -f -- "$V1_PRESERVE/var-home" "$PREFIX_DIR/var/lib/acumen/home" 2>/dev/null || true
-            fi
-            if [ -d "$V1_PRESERVE/svc-main" ] && [ -n "${SVC:-}" ]; then
-                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
-                mv -- "$V1_PRESERVE/svc-main" "$SVC" 2>/dev/null || true
-            fi
-            if [ -d "$V1_PRESERVE/svc-acumen" ] && [ "$SVDIR_DIR/acumen" != "${SVC:-}" ]; then
-                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
-                mv -- "$V1_PRESERVE/svc-acumen" "$SVDIR_DIR/acumen" 2>/dev/null || true
-            fi
-            if [ -d "$V1_PRESERVE/svc-panel" ]; then
-                mkdir -p -- "$SVDIR_DIR" 2>/dev/null || true
-                mv -- "$V1_PRESERVE/svc-panel" "$SVDIR_DIR/acumen-panel" 2>/dev/null || true
-            fi
-            if [ "$SANDBOX_MODE" != "1" ] && [ -s "$V1_PRESERVE/keeper.sh" ] && command -v su >/dev/null 2>&1; then
-                timeout 15 su -c "cat > '/data/adb/service.d/$SERVICE.sh' && chmod 0755 '/data/adb/service.d/$SERVICE.sh' && sh '/data/adb/service.d/$SERVICE.sh' start" < "$V1_PRESERVE/keeper.sh" 9>&- >/dev/null 2>&1 || true
-            fi
-            purge_tree "$V1_PRESERVE" 2>/dev/null || true
-        fi
-        if [ -x "$_sv" ]; then
-            for _s in "$SVDIR_DIR/acumen" "$SVDIR_DIR/acumen-panel" "${SVC:-}"; do
-                [ -n "$_s" ] && [ -d "$_s" ] || continue
-                if [ ! -e "$_s/down" ]; then
-                    SVDIR="$SVDIR_DIR" "$_sv" -w 5 up "$_s" </dev/null 9>&- >/dev/null 2>&1 || true
-                fi
-            done
-        fi
-    }
-    if [ "$MIGRATE_V1" = "1" ]; then
-        V1_OLD_ROOT="$(find_v1_root || true)"
-        [ -n "$V1_OLD_ROOT" ] || fail "没有找到 1.x 旧版知微实例（需要旧目录里有 config.toml、acumen 可执行文件与 data/）。"
-        case "$V1_OLD_ROOT" in ""|"/"|"$HOME_DIR"|"$PREFIX_DIR"|*$'\n'*|*$'\r'*|*" "*) fail "旧版实例目录不合适：$V1_OLD_ROOT" ;; esac
-        if [ -n "$SANDBOX_BASE" ]; then
-            case "$V1_OLD_ROOT" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版目录 $V1_OLD_ROOT 不在沙箱 $SANDBOX_BASE 内，已拒绝执行" ;; esac
-        fi
-        V1_STAGE="$(dirname -- "$V1_OLD_ROOT")/.acumen-v1-stage-$$"
-        V1_PRESERVE="${SANDBOX_BASE:-$HOME_DIR}/.acumen-v1-preserve-$$"
-        if [ -n "$SANDBOX_BASE" ]; then
-            case "$V1_STAGE" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版暂存目录不在沙箱内" ;; esac
-            case "$V1_PRESERVE" in "$SANDBOX_BASE"/*) ;; *) fail "沙箱保护：旧版保留目录不在沙箱内" ;; esac
-        fi
-        [ ! -e "$V1_STAGE" ] || fail "旧版暂存目录已存在：$V1_STAGE"
-        [ ! -e "$V1_PRESERVE" ] || fail "旧版保留目录已存在：$V1_PRESERVE"
-    fi
-
     # dry-run：纯只读预检，不创建任何目录、不获取锁、不下载
     if [ "$DRY_RUN" = "1" ]; then
         say "【演练模式】以下只是安装计划，不会下载文件、写目录或改动服务。"
@@ -395,10 +256,7 @@ PY
         fi
         say "  快捷方式目录：$SHORTCUTS_DIR"
         say "  跳过依赖安装：$SKIP_DEPS；非交互：$([ "$YES_MODE" = 1 ] || [ "$NONINTERACTIVE" = 1 ] && echo 是 || echo 否)"
-        if [ "$MIGRATE_V1" = "1" ] && [ -n "$V1_OLD_ROOT" ]; then
-            say "  检测到 1.x 旧版实例：$V1_OLD_ROOT"
-            say "  本次为一次性升级迁移：迁移配置、插件数据与聊天记录到 $ROOT，核验通过后清理旧版（不保留旧版备份）。"
-        elif [ -x "$ROOT/bin/acumen" ]; then
+        if [ -x "$ROOT/bin/acumen" ]; then
             say "  检测到已有实例：$("$ROOT/bin/acumen" version 2>/dev/null </dev/null || echo 版本未知)，本次将是平滑升级并备份。"
         else
             say "  本次为全新安装。"
@@ -420,63 +278,6 @@ PY
     fi
 
     # 非 dry-run 才建目录与拿锁
-    if [ "$MIGRATE_V1" = "1" ]; then
-        step "0/7 正在停止旧版 1.x 并准备一次性升级…"
-        mkdir -p -- "$V1_PRESERVE" 2>/dev/null || fail "无法创建旧版临时保留目录 $V1_PRESERVE"
-        chmod 700 "$V1_PRESERVE" 2>/dev/null || true
-        trap 'rc=$?; if [ "${install_ok:-0}" != "1" ] && [ "${V1_ACTIVE:-0}" = "1" ]; then restore_v1_on_failure || true; fi; exit $rc' EXIT INT TERM HUP
-        _v1_sv="$(command -v sv 2>/dev/null || echo "$PREFIX_DIR/bin/sv")"
-        for _old_svc in "$SVC" "$SVDIR_DIR/acumen" "$SVDIR_DIR/acumen-panel"; do
-            [ -d "$_old_svc" ] || continue
-            if [ -x "$_v1_sv" ] && [ -e "$_old_svc/supervise/ok" ]; then
-                SVDIR="$SVDIR_DIR" "$_v1_sv" -w 8 down "$_old_svc" </dev/null 9>&- >/dev/null 2>&1 || true
-            fi
-        done
-        python3 - "$V1_OLD_ROOT" <<'PY'
-import os, signal, sys, time
-old = os.path.realpath(sys.argv[1]).rstrip('/')
-def targets():
-    out = []
-    for name in os.listdir('/proc'):
-        if not name.isdigit():
-            continue
-        try:
-            exe = os.readlink(f'/proc/{name}/exe').replace(' (deleted)', '')
-        except Exception:
-            continue
-        if exe == old or exe.startswith(old + '/'):
-            out.append(int(name))
-    return out
-for pid in targets():
-    try: os.kill(pid, signal.SIGTERM)
-    except Exception: pass
-deadline = time.time() + 6
-while time.time() < deadline and targets():
-    time.sleep(0.2)
-for pid in targets():
-    try: os.kill(pid, signal.SIGKILL)
-    except Exception: pass
-PY
-        if [ "$SANDBOX_MODE" != "1" ] && command -v su >/dev/null 2>&1; then
-            timeout 10 su -c "cat '/data/adb/service.d/$SERVICE.sh' 2>/dev/null || cat /data/adb/service.d/acumen.sh 2>/dev/null" </dev/null 9>&- > "$V1_PRESERVE/keeper.sh" 2>/dev/null || true
-            timeout 10 su -c "for f in '/data/adb/service.d/$SERVICE.sh' /data/adb/service.d/acumen.sh; do [ -f \"\$f\" ] && sh \"\$f\" stop >/dev/null 2>&1 || true; done" </dev/null 9>&- >/dev/null 2>&1 || true
-        fi
-        for _pair in "$SVC|svc-main" "$SVDIR_DIR/acumen|svc-acumen" "$SVDIR_DIR/acumen-panel|svc-panel"; do
-            _src="${_pair%%|*}"; _tag="${_pair##*|}"
-            [ -d "$_src" ] || continue
-            [ -e "$V1_PRESERVE/$_tag" ] && continue
-            mv -- "$_src" "$V1_PRESERVE/$_tag" 2>/dev/null || true
-        done
-        if [ -f "$BIN_LINK_DIR/acumen" ] && ! grep -q '^# acumen-managed-shim' "$BIN_LINK_DIR/acumen" 2>/dev/null; then
-            mv -f -- "$BIN_LINK_DIR/acumen" "$V1_PRESERVE/bin-acumen" 2>/dev/null || true
-        fi
-        if [ -f "$PREFIX_DIR/var/lib/acumen/home" ]; then
-            mv -f -- "$PREFIX_DIR/var/lib/acumen/home" "$V1_PRESERVE/var-home" 2>/dev/null || true
-        fi
-        mv -- "$V1_OLD_ROOT" "$V1_STAGE" || fail "无法移动旧版目录 $V1_OLD_ROOT"
-        V1_ACTIVE=1
-        ok "已停止并暂存旧版 1.x（正式迁移完成后旧版目录与残留会全部清理，不保留备份）"
-    fi
     mkdir -p -- "$ROOT" || fail "无法创建实例目录 $ROOT（请检查存储权限或空间）"
     ROOT="$(cd -- "$ROOT" 2>/dev/null && pwd -P)" || fail "无法进入实例目录 $ROOT"
     if [ -n "$SANDBOX_BASE" ]; then
@@ -764,10 +565,7 @@ PY
         local rc=$?
         trap - EXIT
         trap - INT TERM HUP
-        if [ "${install_ok:-0}" != "1" ] && [ "${V1_ACTIVE:-0}" = "1" ]; then
-            printf '\n[恢复旧版] 一次性升级未完成，正在恢复旧版 1.x 目录与服务…\n' >&2
-            restore_v1_on_failure || true
-        elif [ "${install_ok:-0}" != "1" ] && [ "${mutated:-0}" = "1" ] && [ -n "${backup_dir:-}" ] && [ -d "$backup_dir" ]; then
+        if [ "${install_ok:-0}" != "1" ] && [ "${mutated:-0}" = "1" ] && [ -n "${backup_dir:-}" ] && [ -d "$backup_dir" ]; then
             printf '\n[自动回滚] 安装未通过自检，正在恢复到安装前状态…\n' >&2
             do_rollback || true
         elif [ "${install_ok:-0}" != "1" ]; then
@@ -1474,58 +1272,6 @@ PY
         ok "签名控制台资源已安装"
     fi
 
-    if [ "$MIGRATE_V1" = "1" ] && [ "$V1_ACTIVE" = "1" ]; then
-        step "4.5/7 正在迁移旧版 1.x 的配置、插件数据与聊天记录…"
-        if ! ACUMEN_MIGRATE_DISCARD_OLD=1 "$ROOT/bin/acumen" migrate --auto --from "$V1_STAGE" --root "$ROOT" --no-rollback </dev/null 9>&- >"$tmp/migrate.out" 2>"$tmp/migrate.err"; then
-            tail -n 12 "$tmp/migrate.err" | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1<redacted>/g' >&2 || true
-            tail -n 12 "$tmp/migrate.out" | sed -E 's/([?&]t=)[A-Za-z0-9_-]+/\1<redacted>/g' >&2 || true
-            fail "旧版 1.x 迁移失败，正在恢复旧版目录与配置。"
-        fi
-        if ! host_cli migrate --verify --root "$ROOT" >"$tmp/migrate-verify.json" 2>"$tmp/migrate-verify.err"; then
-            cat "$tmp/migrate-verify.json" "$tmp/migrate-verify.err" 2>/dev/null | tail -n 15 >&2 || true
-            fail "迁移后一致性核验未通过，正在恢复旧版目录与配置。"
-        fi
-        if ! python3 - "$tmp/migrate-verify.json" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
-if d.get("ok") is not True:
-    for c in d.get("checks", []):
-        if not c.get("ok"):
-            print(f"  {c.get('name')}: {c.get('detail')}", file=sys.stderr)
-    raise SystemExit(1)
-PY
-        then
-            fail "迁移后核验报告包含失败项，正在恢复旧版目录与配置。"
-        fi
-        python3 - "$ROOT" <<'PY' || true
-import glob, json, os, sys
-root = sys.argv[1]
-for path in sorted(glob.glob(os.path.join(root, "migration", "*", "report.json"))):
-    try:
-        rep = json.load(open(path, encoding="utf-8"))
-    except Exception:
-        continue
-    imp = rep.get("history_import") or {}
-    imported = imp.get("imported_rows") if isinstance(imp, dict) else None
-    features = rep.get("features") or []
-    migrated = [f.get("id") for f in features if f.get("status") == "migrated"]
-    builtin = [f.get("id") for f in features if f.get("status") == "builtin"]
-    print(f"  配置节迁移：{len(migrated)} 个插件{('（' + '、'.join(migrated[:10]) + ('…' if len(migrated) > 10 else '') + '）') if migrated else ''}；内化系统模块 {len(builtin)} 个，不保留旧配置副本")
-    if imported is not None:
-        print(f"  聊天记录承接：{imported} 条已导入新版数据库")
-    notes = rep.get("target_conversions") or []
-    for n in notes[:4]:
-        print("  · " + str(n))
-    warnings = rep.get("warnings") or []
-    if warnings:
-        print(f"  旧版字段提示（{len(warnings)} 项，不影响启动）：")
-        for w in warnings[:6]:
-            print("  · " + str(w)[:160])
-PY
-        MIGRATED_V1=1
-        ok "旧版配置、插件数据与聊天记录已迁移并通过核验"
-    fi
-
     # ================= 5/7 更新源与基础配置（保留已有配置与密钥） =================
     step "5/7 正在配置插件更新源并保留你的现有设置…"
     NEW_REPOS_JSON=$(python3 - "$ROOT/config.toml" "${TUF_REPOS[@]}" <<'PY'
@@ -1545,7 +1291,7 @@ PY
         ok "插件更新源已配置（保留已有其它更新源）"
     fi
 
-    if [ "$PRE_EXISTING" != "1" ] && [ "$MIGRATED_V1" != "1" ]; then
+    if [ "$PRE_EXISTING" != "1" ]; then
         host_cli config set command_prefix '["!"]' --root "$ROOT" >"$tmp/cfg-prefix.out" 2>"$tmp/cfg-prefix.err" || warn "设置默认指令前缀未生效（不影响启动）。"
     fi
 
@@ -2491,7 +2237,6 @@ envs = [
     ("PATH", prefix + "/bin:" + prefix + "/local/bin:/system/bin:/system/xbin"),
     ("LD_LIBRARY_PATH", prefix + "/lib"),
     ("ACUMEN_HOME", root),
-    ("ACUMEN2_HOME", root),
     ("ACUMEN_SERVICE", service),
     ("ACUMEN_SVDIR", svdir),
     ("SVDIR", svdir),
@@ -3113,28 +2858,6 @@ for bid, label in (("satori_qq", "QQ（知弦 satori-qq）"), ("satori_wx", "微
 PY
     fi
 
-    if [ "$V1_ACTIVE" = "1" ]; then
-        step "正在清理旧版 1.x 残留（按要求不保留旧版备份）…"
-        if [ -n "$ROOT" ]; then
-            purge_tree "$ROOT/migration" 2>/dev/null || true
-            purge_tree "$ROOT/backups" 2>/dev/null || true
-            purge_tree "$ROOT/data/legacy" 2>/dev/null || true
-            rm -f -- "$ROOT/state/migration.json" "$ROOT/state/migration2.json" 2>/dev/null || true
-        fi
-        if [ -n "$V1_STAGE" ]; then purge_tree "$V1_STAGE" 2>/dev/null || true; fi
-        if [ -n "$V1_PRESERVE" ]; then purge_tree "$V1_PRESERVE" 2>/dev/null || true; fi
-        if [ "$SANDBOX_MODE" != "1" ]; then
-            for _oldlog in "$PREFIX_DIR/var/log/sv/acumen" "$PREFIX_DIR/var/log/sv/acumen-panel"; do
-                [ -e "$_oldlog" ] && purge_tree "$_oldlog" 2>/dev/null || true
-            done
-            if [ "$SERVICE" != "acumen" ] && command -v su >/dev/null 2>&1; then
-                timeout 8 su -c "rm -f /data/adb/service.d/acumen.sh" </dev/null 9>&- >/dev/null 2>&1 || true
-            fi
-        fi
-        V1_ACTIVE=0
-        MIGRATED_V1=2
-        ok "旧版目录、旧服务/面板与迁移临时文件已清理（未保留旧版备份）"
-    fi
     install_ok=1
 
     # ================= 最终大白话使用说明 =================
@@ -3146,7 +2869,6 @@ PY
 ============================================================
   安装目录：$ROOT
   后台服务：runit 服务名 $SERVICE（进程崩了由 runit 自动拉起）
-$([ "$MIGRATED_V1" = "2" ] && echo "  升级迁移：已从 1.x 旧版迁移配置、插件数据与聊天记录；旧版残留已清理，不保留旧版备份。" || true)
   运行方式：$([ "$SUPERVISION_MODE" = "none" ] && echo "未启动（你指定了不启动参数）" || ([ "$SUPERVISION_MODE" = "runit" ] && echo "runit 托管运行中" || echo "直接托管运行中，重开 Termux 后 runit 自动接管"))
 
 【1. 日常开关、帮助与桌面快捷方式（最简单）】
@@ -3179,7 +2901,7 @@ $([ "$MIGRATED_V1" = "2" ] && echo "  升级迁移：已从 1.x 旧版迁移配�
 $(if [ "$KEEPER_MODE" != "none" ]; then echo "  已启用 root 开机守护与电池白名单：重启手机或 Termux 被清理后会自动拉起；你手动点停止后不会偷偷拉起。"; else echo "  未启用 root 守护（不影响正常使用）：已配置 Termux:Boot 开机脚本与唤醒锁。建议到系统「电池」设置里把 Termux 设为「不优化」，并安装 Termux:Boot。"; fi)
   每次打开 Termux 也会自动唤醒并拉起知微（手动停止后不会自动拉起）。
   健康自检命令：acumen doctor（或 $ROOT/bin/acumen doctor --root "$ROOT"）
-$([ "$MIGRATED_V1" = "2" ] && echo "  旧版备份：按要求未保留旧版备份（配置、插件数据与聊天记录都已迁移到新版）。" || echo "  安装前文件备份：$backup_dir")
+  安装前文件备份：$backup_dir
   日志目录：$ROOT/logs
 ============================================================
 DONE_EOF

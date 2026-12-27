@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""宿主控制台 API 隔离端到端测试：目录选择器、目标只读校验、配置替换/重置、设置防误重连、iframe 桥接与迁移向导安全栏。"""
-import json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.request, urllib.error
+"""宿主控制台 API 隔离端到端测试：目录选择器、目标只读校验、配置替换/重置、设置防误重连与 iframe 桥接。"""
+import json, os, shutil, signal, socket, subprocess, sys, time, urllib.request, urllib.error
 from pathlib import Path
 from urllib.parse import quote
 
@@ -238,27 +238,6 @@ mode = "auto"
         req = urllib.request.Request(base + "/api/plugins/gles/panel/gles_console/action/anything", method="OPTIONS")
         with urllib.request.urlopen(req, timeout=10) as r:
             ok("iframe.options_preflight_ok", r.status == 204 and r.headers.get("access-control-allow-origin") == "*", r.status)
-
-        # 6. migrate scan / plan / apply live self-overwrite guard
-        src_v1 = WORK / "v1-source"
-        (src_v1 / "data").mkdir(parents=True)
-        (src_v1 / "config.toml").write_text('command_prefix = ["/"]\n[anti_recall]\nenabled = false\n')
-        conn = sqlite3.connect(src_v1 / "data" / "bot.db")
-        conn.execute("CREATE TABLE message_records (id INTEGER PRIMARY KEY, platform TEXT, self_id TEXT, message_id TEXT, channel_id TEXT, guild_id TEXT, user_id TEXT, content_rich TEXT, time INTEGER)")
-        conn.commit(); conn.close()
-
-        code, sc = cpost("/api/migrate/scan", {"paths": [str(src_v1)]})
-        ok("migrate.scan_finds_synthetic_v1", code == 200 and any(c["path"] == str(src_v1) and c["kind"] == "v1" for c in sc.get("candidates", [])), sc)
-
-        target_new = WORK / "migrated-new-root"
-        code, pl = cpost("/api/migrate/plan", {"from": str(src_v1), "target_root": str(target_new)})
-        ok("migrate.plan_on_target_dir_returns_plan_id", code == 200 and pl.get("ok") is True and pl.get("plan_id"), (code, str(pl)[:300]))
-
-        code, self_apply = cpost("/api/migrate/apply", {"plan_id": pl.get("plan_id", ""), "target_root": str(root), "confirm": "开始迁移"})
-        ok("migrate.web_apply_refuses_overwriting_running_self", code == 400 and "正在运行" in str(self_apply), (code, str(self_apply)[:200]))
-
-        code, no_confirm = cpost("/api/migrate/apply", {"plan_id": pl.get("plan_id", ""), "target_root": str(target_new)})
-        ok("migrate.web_apply_requires_confirm_text", code == 409, code)
 
         passed = sum(1 for r in RESULTS if r["ok"])
         print(f"\nSUMMARY: {passed}/{len(RESULTS)} passed", flush=True)

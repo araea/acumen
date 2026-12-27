@@ -52,86 +52,39 @@ pub fn cfg_list(cfg: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 回退顺序：优先 canonical；canonical 等于默认值且别名键存在时用别名值（兼容旧 config.toml 值不丢）。
-pub fn cfg_bool_alias(cfg: &Value, canonical: &str, alias: &str, default: bool) -> bool {
-    let c = cfg.get(canonical).and_then(Value::as_bool);
-    let a = cfg.get(alias).and_then(Value::as_bool);
-    match c {
-        Some(v) if v != default || a.is_none() => v,
-        _ => a.unwrap_or(default),
-    }
-}
-
-pub fn cfg_u64_alias(cfg: &Value, canonical: &str, alias: &str, default: u64) -> u64 {
-    let c = cfg.get(canonical).and_then(Value::as_u64);
-    let a = cfg.get(alias).and_then(Value::as_u64);
-    match c {
-        Some(v) if v != default || a.is_none() => v,
-        _ => a.unwrap_or(default),
-    }
-}
-
-pub fn cfg_f64_alias(cfg: &Value, canonical: &str, alias: &str, default: f64) -> f64 {
-    let c = cfg.get(canonical).and_then(Value::as_f64);
-    let a = cfg.get(alias).and_then(Value::as_f64);
-    match c {
-        Some(v) if (v - default).abs() > 1e-9 || a.is_none() => v,
-        _ => a.unwrap_or(default),
-    }
-}
-
-pub fn cfg_str_alias(cfg: &Value, canonical: &str, alias: &str, default: &str) -> String {
-    let c = cfg
-        .get(canonical)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let a = cfg
-        .get(alias)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    match c {
-        Some(v) if v != default || a.is_none() => v.to_string(),
-        _ => a.unwrap_or(default).to_string(),
-    }
-}
-
 pub fn aihot_enabled(cfg: &Value) -> bool {
     if let Some(b) = cfg.get("aihot_enabled").and_then(Value::as_bool) {
         return b;
     }
-    !cfg_list(cfg, "groups").is_empty()
-        || !cfg_list(cfg, "private_users").is_empty()
-        || cfg_bool(cfg, "realtime", false)
+    !cfg_list(cfg, "groups").is_empty() || !cfg_list(cfg, "private_users").is_empty()
 }
 
 pub fn card_enabled(cfg: &Value) -> bool {
-    cfg_bool_alias(cfg, "card_enabled", "image_enabled", true)
+    cfg_bool(cfg, "card_enabled", true)
 }
 pub fn card_max_items(cfg: &Value) -> usize {
-    cfg_u64_alias(cfg, "card_max_items", "image_max_items", 6).clamp(1, 20) as usize
+    cfg_u64(cfg, "card_max_items", 6).clamp(1, 20) as usize
 }
 pub fn card_scale(cfg: &Value) -> f64 {
-    cfg_f64_alias(cfg, "card_scale", "image_scale", 3.0).clamp(1.0, 3.0)
+    cfg.get("card_scale")
+        .and_then(Value::as_f64)
+        .unwrap_or(3.0)
+        .clamp(1.0, 3.0)
 }
 pub fn poll_seconds(cfg: &Value) -> u64 {
-    cfg_u64_alias(cfg, "poll_seconds", "realtime_interval_seconds", 60).max(30)
+    cfg_u64(cfg, "poll_seconds", 60).max(30)
 }
 pub fn mode_str(cfg: &Value) -> String {
-    match cfg_str_alias(cfg, "mode", "realtime_mode", "selected")
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match cfg_str(cfg, "mode", "selected").to_ascii_lowercase().as_str() {
         "all" | "全部" => "all".into(),
         _ => "selected".into(),
     }
 }
 pub fn quiet_start(cfg: &Value) -> String {
-    cfg_str_alias(cfg, "quiet_start", "realtime_quiet_start", "")
+    cfg_str(cfg, "quiet_start", "")
 }
 pub fn quiet_end(cfg: &Value) -> String {
-    cfg_str_alias(cfg, "quiet_end", "realtime_quiet_end", "")
+    cfg_str(cfg, "quiet_end", "")
 }
 pub fn summary_max_chars(cfg: &Value) -> usize {
     cfg_u64(cfg, "summary_max_chars", 90).clamp(20, 300) as usize

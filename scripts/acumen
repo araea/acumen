@@ -5,8 +5,8 @@ set -uo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 HOME=${HOME:-/data/data/com.termux/files/home}
-ROOT=${ACUMEN_HOME:-${ACUMEN2_HOME:-$HOME/dev/acumen3}}
-SERVICE=${ACUMEN_SERVICE:-${ACUMEN2_SERVICE:-acumen3}}
+ROOT=${ACUMEN_HOME:-$HOME/dev/acumen3}
+SERVICE=${ACUMEN_SERVICE:-acumen3}
 SVC=$PREFIX/var/service/$SERVICE
 SV=$PREFIX/bin/sv
 CONSOLE_FILE=$ROOT/state/console-url.txt
@@ -201,7 +201,7 @@ print_startup_hint() {
     say "  打开控制台            acumen console"
     say "  启动 / 停止 / 重启     acumen start | stop | restart"
     say "  实时日志              acumen logs [功能名] [-f]"
-    say "  诊断 / 核验            acumen doctor | verify"
+    say "  诊断                  acumen doctor"
     say "  更新                  acumen update [check|apply]"
     say "  配置                  acumen config show|set|validate|backups|restore|diff"
     say "  全部帮助              acumen help"
@@ -310,11 +310,6 @@ cmd_doctor() {
     "$BIN" doctor --root "$ROOT"
 }
 
-cmd_verify() {
-    require_env
-    "$BIN" migrate --verify --root "$ROOT"
-}
-
 cmd_update() {
     require_env
     local action="${1:-check}"
@@ -345,7 +340,6 @@ ${B}知微 V3 控制命令（acumen）${N}
   acumen status            版本、运行状态、连接、插件、健康、更新与守护
   acumen logs [功能] [-f]  查看宿主/插件日志（默认最近 80 行，-f 跟随；自动脱敏）
   acumen doctor            环境与依赖诊断
-  acumen verify            迁移数据只读核验
   acumen update [check|apply]  检查/应用兼容更新
   acumen config ...        统一配置：show / get / set / unset / validate / backups / restore / diff
 
@@ -366,7 +360,6 @@ case "${0##*/}" in
     acumen-logs) set -- logs "$@" ;;
     acumen-doctor) set -- doctor "$@" ;;
     acumen-update) set -- update "$@" ;;
-    acumen-verify) set -- verify "$@" ;;
     acumen-config) set -- config "$@" ;;
 esac
 
@@ -379,7 +372,6 @@ case "${1:-help}" in
     console | ui | web) shift || true; cmd_console "$@" ;;
     logs | log) shift || true; cmd_log "$@" ;;
     doctor) shift || true; cmd_doctor "$@" ;;
-    verify) shift || true; cmd_verify "$@" ;;
     update | upgrade) shift || true; cmd_update "$@" ;;
     config) shift || true; cmd_config "$@" ;;
     wake) cmd_wake ;;

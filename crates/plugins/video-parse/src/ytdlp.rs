@@ -11,9 +11,7 @@ use tokio::process::Command;
 use url::Url;
 
 fn program(env_key: &str, name: &str) -> String {
-    if let Some(bin) = env_fallback(env_key)
-        && !bin.trim().is_empty()
-    {
+    if let Some(bin) = std::env::var(env_key).ok().filter(|s| !s.trim().is_empty()) {
         return bin;
     }
     if let Ok(prefix) = std::env::var("PREFIX") {
@@ -25,12 +23,6 @@ fn program(env_key: &str, name: &str) -> String {
     name.to_string()
 }
 
-fn env_fallback(key: &str) -> Option<String> {
-    std::env::var(key).ok().or_else(|| {
-        key.strip_prefix("ACUMEN_")
-            .and_then(|s| std::env::var(format!("ACUMEN2_{s}")).ok())
-    })
-}
 pub(crate) fn ytdlp_program() -> String {
     program("ACUMEN_YTDLP_BIN", "yt-dlp")
 }

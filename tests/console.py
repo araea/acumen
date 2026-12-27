@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""统一配置/设置/备份/日志/审计/迁移核验与 shadcn/ui 控制台的隔离端到端验收。"""
+"""统一配置/设置/备份/日志/审计与 shadcn/ui 控制台的隔离端到端验收。"""
 import base64, json, os, shutil, signal, socket, sqlite3, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -349,12 +349,6 @@ models = ["demo-seed"]
         # 8. 审计筛选
         code, audit_q = api("/api/audit?limit=100&q=config:restore")
         ok("audit.filter_query", code == 200 and audit_q.get("items") and all("config:restore" in (x["action"] + x["detail"]) for x in audit_q["items"]), len(audit_q.get("items", [])))
-
-        # 9. 迁移状态与核验（全新实例）
-        code, mig = api("/api/migrate")
-        ok("migrate.status_shape", code == 200 and mig.get("ok") and mig.get("v2_present") is False and mig.get("v1_present") is False, mig)
-        code, mv = api("/api/migrate/verify", {})
-        ok("migrate.verify_no_record", code == 200 and mv.get("ok") is False and "没有迁移记录" in str(mv.get("error", "")), mv)
 
         # 10. 诊断缓存清理 + 重连接口
         code, cleared = api("/api/cache/clear", {})

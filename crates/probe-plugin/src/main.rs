@@ -19,9 +19,7 @@ fn config_u64(cfg: &Value, key: &str, default: u64) -> u64 {
 #[async_trait::async_trait]
 impl Plugin for Probe {
     fn manifest(&self) -> Manifest {
-        // 优先读宿主传入的 ACUMEN_PACKAGE_DIR，兼容旧名 ACUMEN2_PACKAGE_DIR。
         let dir = std::env::var("ACUMEN_PACKAGE_DIR")
-            .or_else(|_| std::env::var("ACUMEN2_PACKAGE_DIR"))
             .ok()
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {

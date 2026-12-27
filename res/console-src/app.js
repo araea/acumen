@@ -16,7 +16,7 @@
   const root = document.documentElement;
   const qTab = params.get('tab');
   const MAIN_TABS = ['home', 'installed', 'memory', 'jobs', 'settings'];
-  const TAB_IDS = ['home','installed','memory','available','updates','jobs','recovery','config','settings','appearance','logs','audit','migrate','backups','ambient','oai'];
+  const TAB_IDS = ['home','installed','memory','available','updates','jobs','recovery','config','settings','appearance','logs','audit','backups','ambient','oai'];
   const store = {
     tab: TAB_IDS.includes(qTab) ? qTab : 'home', query: '', data: null, drafts: {}, sheet: null, help: null, busy: 0,
     doctor: null, polls: null, deepOpened: false, receipts: null, receiptsError: '', failedReceipts: null, failedError: '',
@@ -27,7 +27,6 @@
     logsData: null, logsError: '', logQuery: '', logLevel: '', logFile: '', logFollow: true, logUserPaused: false, logsAway: 0, logsBusy: false,
     logsMode: 'system', eventsData: null, eventsError: '', eventsBusy: false, eventsFilter: 'all', eventsQuery: '', eventsGroup: '', eventsPlatform: '', eventsFollow: true, eventsUserPaused: false, eventsAway: 0, eventStream: null, eventStreamOn: false, eventRenderLimit: 200, eventFlushTimer: null,
     auditData: null, auditError: '', auditQuery: '', auditBusy: false,
-    migrateData: null, migrateVerify: null, migrateError: '', migrateBusy: false,
     sectionFilter: 'all', quickFilter: 'all', sorts: { installed: 'default', available: 'default', config: 'default' }, fieldErrors: {},
     logStream: null, logStreamOn: false, powerConfirm: '', powerBusy: false,
     ambientData: null, ambientError: '', ambientBusy: false, ambientTab: 'files',
@@ -36,8 +35,8 @@
     lastSig: '', lastTab: '', connError: '', booted: false, renderCount: 0, dataRev: 0, chromeCache: {},
     failedDismissed: [], unverifiedReceipts: [], failFilter: 'all', receiptBusy: '', stateEtag: '', stateFetching: false, recoverySeq: 0, tasksExpanded: false, recoveryPrefetching: false, recoveryLoadedAt: 0, jobsLimit: 24, failedDismissedOpen: false, unverifiedOpen: false, confirmResolver: null, logStick: true, logFilterSig: '', pageCache: new Map(), openDetails: new Set(),
   };
-  const FORM_TABS = ['config','settings','appearance','logs','audit','migrate','backups','ambient','oai','memory'];
-  const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' };
+  const FORM_TABS = ['config','settings','appearance','logs','audit','backups','ambient','oai','memory'];
+  const PAGE_PARENT = { available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings', updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', backups: 'settings' };
   const pageParentTab = (tab) => PAGE_PARENT[tab] || (MAIN_TABS.includes(tab) ? tab : 'home');
   store.tabStack = [store.tab];
   const currentBackTab = () => {
@@ -1381,7 +1380,7 @@
       '<div class="card recovery-hero"><div class="switch-row"><div><div class="label">知微 v' + esc(d.host.version) + ' 运行正常' + (doc.ok ? '' : ' · 有提醒') + '</div><div class="hint" id="rec-host-hint">' + esc(bootText) + '</div></div><button class="mini-btn" data-action="doctor-refresh">刷新状态</button></div>' +
       '<details class="adv-details"' + dkeyAttr('adv:recovery-host') + '><summary>高级诊断信息（实例根与运行平台）</summary><div class="adv-body"><div class="info-grid"><div class="info-tile"><b>实例根</b><span>' + esc(d.host.instance_root) + '</span></div><div class="info-tile"><b>宿主摘要</b><span>' + esc((d.host.host_sha256 || '').slice(0, 16)) + '…</span></div><div class="info-tile"><b>平台</b><span>' + esc((doc.platform && (doc.platform.os + ' ' + doc.platform.arch + ' · 页 ' + doc.platform.page_size)) || '未知') + '</span></div><div class="info-tile"><b>宿主 PID</b><span>' + esc(d.host.pid) + ' · 已运行 ' + fmtUptime(d.host.uptime_seconds) + '</span></div></div></div></details></div>' +
       '<div class="section-head"><h2>定时任务</h2><span>' + ((store.tasks && store.tasks.length) || 0) + ' 个</span></div>' + renderTasks() +
-      '<details class="adv-details recovery-adv"' + dkeyAttr('adv:recovery-platform') + '><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志与旧版迁移）</summary><div class="adv-body">' +
+      '<details class="adv-details recovery-adv"' + dkeyAttr('adv:recovery-platform') + '><summary>高级诊断（外部连接、插件进程、调度观测、故障与退避、最近日志）</summary><div class="adv-body">' +
       '<div class="section-head"><h2>外部连接</h2><span>' + conns.length + ' 条</span></div><ul class="list-plain">' + connHtml + '</ul>' +
       '<div class="section-head"><h2>插件进程</h2><span>' + workers.length + ' 个</span></div><ul class="list-plain">' + workerHtml + '</ul>' +
       (() => { const dp = d.dispatch || {}; const q = dp.queue_ms || {}; const h = dp.handler_ms || {}; const r = dp.route_ms || {}; return '<div class="section-head"><h2>调度与观测</h2><span>' + (dp.events_total || 0) + ' 条事件</span></div><div class="metric-grid">' +
@@ -1394,7 +1393,6 @@
       '<div class="section-head"><h2>故障与退避</h2><span>' + errors.length + ' 项</span></div><ul class="list-plain">' + errHtml + '</ul>' +
       (store.lastReconcile ? '<div class="hint" role="status" style="margin:6px 4px">最近一次核对：' + esc(store.lastReconcile) + '</div>' : '') +
       '<div class="section-head"><h2>最近日志（已脱敏）</h2><button class="mini-btn" data-action="logs-copy" aria-label="复制最近日志">复制</button></div><div class="log-panel" id="log-panel">' + esc(logs || '暂无日志') + '</div>' +
-      '<div class="section-head"><h2>从 1.x 迁移</h2></div><div class="card"><p class="card-sub">旧版迁移已收进专门的「迁移与核验」向导，包含预览、备份与一键回退。</p><div class="card-actions"><button class="mini-btn" data-action="go-migrate">打开迁移与核验</button></div></div>' +
       '</div></details></div>';
   }
 
@@ -1917,7 +1915,7 @@
     }
   });
 
-  /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 迁移 / 备份 ==================== */
+  /* ==================== 统一设置 / 配置中心 / 日志 / 审计 / 备份 ==================== */
   function settingsDirty() { return !!store.settingsForm && JSON.stringify(store.settingsForm) !== store.settingsInitial; }
   const MODULE_LABELS = { satori_qq: '知弦 QQ 模块', satori_wx: '知言微信模块' };
   const isKnownModule = (m) => Object.prototype.hasOwnProperty.call(MODULE_LABELS, String(m || '').trim());
@@ -2620,7 +2618,6 @@
         ['config', '全部插件配置', '集中调整所有功能的配置项', 'plug'],
         ['audit', '审计记录', '查看操作历史与变更', 'history'],
         ['backups', '配置备份', '备份、查看差异与恢复', 'archive'],
-        ['migrate', '迁移与核验', '从旧实例导入并核验数据', 'swap'],
       ];
       const hubHtml = '<div class="section-head"><h2>工具与记录</h2><span>' + (hubLinks.length + 1) + ' 个入口</span></div>' +
         '<div class="settings-hub" role="navigation" aria-label="工具与记录">' +
@@ -3400,17 +3397,6 @@
       '<div class="hint-inline" id="audit-count">' + items.length + ' 条记录</div></div>' +
       '<div class="card" style="margin-top:12px"><div id="audit-list" class="kv-list">' + (store.auditData ? auditItemsHtml() : '<div class="empty-inline">' + (store.auditError ? '读取失败' : '正在读取审计记录…') + '</div>') + '</div></div></div>';
   }
-  async function loadMigrate(verify = false) {
-    if (store.migrateBusy) return;
-    store.migrateBusy = true; setBusy(1);
-    try {
-      store.migrateData = await api('/api/migrate');
-      if (verify) store.migrateVerify = await api('/api/migrate/verify', { method: 'POST', body: {} });
-      store.migrateError = ''; store.dataRev += 1;
-    } catch (e) { store.migrateError = e.message || String(e); }
-    finally { store.migrateBusy = false; setBusy(-1); if (store.tab === 'migrate') render(true); }
-  }
-
   async function loadBackups(silent = false) {
     if (!silent) setBusy(1);
     try { store.backups = await api('/api/config/backups'); store.backupsError = ''; store.dataRev += 1; if (store.tab === 'backups') render(true); }
@@ -3783,7 +3769,7 @@
     const row = document.querySelector('.search-row'); if (row) row.hidden = true;
   }
   function pageTitleFor(tab) {
-    return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与主题', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', migrate: '迁移与核验', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
+    return ({ home: '总览', installed: '我的功能', memory: '记忆', jobs: '后台任务', settings: '系统设置', appearance: '外观与主题', logs: '实时日志', available: '发现新功能', updates: '更新与版本', recovery: '运行状态', config: '全部插件配置', audit: '审计记录', backups: '配置备份', ambient: '角色与记录', oai: 'AI 供应商与房间' })[tab] || '知微';
   }
   function updateTopbarTitle() {
     const el = $('#topbar-title');
@@ -3795,7 +3781,7 @@
   }
   function updateNavActive() {
     const destination = ({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
-      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[store.tab] || store.tab;
+      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', backups: 'settings' })[store.tab] || store.tab;
     document.body.dataset.tab = store.tab;
     document.querySelectorAll('.rail-more button').forEach(b => b.classList.toggle('active', b.dataset.to === store.tab));
     const dock = $('.nav-dock');
@@ -3863,14 +3849,13 @@
     if (tab === 'appearance') return !!appearance.engine;
     if (tab === 'logs') return store.logsMode === 'events' ? !!store.eventsData : !!store.logsData;
     if (tab === 'audit') return !!store.auditData;
-    if (tab === 'migrate') return !!store.migrateData;
     if (tab === 'backups') return store.backups !== null;
     if (tab === 'ambient') return !!store.ambientData;
     if (tab === 'oai') return !!store.oaiData;
     return true;
   }
   function tabHasLoader(tab) {
-    return ['recovery','jobs','memory','settings','appearance','logs','audit','migrate','backups','ambient','oai'].includes(tab);
+    return ['recovery','jobs','memory','settings','appearance','logs','audit','backups','ambient','oai'].includes(tab);
   }
   function scrollToSectionInstant(selector, focus = true) {
     const target = selector && document.querySelector(selector);
@@ -3908,7 +3893,6 @@
       else if (tab === 'appearance') { try { await appearance.load(); } catch {} store.dataRev += 1; }
       else if (tab === 'logs') { if (store.logsMode === 'events') await loadEvents(); else await loadLogs(); }
       else if (tab === 'audit') await loadAudit();
-      else if (tab === 'migrate') await loadMigrate(false);
       else if (tab === 'backups') await loadBackups();
       else if (tab === 'ambient') await loadAmbient(false);
       else if (tab === 'oai') await loadOai();
@@ -4059,7 +4043,7 @@
       const oldRoot = content.firstElementChild;
       const morphable = sameTab && MORPH_TABS.has(store.tab) && oldRoot && oldRoot.classList.contains('page');
       if (morphable) collectOpenDetails(content);
-      const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'migrate' ? renderMigrate() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
+      const html = store.tab === 'home' ? workspace.renderHome() : store.tab === 'installed' ? renderInstalled() : store.tab === 'memory' ? renderMemory() : store.tab === 'available' ? renderAvailable() : store.tab === 'updates' ? renderUpdates() : store.tab === 'jobs' ? renderJobs() : store.tab === 'recovery' ? renderRecovery() : store.tab === 'config' ? renderConfig() : store.tab === 'settings' ? renderSettings() : store.tab === 'appearance' ? renderAppearance() : store.tab === 'logs' ? renderLogs() : store.tab === 'audit' ? renderAudit() : store.tab === 'backups' ? renderBackups() : store.tab === 'ambient' ? renderAmbient() : store.tab === 'oai' ? renderOai() : renderRecovery();
       let morphed = false;
       if (morphable) {
         const tpl = document.createElement('template');
@@ -4096,7 +4080,7 @@
     return true;
   }
   function renderIfChanged() {
-    if (['settings', 'appearance', 'logs', 'audit', 'migrate', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab)) return false;
+    if (['settings', 'appearance', 'logs', 'audit', 'backups', 'ambient', 'oai', 'memory'].includes(store.tab)) return false;
     return render(false);
   }
 
@@ -4484,7 +4468,6 @@
       else if (action === 'scroll-failed') { scrollToRecoverySection('#failed-section'); }
       else if (action === 'scroll-unresolved') { scrollToRecoverySection('#unresolved-section'); }
       else if (action === 'failed-filter') { store.failFilter = el.dataset.key || 'all'; render(true); }
-      else if (action === 'go-migrate') { await enterTab('migrate'); }
       else if (action === 'go-logs') { await enterTab('logs'); }
       else if (action === 'go-settings') { await enterTab('settings'); }
       else if (action === 'section-filter') { store.sectionFilter = el.dataset.section || 'all'; if (['installed', 'available'].includes(store.tab)) updateLibraryView(); else render(true); }
@@ -4556,8 +4539,6 @@
         const a = document.createElement('a'); a.href = url; a.download = (isEvents ? 'acumen-events-' : 'acumen-logs-') + new Date().toISOString().replace(/[:.]/g, '-') + '.txt'; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000); toast('已导出 ' + count + (isEvents ? ' 条消息与事件' : ' 行日志'));
       } else if (action === 'audit-refresh') { await loadAudit(false); }
-      else if (action === 'migrate-refresh') { await loadMigrate(false); }
-      else if (action === 'migrate-verify') { await loadMigrate(true); }
       else if (action === 'backups-refresh') { await loadBackups(false); }
       else if (action === 'backup-create') {
         setBusy(1); try { const res = await api('/api/config/backups', { method: 'POST', body: { reason: 'manual' } }); toast('已创建备份 ' + (res.backup || '')); await loadBackups(true); render(true); } finally { setBusy(-1); }
@@ -5397,7 +5378,7 @@
     tLabels: new Map(), tStatus: new Map(), tInflight: false,
     picker: null, dirCache: {}, helpOpenIds: {}, cmdFilterCache: {}, cfgHay: new WeakMap(),
     suppressPop: false, fromPop: false,
-    migWiz: null, recallSaving: false, draftSaving: false, syncBusy: '',
+    recallSaving: false, draftSaving: false, syncBusy: '',
   };
   function proClone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
   function proSchemaMergedConfig(schema, config) {
@@ -8547,7 +8528,7 @@
     proScheduleTargetLabels();
   }
 
-  /* ==================== UI Pro：迁移页与一键向导、历史栈与未保存守卫 ==================== */
+  /* ==================== UI Pro：历史栈与未保存守卫 ==================== */
   async function loadAmbient(silent = false) {
     if (!silent) setBusy(1);
     try {
@@ -8560,121 +8541,6 @@
       if (store.tab === 'ambient') render(true);
     } finally { if (!silent) setBusy(-1); }
   }
-  function proMigWiz() {
-    if (!PRO.migWiz) {
-      PRO.migWiz = { candidates: null, scanning: false, from: '', targetRoot: '', planInfo: null, planning: false, confirmText: '', stopOld: false, applying: false, result: null, rollbackConfirm: '', rollingBack: false, rollbackResult: null, error: '' };
-    }
-    return PRO.migWiz;
-  }
-  const PRO_FEAT_CN = {
-    anti_recall: '防撤回', ai_news: 'AI 资讯', ambient: '群聊搭话', autoreply: '自动回复', keyword_guard: '违禁词',
-    live_remind: '开播提醒', lurker: '潜水清理', oai: 'AI 供应商', stats: '统计与回顾', webshot: '网页截图',
-    welcome: '入群欢迎', gles: '纸单', song: '点歌', video_parse: '视频解析', echo: '回显', essence: '精华消息',
-    gif: '动图', group_title: '群标题', image_split: '图片拆分', markdown: 'Markdown 渲染', media: '媒体',
-    qqbot_forward: '合并转发', qr_scan: '二维码', recall: '消息撤回', repeater: '复读', sticker: '表情收藏',
-    wordcloud: '词云', channel_info: '频道信息', help: '帮助', history: '历史消息', scheduler: '定时任务',
-    console: '控制台', permission: '权限', migration: '迁移', stats_query: '统计查询', api_bridge: 'API 桥接',
-  };
-  function proFeatCn(raw) {
-    const s = String(raw || '').trim();
-    if (!s) return '';
-    const base = s.replace(/^acumen[-_]?/i, '').replace(/[-_]\d+(\.\d+)*$/, '');
-    return PRO_FEAT_CN[s] || PRO_FEAT_CN[base] || PRO_FEAT_CN[base.replace(/-/g, '_')] || PRO_FEAT_CN[s.split(/[\/:]/).pop()] || '';
-  }
-  function renderMigrate() {
-    const m = store.migrateData || {};
-    const v = store.migrateVerify;
-    const w = proMigWiz();
-    const recordCard = (label, present, rec) => '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">' + label + '</div><div class="hint">' + (present ? '本机已执行过迁移' : '没有迁移记录（全新安装时正常）') + '</div></div><span class="chip ' + (present ? 'ok' : 'outline') + '">' + (present ? esc(rec && rec.status || '已应用') : '无记录') + '</span></div>' +
-      (present && rec ? '<div class="info-grid"><div class="info-tile"><b>计划编号</b><span>' + esc(rec.plan_id || '—') + '</span></div><div class="info-tile"><b>来源目录</b><span>' + esc(rec.from || '—') + '</span></div><div class="info-tile"><b>应用时间</b><span>' + esc(cnTime(rec.applied_at)) + '</span></div><div class="info-tile"><b>迁移前备份</b><span>' + esc(rec.pre_migration_dir || '—') + '</span></div></div>' : '') + '</div>';
-
-    let verifyHtml = '<div class="empty-inline">点击「运行核验」检查迁移记录、数据文件与数据库完整性</div>';
-    if (v) {
-      const checks = v.checks || [];
-      verifyHtml = '<div class="card"><div class="switch-row" style="padding-top:0"><div><div class="label">核验结果</div><div class="hint">' + esc(v.kind || '') + ' · ' + esc(v.plan_id || '') + '</div></div><span class="chip ' + (v.ok ? 'ok' : 'err') + '">' + (v.ok ? '通过' : '未通过') + '</span></div>' +
-        (v.error ? '<div class="notice err">' + esc(v.error) + '</div>' : '') +
-        (checks.length ? '<div class="check-list">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') + '</div>';
-    }
-
-    /* 一键迁移向导 HTML */
-    let candHtml = '';
-    if (w.candidates !== null) {
-      candHtml = w.candidates.length ? '<div class="kv-list" style="margin-top:10px">' + w.candidates.map((c) =>
-        '<div class="kv-row" style="grid-template-columns:1fr;gap:6px"><div><b>' + esc(c.label || c.path) + '</b> <span class="hint-inline">' + esc(c.db_size_mb) + ' MB · ' + (c.running ? '正在运行' : '已停止') + '</span>' +
-        '<div class="p-t-sub">' + esc(c.path) + '</div></div><div class="card-actions" style="margin:0">' +
-        (c.is_current ? '<span class="chip outline">当前正在运行的实例</span>' : '<button type="button" class="tonal-btn primary" data-action="mig-choose" data-path="' + esc(c.path) + '" style="min-height:44px">选它并预检</button>') +
-        '</div></div>').join('') + '</div>'
-        : '<div class="p-empty-inline" style="margin-top:8px">默认位置没找到旧实例；可在下方手动填入旧实例目录。</div>';
-    }
-    const wizardScanCard = '<div class="card" style="margin-top:12px;border:1px solid color-mix(in srgb, var(--md-primary) 28%, transparent)">' +
-      '<div class="switch-row" style="padding-top:0"><div><div class="label" style="font-size:1rem">一键迁移向导（自动识别旧实例）</div>' +
-      '<div class="hint">把以前的旧机器人（旧单体版或上一代插件版）的配置、密钥、插件数据与历史消息搬到新目录，自动预检、迁移、核验和回退。</div></div>' +
-      '<button type="button" class="tonal-btn" data-action="mig-scan" style="min-height:44px"' + (w.scanning ? ' disabled' : '') + '>' + (w.scanning ? '正在扫描…' : '扫描本机旧实例') + '</button></div>' +
-      candHtml +
-      '<div class="p-field" style="margin-top:10px"><div class="p-mini-lab">第 1 步：旧实例目录</div><div class="p-add-row"><input class="input" type="text" data-mig-from value="' + esc(w.from) + '" placeholder="例如 /data/data/com.termux/files/home/dev/acumen2" aria-label="旧实例目录"><button type="button" class="tonal-btn primary" data-action="mig-plan" style="min-height:44px"' + (w.planning ? ' disabled' : '') + '>' + (w.planning ? '预检中…' : '生成大白话预检') + '</button></div></div>' +
-      '<div class="p-field"><div class="p-mini-lab">新实例放哪个新目录（可选，不与旧目录相同）</div><input class="input" type="text" data-mig-target value="' + esc(w.targetRoot) + '" placeholder="留空默认放在 ~/acumen-v3-new（建议预检前指定新空目录）" aria-label="新实例目标目录"></div>';
-
-    let planHtml = '';
-    if (w.planInfo) {
-      const pl = w.planInfo.plan || {};
-      const feats = Array.isArray(pl.features) ? pl.features : [];
-      const migr = feats.filter((f) => (f.status || 'migrated') === 'migrated');
-      const builtin = feats.filter((f) => f.status === 'builtin');
-      const other = feats.filter((f) => !['migrated', 'builtin'].includes(f.status || 'migrated'));
-      const ds = Array.isArray(pl.data_summary) ? pl.data_summary : [];
-      const dbCounts = pl.db_counts || (pl.db && typeof pl.db === 'object' ? pl.db : null);
-      const dbMsgs = dbCounts && (dbCounts.messages !== undefined ? dbCounts.messages : (dbCounts.rows !== undefined ? dbCounts.rows : null));
-      const warns = [].concat(Array.isArray(pl.warnings) ? pl.warnings : []);
-      const missPkgs = Array.isArray(pl.v2_packages_missing) ? pl.v2_packages_missing : [];
-      const conflicts = w.planInfo.conflicts || pl.conflicts || [];
-      const featName = (f) => { const raw = f.id || f.feature || f.name || f.package || ''; return proFeatCn(raw) || ('旧插件 ' + raw); };
-      const bullets = [];
-      bullets.push('读取旧配置并备份：账号连接、口令、指令前缀、黑白名单与功能开关全部保留（口令不显示明文）');
-      if (migr.length || (!feats.length && pl.plugins)) bullets.push('迁移插件配置：' + (migr.length ? migr.length + ' 个插件功能（' + migr.slice(0, 8).map((f) => featName(f)).join('、') + (migr.length > 8 ? ' 等' : '') + '）' : '按原配置合并迁移'));
-      if (builtin.length) bullets.push('已内置进宿主/控制台、无需再装的模块 ' + builtin.length + ' 个：' + builtin.slice(0, 8).map((f) => featName(f)).join('、') + (builtin.length > 8 ? ' 等' : ''));
-      if (ds.length) bullets.push('复制插件数据 ' + ds.length + ' 份（' + ds.slice(0, 5).map((d) => (proFeatCn(d.name) || d.name || '数据') + ' ' + fmtSize(d.bytes || 0)).join('、') + (ds.length > 5 ? ' 等' : '') + '）');
-      if (dbMsgs !== null && dbMsgs !== undefined) bullets.push('迁移历史消息数据库（约 ' + Number(dbMsgs).toLocaleString('zh-CN') + ' 条消息记录）');
-      bullets.push('私聊推送目标会自动区分 QQ 与微信，避免把私聊内容误发到群聊');
-      if (pl.space_available) bullets.push('磁盘空间检查：预计需要 ' + fmtSize(pl.space_required || 0) + '，当前可用 ' + fmtSize(pl.space_available));
-      const flHtml = feats.length ? '<details class="sheet-more" style="margin-top:10px"><summary>查看逐项迁移明细（' + feats.length + ' 项）</summary><div class="kv-list" style="margin-top:8px;max-height:240px;overflow-y:auto">' +
-        feats.slice(0, 60).map((f) => '<div class="kv-row"><div class="kv-key">' + esc(featName(f)) + '</div><div class="kv-val">' + (f.old_enabled !== undefined ? ('原' + (f.old_enabled ? '开启' : '停用') + ' · ') : '') + esc((f.notes && f.notes[0]) || (f.status === 'migrated' ? '自动映射到新配置' : f.status === 'builtin' ? '已内化为宿主/控制台能力' : f.status || '')) + '</div></div>').join('') + '</div></details>' : '';
-      planHtml = '<div class="cfg-sec" id="mig-plan"><div class="p-sec-head"><div><h3>大白话预检结果</h3><div class="sub">来源：' + esc(w.planInfo.from) + '<br>目标新目录：' + esc(w.planInfo.target_root) + '</div></div></div>' +
-        '<ul class="list-plain">' + bullets.map((b) => '<li style="font-size:.8125rem;line-height:1.5"><span aria-hidden="true" style="color:var(--md-primary);font-weight:800;margin-right:4px">✓</span>' + esc(b) + '</li>').join('') + '</ul>' + flHtml +
-        (warns.length ? '<div class="p-inline-warn" style="color:var(--md-on-surface-variant)">⚠ 需要注意/缺失（' + warns.length + '）：' + warns.slice(0, 4).map((x) => esc(typeof x === 'string' ? x : (x.message || x.reason || '需核对'))).join('；') + '</div>' : '') +
-        (missPkgs.length ? '<div class="hint-inline" style="margin-top:6px">⚠ 另有 ' + missPkgs.length + ' 个旧插件包本地尚未缓存，联网后可到「可获取 / 更新」一键补装。<details class="desc-more"><summary>查看缺失的插件</summary><p>' + esc(missPkgs.map((x) => proFeatCn(String(x)) || String(x)).join('、')) + '</p></details></div>' : '') +
-        (other.length ? '<div class="p-inline-warn" style="color:var(--md-on-surface-variant)">⚠ 需人工确认的功能 ' + other.length + ' 个：' + other.slice(0, 6).map((f) => esc(featName(f))).join('、') + '</div>' : '') +
-        (conflicts.length ? '<div class="p-inline-warn">冲突提醒（' + conflicts.length + '，处理后再迁移）：' + conflicts.slice(0, 5).map((x) => esc(typeof x === 'string' ? x : (x.reason || x.path || JSON.stringify(x)))).join('；') + '</div>' : '') +
-        '<div class="hint-inline" style="margin-top:8px">为保护正在运行的机器人，网页向导把数据搬进一个<strong>新目录</strong>并做核验，不会原地覆盖当前运行实例。核验通过后按下方指引切换服务即可。</div>' +
-        '<div class="p-field" style="margin-top:10px"><label class="switch-row" style="padding:6px 0"><span>迁移前自动停止旧实例进程</span><input type="checkbox" data-mig-stop-old' + (w.stopOld ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--md-primary)"></label></div>' +
-        '<div class="p-field"><div class="p-mini-lab">输入「开始迁移」四个字确认执行</div><div class="p-add-row"><input class="input" type="text" data-mig-confirm value="' + esc(w.confirmText) + '" placeholder="开始迁移" autocomplete="off" aria-label="输入开始迁移确认">' +
-        '<button type="button" class="tonal-btn primary" data-action="mig-apply" style="min-height:44px"' + (w.applying ? ' disabled' : '') + '>' + (w.applying ? '正在迁移并核验…' : '开始迁移并核验') + '</button></div></div></div>';
-    }
-    let resultHtml = '';
-    if (w.result) {
-      const r = w.result, ver = r.verify || {};
-      const checks = ver.checks || [];
-      const troot = (w.planInfo && w.planInfo.target_root) || w.targetRoot || '';
-      const switchCmd = troot ? ('ACUMEN_HOME=' + troot + ' acumen restart\nACUMEN_HOME=' + troot + ' acumen console') : '';
-      resultHtml = '<div class="card" style="margin-top:10px"><div class="switch-row" style="padding-top:0"><div><div class="label">一键迁移执行结果</div><div class="hint">' + (ver.ok ? '迁移完成，自动核验全部通过' : '迁移已写入，核验未全部通过（可在下方一键回滚）') + '</div></div><span class="chip ' + (ver.ok ? 'ok' : 'err') + '">' + (ver.ok ? '通过' : '未通过') + '</span></div>' +
-        (checks.length ? '<div class="check-list" style="margin-top:8px">' + checks.map((c) => '<div class="check-item"><span class="' + (c.ok ? 'ok' : 'bad') + '">' + (c.ok ? '✓' : '✗') + '</span><b>' + esc(c.name) + '</b><span>' + esc(c.detail || '') + '</span></div>').join('') + '</div>' : '') +
-        (switchCmd ? '<div class="sheet-section-title"><span>确认无误后切换新实例（复制到 Termux 执行）</span><button type="button" class="mini-btn" data-action="pro-copy" data-copy="' + esc(switchCmd) + '" style="min-height:44px">复制命令</button></div><pre class="code-block">' + esc(switchCmd) + '</pre>' : '') + '</div>';
-    }
-
-    const rollbackHtml = (w.planInfo || w.result) ? '<div class="card" style="margin-top:10px"><div class="label">一键回滚这次迁移</div><div class="hint" style="margin-bottom:8px">把新目录恢复到迁移前备份状态；不会动旧实例的原数据。输入「确认回滚」后执行。</div>' +
-      '<div class="p-add-row"><input class="input" type="text" data-mig-rb-confirm value="' + esc(w.rollbackConfirm) + '" placeholder="确认回滚" aria-label="确认回滚文本"><button type="button" class="tonal-btn danger" data-action="mig-rollback" style="min-height:44px"' + (w.rollingBack ? ' disabled' : '') + '>' + (w.rollingBack ? '回滚中…' : '一键回滚') + '</button></div>' +
-      (w.rollbackResult ? '<div class="hint-inline" style="margin-top:8px">回滚已完成：' + esc(w.rollbackResult.message || '已恢复迁移前状态') + '</div>' : '') + '</div>' : '';
-
-    const wizardHtml = wizardScanCard + planHtml + resultHtml + rollbackHtml;
-
-    const cmd = 'acumen migrate --from ~/旧实例目录 --dry-run\nacumen migrate --from ~/旧实例目录 --auto\nacumen migrate --verify\nacumen migrate --rollback';
-    return '<div class="page"><header class="page-head"><div class="page-head-text"><h1 class="page-title" tabindex="-1">迁移与核验</h1><p class="page-sub">一键迁移旧实例到当前版本；也可查看历史迁移记录并运行只读核验。</p></div><div class="page-actions"><button type="button" class="mini-btn" data-action="migrate-refresh">读取状态</button><button type="button" class="mini-btn primary" data-action="migrate-verify">运行核验</button></div></header><div class="card">' +
-      (store.migrateError ? '<div class="notice err">' + esc(store.migrateError) + '</div>' : '') + wizardHtml +
-      '<p class="hint-inline" style="margin-top:14px">当前迁移记录状态：上一代记录 ' + (m.v2_present ? '有' : '无') + ' · 早期单体记录 ' + (m.v1_present ? '有' : '无') + '</p></div>' +
-      '<div class="grid" style="margin-top:12px">' + recordCard('上一代插件版迁移', m.v2_present, m.v2) + recordCard('早期单体版迁移', m.v1_present, m.v1) + '</div>' +
-      '<div class="section-head"><h2>核验</h2></div>' + verifyHtml +
-      '<div class="section-head"><h2>命令行操作</h2><div class="section-actions"><button type="button" class="mini-btn" data-action="copy-id" data-copy-id="migrate-cmd">复制命令</button></div></div><div class="card"><pre class="code-block" id="migrate-cmd">' + esc(cmd) + '</pre><p class="hint-inline" style="margin:10px 0 0">推荐日常用「acumen migrate --from &lt;旧目录&gt; --auto」：自动预检、迁移、核验，核验失败自动回滚（需实例停止）。也可加 --dry-run 只看不搬。</p></div></div>';
-  }
-
   /* ---------- 历史栈同步与弹层关闭守卫 ---------- */
   function proSyncUrl(extra = {}, push = false) {
     if (!history || !history.pushState) return;
@@ -8843,7 +8709,7 @@
     else { store.eventsFollow = true; store.eventsUserPaused = false; store.eventsAway = 0; store.logFollow = true; store.logUserPaused = false; store.logsAway = 0; }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tabDock = (t) => (({ available: 'installed', config: 'installed', oai: 'installed', ambient: 'installed', appearance: 'settings',
-      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', migrate: 'settings', backups: 'settings' })[t] || t);
+      updates: 'settings', recovery: 'settings', logs: 'settings', audit: 'settings', backups: 'settings' })[t] || t);
     let navDir = opts.navDir || '';
     if (!navDir) {
       const a = MAIN_TABS.indexOf(tabDock(prevTab)), b = MAIN_TABS.indexOf(tabDock(tab));
@@ -8965,72 +8831,6 @@
     proApplyUrlState({ fromPop: true });
   }
 
-  async function proWizardScan() {
-    const w = proMigWiz();
-    w.scanning = true; w.error = ''; render(true);
-    try {
-      const res = await api('/api/migrate/scan', { method: 'POST', body: {} });
-      w.candidates = res.candidates || [];
-    } catch (e) { w.error = e.message || String(e); toast('扫描失败：' + w.error, true); }
-    finally { w.scanning = false; if (store.tab === 'migrate') render(true); }
-  }
-  async function proWizardPlan(fromPath) {
-    const w = proMigWiz();
-    const from = (fromPath || w.from || '').trim();
-    if (!from) { toast('请先选择或填写旧实例目录', true); return; }
-    w.from = from; w.planning = true; w.result = null; w.confirmText = ''; render(true);
-    try {
-      const body = { from };
-      if (w.targetRoot.trim()) body.target_root = w.targetRoot.trim();
-      const res = await api('/api/migrate/plan', { method: 'POST', body });
-      w.planInfo = res;
-      w.targetRoot = res.target_root || w.targetRoot;
-      toast('预检完成，请核对下方清单');
-    } catch (e) {
-      w.planInfo = null;
-      toast('预检失败：' + (e.message || e), true);
-    } finally {
-      w.planning = false;
-      if (store.tab === 'migrate') {
-        render(true);
-        if (w.planInfo) setTimeout(() => {
-          const el = document.getElementById('mig-plan');
-          if (el) el.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        }, 90);
-      }
-    }
-  }
-  async function proWizardApply() {
-    const w = proMigWiz();
-    if (!w.planInfo || !w.planInfo.plan_id) { toast('请先生成预检', true); return; }
-    if (w.confirmText.trim() !== '开始迁移') { toast('请在输入框输入「开始迁移」四个字确认', true); const i = document.querySelector('[data-mig-confirm]'); if (i) i.focus(); return; }
-    w.applying = true; w.result = null; render(true);
-    try {
-      const res = await api('/api/migrate/apply', {
-        method: 'POST',
-        body: { target_root: w.planInfo.target_root, plan_id: w.planInfo.plan_id, confirm: '开始迁移', stop_old: !!w.stopOld },
-      });
-      w.result = res;
-      toast(res.verify && res.verify.ok ? '迁移完成且核验通过' : '迁移完成，但部分核验未通过，请查看结果', !(res.verify && res.verify.ok));
-    } catch (e) {
-      toast('迁移未执行：' + (e.message || e), true);
-    } finally { w.applying = false; if (store.tab === 'migrate') render(true); }
-  }
-  async function proWizardRollback() {
-    const w = proMigWiz();
-    if (w.rollbackConfirm.trim() !== '确认回滚') { toast('请先在输入框输入「确认回滚」', true); return; }
-    const troot = (w.planInfo && w.planInfo.target_root) || w.targetRoot;
-    if (!troot) { toast('缺少要回滚的新目录路径', true); return; }
-    w.rollingBack = true; render(true);
-    try {
-      const res = await api('/api/migrate/rollback', { method: 'POST', body: { target_root: troot, confirm: '确认回滚' } });
-      w.rollbackResult = { message: (res.rollback && (res.rollback.status || res.rollback.message)) || '已回滚到迁移前状态' };
-      w.result = null;
-      toast('已回滚到迁移前状态');
-    } catch (e) { toast('回滚失败：' + (e.message || e), true); }
-    finally { w.rollingBack = false; if (store.tab === 'migrate') render(true); }
-  }
-
   /* ==================== UI Pro：事件总线与启动初始化 ==================== */
   function proCtxFromWrapper(wrapper) {
     if (!store.sheet || store.sheet.type !== 'plugin' || !wrapper) return null;
@@ -9068,7 +8868,6 @@
       'pro-add-self-target', 'pro-time-add', 'pro-validate-targets', 'pro-field-reset', 'pro-eye', 'pro-insert-var',
       'pro-rule-add', 'pro-obj-add', 'pro-obj-del', 'pro-lr-target-add', 'pro-lr-st-add', 'pro-lr-st-del', 'pro-lr-pick-group',
       'pro-kv-add', 'pro-kv-del', 'pro-subkey-add', 'cfg-top', 'open-picker', 'picker-tab', 'picker-plat', 'picker-clear-search', 'picker-manual-plat', 'picker-manual-kind', 'picker-manual-add', 'picker-unselect', 'pro-discard-all', 'cfg-clear-search', 'cfg-dirty-only', 'cfg-jump', 'cfg-toggle-sections', 'gate-enable-panel',
-      'mig-scan', 'mig-choose', 'mig-plan', 'mig-apply', 'mig-rollback',
       'recall-remove-target', 'recall-add-self-target', 'recall-add-manual-target', 'pro-validate-recall-dests',
     ]);
     if (!BASE_OVERRIDE_ACTIONS.has(action) && !PRO_ACTIONS.has(action)) return;
@@ -9585,11 +9384,6 @@
         }
         return;
       }
-      if (action === 'mig-scan') { await proWizardScan(); return; }
-      if (action === 'mig-choose') { await proWizardPlan(el.dataset.path || ''); return; }
-      if (action === 'mig-plan') { await proWizardPlan(); return; }
-      if (action === 'mig-apply') { await proWizardApply(); return; }
-      if (action === 'mig-rollback') { await proWizardRollback(); return; }
 
       if (action === 'recall-remove-target') {
         const pkg = store.data.plugins.find((p) => p.id === 'anti_recall');
@@ -9693,10 +9487,6 @@
       return;
     }
     if (t.hasAttribute('data-cmd-filter')) { proFilterPluginCommands(t); e.stopPropagation(); return; }
-    if (t.hasAttribute('data-mig-from')) { proMigWiz().from = t.value; return; }
-    if (t.hasAttribute('data-mig-target')) { proMigWiz().targetRoot = t.value; return; }
-    if (t.hasAttribute('data-mig-confirm')) { proMigWiz().confirmText = t.value; return; }
-    if (t.hasAttribute('data-mig-rb-confirm')) { proMigWiz().rollbackConfirm = t.value; return; }
     if (t.dataset.pkind === 'time' || t.hasAttribute('data-pp') || t.hasAttribute('data-p-objpath')) {
       proHandleSubInput(t);
       e.stopPropagation();
@@ -9764,7 +9554,6 @@
       e.stopPropagation();
       return;
     }
-    if (t.hasAttribute('data-mig-stop-old')) { proMigWiz().stopOld = !!t.checked; return; }
     if (t.dataset.recallKey) {
       const k = t.dataset.recallKey, checked = t.checked;
       t.disabled = true;
@@ -10312,7 +10101,6 @@
     page('运行状态与消息送达', '连接、故障、回执与诊断', 'pulse', 'recovery', '', '失败 回执 诊断 健康');
     page('全部插件配置', '按功能集中调整所有配置项', 'plug', 'config', '', '配置 插件');
     page('审计记录', '查看配置、安装与设置操作历史', 'history', 'audit', '', '操作 日志 历史');
-    page('迁移与核验', '从旧实例导入并核验数据', 'swap', 'migrate', '', '搬家 导入');
     page('配置备份', '手动备份、查看差异与一键恢复', 'archive', 'backups', '', '恢复 备份 回滚');
     add('页面', '帮助与指令', '搜索机器人指令与示例', 'book', () => openHelp({}), '指令 帮助 命令 help', 1);
     add('快捷操作', '切换深浅色', '在浅色与深色之间切换', 'moon', () => { toggleTheme(); }, '主题 暗色 亮色 夜间', 2);

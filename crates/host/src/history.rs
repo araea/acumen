@@ -825,10 +825,6 @@ fn existing_archive_path(instance: &Instance) -> PathBuf {
     source_db_path(instance, &[])
 }
 
-pub fn verify_file(instance: &Instance, path: PathBuf) -> Result<Value, String> {
-    verify_with_path(instance, path)
-}
-
 fn verify_with_path(instance: &Instance, path: PathBuf) -> Result<Value, String> {
     if !path.exists() {
         return Err(format!("历史库不存在: {}", path.display()));

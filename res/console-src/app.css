@@ -414,7 +414,7 @@ details.sheet-more > .card, details.sheet-more > .grid { margin: 4px 0 10px; }
 .log-empty { padding: 22px 8px; text-align: center; opacity: .75; }
 .log-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 6px 2px; font-size: 0.75rem; color: var(--md-on-surface-variant); }
 
-/* 审计与迁移/备份 */
+/* 审计与备份 */
 .audit-item { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--m3-shape-md); background: var(--md-surface-container-low); border: 1px solid color-mix(in srgb, var(--md-outline-variant) 45%, transparent); }
 .audit-head { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 0.8125rem; }
 .audit-head b { font-family: var(--zw-mono); font-size: 0.75rem; }

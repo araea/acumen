@@ -21,7 +21,7 @@
 
 ## 世界与心情
 
-life.rs：按北京时间高峰时段（peak）切换姿态（swap 换便宜模型 / sleep 打盹 / pause 沉默）与停用策略；确定性的每日天气、精力/心情随小时变化并落盘 world.json；有心情时说话更短或更轻松。生产 ACUMEN2_AMBIENT_NOW 可固定时间做测试。
+life.rs：按北京时间高峰时段（peak）切换姿态（swap 换便宜模型 / sleep 打盹 / pause 沉默）与停用策略；确定性的每日天气、精力/心情随小时变化并落盘 world.json；有心情时说话更短或更轻松。生产 ACUMEN_AMBIENT_NOW 可固定时间做测试。
 
 ## 复盘与学习（1.1.0）
 

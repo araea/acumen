@@ -95,21 +95,6 @@ pub fn tool_version(name: &str, args: &[&str]) -> Option<String> {
     Some(text.lines().next().unwrap_or("").to_string())
 }
 
-pub fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let ty = entry.file_type()?;
-        let to = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_tree(&entry.path(), &to)?;
-        } else if ty.is_file() {
-            fs::copy(entry.path(), &to)?;
-        }
-    }
-    Ok(())
-}
-
 pub struct FileLock(File);
 
 impl FileLock {
@@ -169,13 +154,7 @@ pub fn pid_alive(pid: u32) -> bool {
     }
 }
 
-/// 读取环境变量：优先新名 ACUMEN_*（调用方传带 ACUMEN_ 前缀的名），自动回退兼容旧 ACUMEN2_*。
+/// 读取 ACUMEN_* 环境变量。
 pub fn env_var(name: &str) -> Result<String, std::env::VarError> {
-    if let Ok(v) = std::env::var(name) {
-        return Ok(v);
-    }
-    if let Some(rest) = name.strip_prefix("ACUMEN_") {
-        return std::env::var(format!("ACUMEN2_{rest}"));
-    }
-    Err(std::env::VarError::NotPresent)
+    std::env::var(name)
 }

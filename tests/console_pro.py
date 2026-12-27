@@ -5,9 +5,9 @@
 全中文配置控件（schema 零 JSON textarea、目标选择器跨 tab 多选与规范格式、depends 与总开关降级、
 直播主播非空校验、违禁词规则编辑器、按群覆盖可选子键、单字段重置与撤销保存）、
 未保存拦截确认框（变更摘要+取消保留/确认放弃）、安卓后退键关弹层、防撤回专属工作台即时开关、
-面板动作确认与确认后执行、迁移向导大白话预检+确认拦截+真执行核验+一键回滚闭环。
+面板动作确认与确认后执行、浏览器返回先关弹层。
 """
-import json, os, shutil, socket, sqlite3, subprocess, sys, time, urllib.error, urllib.request
+import json, os, shutil, socket, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 from websockets.sync.client import connect as ws_connect
 
@@ -670,57 +670,6 @@ targets = [
         cdp.ev("history.back()")
         back_ok = cdp.wait_js("!document.querySelector('#sheet').classList.contains('open') && !location.search.includes('plugin=') && document.querySelectorAll('#content .plugin-card').length >= 5", 6)
         ok("nav.browser_back_closes_sheet_stays_in_app", bool(back_ok), cdp.ev("location.search"))
-
-        # ---------- 10. Web 一键迁移向导端到端（plan -> 确认拦截 -> apply+verify -> rollback） ----------
-        old_dir = WORK / "old-monolith"
-        (old_dir / "data").mkdir(parents=True)
-        unused_port = free_port()
-        (old_dir / "config.toml").write_text(f'instance_name = "旧知言"\ncommand_prefix = ["!"]\n[[bots]]\nid = "old"\nenabled = true\nprotocol = "satori"\nurl = "http://127.0.0.1:{unused_port}"\ntoken = "oldtoken123"\nmodule = "satori_qq"\n\n[anti_recall]\nenabled = true\ntarget = "user:100861"\n', encoding="utf-8")
-        db = sqlite3.connect(old_dir / "data" / "bot.db")
-        db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
-        db.execute("INSERT INTO meta VALUES('k','1')")
-        db.commit(); db.close()
-        new_root = WORK / "migrated-web"
-
-        cdp.nav(f"{base_clean}?t={token}&tab=migrate", 1.8)
-        ok("migrate.wizard_visible", cdp.wait_js("!!document.querySelector('[data-mig-from]') && !!document.querySelector('[data-mig-target]')", 5))
-        cdp.ev(f"(() => {{ const t = document.querySelector('[data-mig-target]'); t.value = {json.dumps(str(new_root))}; t.dispatchEvent(new Event('input', {{ bubbles: true }})); const f = document.querySelector('[data-mig-from]'); f.value = {json.dumps(str(old_dir))}; f.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
-        cdp.ev("document.querySelector('[data-action=\"mig-plan\"]').click()")
-        ok("migrate.plan_plain_language", cdp.wait_js("document.querySelector('#content').innerText.includes('大白话预检结果') && !!document.querySelector('[data-mig-confirm]')", 20), cdp.ev("document.querySelector('#content').innerText.slice(-600)"))
-        ok("migrate.plan_defaults_no_stop_old_and_friendly_names", cdp.ev("(() => { const cb = document.querySelector('[data-mig-stop-old]'); const txt = document.querySelector('#mig-plan').innerText; return !!cb && cb.checked === false && txt.includes('防撤回') && !txt.includes('private:') && document.querySelector('#mig-plan').querySelectorAll('li').length >= 2; })()"), cdp.ev("(() => { const c = document.querySelector('[data-mig-stop-old]'); return { stopOld: c ? c.checked : null, txt: document.querySelector('#mig-plan').innerText.slice(0, 400) }; })()"))
-
-        cdp.ev("document.querySelector('[data-action=\"mig-apply\"]').click()")
-        time.sleep(0.4)
-        guard_toast = cdp.ev("document.querySelector('#toast').textContent")
-        ok("migrate.apply_requires_typed_confirm", "开始迁移" in guard_toast and not (new_root / "config.toml").exists(), guard_toast)
-
-        cdp.ev("(() => { const i = document.querySelector('[data-mig-confirm]'); i.value = '开始迁移'; i.dispatchEvent(new Event('input', { bubbles: true })); })()")
-        cdp.ev("document.querySelector('[data-action=\"mig-apply\"]').click()")
-        applied = cdp.wait_js("document.querySelector('#content').innerText.includes('一键迁移执行结果')", 60)
-        mtext = cdp.ev("document.querySelector('#content').innerText")
-        ok("migrate.apply_and_verify_succeeds", bool(applied) and "核验全部通过" in mtext, mtext[-800:])
-        import tomllib
-        if (new_root / "config.toml").exists():
-            ncfg = tomllib.loads((new_root / "config.toml").read_text(encoding="utf-8"))
-            ar_cfg = (ncfg.get("plugins") or {}).get("anti_recall") or {}
-            tlist = ar_cfg.get("targets") or []
-            ok("migrate.targets_converted_to_canonical", "red:private:100861" in tlist and (ar_cfg.get("target") in (None, "")), tlist)
-        else:
-            ok("migrate.targets_converted_to_canonical", False, "no config.toml")
-
-        # 回滚前确认文字守卫
-        cdp.ev("document.querySelector('[data-action=\"mig-rollback\"]').click()")
-        time.sleep(0.3)
-        rb_guard = cdp.ev("document.querySelector('#toast').textContent")
-        ok("migrate.rollback_requires_confirm_text", "确认回滚" in rb_guard, rb_guard)
-
-        cdp.ev("(() => { const i = document.querySelector('[data-mig-rb-confirm]'); i.value = '确认回滚'; i.dispatchEvent(new Event('input', { bubbles: true })); })()")
-        cdp.ev("document.querySelector('[data-action=\"mig-rollback\"]').click()")
-        ok("migrate.rollback_executes_cleanly", bool(cdp.wait_js("document.querySelector('#toast').textContent.includes('已回滚到迁移前状态') || document.querySelector('#content').innerText.includes('回滚已完成')", 45)), cdp.ev("document.querySelector('#toast').textContent"))
-
-        # 原有核验兼容入口仍可用
-        cdp.ev("document.querySelector('[data-action=\"migrate-verify\"]').click()")
-        ok("migrate.legacy_verify_block_still_works", cdp.wait_js("document.querySelector('#content').innerText.includes('核验结果') && (document.querySelector('#content').innerText.includes('通过') || document.querySelector('#content').innerText.includes('未通过'))", 15))
 
         ok("page.zero_uncaught_exceptions", len(cdp.exceptions) == 0, cdp.exceptions[:3])
 

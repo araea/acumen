@@ -1,4 +1,4 @@
-//! 控制台配置/备份/设置/迁移/日志辅助：统一配置写入路径、自动备份、脱敏与差异。
+//! 控制台配置/备份/设置/日志辅助：统一配置写入路径、自动备份、脱敏与差异。
 
 use crate::app::App;
 use crate::config::{BotConfig, ChannelPolicy, ConsoleConfig, HostConfig, UpdateConfig};
@@ -801,41 +801,6 @@ pub async fn apply_settings(
     view["restart_required"] = json!(restart_required);
     view["backup"] = json!(backup);
     Ok(view)
-}
-
-/// 迁移状态与只读核验：优先 2.x 迁移记录，其次 1.x 迁移记录。
-pub fn migration_status(instance: &Instance) -> Value {
-    let v2_path = instance.state_dir().join("migration2.json");
-    let v1_path = instance.state_dir().join("migration.json");
-    let v2 = std::fs::read_to_string(&v2_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let v1 = std::fs::read_to_string(&v1_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    json!({
-        "ok": true,
-        "v2": v2, "v2_present": v2_path.exists(),
-        "v1": v1, "v1_present": v1_path.exists(),
-        "plans_dir": instance.migration_dir().join("plans").to_string_lossy(),
-        "rollback_requires_stop": true,
-    })
-}
-
-pub fn migration_verify(instance: &Instance) -> Value {
-    if instance.state_dir().join("migration2.json").exists() {
-        match crate::migrate_packages::verify(instance) {
-            Ok(v) => v,
-            Err(e) => json!({"ok": false, "kind": "v2", "error": e}),
-        }
-    } else if instance.state_dir().join("migration.json").exists() {
-        match crate::migrate_monolith::verify(instance) {
-            Ok(v) => v,
-            Err(e) => json!({"ok": false, "kind": "v1", "error": e}),
-        }
-    } else {
-        json!({"ok": false, "error": "该实例没有迁移记录（全新安装）"})
-    }
 }
 
 pub struct LogsQuery {

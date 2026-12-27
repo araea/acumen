@@ -264,16 +264,12 @@ fn rule_matches(rule: &str, lower_full: &str, lower_bare: &str) -> bool {
 
 impl ModelFilter {
     pub fn from_value(v: Option<&Value>) -> Self {
-        match v {
-            Some(Value::Object(_)) => Self {
-                keep: filter_str_list(v.and_then(|x| x.get("keep"))),
-                drop: filter_str_list(v.and_then(|x| x.get("drop"))),
-            },
-            Some(Value::Array(_)) => Self {
-                keep: filter_str_list(v),
-                drop: Vec::new(),
-            },
-            _ => Self::default(),
+        let Some(obj) = v.and_then(Value::as_object) else {
+            return Self::default();
+        };
+        Self {
+            keep: filter_str_list(obj.get("keep")),
+            drop: filter_str_list(obj.get("drop")),
         }
     }
 
@@ -490,17 +486,7 @@ impl OaiCfg {
         {
             cfg.search_enabled = b;
         }
-        if let Some(arr) = v.get("model_filter").and_then(Value::as_array) {
-            cfg.model_filter = ModelFilter::from_value(Some(&Value::Array(arr.clone())));
-        } else {
-            cfg.model_filter = ModelFilter::from_value(v.get("model_filter"));
-        }
-        if let Some(table) = v.get("model_filter_keep").and_then(Value::as_array) {
-            cfg.model_filter.keep = filter_str_list(Some(&Value::Array(table.clone())));
-        }
-        if let Some(table) = v.get("model_filter_drop").and_then(Value::as_array) {
-            cfg.model_filter.drop = filter_str_list(Some(&Value::Array(table.clone())));
-        }
+        cfg.model_filter = ModelFilter::from_value(v.get("model_filter"));
         if let Some(chat) = v.get("chat").and_then(Value::as_object) {
             if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) {
                 cfg.chat_max_messages = n.min(100) as u32;
@@ -511,15 +497,6 @@ impl OaiCfg {
             if let Some(n) = chat.get("max_images").and_then(Value::as_u64) {
                 cfg.chat_max_images = n.min(4) as u32;
             }
-        }
-        if let Some(n) = v.get("chat_max_messages").and_then(Value::as_u64) {
-            cfg.chat_max_messages = n.min(100) as u32;
-        }
-        if let Some(n) = v.get("chat_max_searches").and_then(Value::as_u64) {
-            cfg.chat_max_searches = n.clamp(1, 100) as u32;
-        }
-        if let Some(n) = v.get("chat_max_images").and_then(Value::as_u64) {
-            cfg.chat_max_images = n.min(4) as u32;
         }
         let list = |key: &str| -> Option<Vec<String>> {
             v.get(key).and_then(Value::as_array).map(|a| {

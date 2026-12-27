@@ -26,4 +26,4 @@ acumen console
 
 浏览器会自动打开并登录本机 Web 控制台。在 Termux 里直接输入 `acumen` 可随时查看全部命令与启动/停止方式；桌面小组件也有 `acumen-启动`、`acumen-停止`、`acumen-状态`、`acumen-控制台`、`acumen-帮助` 等快捷方式。之后安装插件、修改配置、查看日志和使用全部功能，都在控制台里完成。
 
-需要指定版本、离线安装或从旧实例迁移时，运行 `bash install.sh --help` 查看安装器选项。
+需要指定版本或离线安装时，运行 `bash install.sh --help` 查看安装器选项。

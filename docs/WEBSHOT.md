@@ -5,7 +5,7 @@
 ## 整页截图（宿主 cdp_shot）
 
 - 加载时固定布局视口 800 高，不再在量高后把视口拉到整页高度；滚动触发懒加载（每步 60ms、回到顶部、等图片解码最多 1.2s）后再量正文高度（body scrollHeight/offsetHeight/rect 与 `.shot` 底边，避开 documentElement 视口保底）。
-- 截图使用 `Page.captureScreenshot { captureBeyondViewport: true, clip: {x:0,y:0,width,height:capped,scale:1} }`，按当前布局与明确高度裁剪，100vh/百分比布局不会二次膨胀，短页按正文高度出图，无底部空白；像素预算默认 32M（`ACUMEN2_SCREENSHOT_PIXELS` 可调），保留 `max_height` 截断与 2x/3x 倍率。
+- 截图使用 `Page.captureScreenshot { captureBeyondViewport: true, clip: {x:0,y:0,width,height:capped,scale:1} }`，按当前布局与明确高度裁剪，100vh/百分比布局不会二次膨胀，短页按正文高度出图，无底部空白；像素预算默认 32M（`ACUMEN_SCREENSHOT_PIXELS` 可调），保留 `max_height` 截断与 2x/3x 倍率。
 - 截屏前收拢浮动层：隐藏 `position: fixed` 的顶/底栏与悬浮卡片（避免 `captureBeyondViewport` 把它们钉在首屏，例如微信公众号底部的作者/操作栏叠在正文第一页中间）；`position: sticky` 还原为普通流以保留内容与占位；铺满视口且承载正文的 fixed 应用壳保持不动。
 - 行盒缝隙（文本 Range client rects + 媒体/表单外框，忽略 fixed/sticky）供 webshot 的 `plan_slices` 优先落刀；webshot 仍按 `slice_height` 切片、最多 8 片、PNG 超预算自动 JPEG 降质/等比缩小。
 

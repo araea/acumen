@@ -1,13 +1,21 @@
+## 10.0.0 后续清理
+
+**移除一次性 1.x 升级迁移通道与旧版本历史兼容代码；保留新版全部功能、数据格式、历史消息读取与冻结密码学常量。**
+
+- 清理 `install.sh` 迁移参数/分支与旧版暂存清理；删除宿主旧版单体/2.x 插件包迁移模块、`/api/migrate` 路由、控制台迁移页/命令面板入口与 CLI 迁移命令，移除旧迁移测试与定位说明。
+- 清理 `acumen2.db` 旧库名回退、`ACUMEN2_*` 环境变量兼容、旧目录/旧服务名兼容；移除 ai-news、oai、keyword-guard 等插件中仅服务旧版的配置别名与回退逻辑；保留当前 schema 字段、用户已迁移配置所需逻辑、`groups/private_users`、欢迎/潜水功能及 `hist:`/`legacy:` 历史消息读取。
+- 保留全新/平滑升级、离线/在线安装、阿里云镜像优先与 GitHub 回退、云端脚本分发、Termux 打开自动唤醒、`acumen-帮助`、模块自动联动与首页「连接设置」直达账号页。
+
 ## 10.0.0
 
-**首页「连接设置」直达账号页、知弦/知言模块自动联动与热重载、旧版 1.x 一次性升级迁移、Termux 打开自动唤醒与小白友好帮助；宿主/控制台 10.0.0（SDK 6.1.0；proto 3.10.0；28 个插件包全部不变；TUF 保持 v54）。**
+**首页「连接设置」直达账号页、知弦/知言模块自动联动与热重载、旧版 1.x 一次性升级迁移（临时通道，已在后续清理中移除）、Termux 打开自动唤醒与小白友好帮助；宿主/控制台 10.0.0（SDK 6.1.0；proto 3.10.0；28 个插件包全部不变；TUF 保持 v54）。**
 
 - **首页「连接设置」自动切到「账号」**：根因是首页分区标题链接 `link('settings', '连接设置')` 调用 `jump(to)` 时没传分区参数，`data-part` 为空，进入设置后停在默认「日常」。现在链接与首页账号行统一带 `connections` 分区，点击后直接选中并渲染「设置 → 账号」（`ui_v10_e2e` 实测 9/9，生产只读同过）。
 - **本机模块自动联动**：新增 `crates/host/src/satori_module.rs`，启用且地址留空的 `satori_qq` / `satori_wx` 账号自动读取本机模块端口与访问令牌（一次 `su` 同时读取两个模块，优先直读），无需手填 token；模块缺失/关闭/无授权在控制台给出中文提示；只在模块账号离线时按 2→4→…30s 退避重新读取，模块换端口/换令牌/重启导致掉线后自动重启连接；手动填写令牌优先，配置页新增「自动跟随」「已覆盖」「改用模块令牌（token_clear）」，列表/设置接口只给 `token_set` 不回显令牌。`config validate` 允许已知模块留空 url；`tests/module_follow.py` 7/7 验证初始自动连接、热换端口令牌、手动令牌覆盖与清除恢复。
-- **旧版 1.167.0 一次性升级迁移（临时通道）**：`install.sh --migrate-v1` 自动识别旧版目录（含旧 home 记录），停止旧 runit 服务/面板/进程与旧 root 守护，暂存旧目录与旧 CLI/服务/说明后可一键恢复；全新安装 10.0.0 后执行 `migrate --auto`（`ACUMEN_MIGRATE_DISCARD_OLD=1` 直读源库导入历史、不额外复制旧库/旧目录备份），按新插件 schema 跳过已删除或类型不兼容的旧字段并保留未知旧键与插件数据，迁移配置（旧版 `module` 账号变为自动跟随、显式 url/token 保留）、插件数据与历史消息/日统计；核验通过后清理旧目录、旧面板服务、旧 CLI、迁移计划/预迁移备份/legacy 目录，按要求不保留旧版备份；失败自动恢复旧版。`tests/v1_upgrade_install.py` 27/27 覆盖成功迁移、模块自动连接、历史导入、残留清理与失败恢复。
+- **旧版 1.167.0 一次性升级迁移（临时通道，已在后续清理中移除）**：10.0.0 曾临时提供旧版目录识别、旧服务停止、旧配置/插件数据/历史导入与核验后清理旧版的能力；随后已整体移除迁移参数、宿主迁移模块、控制台迁移向导与迁移命令，不再提供升级迁移入口。
 - **小白友好**：安装器在 Termux `.bashrc` 写入受管自动唤醒块（尊重手动停止标记 `down`）；`acumen` 无参数/`help` 输出完整中文指令清单；新增 `acumen-帮助` 桌面快捷方式；安装完成说明重写为启动/停止/帮助/自动联动/不保留旧备份等直接可抄的步骤。
 - **安装与云端特化**：安装器在线下载源新增阿里云镜像 `https://120.26.241.127/bot-updates/acumen-v3` 优先、GitHub 与加速站回退；云端同步托管 `install.sh`、`notes.md`、`SHA256SUMS*` 与离线整包并经 Caddy `@acumenV3` no-cache 路由（版本化 console/core 保持 immutable + precompressed gzip 直出）；本机生产升级 10.0.0、双 Satori 在线、`worker_errors=[]`，并将生产账号切换为模块自动跟随（`url=""`、`token=""`，微信令牌由模块实时读取）。
-- **验收**：`cargo test --workspace` 全过（host 27 passed / 6 ignored，新增 4 项模块解析单测）；`tests/install.py` 105/105（8/8 场景）、`tests/migrate.py` 63/63、`tests/console.py`、`tests/config_truth.py` 17/17、`tests/update_assets.py` 全过；`scripts/ui_v10_e2e.mjs` 9/9、生产只读 `ui_prod_check` **38/38**、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_contrast_v6` 46 状态 0 违规、`ui_brand_home_e2e` 全过；`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过；云端 HTTPS 校验 17/17 与 `install.sh`哈希一致。
+- **验收**：`cargo test --workspace` 全过（host 27 passed / 6 ignored，新增 4 项模块解析单测）；`tests/install.py` 105/105（8/8 场景）、`tests/console.py`、`tests/config_truth.py` 17/17、`tests/update_assets.py` 全过；`scripts/ui_v10_e2e.mjs` 9/9、生产只读 `ui_prod_check` **38/38**、`ui_shadcn_e2e` 27/27、`ui_usability_67_e2e` 23/23、`ui_contrast_v6` 46 状态 0 违规、`ui_brand_home_e2e` 全过；`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过；云端 HTTPS 校验 17/17 与 `install.sh`哈希一致。
 
 ## 9.0.0
 
@@ -469,7 +477,7 @@
 - **WebUI Pro（`res/console/` + `pro.css`）**：两轮独立盲审后精修（草稿基线与服务端同步、未保存关闭支持保存并关闭、帮助复制可执行短命令与搜索态分类计数、迁移默认不再自动停旧实例、直播字段可见标签、选择器去 `@chatroom` 与统一分段控件、吸顶栏/单层焦点/零值计数不染色等）；帮助与指令速读中心（分类索引、宽屏主从双栏、NFKC 多词搜索高亮且保焦点、免前缀标注、别名/示例点按复制、参数折叠、要点速记、键盘 `/`/`Ctrl+K`/方向/Esc）；配置全中文专属控件彻底消灭 schema JSON 文本框（分段 enum、带单位口语化数字、模板变量实时预览、群/人/目标选择器跨 tab 多选与去重、推送目标可达性标记、直播主播非空拦截、违禁词规则行、按群覆盖可选子键、递归子表）；保存成功 snackbar 带撤销（悬停/聚焦暂停）、单字段重置可撤销、字段级 diff 确认摘要、未保存关闭拦截、保存串行排队且保存期间继续编辑做乐观合并不丢失；`depends` 只降级不隐藏并提示原因、总开关整组柔和降级；`history.pushState/popstate` 支持安卓返回先关弹层与深链；`loadAmbient` 解包与面板动作 `action_ok`/`result.ok` 判定安全；资源面板 CORS/CSP/fetch 桥接；SSE 日志 3 秒合批渲染改善抖动；新增 `tests/console_pro.py` **69/69**、`tests/host_apis.py` **24/24**，原 `ui_audit` 42/42、e2e 11/11、stability 13/13 等全过。
 - **配置真实性与面板**：oai 1.4.0（`chat` 三项、`model_filter`、`request_stall_seconds`、`request_timeout_seconds` 上限 600s，删死键 `media`）；ambient 1.2.0 删 52 个死键保留 35 真键并补中文分节；keyword_guard/autoreply/webshot/lurker/live_remind/welcome 接通旧死键并清 KV 覆盖；stats 1.1.0 从 27 键减至 21 键全部接通（含 5 组定时回顾、出图优先失败回退、冷群过滤、分散间隔）；各插件 manifest 清掉「Acumen 2.0/1.x 迁移包/兼容旧配置」对用户可见文案。新增 `tests/config_truth.py` 17/17、`tests/stats_history.py` 33/33、`tests/migrate.py` 63/63、`tests/plugins.py` 293/293、`tests/routing.py` 77/77。
 - **一键安装与一键迁移**：仓库根 `install.sh`（验签离线整包/内嵌信任根/多镜像失败与低速自动切源/自动装依赖/runit+开机守护+电池白名单/原子替换与失败自动回滚/只读 Satori 探测引导接入，不回显口令/token）；`scripts/keeper.sh` 与 10 个快捷指令干净 V3；`scripts/pack_release.py` 固化离线整包/宿主 gz/repo tar/SDK tar/SHA256SUMS；`acumen migrate --auto` 一键预检/执行/核验/失败自动回滚；Web「迁移与核验」向导覆盖扫描→大白话预检→确认执行→核验→目标规范化→一键回滚全闭环（`console_pro` 真跑验证）；`tests/install.py` 105/105。
-- **干净 V3 清理**：`res/console`、`scripts/`、`docs/`、`tests/` 去版本目录/前缀；二进制与库统一 `acumen`/`acumen.db`（旧库启动时原子改名无损迁移）；环境变量 `ACUMEN_*` 优先并兼容旧值/子进程双写；`migration.rs/migration2.rs` 改名 `migrate_monolith.rs/migrate_packages.rs`（历史发布证据 JSON 原样保留，状态文件兼容）；冻结签名域 `acumen2-package-v1`/`acumen2-console-v1`/`AC2PKG01` 与 `protocol=2`/`version_epoch=1` 保持不动；新增 `tests/host_apis.py` 与 `tests/delivery_and_recall.py`，`cargo test --locked --workspace` **152 项全过**。
+- **干净 V3 清理**：`res/console`、`scripts/`、`docs/`、`tests/` 去版本目录/前缀；二进制与库统一 `acumen`/`acumen.db`（旧库启动时原子改名无损迁移）；环境变量 `ACUMEN_*` 优先并兼容旧值/子进程双写；旧迁移器模块更名并保留历史发布证据 JSON（相关迁移器已在本版后移除）；冻结签名域 `acumen2-package-v1`/`acumen2-console-v1`/`AC2PKG01` 与 `protocol=2`/`version_epoch=1` 保持不动；新增 `tests/host_apis.py` 与 `tests/delivery_and_recall.py`，`cargo test --locked --workspace` **152 项全过**。
 
 ## 3.6.0
 

@@ -164,7 +164,7 @@ await navigate(base + sep + 'theme=light&tab=settings', 1500);
 await evaluate("document.querySelector('[data-action=\"settings-tab\"][data-stab=\"system\"]').click()");
 await sleep(350);
 const hub = await evaluate("(() => { const tiles = Array.from(document.querySelectorAll('.hub-tile')); return { tiles: tiles.length, labels: tiles.map((b) => b.querySelector('b').textContent), over: document.documentElement.scrollWidth - innerWidth, drawer: !!document.querySelector('#nav-drawer'), menu: !!document.querySelector('#btn-menu') }; })()");
-check('settings_tool_hub_replaces_drawer', hub.tiles === 8 && hub.labels.includes('更新与版本') && hub.labels.includes('实时日志') && hub.labels.includes('全部插件配置') && hub.labels.includes('迁移与核验') && !hub.drawer && !hub.menu && hub.over <= 1, hub);
+check('settings_tool_hub_replaces_drawer', hub.tiles === 7 && hub.labels.includes('更新与版本') && hub.labels.includes('实时日志') && hub.labels.includes('全部插件配置') && !hub.drawer && !hub.menu && hub.over <= 1, hub);
 // config center
 await navigate(base + sep + 'theme=light&tab=config', 1200);
 const configPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, edit: document.querySelectorAll('[data-action=\"open-plugin-config\"]').length, filterChips: document.querySelectorAll('.filter-panel .filter-chip').length, quickChips: document.querySelectorAll('.filter-panel .quick-chip').length }))()");
@@ -179,16 +179,13 @@ for (const [stab, expect] of [['scopes', '功能生效范围'], ['connections', 
   const st = await evaluate("({ text: document.querySelector('#settings-body').innerText, overflow: document.documentElement.scrollWidth - window.innerWidth })");
   check('settings_tab_' + stab, st.text.includes(expect) && st.overflow <= 1, st.text.slice(0, 80));
 }
-// logs / audit / migrate / backups pages
+// logs / audit / backups pages
 await navigate(base + sep + 'theme=light&tab=logs', 1600);
 const logsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, toolbar: document.querySelectorAll('.log-toolbar input, .log-toolbar select').length, lines: document.querySelectorAll('.log-line').length }))()");
 check('logs_page', logsPage.text.includes('实时日志') && logsPage.toolbar >= 3 && logsPage.overflow <= 1, { toolbar: logsPage.toolbar, lines: logsPage.lines });
 await navigate(base + sep + 'theme=light&tab=audit', 1200);
 const auditPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth, items: document.querySelectorAll('.audit-item').length }))()");
 check('audit_page', auditPage.text.includes('审计记录') && auditPage.overflow <= 1, { items: auditPage.items });
-await navigate(base + sep + 'theme=light&tab=migrate', 1200);
-const migratePage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
-check('migrate_page', migratePage.text.includes('迁移与核验') && migratePage.text.includes('运行核验') && migratePage.overflow <= 1, migratePage.text.slice(0, 80));
 await navigate(base + sep + 'theme=light&tab=backups', 1200);
 const backupsPage = await evaluate("(() => ({ text: document.body.innerText, overflow: document.documentElement.scrollWidth - window.innerWidth }))()");
 check('backups_page', backupsPage.text.includes('配置备份') && backupsPage.text.includes('立即备份') && backupsPage.overflow <= 1, backupsPage.text.slice(0, 80));

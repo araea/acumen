@@ -549,7 +549,7 @@ pub fn rollback_package(
     manifest.validate().map_err(|e| e.join("; "))?;
     if recorded_schema > 0 && manifest.state_schema < recorded_schema {
         return Err(format!(
-            "rollback refused: data schema {recorded_schema} is newer than {id} {target} understands ({}); export or migrate first",
+            "rollback refused: data schema {recorded_schema} is newer than {id} {target} understands ({}); export data or upgrade the host first",
             manifest.state_schema
         ));
     }

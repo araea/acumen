@@ -387,7 +387,7 @@ async fn cmd_service(rest: &[String]) -> Result<u32, String> {
             let sv_full = sv_bin();
             let sv_dir_s = sdir.to_string_lossy().to_string();
             let run_script = format!(
-                "#!/data/data/com.termux/files/usr/bin/sh\nexport PATH=\"{}:$PATH\"\nexport ACUMEN_HOME=\"{root_s}\"\nexport ACUMEN2_HOME=\"{root_s}\"\nexport ACUMEN_SERVICE=\"{}\"\nexport SVDIR=\"{}\"\nexport ACUMEN_POWER_RESTART_CMD=\"{sv_full} -w 20 restart {sv_dir_s}\"\nexport ACUMEN_POWER_STOP_CMD=\"{sv_full} down {sv_dir_s}\"\ncommand -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true\nexec \"{exe}\" serve --root \"{root_s}\" >> \"{log}\" 2>&1\n",
+                "#!/data/data/com.termux/files/usr/bin/sh\nexport PATH=\"{}:$PATH\"\nexport ACUMEN_HOME=\"{root_s}\"\nexport ACUMEN_SERVICE=\"{}\"\nexport SVDIR=\"{}\"\nexport ACUMEN_POWER_RESTART_CMD=\"{sv_full} -w 20 restart {sv_dir_s}\"\nexport ACUMEN_POWER_STOP_CMD=\"{sv_full} down {sv_dir_s}\"\ncommand -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock || true\nexec \"{exe}\" serve --root \"{root_s}\" >> \"{log}\" 2>&1\n",
                 prefix().join("bin").display(),
                 service_name(rest),
                 svs_root().display(),

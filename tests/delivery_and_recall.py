@@ -14,7 +14,7 @@ WORK = Path(os.environ.get("DR_TEST_WORK", str(PREFIX / "tmp" / "acumen-delivery
 PROCS = []
 RESULTS = []
 
-HOST_BIN = BIN / ("acumen" if (BIN / "acumen").exists() else "acumen2")
+HOST_BIN = BIN / "acumen"
 MOCK_BIN = BIN / "acumen-mock-satori"
 AR_BIN = BIN / "acumen-anti-recall"
 
@@ -171,7 +171,7 @@ retention_minutes = 120
 
         start([MOCK_BIN, "--listen", f"127.0.0.1:{qport}", "--token", "devtoken", "--self-id", "3373167460", "--platform", "red", "--adapter", "satori-qq"], log=WORK / "mock_qq.log")
         start([MOCK_BIN, "--listen", f"127.0.0.1:{wport}", "--token", "devtoken", "--self-id", "wxid_botself", "--platform", "wechat", "--adapter", "satori-wx"], log=WORK / "mock_wx.log")
-        host_env = {"ACUMEN_ALLOW_PRIVATE_HTTP": "1", "ACUMEN2_ALLOW_PRIVATE_HTTP": "1"}
+        host_env = {"ACUMEN_ALLOW_PRIVATE_HTTP": "1"}
         host_p = start([HOST_BIN, "serve", "--root", root], env=host_env, log=WORK / "host.log")
 
         def wait_boot():
@@ -233,8 +233,8 @@ retention_minutes = 120
             return d["outbox"]
 
         def db_file():
-            for p in [root / "data/acumen.db", root/"data/acumen2.db"]:
-                if p.exists(): return p
+            p = root / "data/acumen.db"
+            if p.exists(): return p
             raise RuntimeError("no db file")
 
         def qrows(sql, args=()):

@@ -130,14 +130,6 @@ try {
   const filtered = await evaluate("(() => { const lines = Array.from(document.querySelectorAll('#log-entries .log-line')).map((e) => e.textContent); return { count: lines.length, ok: lines.length > 0 && lines.every((x) => x.toLowerCase().includes('config')), meta: document.querySelector('#log-count').textContent }; })()");
   check('e2e.logs_filter', logCount > 0 && filtered.count > 0 && filtered.ok, { before: logCount, after: filtered.count });
 
-  // 4. 迁移核验按钮
-  await navigate('migrate', 1200);
-  await waitFor("!!document.querySelector('[data-action=\"migrate-verify\"]')", 10000);
-  await evaluate("document.querySelector('[data-action=\"migrate-verify\"]')?.click()");
-  const verifyShown = await waitFor("document.querySelector('#content').innerText.includes('核验结果')", 5000);
-  const verifyText = await evaluate("document.querySelector('#content').innerText");
-  check('e2e.migrate_verify_ui', verifyShown && (verifyText.includes('未通过') || verifyText.includes('通过')), verifyText.includes('未通过') ? '未通过(无迁移记录)' : '通过');
-
   // 5. 审计页搜索
   await navigate('audit', 1400);
   await waitFor("!!document.querySelector('#audit-query') && document.querySelectorAll('.audit-item').length > 0", 10000);

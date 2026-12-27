@@ -46,5 +46,5 @@
 - 宿主 `send_file` 单文件 64 MiB 上限，因此 `max_size_mb>64` 的实际成品上限为 64 MiB（生产 80 → 按 64 裁剪）；如需更大文件需扩展宿主分片上传与回执语义。
 - 点歌同步 service_call 受宿主单次调用超时上限 180 秒约束，服务内预算夹 150 秒；超长下载应走普通群链接（job 最长 30 分钟）。
 - 真实 B 站/抖音/快手外部接口仍可能 412/风控/要求登录；本地验收用 mock 站点 + 真实 ffmpeg/ffprobe 与 fake yt-dlp 验证逻辑。今日头条已用真实公开链接实测成功（两样本 720p 生产取片 + 文章长截图，见 `docs/toutiao-live-results-3.22.0.json`）。
-- 为本地 mock 提供的环境变量：`ACUMEN2_BILI_API_BASE`、`ACUMEN2_BILI_SHORT_BASE`、`ACUMEN2_DOUYIN_BASE`、`ACUMEN2_KUAISHOU_BASE`、`ACUMEN2_TOUTIAO_BASE`、`ACUMEN2_TOUTIAO_VOD_BASE`、`ACUMEN2_YTDLP_BIN`、`ACUMEN2_FFMPEG_BIN`、`ACUMEN2_FFPROBE_BIN`，生产默认不设置。
+- 为本地 mock 提供的环境变量：`ACUMEN_BILI_API_BASE`、`ACUMEN_BILI_SHORT_BASE`、`ACUMEN_DOUYIN_BASE`、`ACUMEN_KUAISHOU_BASE`、`ACUMEN_TOUTIAO_BASE`、`ACUMEN_TOUTIAO_VOD_BASE`、`ACUMEN_YTDLP_BIN`、`ACUMEN_FFMPEG_BIN`、`ACUMEN_FFPROBE_BIN`，生产默认不设置。
 - 测试证据：`docs/video-results.json` 54/54（`tests/video.py`）、`video-native-results.json` 6/6、video-parse 单测 18 项、video-links 单测 7 项、`plugins.py` 304/304。

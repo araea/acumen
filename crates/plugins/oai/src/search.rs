@@ -63,18 +63,6 @@ impl SearchConfig {
             if let Some(n) = search.get("image_timeout_seconds").and_then(Value::as_u64) {
                 cfg.image_timeout_seconds = n.clamp(10, 180);
             }
-            // 兼容嵌套 image 表（便于旧配置/手写配置迁移），平铺键优先。
-            if let Some(image) = search.get("image").and_then(Value::as_object) {
-                if let Some(b) = image.get("enabled").and_then(Value::as_bool) {
-                    cfg.image_enabled = b;
-                }
-                if let Some(n) = image.get("attach").and_then(Value::as_u64) {
-                    cfg.image_attach = n.min(4) as usize;
-                }
-                if let Some(n) = image.get("timeout_seconds").and_then(Value::as_u64) {
-                    cfg.image_timeout_seconds = n.clamp(10, 180);
-                }
-            }
             if let Some(arr) = search.get("providers").and_then(Value::as_array) {
                 let list: Vec<String> = arr
                     .iter()
