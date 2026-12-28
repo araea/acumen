@@ -55,6 +55,9 @@ pub async fn run(instance: Instance) -> Result<(), String> {
             if let Err(error) = bf_db.backfill_stats_meta() {
                 eprintln!("stats backfill failed: {error}");
             }
+            if let Err(error) = bf_db.ensure_stats_agg() {
+                eprintln!("stats aggregate rebuild failed: {error}");
+            }
         })
         .await;
     });

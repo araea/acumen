@@ -1,7 +1,6 @@
 use crate::app::{App, Grant};
 use crate::db::SqlVal;
 use crate::runtime::{Worker, append_log};
-use acumen_contract::{ConversationKind, strip_private_prefix};
 use acumen_proto::ProtoError;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -23,6 +22,7 @@ mod receipts_svc;
 mod resources;
 mod routes;
 mod social;
+mod stats;
 mod system_update;
 pub(crate) use admin::*;
 pub(crate) use agent::*;
@@ -39,6 +39,7 @@ pub(crate) use receipts_svc::*;
 pub(crate) use resources::*;
 pub(crate) use routes::*;
 pub(crate) use social::*;
+pub(crate) use stats::*;
 pub(crate) use system_update::*;
 
 pub(crate) fn require_grant(
@@ -183,7 +184,7 @@ pub async fn handle_plugin_request(
         "service_call" => service_call(app, worker, params).await,
         "help_catalog" => help_catalog(app, worker, params),
         "features_list" => features_list(app, worker, params),
-        "stats_query" => stats_query(app, worker, params),
+        "stats_query" => stats_query(app, worker, params).await,
         "member_get" => member_get(app, worker, params).await,
         "sticker_list" => sticker_list(app, worker, params),
         "sticker_import" => sticker_import(app, worker, params).await,

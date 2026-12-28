@@ -1,4 +1,17 @@
-# 发布与 TUF 分发（12.0.1）
+# 发布与 TUF 分发（12.0.2）
+
+## 12.0.2（2026-12-28，统计 V1 全量恢复与超越、物化增量引擎、三风格数据卡片）
+
+- 版本：宿主/控制台 `12.0.2`；`stats 2.0.0`，其余 28 个插件包不变；SDK 6.1.0、proto 3.10.0；TUF v55→v56（403 目标）。
+- 内容：① 存储层新增 `stats_daily_agg` / `stats_hour_agg` / `stats_reply_agg` 物化增量层与 INSERT/DELETE 触发器（写 O(1)，存量幂等重建），宿主 `stats_query` 重写为整日聚合 + 边界日精确裁剪 + 精确状态缓存（键含 `MAX(id)`，零陈旧读），禁言两本账一次遍历。② 统计插件重构为 `parse/report/chart/push` 四模块，完整恢复 V1 严格锚定句式与全部别名、8 类禁言榜、去重互动榜与走势、消息类型六类、本群我的位次卡与双轴个人报告、跨群参与榜、所有群分群走势、24 小时活跃、定时日报与五组回顾、多图词云推送；上限提升至 100 人并新增「近N天」。③ 三风格数据卡片（Lumen 澄明默认 / 暖纸编辑 / 雾蓝精密）经真实 Chromium 2× 渲染对比择优：五列头像横条（奖牌、OKLCH 低彩度同色相四色、★ 本人、参考网格与条末手柄）、消息类型构成条与六卡、独立双轴折线、热词词云；出图失败自动回退纯文本，出图成功不补等价文字。④ 新增 11 个卡片与推送内容配置键，全部真实生效。
+- 性能（`scripts/bench_stats_sql.py`，3,146,550 条生产库副本，5 轮中位，`docs/performance/stats-2.0.0.json`）：7 天整查 386.85→14.89 ms（26.0×）、30 天 1508→41.4 ms（36.4×）、365 天 3933→98.8 ms（39.8×）；冷缓存 35.6–63.1×；小时活跃 168×、被回复 118×；精确状态缓存命中 >1000×。
+- 构建：宿主 26,380,720 B sha256 `dc7c450b21526051df42b7dc021e119a3faa8f0fa628eac11af4e70d1dc2f897`；`stats-2.0.0-e1-android-aarch64-termux.apkg` 2,246,438 B sha256 `7e6fe0bc699c437e636b5f7e9966f0fddd597d985d07281e955355b305d9d5fd`；console-assets 29 文件 key_id `dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2`；core gz `acumen-12.0.2-android-aarch64.gz` 11,389,869 B sha256 `709a0b25fd0d6ab2b593fdaf29edd838184e30885f65b61422b0f66ee40c13d0`。
+- 发布（阿里云只读静态镜像 / ssh bot）：`dist/publish-12.0.2` 从 v55 基线增量到 TUF v56，`publish_repo.py bot` 原子发布 1,488 文件并逐项校验哈希；同步上传 `install.sh`、`notes.md`、`SHA256SUMS`、`SHA256SUMS-12.0.2.txt` 与离线包；云端校验 `docs/cloud-verify-12.0.2.json`。云服务器沿用 Debian 13 x86_64 + Caddy 2.11.9 只读静态镜像（版本化资源 immutable + 预压缩 gzip/zstd 侧车、指向性文件 no-cache；不部署 bot 进程）。
+- 生产升级（`~/acumen`）：见 `docs/production-12.0.2.json`。
+- 验证：`cargo test -p acumen-storage -p acumen-stats -p acumen-host` 4+3+27 passed / 6 ignored；`tests/stats_history.py` 34/34、`tests/plugins.py` 306/306、`tests/v1_restore.py` / `features.py` / `config_truth.py` 全过；设计对比见 `docs/design-stats-2.0.0-compare.json` 与 `docs/screenshots/stats-2.0.0/`。
+- GitHub Release v12.0.2 与回退：`acumen rollback stats --root ~/acumen` 或恢复升级前备份后重启服务；云端保留 12.0.1 与 TUF v55 历史 metadata/目标。
+
+# 归档：发布与 TUF 分发（12.0.1）
 
 ## 12.0.1（2026-12-28，Lumen 澄明精修：Logo/PWA 统一升级、未送达回执操作区重排与移动端渲染优化）
 

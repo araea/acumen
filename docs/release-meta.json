@@ -1,5 +1,5 @@
 {
-  "version": "12.0.1",
+  "version": "12.0.2",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -42,8 +42,10 @@
     }
   ],
   "sdk": "6.1.0",
-  "plugins_changed": {},
-  "plugins_unchanged_other": 29,
-  "console": "12.0.1",
-  "host": "12.0.1"
+  "plugins_changed": {
+    "stats": "2.0.0"
+  },
+  "plugins_unchanged_other": 28,
+  "console": "12.0.2",
+  "host": "12.0.2"
 }

@@ -742,6 +742,125 @@ impl Db {
             )?;
             let _ = conn.exec_script("PRAGMA user_version = 1");
         }
+        // 统计物化增量层：按北京自然日/小时预聚，写路径触发器 O(1) 维护，
+        // 查询从「扫全量 messages」变为「扫少量聚合行 + 至多两个边界日」。
+        conn.exec_script(
+            "CREATE TABLE IF NOT EXISTS stats_daily_agg (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            cnt INTEGER NOT NULL DEFAULT 0,
+            chars INTEGER NOT NULL DEFAULT 0,
+            text_cnt INTEGER NOT NULL DEFAULT 0,
+            image_cnt INTEGER NOT NULL DEFAULT 0,
+            voice_cnt INTEGER NOT NULL DEFAULT 0,
+            video_cnt INTEGER NOT NULL DEFAULT 0,
+            anim_cnt INTEGER NOT NULL DEFAULT 0,
+            face_cnt INTEGER NOT NULL DEFAULT 0,
+            reply_cnt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, group_id, channel_id, user_id, day)
+        );
+        CREATE INDEX IF NOT EXISTS idx_stats_agg_scope_day ON stats_daily_agg(login_id, group_id, day, channel_id);
+        CREATE INDEX IF NOT EXISTS idx_stats_agg_channel_day ON stats_daily_agg(login_id, channel_id, day, group_id);
+        CREATE INDEX IF NOT EXISTS idx_stats_agg_day ON stats_daily_agg(day);
+        CREATE TABLE IF NOT EXISTS stats_hour_agg (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            hour INTEGER NOT NULL,
+            cnt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, group_id, channel_id, hour)
+        );
+        CREATE INDEX IF NOT EXISTS idx_stats_hour_scope ON stats_hour_agg(login_id, group_id, hour);
+        CREATE TABLE IF NOT EXISTS stats_reply_agg (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            cnt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, group_id, channel_id, user_id, day)
+        );
+        CREATE INDEX IF NOT EXISTS idx_stats_reply_day ON stats_reply_agg(login_id, group_id, day);
+        CREATE INDEX IF NOT EXISTS idx_stats_agg_cover ON stats_daily_agg(
+            login_id, group_id, day, channel_id, user_id, cnt, chars, text_cnt,
+            image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt);
+        CREATE INDEX IF NOT EXISTS idx_mentions_group_cover ON message_mentions(
+            group_id, ts, login_id, message_id, from_user, to_user);
+        CREATE TRIGGER IF NOT EXISTS trg_stats_agg_insert AFTER INSERT ON messages
+        WHEN NEW.timestamp > 0
+        BEGIN
+            INSERT INTO stats_daily_agg(
+                login_id, group_id, channel_id, user_id, day, cnt, chars, text_cnt,
+                image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt
+            ) VALUES (
+                COALESCE(NEW.login_id, ''), COALESCE(NEW.group_id, ''), NEW.channel_id,
+                COALESCE(NEW.user_id, ''), CAST((NEW.timestamp + 28800) / 86400 AS INTEGER),
+                1,
+                CASE WHEN COALESCE(NEW.msg_chars, 0) > 0 THEN NEW.msg_chars ELSE LENGTH(COALESCE(NEW.text, '')) END,
+                CASE WHEN COALESCE(NEW.image_count, 0) = 0 AND COALESCE(NEW.is_anim, 0) = 0
+                     AND CASE WHEN COALESCE(NEW.msg_chars, 0) > 0 THEN NEW.msg_chars ELSE LENGTH(COALESCE(NEW.text, '')) END > 0
+                     THEN 1 ELSE 0 END,
+                MAX(0, COALESCE(NEW.image_count, 0) - COALESCE(NEW.is_anim, 0)),
+                COALESCE(NEW.is_voice, 0), COALESCE(NEW.is_video, 0),
+                COALESCE(NEW.is_anim, 0), COALESCE(NEW.face_count, 0),
+                CASE WHEN COALESCE(NEW.reply_user, '') != '' THEN 1 ELSE 0 END
+            )
+            ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET
+                cnt = cnt + excluded.cnt,
+                chars = chars + excluded.chars,
+                text_cnt = text_cnt + excluded.text_cnt,
+                image_cnt = image_cnt + excluded.image_cnt,
+                voice_cnt = voice_cnt + excluded.voice_cnt,
+                video_cnt = video_cnt + excluded.video_cnt,
+                anim_cnt = anim_cnt + excluded.anim_cnt,
+                face_cnt = face_cnt + excluded.face_cnt,
+                reply_cnt = reply_cnt + excluded.reply_cnt;
+            INSERT INTO stats_hour_agg(login_id, group_id, channel_id, hour, cnt)
+            VALUES (
+                COALESCE(NEW.login_id, ''), COALESCE(NEW.group_id, ''), NEW.channel_id,
+                CAST((NEW.timestamp + 28800) / 3600 AS INTEGER), 1
+            )
+            ON CONFLICT(login_id, group_id, channel_id, hour) DO UPDATE SET cnt = cnt + 1;
+            INSERT INTO stats_reply_agg(login_id, group_id, channel_id, user_id, day, cnt)
+            SELECT COALESCE(NEW.login_id, ''), COALESCE(NEW.group_id, ''), NEW.channel_id,
+                   NEW.reply_user, CAST((NEW.timestamp + 28800) / 86400 AS INTEGER), 1
+            WHERE COALESCE(NEW.reply_user, '') != '' AND NEW.reply_user != COALESCE(NEW.user_id, '')
+            ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET cnt = cnt + 1;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_stats_agg_delete AFTER DELETE ON messages
+        WHEN OLD.timestamp > 0
+        BEGIN
+            UPDATE stats_daily_agg SET
+                cnt = cnt - 1,
+                chars = chars - (CASE WHEN COALESCE(OLD.msg_chars, 0) > 0 THEN OLD.msg_chars ELSE LENGTH(COALESCE(OLD.text, '')) END),
+                text_cnt = text_cnt - (CASE WHEN COALESCE(OLD.image_count, 0) = 0 AND COALESCE(OLD.is_anim, 0) = 0
+                     AND CASE WHEN COALESCE(OLD.msg_chars, 0) > 0 THEN OLD.msg_chars ELSE LENGTH(COALESCE(OLD.text, '')) END > 0
+                     THEN 1 ELSE 0 END),
+                image_cnt = image_cnt - MAX(0, COALESCE(OLD.image_count, 0) - COALESCE(OLD.is_anim, 0)),
+                voice_cnt = voice_cnt - COALESCE(OLD.is_voice, 0),
+                video_cnt = video_cnt - COALESCE(OLD.is_video, 0),
+                anim_cnt = anim_cnt - COALESCE(OLD.is_anim, 0),
+                face_cnt = face_cnt - COALESCE(OLD.face_count, 0),
+                reply_cnt = reply_cnt - (CASE WHEN COALESCE(OLD.reply_user, '') != '' THEN 1 ELSE 0 END)
+            WHERE login_id = COALESCE(OLD.login_id, '') AND group_id = COALESCE(OLD.group_id, '')
+              AND channel_id = OLD.channel_id AND user_id = COALESCE(OLD.user_id, '')
+              AND day = CAST((OLD.timestamp + 28800) / 86400 AS INTEGER);
+            DELETE FROM stats_daily_agg WHERE cnt <= 0;
+            UPDATE stats_hour_agg SET cnt = cnt - 1
+            WHERE login_id = COALESCE(OLD.login_id, '') AND group_id = COALESCE(OLD.group_id, '')
+              AND channel_id = OLD.channel_id AND hour = CAST((OLD.timestamp + 28800) / 3600 AS INTEGER);
+            DELETE FROM stats_hour_agg WHERE cnt <= 0;
+            UPDATE stats_reply_agg SET cnt = cnt - 1
+            WHERE login_id = COALESCE(OLD.login_id, '') AND group_id = COALESCE(OLD.group_id, '')
+              AND channel_id = OLD.channel_id AND user_id = OLD.reply_user
+              AND day = CAST((OLD.timestamp + 28800) / 86400 AS INTEGER)
+              AND COALESCE(OLD.reply_user, '') != '' AND OLD.reply_user != COALESCE(OLD.user_id, '');
+            DELETE FROM stats_reply_agg WHERE cnt <= 0;
+        END;",
+        )?;
         conn.exec_script(
             "CREATE TABLE IF NOT EXISTS jobs (
             id TEXT PRIMARY KEY,
@@ -832,6 +951,91 @@ impl Db {
             &[],
         );
         Ok(total)
+    }
+
+    /// 幂等重建统计物化层。触发器的写开销 O(1)；历史存量只在
+    /// 首次启动或 `stats_backfill_v1` 状态变化后全量重算一次。
+    pub fn ensure_stats_agg(&self) -> Result<i64, String> {
+        let state = self
+            .query("SELECT value FROM meta WHERE key = 'stats_backfill_v1'", &[])
+            .ok()
+            .and_then(|r| {
+                r.first()
+                    .and_then(|row| row.first())
+                    .map(|v| v.as_str().to_string())
+            })
+            .unwrap_or_else(|| "pending".into());
+        let marker = format!("agg_v1:{state}");
+        let done = self
+            .query("SELECT value FROM meta WHERE key = 'stats_agg_v1'", &[])
+            .ok()
+            .and_then(|r| {
+                r.first()
+                    .and_then(|row| row.first())
+                    .map(|v| v.as_str() == marker)
+            })
+            .unwrap_or(false);
+        if done {
+            return Ok(0);
+        }
+        self.execute("DELETE FROM stats_daily_agg", &[])?;
+        self.execute("DELETE FROM stats_hour_agg", &[])?;
+        let n = self.execute(
+            "INSERT INTO stats_daily_agg(
+                login_id, group_id, channel_id, user_id, day, cnt, chars, text_cnt,
+                image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt
+            )
+            SELECT
+                COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, COALESCE(user_id, ''),
+                CAST((timestamp + 28800) / 86400 AS INTEGER),
+                COUNT(*),
+                COALESCE(SUM(CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(image_count, 0) = 0 AND COALESCE(is_anim, 0) = 0
+                    AND CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END > 0
+                    THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(MAX(0, COALESCE(image_count, 0) - COALESCE(is_anim, 0))), 0),
+                COALESCE(SUM(COALESCE(is_voice, 0)), 0),
+                COALESCE(SUM(COALESCE(is_video, 0)), 0),
+                COALESCE(SUM(COALESCE(is_anim, 0)), 0),
+                COALESCE(SUM(COALESCE(face_count, 0)), 0),
+                COALESCE(SUM(CASE WHEN COALESCE(reply_user, '') != '' THEN 1 ELSE 0 END), 0)
+            FROM messages WHERE timestamp > 0
+            GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                     COALESCE(user_id, ''), CAST((timestamp + 28800) / 86400 AS INTEGER)
+            ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET
+                cnt = excluded.cnt, chars = excluded.chars, text_cnt = excluded.text_cnt,
+                image_cnt = excluded.image_cnt, voice_cnt = excluded.voice_cnt,
+                video_cnt = excluded.video_cnt, anim_cnt = excluded.anim_cnt,
+                face_cnt = excluded.face_cnt, reply_cnt = excluded.reply_cnt",
+            &[],
+        )?;
+        self.execute(
+            "INSERT INTO stats_reply_agg(login_id, group_id, channel_id, user_id, day, cnt)
+             SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
+                    CAST((timestamp + 28800) / 86400 AS INTEGER), COUNT(*)
+             FROM messages WHERE timestamp > 0 AND COALESCE(reply_user, '') != ''
+               AND reply_user != COALESCE(user_id, '')
+             GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
+                      CAST((timestamp + 28800) / 86400 AS INTEGER)
+             ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET cnt = excluded.cnt",
+            &[],
+        )?;
+        self.execute(
+            "INSERT INTO stats_hour_agg(login_id, group_id, channel_id, hour, cnt)
+             SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                    CAST((timestamp + 28800) / 3600 AS INTEGER), COUNT(*)
+             FROM messages WHERE timestamp > 0
+             GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                      CAST((timestamp + 28800) / 3600 AS INTEGER)
+             ON CONFLICT(login_id, group_id, channel_id, hour) DO UPDATE SET cnt = excluded.cnt",
+            &[],
+        )?;
+        let _ = self.execute(
+            "INSERT INTO meta(key, value) VALUES('stats_agg_v1', ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            &[SqlVal::Text(marker)],
+        );
+        Ok(n)
     }
 
     /// SQLite 在线备份到目标路径（迁移/手工备份使用）。
@@ -959,6 +1163,58 @@ mod tests {
             .unwrap();
         assert_eq!(all.rows.len(), 5);
         assert!(!all.truncated);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn stats_agg_triggers_and_backfill_stay_exact() {
+        let path = temp_db("stats-agg");
+        let db = Db::open(&path).unwrap();
+        db.execute(
+            "INSERT INTO messages(platform, login_id, group_id, channel_id, user_id, timestamp, msg_chars, image_count, is_anim, face_count, reply_user)
+             VALUES('red','red:1','337','red:group:337','u1',1764067200,10,0,0,2,''),
+                    ('red','red:1','337','red:group:337','u2',1764067260,7,1,0,0,'u1'),
+                    ('red','red:1','337','red:group:337','u1',1764153600,4,0,1,3,'')",
+            &[],
+        )
+        .unwrap();
+        let before = db
+            .query("SELECT SUM(cnt), SUM(chars), SUM(text_cnt), SUM(image_cnt), SUM(anim_cnt), SUM(face_cnt), SUM(reply_cnt) FROM stats_daily_agg", &[])
+            .unwrap();
+        assert_eq!(before[0][0].as_i64(), 3);
+        assert_eq!(before[0][1].as_i64(), 21);
+        assert_eq!(before[0][2].as_i64(), 1);
+        assert_eq!(before[0][3].as_i64(), 1);
+        assert_eq!(before[0][4].as_i64(), 1);
+        assert_eq!(before[0][5].as_i64(), 5);
+        assert_eq!(before[0][6].as_i64(), 1);
+        let reply = db
+            .query("SELECT user_id, cnt FROM stats_reply_agg", &[])
+            .unwrap();
+        assert_eq!(reply.len(), 1);
+        assert_eq!(reply[0][0].as_str(), "u1");
+        assert_eq!(reply[0][1].as_i64(), 1);
+        let hours = db
+            .query("SELECT COUNT(*), SUM(cnt) FROM stats_hour_agg", &[])
+            .unwrap();
+        assert_eq!(hours[0][1].as_i64(), 3);
+        assert_eq!(db.ensure_stats_agg().unwrap(), 3);
+        assert_eq!(db.ensure_stats_agg().unwrap(), 0);
+        db.execute("DELETE FROM messages WHERE timestamp = 1764067260", &[])
+            .unwrap();
+        let after = db
+            .query("SELECT SUM(cnt), SUM(chars), SUM(image_cnt), SUM(reply_cnt) FROM stats_daily_agg", &[])
+            .unwrap();
+        assert_eq!(after[0][0].as_i64(), 2);
+        assert_eq!(after[0][1].as_i64(), 14);
+        assert_eq!(after[0][2].as_i64(), 0);
+        assert_eq!(after[0][3].as_i64(), 0);
+        assert_eq!(
+            db.query("SELECT COUNT(*) FROM stats_reply_agg", &[])
+                .unwrap()[0][0]
+                .as_i64(),
+            0
+        );
         let _ = std::fs::remove_file(path);
     }
 

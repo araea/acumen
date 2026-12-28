@@ -1,0 +1,146 @@
+{
+  "lumen-bar": {
+    "rc": 0,
+    "ms": 640.1,
+    "height": 824,
+    "html_bytes": 11834,
+    "png_bytes": 226400,
+    "contrast": {
+      "ink/paper": 15.75,
+      "sub/paper": 5.5
+    }
+  },
+  "lumen-line": {
+    "rc": 0,
+    "ms": 593.5,
+    "height": 420,
+    "html_bytes": 5647,
+    "png_bytes": 76225,
+    "contrast": {
+      "ink/paper": 15.75,
+      "sub/paper": 5.5
+    }
+  },
+  "lumen-mine": {
+    "rc": 0,
+    "ms": 633.2,
+    "height": 460,
+    "html_bytes": 6434,
+    "png_bytes": 97270,
+    "contrast": {
+      "ink/paper": 15.75,
+      "sub/paper": 5.5
+    }
+  },
+  "lumen-types": {
+    "rc": 0,
+    "ms": 583.8,
+    "height": 340,
+    "html_bytes": 3876,
+    "png_bytes": 81128,
+    "contrast": {
+      "ink/paper": 15.75,
+      "sub/paper": 5.5
+    }
+  },
+  "mist-bar": {
+    "rc": 0,
+    "ms": 697.0,
+    "height": 760,
+    "html_bytes": 11819,
+    "png_bytes": 225410,
+    "contrast": {
+      "ink/paper": 14.04,
+      "sub/paper": 5.33
+    }
+  },
+  "mist-line": {
+    "rc": 0,
+    "ms": 603.8,
+    "height": 420,
+    "html_bytes": 5632,
+    "png_bytes": 76276,
+    "contrast": {
+      "ink/paper": 14.04,
+      "sub/paper": 5.33
+    }
+  },
+  "mist-mine": {
+    "rc": 0,
+    "ms": 641.3,
+    "height": 460,
+    "html_bytes": 6419,
+    "png_bytes": 97659,
+    "contrast": {
+      "ink/paper": 14.04,
+      "sub/paper": 5.33
+    }
+  },
+  "mist-types": {
+    "rc": 0,
+    "ms": 591.8,
+    "height": 340,
+    "html_bytes": 3861,
+    "png_bytes": 81087,
+    "contrast": {
+      "ink/paper": 14.04,
+      "sub/paper": 5.33
+    }
+  },
+  "parchment-bar": {
+    "rc": 0,
+    "ms": 758.8,
+    "height": 792,
+    "html_bytes": 11846,
+    "png_bytes": 230973,
+    "contrast": {
+      "ink/paper": 14.67,
+      "sub/paper": 6.93
+    }
+  },
+  "parchment-line": {
+    "rc": 0,
+    "ms": 606.8,
+    "height": 420,
+    "html_bytes": 5659,
+    "png_bytes": 79987,
+    "contrast": {
+      "ink/paper": 14.67,
+      "sub/paper": 6.93
+    }
+  },
+  "parchment-mine": {
+    "rc": 0,
+    "ms": 632.4,
+    "height": 460,
+    "html_bytes": 6446,
+    "png_bytes": 101234,
+    "contrast": {
+      "ink/paper": 14.67,
+      "sub/paper": 6.93
+    }
+  },
+  "parchment-types": {
+    "rc": 0,
+    "ms": 645.6,
+    "height": 340,
+    "html_bytes": 3888,
+    "png_bytes": 86063,
+    "contrast": {
+      "ink/paper": 14.67,
+      "sub/paper": 6.93
+    }
+  },
+  "_decision": {
+    "selected": "lumen",
+    "reason": "与 12.0.1 控制台 indigo-mint 一致，主体对比度 15.75:1（最高）、次级 5.50:1（≥4.5），62px 行距无重叠；暖纸编辑对比度 14.67/6.93 但衬线标题更重；雾蓝精密 54px 最密、次级对比 5.33 最低。三套均实测 Chromium 2× 渲染通过。",
+    "refinements": [
+      "行色族彩度 0.18–0.29→0.115–0.163，消除霓虹感",
+      "雾蓝行距 52→54 并压缩行内容高度，消除相邻行重叠",
+      "峰值 KPI 改为数值/标签两行分离",
+      "千位分隔符阈值 10000→1000",
+      "theme_css 花括号反转义，修复折线/类型/词云卡片样式",
+      "横条卡高度补足底部页脚空间"
+    ]
+  }
+}
