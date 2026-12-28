@@ -242,9 +242,12 @@ fn agg_scope(
     (w, a)
 }
 
+/// 完整聚合区间与边界原始区间。
+type FullPartialBounds = (Option<(i64, i64)>, Vec<(i64, i64)>);
+
 /// 把 [since, before) 切成「可由聚合表完整覆盖的整日」与「最多两段边界原始区间」。
 /// 末尾落在此刻（含 5 秒松弛）时，当天由同事务触发器实时累计的聚合行已经覆盖到此刻。
-fn full_partial_days(since: i64, before: i64, now: i64) -> (Option<(i64, i64)>, Vec<(i64, i64)>) {
+fn full_partial_days(since: i64, before: i64, now: i64) -> FullPartialBounds {
     if before <= since {
         return (None, Vec::new());
     }
@@ -268,7 +271,7 @@ fn full_partial_days(since: i64, before: i64, now: i64) -> (Option<(i64, i64)>, 
     }
 }
 
-fn full_partial_hours(since: i64, before: i64, now: i64) -> (Option<(i64, i64)>, Vec<(i64, i64)>) {
+fn full_partial_hours(since: i64, before: i64, now: i64) -> FullPartialBounds {
     if before <= since {
         return (None, Vec::new());
     }
@@ -440,7 +443,11 @@ fn range_hour_totals(
                 anim_cnt: r[7].as_i64(),
                 face_cnt: r[8].as_i64(),
                 reply_cnt: r[9].as_i64(),
-                active_days: (if r[1].as_i64() > 0 { [key].into_iter().collect() } else { HashSet::new() }),
+                active_days: (if r[1].as_i64() > 0 {
+                    [key].into_iter().collect()
+                } else {
+                    HashSet::new()
+                }),
             };
             out.entry(key).or_default().merge(&t);
         }
@@ -517,6 +524,7 @@ fn hourly_counts(
 // =====================================================================
 
 /// 被回复：返回（按用户合计, 按北京自然日合计）。完整日走聚合表，边界日回原始表精确裁剪。
+#[allow(clippy::too_many_arguments)]
 fn reply_counts(
     app: &Arc<App>,
     since: i64,
@@ -534,8 +542,16 @@ fn reply_counts(
     } else {
         (None, vec![(since, before)])
     };
-    let self_agg = if self_id.is_empty() { "" } else { " AND user_id != ?" };
-    let self_raw = if self_id.is_empty() { "" } else { " AND reply_user != ?" };
+    let self_agg = if self_id.is_empty() {
+        ""
+    } else {
+        " AND user_id != ?"
+    };
+    let self_raw = if self_id.is_empty() {
+        ""
+    } else {
+        " AND reply_user != ?"
+    };
     if let Some((full_from, full_to)) = full {
         let mut args = agg_args.to_vec();
         if !self_id.is_empty() {
@@ -618,7 +634,11 @@ fn reply_received_user_map(
     if unit == DAY
         && let Some((full_from, full_to)) = full
     {
-        let self_agg = if self_id.is_empty() { "" } else { " AND user_id != ?" };
+        let self_agg = if self_id.is_empty() {
+            ""
+        } else {
+            " AND user_id != ?"
+        };
         let mut args = agg_args.to_vec();
         args.push(SqlVal::Text(uid.to_string()));
         if !self_id.is_empty() {
@@ -647,7 +667,11 @@ fn reply_received_user_map(
         if lo >= hi {
             continue;
         }
-        let self_raw = if self_id.is_empty() { "" } else { " AND reply_user != ?" };
+        let self_raw = if self_id.is_empty() {
+            ""
+        } else {
+            " AND reply_user != ?"
+        };
         let mut args = agg_args.to_vec();
         args.push(SqlVal::Text(uid.to_string()));
         if !self_id.is_empty() {
@@ -919,13 +943,8 @@ fn mention_data(
         return raw_mention_data(app, &mw, &mw_args, cross_scope);
     }
     let (full, partials) = full_partial_days(since, before, now);
-    let (filter, filter_args) = mention_daily_filter(
-        login_filter,
-        grant,
-        scope_group,
-        cross_scope,
-        self_id,
-    );
+    let (filter, filter_args) =
+        mention_daily_filter(login_filter, grant, scope_group, cross_scope, self_id);
     let mut out = MentionData {
         given: BTreeMap::new(),
         received: BTreeMap::new(),
@@ -1063,7 +1082,11 @@ pub(crate) fn bans_tally(events: &[BanEvent], start: i64, end: i64) -> (BanBoard
                 if event.duration == 0 || event.time < start || event.time >= end {
                     continue;
                 }
-                let next = if k + 1 < j { Some(&events[k + 1]) } else { None };
+                let next = if k + 1 < j {
+                    Some(&events[k + 1])
+                } else {
+                    None
+                };
                 let real_end: Option<i64> = match event.duration {
                     -1 => next.filter(|n| n.duration == 0).map(|n| n.time),
                     declared => {
@@ -1125,7 +1148,10 @@ pub(crate) fn bans_tally(events: &[BanEvent], start: i64, end: i64) -> (BanBoard
             unknown_duration,
         }
     }
-    (tally(events, start, end, true), tally(events, start, end, false))
+    (
+        tally(events, start, end, true),
+        tally(events, start, end, false),
+    )
 }
 
 fn sort_bans(rows: Vec<BanTally>, key: &str) -> Vec<Value> {
@@ -1262,7 +1288,11 @@ fn totals_by_bucket(
         {
             continue;
         }
-        let key = if kind == "month" { month_start_day(f.day) } else { f.day };
+        let key = if kind == "month" {
+            month_start_day(f.day)
+        } else {
+            f.day
+        };
         out.entry(key).or_default().add(f);
     }
     out
@@ -1282,7 +1312,9 @@ fn load_user_profiles(
         let marks = vec!["?"; chunk.len()].join(",");
         let (sql, mut args) = if login_filter.is_empty() {
             (
-                format!("SELECT user_id, name, avatar FROM stats_user_profiles WHERE user_id IN ({marks})"),
+                format!(
+                    "SELECT user_id, name, avatar FROM stats_user_profiles WHERE user_id IN ({marks})"
+                ),
                 Vec::new(),
             )
         } else {
@@ -1324,7 +1356,9 @@ fn load_group_profiles(
         let marks = vec!["?"; chunk.len()].join(",");
         let (sql, mut args) = if login_filter.is_empty() {
             (
-                format!("SELECT group_id, name, avatar FROM stats_group_profiles WHERE group_id IN ({marks})"),
+                format!(
+                    "SELECT group_id, name, avatar FROM stats_group_profiles WHERE group_id IN ({marks})"
+                ),
                 Vec::new(),
             )
         } else {
@@ -1357,8 +1391,14 @@ fn load_group_profiles(
 }
 
 fn attach_people(obj: &mut Value, profiles: &HashMap<String, (String, String)>) {
-    let Some(map) = obj.as_object_mut() else { return };
-    let uid = map.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let Some(map) = obj.as_object_mut() else {
+        return;
+    };
+    let uid = map
+        .get("user_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if uid.is_empty() {
         return;
     }
@@ -1368,8 +1408,14 @@ fn attach_people(obj: &mut Value, profiles: &HashMap<String, (String, String)>) 
 }
 
 fn attach_groups(obj: &mut Value, profiles: &HashMap<String, (String, String)>) {
-    let Some(map) = obj.as_object_mut() else { return };
-    let gid = map.get("group_id").and_then(Value::as_str).unwrap_or("").to_string();
+    let Some(map) = obj.as_object_mut() else {
+        return;
+    };
+    let gid = map
+        .get("group_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if gid.is_empty() {
         return;
     }
@@ -1392,7 +1438,12 @@ fn enrich_people(detail: &mut Value, login_filter: &str, app: &Arc<App>) {
         }
     };
     add_from_array(detail.get("users").and_then(Value::as_array), &mut ids);
-    for key in ["mention_given", "mention_received", "reply_given", "reply_received"] {
+    for key in [
+        "mention_given",
+        "mention_received",
+        "reply_given",
+        "reply_received",
+    ] {
         add_from_array(detail.get(key).and_then(Value::as_array), &mut ids);
     }
     if let Some(bans) = detail.get("bans") {
@@ -1447,7 +1498,12 @@ fn enrich_people(detail: &mut Value, login_filter: &str, app: &Arc<App>) {
                 attach_people(item, &profiles);
             }
         }
-        for key in ["mention_given", "mention_received", "reply_given", "reply_received"] {
+        for key in [
+            "mention_given",
+            "mention_received",
+            "reply_given",
+            "reply_received",
+        ] {
             if let Some(Value::Array(arr)) = obj.get_mut(key) {
                 for item in arr.iter_mut() {
                     attach_people(item, &profiles);
@@ -1470,7 +1526,11 @@ fn enrich_people(detail: &mut Value, login_filter: &str, app: &Arc<App>) {
         }
     }
     if let Some(mine) = detail.get_mut("mine").and_then(Value::as_object_mut) {
-        let uid = mine.get("user_id").and_then(Value::as_str).unwrap_or("").to_string();
+        let uid = mine
+            .get("user_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if !uid.is_empty() {
             let (name, avatar) = profiles.get(&uid).cloned().unwrap_or_default();
             mine.insert("name".into(), json!(name));
@@ -1505,9 +1565,8 @@ fn min_day_for_scope(
 ) -> Option<i64> {
     let mut args = agg_args.to_vec();
     if use_agg {
-        let mut sql = format!(
-            "SELECT MIN(day) FROM stats_daily_agg WHERE 1=1 {agg_where} AND cnt > 0"
-        );
+        let mut sql =
+            format!("SELECT MIN(day) FROM stats_daily_agg WHERE 1=1 {agg_where} AND cnt > 0");
         if let Some(uid) = user {
             // user_id 为 NOT NULL 列；直接等值可命中 idx_stats_agg_user_day，避免全范围扫描。
             sql.push_str(" AND user_id = ?");
@@ -1519,9 +1578,8 @@ fn min_day_for_scope(
             .and_then(|r| r.first().map(|row| row[0].as_i64()))
             .filter(|d| *d > 0)
     } else {
-        let mut sql = format!(
-            "SELECT MIN(timestamp) FROM messages WHERE 1=1 {agg_where} AND timestamp > 0"
-        );
+        let mut sql =
+            format!("SELECT MIN(timestamp) FROM messages WHERE 1=1 {agg_where} AND timestamp > 0");
         if let Some(uid) = user {
             sql.push_str(" AND COALESCE(user_id, '') = ?");
             args.push(SqlVal::Text(uid.to_string()));
@@ -1555,7 +1613,11 @@ fn reply_received_hourly(
     before: i64,
 ) -> BTreeMap<i64, i64> {
     let mut out = BTreeMap::new();
-    let self_raw = if self_id.is_empty() { "" } else { " AND reply_user != ?" };
+    let self_raw = if self_id.is_empty() {
+        ""
+    } else {
+        " AND reply_user != ?"
+    };
     let mut args = agg_args.to_vec();
     if !self_id.is_empty() {
         args.push(SqlVal::Text(self_id.to_string()));
@@ -1661,7 +1723,10 @@ pub(crate) async fn stats_query(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let monthly = params.get("bucket").and_then(Value::as_str) == Some("month");
-    let ban_sort = params.get("ban_sort").and_then(Value::as_str).unwrap_or("times");
+    let ban_sort = params
+        .get("ban_sort")
+        .and_then(Value::as_str)
+        .unwrap_or("times");
     let broadcast = worker.manifest.requires_permission("broadcast");
     let scope_param = params.get("scope").and_then(Value::as_str).unwrap_or("");
     let scope_all = scope_param == "all";
@@ -1786,8 +1851,8 @@ pub(crate) async fn stats_query(
             .get("channel_id")
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
-        let channel = req.unwrap_or(&grant.channel_id);
-        if !grant.channel_id.is_empty() && channel != &grant.channel_id {
+        let channel = req.unwrap_or(grant.channel_id.as_str());
+        if !grant.channel_id.is_empty() && channel != grant.channel_id.as_str() {
             return Err(ProtoError::new(
                 "cross_scope_denied",
                 "stats query outside grant channel",
@@ -1874,7 +1939,7 @@ pub(crate) async fn stats_query(
     if since <= 0 {
         trend_d0 = min_day_for_scope(app, &agg_where, &agg_args, None, use_agg).unwrap_or(d1 + 1);
     }
-    let span_days = (d1 - trend_d0 + 1).max(0).min(4000);
+    let span_days = (d1 - trend_d0 + 1).clamp(0, 4000);
     let monthly_trend = monthly
         || bucket_param == "month"
         || (bucket_param != "day" && bucket_param != "hour" && span_days > 120);
@@ -1946,7 +2011,9 @@ pub(crate) async fn stats_query(
         if let Ok(mut guard) = cache.lock() {
             if guard.len() >= CACHE_MAX {
                 let now_i = Instant::now();
-                guard.retain(|_, (ts, _)| now_i.duration_since(*ts).as_millis() < CACHE_TTL_MS as u128);
+                guard.retain(|_, (ts, _)| {
+                    now_i.duration_since(*ts).as_millis() < CACHE_TTL_MS as u128
+                });
                 if guard.len() >= CACHE_MAX {
                     guard.clear();
                 }
@@ -1959,7 +2026,10 @@ pub(crate) async fn stats_query(
     // -----------------------------------------------------------------
     // 详细榜单
     // -----------------------------------------------------------------
-    let rank_by_raw = params.get("rank_by").and_then(Value::as_str).unwrap_or("count");
+    let rank_by_raw = params
+        .get("rank_by")
+        .and_then(Value::as_str)
+        .unwrap_or("count");
     let rank_by = metric_name(rank_by_raw);
     let mut users: Vec<Value> = user_totals
         .iter()
@@ -2051,7 +2121,9 @@ pub(crate) async fn stats_query(
         }
     } else {
         for (d, v) in &mention_day_map {
-            *mention_trend_given_map.entry(label_for_day(*d)).or_default() += *v;
+            *mention_trend_given_map
+                .entry(label_for_day(*d))
+                .or_default() += *v;
         }
         for (d, v) in &reply_received_day {
             *reply_received_trend.entry(label_for_day(*d)).or_default() += *v;
@@ -2163,7 +2235,10 @@ pub(crate) async fn stats_query(
             }
             gmap.entry(f.group.clone()).or_default().add(f);
             if !f.user.is_empty() && f.cnt > 0 {
-                gusers.entry(f.group.clone()).or_default().insert(f.user.clone());
+                gusers
+                    .entry(f.group.clone())
+                    .or_default()
+                    .insert(f.user.clone());
             }
             *gtrend.entry((f.group.clone(), f.day)).or_default() += f.cnt;
         }
@@ -2317,7 +2392,8 @@ pub(crate) async fn stats_query(
         } else {
             None
         };
-        let mine_by_bucket = totals_by_bucket(&facts, bucket_kind, Some(uid), mine_hour_map.as_ref());
+        let mine_by_bucket =
+            totals_by_bucket(&facts, bucket_kind, Some(uid), mine_hour_map.as_ref());
         let group_by_bucket = totals_by_bucket(&facts, bucket_kind, None, group_hour_map.as_ref());
 
         // 指标排名地图（全量用户）：支持事实指标与互动指标
@@ -2372,16 +2448,7 @@ pub(crate) async fn stats_query(
             }
             "reply_received" => {
                 let mine_map = reply_received_user_map(
-                    app,
-                    &agg_where,
-                    &agg_args,
-                    &self_id,
-                    uid,
-                    since,
-                    before,
-                    now,
-                    unit,
-                    use_agg,
+                    app, &agg_where, &agg_args, &self_id, uid, since, before, now, unit, use_agg,
                 );
                 mine_bucket_override = Some(fold_map(&mine_map, bucket_kind));
                 if group_compare {
@@ -2454,61 +2521,49 @@ pub(crate) async fn stats_query(
             params.get("prev_since").and_then(Value::as_i64),
             params.get("prev_before").and_then(Value::as_i64),
         ) {
-            (Some(ps), Some(pb)) if pb > ps => {
-                match mine_metric {
-                    "mention_given" | "mention_received" => {
-                        let (pmw, pmw_args) = mention_scope(
-                            &login_filter,
-                            &grant,
-                            scope_group.as_deref(),
-                            cross_scope,
-                            &self_id,
-                            ps,
-                            pb,
-                        );
-                        let col = if mine_metric == "mention_given" {
-                            "from_user"
-                        } else {
-                            "to_user"
-                        };
-                        mention_total(
-                            app,
-                            &pmw,
-                            &pmw_args,
-                            &format!(" AND {col} = ?"),
-                            &[SqlVal::Text(uid.to_string())],
-                        )
-                    }
-                    "reply_received" => {
-                        let m = reply_received_user_map(
-                            app,
-                            &agg_where,
-                            &agg_args,
-                            &self_id,
-                            uid,
-                            ps,
-                            pb,
-                            now,
-                            DAY,
-                            use_agg,
-                        );
-                        m.values().sum()
-                    }
-                    other => {
-                        let (pfacts, _, _) = facts_for_range(
-                            app, ps, pb, now, &agg_where, &agg_args, use_agg,
-                        );
-                        pfacts
-                            .iter()
-                            .filter(|f| f.user == uid)
-                            .fold(Totals::default(), |mut t, f| {
-                                t.add(f);
-                                t
-                            })
-                            .metric(other)
-                    }
+            (Some(ps), Some(pb)) if pb > ps => match mine_metric {
+                "mention_given" | "mention_received" => {
+                    let (pmw, pmw_args) = mention_scope(
+                        &login_filter,
+                        &grant,
+                        scope_group.as_deref(),
+                        cross_scope,
+                        &self_id,
+                        ps,
+                        pb,
+                    );
+                    let col = if mine_metric == "mention_given" {
+                        "from_user"
+                    } else {
+                        "to_user"
+                    };
+                    mention_total(
+                        app,
+                        &pmw,
+                        &pmw_args,
+                        &format!(" AND {col} = ?"),
+                        &[SqlVal::Text(uid.to_string())],
+                    )
                 }
-            }
+                "reply_received" => {
+                    let m = reply_received_user_map(
+                        app, &agg_where, &agg_args, &self_id, uid, ps, pb, now, DAY, use_agg,
+                    );
+                    m.values().sum()
+                }
+                other => {
+                    let (pfacts, _, _) =
+                        facts_for_range(app, ps, pb, now, &agg_where, &agg_args, use_agg);
+                    pfacts
+                        .iter()
+                        .filter(|f| f.user == uid)
+                        .fold(Totals::default(), |mut t, f| {
+                            t.add(f);
+                            t
+                        })
+                        .metric(other)
+                }
+            },
             _ => 0,
         };
 
@@ -2588,7 +2643,11 @@ pub(crate) async fn stats_query(
                     }
                 }
                 let mut totals_g: BTreeMap<String, i64> = BTreeMap::new();
-                let self_raw = if self_id.is_empty() { "" } else { " AND reply_user != ?" };
+                let self_raw = if self_id.is_empty() {
+                    ""
+                } else {
+                    " AND reply_user != ?"
+                };
                 if let Ok(rows) = app.db.query(
                     &format!(
                         "SELECT COALESCE(group_id, ''), COUNT(*) FROM messages

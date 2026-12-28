@@ -742,7 +742,10 @@ impl App {
                 .iter()
                 .filter_map(|(id, r)| r.as_ref().ok().map(|_| id.as_str()))
                 .collect();
-            self.log_line(&format!("uninstalled batch: {} (data kept)", removed.join(",")));
+            self.log_line(&format!(
+                "uninstalled batch: {} (data kept)",
+                removed.join(",")
+            ));
         }
         results
     }
@@ -892,14 +895,18 @@ mod saved_table_tests {
 
     #[test]
     fn remove_keys_are_not_resurrected_from_existing_table() {
-        let existing: toml::Table = toml::from_str("legacy = 1\nkeep = 2\nuntouched = 3\n").unwrap();
+        let existing: toml::Table =
+            toml::from_str("legacy = 1\nkeep = 2\nuntouched = 3\n").unwrap();
         let map: toml::Table = toml::from_str("keep = 20\nfresh = 4\n").unwrap();
         let saved = serde_json::json!({"keep": 20, "fresh": 4});
         let out = finalize_saved_table(existing, map, &saved, &["legacy".to_string()]);
         assert!(!out.contains_key("legacy"));
         assert_eq!(out.get("keep").and_then(toml::Value::as_integer), Some(20));
         assert_eq!(out.get("fresh").and_then(toml::Value::as_integer), Some(4));
-        assert_eq!(out.get("untouched").and_then(toml::Value::as_integer), Some(3));
+        assert_eq!(
+            out.get("untouched").and_then(toml::Value::as_integer),
+            Some(3)
+        );
 
         // 不传 remove_keys 时未建模键保持旧行为（保留）
         let existing: toml::Table = toml::from_str("legacy = 1\n").unwrap();

@@ -942,8 +942,8 @@ pub async fn apply_many(
             skipped.push(json!({"id": pkg_id, "version": version, "reason": "not_installed"}));
             continue;
         }
-        let is_deferred = installed.is_some()
-            && defer_id.is_some_and(|target| target == pkg_id.as_str());
+        let is_deferred =
+            installed.is_some() && defer_id.is_some_and(|target| target == pkg_id.as_str());
         match download_target(&repos, &entry).await {
             Ok(bytes) => {
                 if is_deferred {
@@ -974,7 +974,7 @@ pub async fn apply_many(
             .collect();
         match app.install_packages_batch(&packages, false).await {
             Ok(results) => {
-                for ((pkg_id, version), result) in pending_info.into_iter().zip(results.into_iter()) {
+                for ((pkg_id, version), result) in pending_info.into_iter().zip(results) {
                     match result {
                         Ok(outcome) => applied.push(json!({"id": outcome.id, "version": outcome.version, "previous": outcome.previous, "permissions_added": outcome.permissions_added})),
                         Err(error) => skipped.push(json!({"id": pkg_id, "version": version, "reason": "install_failed", "detail": error})),
@@ -1002,7 +1002,9 @@ pub async fn apply_many(
                     outcome.version,
                     outcome.previous.unwrap_or_default()
                 )),
-                Err(error) => app_c.log_line(&format!("deferred update failed {pid} {ver}: {error}")),
+                Err(error) => {
+                    app_c.log_line(&format!("deferred update failed {pid} {ver}: {error}"))
+                }
             }
         });
         deferred_info.push(json!({

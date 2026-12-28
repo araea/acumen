@@ -74,9 +74,17 @@ fn item_detail(item: &Value, metric: &str) -> String {
             fmt_num(g("chars")),
             fmt_num(g("count"))
         ),
-        "emoji" => format!("{} 条发言 · {} 字", fmt_num(g("count")), fmt_num(g("chars"))),
+        "emoji" => format!(
+            "{} 条发言 · {} 字",
+            fmt_num(g("count")),
+            fmt_num(g("chars"))
+        ),
         "image" | "voice" | "video" | "face" | "anim_emoji" | "anim" => {
-            format!("{} 条发言 · {} 字", fmt_num(g("count")), fmt_num(g("chars")))
+            format!(
+                "{} 条发言 · {} 字",
+                fmt_num(g("count")),
+                fmt_num(g("chars"))
+            )
         }
         _ => format!(
             "{} 字 · {} 文本 · {} 表情",
@@ -100,7 +108,10 @@ fn mine_entry<'a>(detail: &'a Value, metric: &str, self_uid: &str) -> Option<&'a
     if mine.get("user_id").and_then(Value::as_str) != Some(self_uid) {
         return None;
     }
-    let mine_metric = mine.get("metric").and_then(Value::as_str).unwrap_or("count");
+    let mine_metric = mine
+        .get("metric")
+        .and_then(Value::as_str)
+        .unwrap_or("count");
     let want = match metric {
         "text" => "text_count",
         other => other,
@@ -140,7 +151,10 @@ pub fn users_board_view(
             .then_with(|| display_name(a).cmp(&display_name(b)))
     });
     let total = summary_val(&summary, metric);
-    let active_users = summary.get("active_users").and_then(Value::as_i64).unwrap_or(0);
+    let active_users = summary
+        .get("active_users")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let people_metric = summary
         .get(format!("{metric}_people"))
         .and_then(Value::as_i64)
@@ -179,7 +193,10 @@ pub fn users_board_view(
         && !self_in
         && let Some(mine) = mine_entry(&detail, metric, self_uid)
     {
-        let v = mine.get("metric_value").and_then(Value::as_i64).unwrap_or(0);
+        let v = mine
+            .get("metric_value")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         if v > 0 {
             let rank = mine.get("rank").and_then(Value::as_i64).unwrap_or(0);
             let people = mine.get("people").and_then(Value::as_i64).unwrap_or(0);
@@ -204,14 +221,15 @@ pub fn users_board_view(
     let trend = detail.get("trend").and_then(Value::as_array);
     let peak = trend
         .and_then(|t| {
-            t.iter()
-                .max_by_key(|p| trend_val(p, metric))
-                .map(|p| {
-                    (
-                        trend_val(p, metric),
-                        p.get("day").and_then(Value::as_str).unwrap_or("").to_string(),
-                    )
-                })
+            t.iter().max_by_key(|p| trend_val(p, metric)).map(|p| {
+                (
+                    trend_val(p, metric),
+                    p.get("day")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                )
+            })
         })
         .unwrap_or((0, String::new()));
     let avg = if active_users > 0 {
@@ -293,7 +311,10 @@ pub fn guilds_board_view(
             }
         })
         .collect();
-    let top_name = items.first().map(display_name).unwrap_or_else(|| "—".into());
+    let top_name = items
+        .first()
+        .map(display_name)
+        .unwrap_or_else(|| "—".into());
     let avg = if items.is_empty() {
         "0".into()
     } else {
@@ -368,14 +389,20 @@ pub fn mine_guilds_board_view(
             }
         })
         .collect();
-    let total = mine.get("metric_value").and_then(Value::as_i64).unwrap_or(0);
+    let total = mine
+        .get("metric_value")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let active = mine.get("active_days").and_then(Value::as_i64).unwrap_or(0);
     let buckets = mine
         .get("comparison")
         .and_then(Value::as_array)
         .map(|a| a.len() as i64)
         .unwrap_or(0);
-    let top_name = items.first().map(display_name).unwrap_or_else(|| "—".into());
+    let top_name = items
+        .first()
+        .map(display_name)
+        .unwrap_or_else(|| "—".into());
     let info = ChartInfo {
         title: title.to_string(),
         subtitle: format!(
@@ -416,7 +443,11 @@ pub fn bans_board_view(
     let field = ban_field(metric);
     let key = if operator { "by_operator" } else { "by_member" };
     let duration = field != "times";
-    let mut items = bans.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut items = bans
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     items.retain(|r| val_of(r, field) > 0);
     items.sort_by_key(|a| std::cmp::Reverse(val_of(a, field)));
     let total: i64 = items.iter().map(|i| val_of(i, field)).sum();
@@ -473,7 +504,11 @@ pub fn bans_board_view(
                 } else {
                     fmt_num(total)
                 },
-                if duration { "合计时长".into() } else { "合计次数".into() },
+                if duration {
+                    "合计时长".into()
+                } else {
+                    "合计次数".into()
+                },
                 false,
             ),
             (
@@ -493,7 +528,8 @@ pub fn bans_board_view(
 }
 
 pub async fn prepare_board_view(ctx: &PluginContext, view: &mut BoardView) {
-    let mut slots: Vec<Option<String>> = view.rows.iter_mut().map(|r| r.avatar_url.take()).collect();
+    let mut slots: Vec<Option<String>> =
+        view.rows.iter_mut().map(|r| r.avatar_url.take()).collect();
     avatar::prepare(ctx, &mut slots).await;
     for (r, slot) in view.rows.iter_mut().zip(slots) {
         r.theme_color = slot.as_deref().and_then(avatar::theme_color);
@@ -502,8 +538,15 @@ pub async fn prepare_board_view(ctx: &PluginContext, view: &mut BoardView) {
 }
 
 pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+    let theme = theme_of(
+        cfg.get("chart_style")
+            .and_then(Value::as_str)
+            .unwrap_or("v167"),
+    );
+    let font = cfg
+        .get("chart_font_family")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     bar_ranking_html(
         &theme,
         &view.info,
@@ -517,8 +560,15 @@ pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
 }
 
 pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+    let theme = theme_of(
+        cfg.get("chart_style")
+            .and_then(Value::as_str)
+            .unwrap_or("v167"),
+    );
+    let font = cfg
+        .get("chart_font_family")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
     let types = detail.get("types").cloned().unwrap_or_else(|| json!({}));
     let get = |k: &str| types.get(k).and_then(Value::as_i64).unwrap_or(0);
@@ -556,8 +606,8 @@ pub struct TrendView {
 
 /// V1 v1.167.0 的 HUES 语义色，走势多线与类型卡片共用。
 const SERIES_PALETTE: [&str; 10] = [
-    "#24389C", "#565C84", "#6C3400", "#006951", "#845000",
-    "#BA1A1A", "#3F51B5", "#2E8B6E", "#757684", "#8C5834",
+    "#24389C", "#565C84", "#6C3400", "#006951", "#845000", "#BA1A1A", "#3F51B5", "#2E8B6E",
+    "#757684", "#8C5834",
 ];
 
 fn delta_note(prev: i64, total: i64, label: &str) -> Option<String> {
@@ -598,10 +648,19 @@ pub fn trend_view(
             "month" => "个月",
             _ => "天",
         };
-        let comparison = m.get("comparison").and_then(Value::as_array).cloned().unwrap_or_default();
+        let comparison = m
+            .get("comparison")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let labels: Vec<String> = comparison
             .iter()
-            .map(|p| p.get("day").and_then(Value::as_str).unwrap_or("").to_string())
+            .map(|p| {
+                p.get("day")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            })
             .collect();
         let mine_vals: Vec<f64> = comparison
             .iter()
@@ -613,7 +672,11 @@ pub fn trend_view(
             .collect();
         let mut series: Vec<Series> = Vec::new();
         if metric == "types" {
-            let ts = m.get("type_series").and_then(Value::as_array).cloned().unwrap_or_default();
+            let ts = m
+                .get("type_series")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             for (key, name) in [
                 ("text", "文本"),
                 ("image", "图片"),
@@ -636,10 +699,14 @@ pub fn trend_view(
                 }
             }
         } else {
-            let group_compare = mctx.scope_label == "本群我的"
-                && group_vals.iter().any(|v| *v > 0.0);
+            let group_compare =
+                mctx.scope_label == "本群我的" && group_vals.iter().any(|v| *v > 0.0);
             series.push(Series {
-                name: if group_compare { "我".into() } else { metric_label.into() },
+                name: if group_compare {
+                    "我".into()
+                } else {
+                    metric_label.into()
+                },
                 values: mine_vals.clone(),
                 color: SERIES_PALETTE[0].into(),
                 axis: "left",
@@ -668,7 +735,11 @@ pub fn trend_view(
         let people = m.get("people").and_then(Value::as_i64).unwrap_or(0);
         let share = m.get("share").and_then(Value::as_f64).unwrap_or(0.0);
         let prev = m.get("prev_total").and_then(Value::as_i64).unwrap_or(0);
-        let guilds = m.get("guilds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let guilds = m
+            .get("guilds")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let scope_cell = if mctx.scope_label == "本群我的" {
             (
                 if rank > 0 {
@@ -696,7 +767,11 @@ pub fn trend_view(
         let cells = vec![
             (
                 format!("{} {unit}", fmt_num(value)),
-                if metric == "types" { "合计发言".into() } else { "合计".into() },
+                if metric == "types" {
+                    "合计发言".into()
+                } else {
+                    "合计".into()
+                },
             ),
             (
                 format!("{active} / {} {span_word}", labels.len()),
@@ -751,19 +826,44 @@ pub fn trend_view(
         };
     }
 
-    let trend = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
+    let trend = detail
+        .get("trend")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let labels: Vec<String> = trend
         .iter()
-        .map(|p| p.get("day").and_then(Value::as_str).unwrap_or("").to_string())
+        .map(|p| {
+            p.get("day")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        })
         .collect();
     let mut series: Vec<Series> = Vec::new();
     if all_groups && metric == "count" {
-        let guilds = detail.get("guilds").and_then(Value::as_array).cloned().unwrap_or_default();
-        let guild_trend = detail.get("guild_trend").and_then(Value::as_array).cloned().unwrap_or_default();
+        let guilds = detail
+            .get("guilds")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let guild_trend = detail
+            .get("guild_trend")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let mut by_gid: HashMap<String, HashMap<String, i64>> = HashMap::new();
         for row in &guild_trend {
-            let gid = row.get("group_id").and_then(Value::as_str).unwrap_or("").to_string();
-            let day = row.get("day").and_then(Value::as_str).unwrap_or("").to_string();
+            let gid = row
+                .get("group_id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let day = row
+                .get("day")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let c = row.get("count").and_then(Value::as_i64).unwrap_or(0);
             by_gid.entry(gid).or_default().insert(day, c);
         }
@@ -810,10 +910,7 @@ pub fn trend_view(
             }
         }
     } else {
-        let vals: Vec<f64> = trend
-            .iter()
-            .map(|p| trend_val(p, metric) as f64)
-            .collect();
+        let vals: Vec<f64> = trend.iter().map(|p| trend_val(p, metric) as f64).collect();
         series.push(Series {
             name: if metric == "count" {
                 "消息量".into()
@@ -894,8 +991,15 @@ pub fn trend_view(
 }
 
 pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+    let theme = theme_of(
+        cfg.get("chart_style")
+            .and_then(Value::as_str)
+            .unwrap_or("v167"),
+    );
+    let font = cfg
+        .get("chart_font_family")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let mut series = view.series.clone();
     if view.mine_series {
         if let Some(s) = series.get_mut(0) {
@@ -906,7 +1010,9 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
         }
     }
     let height = if view.cells.is_empty() { 430 } else { 470 };
-    let note = if view.mine_series || view.cells.len() == 4 && !view.labels.is_empty() && view.delta.is_some() {
+    let note = if view.mine_series
+        || view.cells.len() == 4 && !view.labels.is_empty() && view.delta.is_some()
+    {
         "北京时间自然日对齐 · 独立刻度双轴"
     } else {
         "北京时间自然日聚合 · 独立刻度双轴"
@@ -934,13 +1040,24 @@ pub fn render_wordcloud_card(
     if words.is_empty() {
         return None;
     }
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+    let theme = theme_of(
+        cfg.get("chart_style")
+            .and_then(Value::as_str)
+            .unwrap_or("v167"),
+    );
+    let font = cfg
+        .get("chart_font_family")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let top: Vec<String> = words.iter().take(5).map(|(w, _)| w.clone()).collect();
     let subtitle = format!(
         "{} 个热词 · 高频：{}",
         words.len(),
-        if top.is_empty() { "—".into() } else { top.join("、") }
+        if top.is_empty() {
+            "—".into()
+        } else {
+            top.join("、")
+        }
     );
     Some(wordcloud_html(
         &theme,
@@ -971,7 +1088,12 @@ pub async fn wordcloud_words(
         "group_id": group_id,
     });
     if let Ok(v) = ctx
-        .service_call_with_timeout("wordcloud.tokens", "extract", service_params.clone(), 15_000)
+        .service_call_with_timeout(
+            "wordcloud.tokens",
+            "extract",
+            service_params.clone(),
+            15_000,
+        )
         .await
     {
         let words: Vec<(String, i64)> = v
@@ -1005,7 +1127,11 @@ pub async fn wordcloud_words(
         Ok(corpus) => corpus
             .get("texts")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
@@ -1024,7 +1150,13 @@ async fn send_card(
     let shot = ctx
         .screenshot_html(html, chart_width(cfg), height, 2.0, rel, 18_000)
         .await;
-    if shot.as_ref().ok().and_then(|v| v.get("ok")).and_then(Value::as_bool) != Some(true) {
+    if shot
+        .as_ref()
+        .ok()
+        .and_then(|v| v.get("ok"))
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
         let _ = std::fs::remove_file(ctx.data_dir().join(rel));
         return false;
     }
@@ -1120,9 +1252,15 @@ pub async fn deliver_push(input: PushInput<'_>) -> Result<bool, ProtoError> {
         }
     }
     if cfg_bool(cfg, "push_text_enabled", false) {
-        let summary = stats.pointer("/detail/summary").cloned().unwrap_or_else(|| json!({}));
+        let summary = stats
+            .pointer("/detail/summary")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
-        let active = summary.get("active_users").and_then(Value::as_i64).unwrap_or(0);
+        let active = summary
+            .get("active_users")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
         let intro = push_intro(kind, title, total, active);
         ctx.send_to_explicit(target, &intro, None, &format!("stats-intro-{key}"))
             .await?;

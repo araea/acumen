@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::config::BotConfig;
-use crate::satori_module::{known_module, probe_all, ModuleSnapshot, ModuleState};
+use crate::satori_module::{ModuleSnapshot, ModuleState, known_module, probe_all};
 use acumen_adapter::{AdapterConfig, AdapterHub, ConnectionSnapshot, EventSink, InboundEvent};
 use acumen_auth::Grant;
 use acumen_contract::AdapterError;
@@ -96,8 +96,13 @@ impl SatoriManager {
     }
 
     fn needs_module_probe(bots: &[BotConfig]) -> bool {
-        bots.iter()
-            .any(|bot| bot.protocol == "satori" && bot.module.as_deref().is_some_and(|m| known_module(m).is_some()))
+        bots.iter().any(|bot| {
+            bot.protocol == "satori"
+                && bot
+                    .module
+                    .as_deref()
+                    .is_some_and(|m| known_module(m).is_some())
+        })
     }
 
     pub fn module_snapshots(&self) -> Vec<ModuleSnapshot> {
@@ -132,10 +137,13 @@ impl SatoriManager {
         let mut snapshots = Vec::new();
         if Self::needs_module_probe(&bots) {
             for spec in &crate::satori_module::SPECS {
-                let state = modules.get(spec.id).cloned().unwrap_or_else(|| ModuleState {
-                    readable: false,
-                    ..Default::default()
-                });
+                let state = modules
+                    .get(spec.id)
+                    .cloned()
+                    .unwrap_or_else(|| ModuleState {
+                        readable: false,
+                        ..Default::default()
+                    });
                 snapshots.push(state.snapshot(spec, error.as_deref()));
             }
         }
@@ -146,7 +154,12 @@ impl SatoriManager {
             }
             let url = bot.url.trim();
             if url.is_empty() {
-                let Some(module_id) = bot.module.as_deref().map(str::trim).filter(|m| !m.is_empty()) else {
+                let Some(module_id) = bot
+                    .module
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                else {
                     continue;
                 };
                 let Some(spec) = known_module(module_id) else {
@@ -183,7 +196,10 @@ impl SatoriManager {
     async fn resolve_and_store(self: &Arc<Self>, app: &Arc<App>) -> Vec<AdapterConfig> {
         let (configs, snapshots, error) = Self::compute_configs(app).await;
         *self.resolved.write().unwrap_or_else(|e| e.into_inner()) = configs.clone();
-        *self.module_snapshots.write().unwrap_or_else(|e| e.into_inner()) = snapshots;
+        *self
+            .module_snapshots
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = snapshots;
         *self.module_error.write().unwrap_or_else(|e| e.into_inner()) = error;
         configs
     }
@@ -234,7 +250,10 @@ impl SatoriManager {
                         bot.enabled
                             && bot.protocol == "satori"
                             && bot.url.trim().is_empty()
-                            && bot.module.as_deref().is_some_and(|m| known_module(m).is_some())
+                            && bot
+                                .module
+                                .as_deref()
+                                .is_some_and(|m| known_module(m).is_some())
                     })
                     .collect();
                 if module_bots.is_empty() {
@@ -255,8 +274,7 @@ impl SatoriManager {
                     match endpoint {
                         None => true,
                         Some(endpoint) => !conns.iter().any(|conn| {
-                            conn.available()
-                                && conn.endpoint.trim_end_matches('/') == endpoint
+                            conn.available() && conn.endpoint.trim_end_matches('/') == endpoint
                         }),
                     }
                 });
@@ -270,8 +288,14 @@ impl SatoriManager {
                         a.id != b.id || a.endpoint != b.endpoint || a.token != b.token
                     });
                 *manager.resolved.write().unwrap_or_else(|e| e.into_inner()) = next.clone();
-                *manager.module_snapshots.write().unwrap_or_else(|e| e.into_inner()) = snapshots;
-                *manager.module_error.write().unwrap_or_else(|e| e.into_inner()) = error;
+                *manager
+                    .module_snapshots
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner()) = snapshots;
+                *manager
+                    .module_error
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner()) = error;
                 if changed {
                     manager.hub.restart(next, Self::sink(&app));
                     delay = 2;

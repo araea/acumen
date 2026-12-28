@@ -146,7 +146,11 @@ pub const THEMES: [Theme; 4] = [
 ];
 
 pub fn theme_of(style: &str) -> Theme {
-    THEMES.iter().copied().find(|t| t.name == style).unwrap_or(THEMES[0])
+    THEMES
+        .iter()
+        .copied()
+        .find(|t| t.name == style)
+        .unwrap_or(THEMES[0])
 }
 
 fn theme_css(theme: &Theme, css: &str) -> String {
@@ -256,11 +260,7 @@ fn ensure_contrast(fg: [u8; 3], bg: [u8; 3], min: f64) -> [u8; 3] {
 
 fn tone_luminance(tone: f64) -> f64 {
     let f = (tone + 16.0) / 116.0;
-    if tone > 8.0 {
-        f * f * f
-    } else {
-        tone / 903.3
-    }
+    if tone > 8.0 { f * f * f } else { tone / 903.3 }
 }
 
 fn at_luminance(h: f64, s: f64, target: f64) -> [u8; 3] {
@@ -284,12 +284,15 @@ fn at_tone(rgb: [u8; 3], tone: f64) -> [u8; 3] {
 /// V1 v1.167.0 同一支色相的五个调子：轨道 T94 / 条 T84 / 把手 T40 / 墨 T30 / 徽章 T84。
 /// 色相与饱和度来自头像的彩度加权均色；灰白头像退回主色相 #24389C。
 /// 返回 `(bar, track, handle, name_ink, badge)`。
-pub fn row_palette(idx: usize, avatar_rgb: Option<[u8; 3]>) -> (String, String, String, String, String) {
+pub fn row_palette(
+    idx: usize,
+    avatar_rgb: Option<[u8; 3]>,
+) -> (String, String, String, String, String) {
     const FALLBACK_HUE: [u8; 3] = [36, 56, 156];
     let bar = match avatar_rgb {
         Some(base) => {
-            let chroma = (base[0].max(base[1]).max(base[2])
-                - base[0].min(base[1]).min(base[2])) as f64
+            let chroma = (base[0].max(base[1]).max(base[2]) - base[0].min(base[1]).min(base[2]))
+                as f64
                 / 255.0;
             if chroma < 0.02 {
                 at_luminance(to_hsl(FALLBACK_HUE).0, 0.18, tone_luminance(84.0))
@@ -433,6 +436,7 @@ fn avatar_medal(rank: usize, theme: &Theme) -> String {
 /// 与 `utils.rs`（CSS 像素 = V1 源码像素 / 2，配合 2× Chromium 出图）：
 /// 行高 50、行距 10、头像 25、头像缝 3、条最短 75、轨道 425、圆角 5、
 /// 把手 2×53（两侧纸缝 1.5）、7 道 1px 构图线、字号 15/11/10/16/9。
+#[allow(clippy::too_many_arguments)]
 pub fn bar_ranking_html(
     theme: &Theme,
     info: &ChartInfo,
@@ -460,13 +464,7 @@ pub fn bar_ranking_html(
 
     let text_w = |s: &str, size: f64| -> f64 {
         s.chars()
-            .map(|c| {
-                if c.is_ascii() {
-                    size * 0.56
-                } else {
-                    size
-                }
-            })
+            .map(|c| if c.is_ascii() { size * 0.56 } else { size })
             .sum()
     };
     let digits = rows.len().to_string().len().max(1);
@@ -486,8 +484,8 @@ pub fn bar_ranking_html(
         .map(|r| text_w(&r.detail, 9.0).min(110.0))
         .fold(0.0f64, f64::max);
     let numbers_w = if value_follows_bar {
-        (handle_gap + text_inset + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w)
-            .ceil() as u32
+        (handle_gap + text_inset + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil()
+            as u32
     } else {
         (7.0 + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil() as u32
     };
@@ -707,7 +705,11 @@ pub fn bar_ranking_html(
             .kpis
             .iter()
             .map(|(v, l, _)| {
-                format!("<div class='cell'><div class='cv'>{}</div><div class='cl'>{}</div></div>", esc(v), esc(l))
+                format!(
+                    "<div class='cell'><div class='cv'>{}</div><div class='cl'>{}</div></div>",
+                    esc(v),
+                    esc(l)
+                )
             })
             .collect();
         format!("<div class='cells'>{cells}</div>")
@@ -882,6 +884,7 @@ fn axis_label(v: f64) -> String {
 }
 
 /// 折线/双轴走势图，含 StatCells、环比、峰值标注与图例。
+#[allow(clippy::too_many_arguments)]
 pub fn line_chart_html(
     theme: &Theme,
     info: &ChartInfo,
@@ -902,8 +905,8 @@ pub fn line_chart_html(
     let pad_b = 36.0;
     let head_h: u32 = if info.kpis.is_empty() { 108 } else { 166 };
     let cells_h: u32 = if cells.is_empty() { 0 } else { 64 };
-    let chart_h = (height as f64 - head_h as f64 - cells_h as f64 - pad_t - pad_b - 24.0)
-        .max(150.0);
+    let chart_h =
+        (height as f64 - head_h as f64 - cells_h as f64 - pad_t - pad_b - 24.0).max(150.0);
     let chart_w = svg_w as f64 - pad_l - pad_r;
     let has_left = series.iter().any(|s| s.axis == "left") || !has_right;
     let left_max = series
@@ -966,7 +969,11 @@ pub fn line_chart_html(
     for (i, lb) in labels.iter().enumerate() {
         if i % every == 0 || i + 1 == n {
             let x = x_at(i);
-            let short = if lb.len() > 10 { &lb[lb.len() - 5..] } else { lb.as_str() };
+            let short = if lb.len() > 10 {
+                &lb[lb.len() - 5..]
+            } else {
+                lb.as_str()
+            };
             svg.push_str(&format!(
                 "<text x='{:.1}' y='{:.1}' font-size='10.5' fill='{}' text-anchor='middle'>{}</text>",
                 x,
@@ -1039,7 +1046,13 @@ pub fn line_chart_html(
                     ly = *py - 16.0;
                 }
             }
-            let anchor = if x > pad_l + chart_w * 0.8 { "end" } else if x < pad_l + 30.0 { "start" } else { "middle" };
+            let anchor = if x > pad_l + chart_w * 0.8 {
+                "end"
+            } else if x < pad_l + 30.0 {
+                "start"
+            } else {
+                "middle"
+            };
             let dx = if anchor == "end" {
                 -6.0
             } else if anchor == "start" {
@@ -1213,8 +1226,7 @@ pub fn wordcloud_html(
     let mut items = String::new();
     let mut count = 0usize;
     for (idx, (word, weight)) in list.iter().enumerate() {
-        let norm = ((*weight as f64).ln() - min_w.ln())
-            / ((max_w.ln() - min_w.ln()).max(0.001));
+        let norm = ((*weight as f64).ln() - min_w.ln()) / ((max_w.ln() - min_w.ln()).max(0.001));
         let base_size = 13.5 + norm.clamp(0.0, 1.0) * 27.0;
         let vertical = word.chars().count() >= 2 && idx % 3 == 2;
         let mut done = false;
@@ -1256,7 +1268,13 @@ pub fn wordcloud_html(
             }
             if let Some((px, py)) = placed_pos {
                 let color = colors[idx % colors.len()];
-                let weight_css = if idx < 3 { 780 } else if idx < 10 { 680 } else { 600 };
+                let weight_css = if idx < 3 {
+                    780
+                } else if idx < 10 {
+                    680
+                } else {
+                    600
+                };
                 let opacity = if idx < 20 { 1.0 } else { 0.86 };
                 let style = if vertical {
                     "writing-mode:vertical-rl;text-orientation:upright;"
@@ -1316,11 +1334,21 @@ mod tests {
             &info,
             &["2026-12-01".into(), "2026-12-02".into()],
             &[
-                Series { name: "我".into(), values: vec![3.0, 8.0], color: "#5346C7".into(), axis: "left" },
-                Series { name: "本群".into(), values: vec![30.0, 80.0], color: "#0EA37A".into(), axis: "right" },
+                Series {
+                    name: "我".into(),
+                    values: vec![3.0, 8.0],
+                    color: "#5346C7".into(),
+                    axis: "left",
+                },
+                Series {
+                    name: "本群".into(),
+                    values: vec![30.0, 80.0],
+                    color: "#0EA37A".into(),
+                    axis: "right",
+                },
             ],
             &[("11".into(), "合计".into())],
-            Some("↑ 12%".into()),
+            Some("↑ 12%"),
             760,
             460,
             "",
@@ -1348,7 +1376,11 @@ mod tests {
             assert!(html.contains("class='track'"), "missing V1 bar track");
             assert!(html.contains(theme.paper), "missing paper {}", theme.paper);
         }
-        let words = vec![("聊天".to_string(), 30), ("摸鱼".to_string(), 21), ("表情包".to_string(), 12)];
+        let words = vec![
+            ("聊天".to_string(), 30),
+            ("摸鱼".to_string(), 21),
+            ("表情包".to_string(), 12),
+        ];
         let (wc, _) = wordcloud_html(&THEMES[0], "热词", "测试", &words, 760, "", "jieba 分词");
         assert!(wc.contains("聊天") && wc.contains("摸鱼"));
     }
@@ -1389,52 +1421,159 @@ mod design_dump {
                 ("2,410".into(), "峰值 12-26".into(), false),
                 ("328.6".into(), "人均".into(), false),
             ],
-            notes: vec!["2 次提前解除，按实际时长算".into(), "1 次禁言还没结束，只算已过的那段".into()],
+            notes: vec![
+                "2 次提前解除，按实际时长算".into(),
+                "1 次禁言还没结束，只算已过的那段".into(),
+            ],
         };
-        let names = ["山海有归期", "林间听雨", "阿澈", "半糖去冰", "折枝", "南风知我意", "老陈", "星野"];
+        let names = [
+            "山海有归期",
+            "林间听雨",
+            "阿澈",
+            "半糖去冰",
+            "折枝",
+            "南风知我意",
+            "老陈",
+            "星野",
+        ];
         let counts = [2140, 1893, 1502, 1210, 988, 845, 702, 615];
-        let colors = [("#5346C7", "#EEF0FF"), ("#0EA37A", "#E6F8F2"), ("#C2557A", "#FFF0F5"), ("#B07A12", "#FFF7E5"), ("#2F7FBF", "#EAF4FF"), ("#7A5AD6", "#F2EEFF"), ("#3E8E5A", "#ECF8EF"), ("#C26B2E", "#FFF1E8")];
-        let rows: Vec<BarRow> = names.iter().zip(counts.iter()).zip(colors.iter()).enumerate().map(|(i, ((n, c), (bg, fg)))| BarRow {
-            rank: i + 1,
-            name: (*n).into(),
-            avatar_url: Some(avatar_uri(&n.chars().next().unwrap().to_string(), bg, fg)),
-            theme_color: None,
-            value: *c as f64,
-            value_text: fmt_num(*c),
-            detail: format!("{} 字 · {} 文本 · {} 表情", fmt_num(c * 7), fmt_num(c * 5), fmt_num(c / 4)),
-            share: fmt_pct(*c, 12486),
-            is_me: i == 2,
-        }).collect();
+        let colors = [
+            ("#5346C7", "#EEF0FF"),
+            ("#0EA37A", "#E6F8F2"),
+            ("#C2557A", "#FFF0F5"),
+            ("#B07A12", "#FFF7E5"),
+            ("#2F7FBF", "#EAF4FF"),
+            ("#7A5AD6", "#F2EEFF"),
+            ("#3E8E5A", "#ECF8EF"),
+            ("#C26B2E", "#FFF1E8"),
+        ];
+        let rows: Vec<BarRow> = names
+            .iter()
+            .zip(counts.iter())
+            .zip(colors.iter())
+            .enumerate()
+            .map(|(i, ((n, c), (bg, fg)))| BarRow {
+                rank: i + 1,
+                name: (*n).into(),
+                avatar_url: Some(avatar_uri(&n.chars().next().unwrap().to_string(), bg, fg)),
+                theme_color: None,
+                value: *c as f64,
+                value_text: fmt_num(*c),
+                detail: format!(
+                    "{} 字 · {} 文本 · {} 表情",
+                    fmt_num(c * 7),
+                    fmt_num(c * 5),
+                    fmt_num(c / 4)
+                ),
+                share: fmt_pct(*c, 12486),
+                is_me: i == 2,
+            })
+            .collect();
         let labels: Vec<String> = (22..=28).map(|d| format!("2026-12-{d}")).collect();
         let vals: Vec<f64> = vec![980.0, 1340.0, 2410.0, 1880.0, 2120.0, 1760.0, 1996.0];
-        let series = vec![Series { name: "消息量".into(), values: vals.clone(), color: "#5346C7".into(), axis: "left" }];
-        let types = [("text", "文本", 8420i64), ("image", "图片", 1640), ("voice", "语音", 520), ("video", "视频", 210), ("anim_emoji", "动画表情", 1380), ("face", "表情", 2316)];
+        let series = vec![Series {
+            name: "消息量".into(),
+            values: vals.clone(),
+            color: "#5346C7".into(),
+            axis: "left",
+        }];
+        let types = [
+            ("text", "文本", 8420i64),
+            ("image", "图片", 1640),
+            ("voice", "语音", 520),
+            ("video", "视频", 210),
+            ("anim_emoji", "动画表情", 1380),
+            ("face", "表情", 2316),
+        ];
         let words: Vec<(String, i64)> = vec![
-            ("周末", 64), ("摸鱼", 58), ("原神", 47), ("外卖", 39), ("哈哈", 36), ("考试", 31), ("steam", 28),
-            ("猫猫", 26), ("加班", 24), ("奶茶", 22), ("王者", 20), ("电脑", 19), ("好看", 18), ("群主", 16),
-            ("睡觉", 15), ("放假", 14), ("聚餐", 13), ("剧情", 12), ("显卡", 12), ("露营", 11),
-            ("打工", 10), ("游戏", 10), ("下午茶", 9), ("地铁", 9), ("下雨", 8), ("回家", 8),
-        ].into_iter().map(|(w, c)| (w.to_string(), c)).collect();
+            ("周末", 64),
+            ("摸鱼", 58),
+            ("原神", 47),
+            ("外卖", 39),
+            ("哈哈", 36),
+            ("考试", 31),
+            ("steam", 28),
+            ("猫猫", 26),
+            ("加班", 24),
+            ("奶茶", 22),
+            ("王者", 20),
+            ("电脑", 19),
+            ("好看", 18),
+            ("群主", 16),
+            ("睡觉", 15),
+            ("放假", 14),
+            ("聚餐", 13),
+            ("剧情", 12),
+            ("显卡", 12),
+            ("露营", 11),
+            ("打工", 10),
+            ("游戏", 10),
+            ("下午茶", 9),
+            ("地铁", 9),
+            ("下雨", 8),
+            ("回家", 8),
+        ]
+        .into_iter()
+        .map(|(w, c)| (w.to_string(), c))
+        .collect();
         for theme in THEMES {
             let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
             fs::write(dir.join(format!("{}-bar.html", theme.name)), &bar).unwrap();
-            let (line, lh) = line_chart_html(&theme, &info, &labels, &series, &[], None, 760, 430, "", "");
+            let (line, lh) =
+                line_chart_html(&theme, &info, &labels, &series, &[], None, 760, 430, "", "");
             fs::write(dir.join(format!("{}-line.html", theme.name)), &line).unwrap();
             let (ty, th) = type_cards_html(&theme, &info, &types, 760, "");
             fs::write(dir.join(format!("{}-types.html", theme.name)), &ty).unwrap();
-            let (mine, mh) = line_chart_html(&theme, &ChartInfo {
-                title: "本群我的近7天发言走势".into(), subtitle: "我的占比 12.3% · 本群总量 2,140 条".into(),
-                kpis: vec![], notes: vec![],
-            }, &labels, &[
-                Series { name: "我".into(), values: vec![12.0, 18.0, 46.0, 22.0, 35.0, 20.0, 31.0], color: theme.accent.into(), axis: "left" },
-                Series { name: "本群".into(), values: vals.clone(), color: theme.mint.into(), axis: "right" },
-            ], &[("184 条".into(), "合计".into()), ("6 / 7 天".into(), "活跃".into()),
-                ("46 条".into(), "高峰 12-24".into()), ("第 3 / 38".into(), "本群排名 · 占 12.3%".into())],
-                Some("较上周同期 +18%".into()), 760, 470, "", "北京时间自然日对齐 · 独立刻度双轴");
+            let (mine, mh) = line_chart_html(
+                &theme,
+                &ChartInfo {
+                    title: "本群我的近7天发言走势".into(),
+                    subtitle: "我的占比 12.3% · 本群总量 2,140 条".into(),
+                    kpis: vec![],
+                    notes: vec![],
+                },
+                &labels,
+                &[
+                    Series {
+                        name: "我".into(),
+                        values: vec![12.0, 18.0, 46.0, 22.0, 35.0, 20.0, 31.0],
+                        color: theme.accent.into(),
+                        axis: "left",
+                    },
+                    Series {
+                        name: "本群".into(),
+                        values: vals.clone(),
+                        color: theme.mint.into(),
+                        axis: "right",
+                    },
+                ],
+                &[
+                    ("184 条".into(), "合计".into()),
+                    ("6 / 7 天".into(), "活跃".into()),
+                    ("46 条".into(), "高峰 12-24".into()),
+                    ("第 3 / 38".into(), "本群排名 · 占 12.3%".into()),
+                ],
+                Some("较上周同期 +18%"),
+                760,
+                470,
+                "",
+                "北京时间自然日对齐 · 独立刻度双轴",
+            );
             fs::write(dir.join(format!("{}-mine.html", theme.name)), &mine).unwrap();
-            let (wc, wh) = wordcloud_html(&theme, "本群近7天发言 · 热词", "26 个热词 · 高频：周末、摸鱼、原神", &words, 760, "", "jieba 分词 · 停用词过滤");
+            let (wc, wh) = wordcloud_html(
+                &theme,
+                "本群近7天发言 · 热词",
+                "26 个热词 · 高频：周末、摸鱼、原神",
+                &words,
+                760,
+                "",
+                "jieba 分词 · 停用词过滤",
+            );
             fs::write(dir.join(format!("{}-wc.html", theme.name)), &wc).unwrap();
-            println!("{} bar={} line={} types={} mine={} wc={}", theme.name, bh, lh, th, mh, wh);
+            println!(
+                "{} bar={} line={} types={} mine={} wc={}",
+                theme.name, bh, lh, th, mh, wh
+            );
         }
     }
 }

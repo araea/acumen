@@ -215,7 +215,6 @@ fn merge_login_profile(snap: &mut ConnectionSnapshot, next: &ConnectionProfile) 
     }
 }
 
-
 /// 处理 login-added / login-updated / login-removed 事件对连接快照的更新。
 fn apply_login_event_snapshot(
     snap: &mut ConnectionSnapshot,
@@ -2629,7 +2628,11 @@ mod tests {
             last_pong: 1,
             session_id: "s".into(),
             session_epoch: 1,
-            profile: ConnectionProfile { name: "nawyjx".into(), nick: "nawyjx".into(), avatar: String::new() },
+            profile: ConnectionProfile {
+                name: "nawyjx".into(),
+                nick: "nawyjx".into(),
+                avatar: String::new(),
+            },
             platform_profile: Some(pp.clone()),
             capability: None,
             capabilities_stale: true,
@@ -2642,7 +2645,10 @@ mod tests {
             "platform_profile": {"platform": "wechat", "adapter": "satori-wx", "aliases": ["wx", "wechat"], "self_chat": "filehelper"}
         });
         apply_login_event_snapshot(&mut snap, "login-updated", &updated, &pp);
-        assert_eq!(snap.profile.avatar, "https://wx.qlogo.cn/mmhead/ver_1/abc/96");
+        assert_eq!(
+            snap.profile.avatar,
+            "https://wx.qlogo.cn/mmhead/ver_1/abc/96"
+        );
         assert_eq!(snap.profile.name, "nawyjx");
         assert!(snap.online);
         // 仅改名的事件不会把已有头像清空。
@@ -2652,7 +2658,10 @@ mod tests {
         });
         apply_login_event_snapshot(&mut snap, "login-updated", &renamed, &pp);
         assert_eq!(snap.profile.name, "新昵称");
-        assert_eq!(snap.profile.avatar, "https://wx.qlogo.cn/mmhead/ver_1/abc/96");
+        assert_eq!(
+            snap.profile.avatar,
+            "https://wx.qlogo.cn/mmhead/ver_1/abc/96"
+        );
         apply_login_event_snapshot(&mut snap, "login-removed", &Value::Null, &pp);
         assert!(!snap.online);
     }

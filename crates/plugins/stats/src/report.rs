@@ -66,7 +66,11 @@ pub fn val_of(item: &Value, key: &str) -> i64 {
         "count" => item
             .get("count")
             .and_then(Value::as_i64)
-            .unwrap_or_else(|| item.get("metric_value").and_then(Value::as_i64).unwrap_or(0)),
+            .unwrap_or_else(|| {
+                item.get("metric_value")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+            }),
         "chars" => item.get("chars").and_then(Value::as_i64).unwrap_or(0),
         "text" | "text_count" => item.get("text_count").and_then(Value::as_i64).unwrap_or(0),
         "emoji" => item.get("emoji").and_then(Value::as_i64).unwrap_or(0),
@@ -90,11 +94,15 @@ pub fn trend_val(item: &Value, metric: &str) -> i64 {
         "video" => item.get("video").and_then(Value::as_i64).unwrap_or(0),
         "face" => item.get("face").and_then(Value::as_i64).unwrap_or(0),
         "anim_emoji" | "anim" => item.get("anim_emoji").and_then(Value::as_i64).unwrap_or(0),
-        "mention_given" | "mention_received" => {
-            item.get("mention_given").and_then(Value::as_i64).unwrap_or(0)
-        }
+        "mention_given" | "mention_received" => item
+            .get("mention_given")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
         "reply_given" => item.get("reply_given").and_then(Value::as_i64).unwrap_or(0),
-        "reply_received" => item.get("reply_received").and_then(Value::as_i64).unwrap_or(0),
+        "reply_received" => item
+            .get("reply_received")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
         other => item.get(other).and_then(Value::as_i64).unwrap_or(0),
     }
 }
@@ -105,14 +113,24 @@ pub fn no_data_hint(metric: &str) -> String {
         "mention_given" => "📭 这个时段还没有艾特过别人".into(),
         "reply_received" => "📭 这个时段还没有被回复过".into(),
         "reply_given" => "📭 这个时段还没有回复过别人".into(),
-        m if m.starts_with("ban_") => "📭 这个时段没有可统计的禁言（只记录机器人在线时发生的）\n换一个时间范围试试".into(),
+        m if m.starts_with("ban_") => {
+            "📭 这个时段没有可统计的禁言（只记录机器人在线时发生的）\n换一个时间范围试试".into()
+        }
         "types" => "📭 这个时段没有消息类型记录".into(),
-        "chars" | "text" => "📭 这个时段没有文字发言（图片、表情包、语音、视频都不算）\n换一个时间范围试试".into(),
+        "chars" | "text" => {
+            "📭 这个时段没有文字发言（图片、表情包、语音、视频都不算）\n换一个时间范围试试".into()
+        }
         _ => "📭 这个时段还没有消息记录\n换一个时间范围，或先让群里聊几句".into(),
     }
 }
 
-pub fn rank_lines(items: &[Value], metric: &str, limit: usize, label: &str, duration: bool) -> Vec<String> {
+pub fn rank_lines(
+    items: &[Value],
+    metric: &str,
+    limit: usize,
+    label: &str,
+    duration: bool,
+) -> Vec<String> {
     let mut rows: Vec<(String, i64, i64)> = items
         .iter()
         .map(|it| {
@@ -169,7 +187,10 @@ fn delta_text(prev: i64, total: i64, label: &str) -> String {
 }
 
 pub fn mine_rank_line(stats: &Value, metric: &str, label: &str, time_label: &str) -> String {
-    let mine = stats.pointer("/detail/mine").cloned().unwrap_or(Value::Null);
+    let mine = stats
+        .pointer("/detail/mine")
+        .cloned()
+        .unwrap_or(Value::Null);
     let value = mine
         .get("metric_value")
         .and_then(Value::as_i64)
@@ -189,8 +210,18 @@ pub fn mine_rank_line(stats: &Value, metric: &str, label: &str, time_label: &str
     )
 }
 
-pub fn mine_trend_lines(stats: &Value, metric: &str, label: &str, time_label: &str, scope_label: &str, prev_label: &str) -> Vec<String> {
-    let mine = stats.pointer("/detail/mine").cloned().unwrap_or_else(|| serde_json::json!({}));
+pub fn mine_trend_lines(
+    stats: &Value,
+    metric: &str,
+    label: &str,
+    time_label: &str,
+    scope_label: &str,
+    prev_label: &str,
+) -> Vec<String> {
+    let mine = stats
+        .pointer("/detail/mine")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
     let bucket = mine.get("bucket").and_then(Value::as_str).unwrap_or("day");
     let span_word = match bucket {
         "hour" => "小时",
@@ -224,7 +255,9 @@ pub fn mine_trend_lines(stats: &Value, metric: &str, label: &str, time_label: &s
         ),
     ];
     if scope_label == "本群我的" {
-        lines.push(format!("本群排名：第 {rank} / {people} 人，占全群 {share:.1}%"));
+        lines.push(format!(
+            "本群排名：第 {rank} / {people} 人，占全群 {share:.1}%"
+        ));
     } else if let Some(guilds) = mine.get("guilds").and_then(Value::as_array) {
         let top = guilds.first().map(display_name).unwrap_or_default();
         lines.push(format!(
@@ -255,15 +288,26 @@ pub fn mine_trend_lines(stats: &Value, metric: &str, label: &str, time_label: &s
             ("face", "表情"),
         ];
         for (key, name) in defs {
-            let total: i64 = series.iter().map(|p| p.get(key).and_then(Value::as_i64).unwrap_or(0)).sum();
+            let total: i64 = series
+                .iter()
+                .map(|p| p.get(key).and_then(Value::as_i64).unwrap_or(0))
+                .sum();
             if total > 0 {
                 lines.push(format!("{name}：{}", fmt_num(total)));
             }
         }
     }
-    let compare_label = if bucket == "hour" { "按小时" } else { "按日" };
+    let compare_label = if bucket == "hour" {
+        "按小时"
+    } else {
+        "按日"
+    };
     lines.push(format!("{compare_label}我 / 本群对照："));
-    let comparison = mine.get("comparison").and_then(Value::as_array).cloned().unwrap_or_default();
+    let comparison = mine
+        .get("comparison")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     if comparison.is_empty() {
         lines.push("暂无".into());
     }
@@ -321,9 +365,19 @@ pub fn mine_guild_rank_lines(
     lines
 }
 
-pub fn all_groups_trend_lines(stats: &Value, metric: &str, metric_label: &str, time_label: &str, top_n: usize) -> Vec<String> {
+pub fn all_groups_trend_lines(
+    stats: &Value,
+    metric: &str,
+    metric_label: &str,
+    time_label: &str,
+    top_n: usize,
+) -> Vec<String> {
     let detail = stats.get("detail").cloned().unwrap_or(Value::Null);
-    let guilds = detail.get("guilds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let guilds = detail
+        .get("guilds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut lines = vec![
         format!("所有群 {time_label} {metric_label} 走势"),
         "分群总览：".into(),
@@ -366,14 +420,22 @@ pub fn ban_notes(bans: &Value, operator: bool, field: &str) -> Vec<String> {
     let duration = field != "times";
     let unknown = if field == "declared" {
         if operator {
-            bans.get("operator_undeclared_total").and_then(Value::as_i64).unwrap_or(0)
+            bans.get("operator_undeclared_total")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
         } else {
-            bans.get("undeclared_total").and_then(Value::as_i64).unwrap_or(0)
+            bans.get("undeclared_total")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
         }
     } else if operator {
-        bans.get("operator_unknown_total").and_then(Value::as_i64).unwrap_or(0)
+        bans.get("operator_unknown_total")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
     } else {
-        bans.get("unknown_total").and_then(Value::as_i64).unwrap_or(0)
+        bans.get("unknown_total")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
     };
     if duration && unknown > 0 {
         notes.push(format!("另有 {unknown} 次时长未记录"));
@@ -397,7 +459,10 @@ pub fn ban_notes(bans: &Value, operator: bool, field: &str) -> Vec<String> {
         }
         _ => {}
     }
-    let unattributed = bans.get("unattributed").and_then(Value::as_i64).unwrap_or(0);
+    let unattributed = bans
+        .get("unattributed")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     if unattributed > 0 {
         notes.push(format!("另有 {unattributed} 次未识别操作者"));
     }
@@ -470,10 +535,7 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
             return mine_rank_line(stats, ctx.metric, ctx.metric_label, ctx.time_label);
         } else {
             lines.extend(mine_guild_rank_lines(
-                stats,
-                ctx.title,
-                ctx.metric,
-                ctx.top_n,
+                stats, ctx.title, ctx.metric, ctx.top_n,
             ));
         }
         if !news.is_empty() {
@@ -485,7 +547,11 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
 
     // 走势
     if ctx.chart == "trend" {
-        let trend = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
+        let trend = detail
+            .get("trend")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         if ctx.metric == "types" {
             let tt = detail
                 .get("trend_types")
@@ -543,7 +609,10 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
 
     // 消息类型构成
     if ctx.metric == "types" {
-        let types = detail.get("types").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let types = detail
+            .get("types")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
         let defs = [
             ("text", "文本"),
             ("image", "图片"),
@@ -575,10 +644,21 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
     if ctx.metric.starts_with("ban_") {
         let operator = ctx.metric.contains("operator");
         let field = ban_field(ctx.metric);
-        let bans = detail.get("bans").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let bans = detail
+            .get("bans")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
         let key = if operator { "by_operator" } else { "by_member" };
-        let rows = bans.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
-        let label = if operator { "管理员禁言榜" } else { "被禁言榜" };
+        let rows = bans
+            .get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let label = if operator {
+            "管理员禁言榜"
+        } else {
+            "被禁言榜"
+        };
         lines.extend(rank_lines(&rows, field, ctx.top_n, label, field != "times"));
         let notes = ban_notes(&bans, operator, field);
         if !notes.is_empty() {
@@ -592,22 +672,25 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
     }
 
     // 互动榜与消息指标榜
-    let (items, field): (Vec<Value>, &str) = if ctx.metric.starts_with("mention_")
-        || ctx.metric.starts_with("reply_")
-    {
-        (
-            detail
-                .get(ctx.metric)
+    let (items, field): (Vec<Value>, &str) =
+        if ctx.metric.starts_with("mention_") || ctx.metric.starts_with("reply_") {
+            (
+                detail
+                    .get(ctx.metric)
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default(),
+                "count",
+            )
+        } else {
+            let mut users = detail
+                .get("users")
                 .and_then(Value::as_array)
                 .cloned()
-                .unwrap_or_default(),
-            "count",
-        )
-    } else {
-        let mut users = detail.get("users").and_then(Value::as_array).cloned().unwrap_or_default();
-        users.sort_by_key(|u| std::cmp::Reverse(val_of(u, ctx.metric)));
-        (users, ctx.metric)
-    };
+                .unwrap_or_default();
+            users.sort_by_key(|u| std::cmp::Reverse(val_of(u, ctx.metric)));
+            (users, ctx.metric)
+        };
     lines.extend(rank_lines(
         &items,
         field,
@@ -617,7 +700,12 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
     ));
     if ctx.include_days {
         lines.push("按日走势：".into());
-        for p in stats.get("by_day").and_then(Value::as_array).cloned().unwrap_or_default() {
+        for p in stats
+            .get("by_day")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+        {
             lines.push(format!(
                 "{}：{}",
                 p.get("day").and_then(Value::as_str).unwrap_or("?"),
@@ -633,13 +721,94 @@ pub fn build_text_report(ctx: &ReportCtx<'_>, stats: &Value, news: &[String]) ->
 }
 
 const STOPWORDS: &[&str] = &[
-    "的", "了", "是", "我", "你", "他", "她", "它", "我们", "你们", "他们", "这个", "那个",
-    "一个", "就是", "不是", "没有", "在", "和", "与", "也", "都", "很", "吗", "呢", "吧",
-    "啊", "呀", "哦", "嗯", "哈哈", "哈哈哈", "可以", "什么", "怎么", "今天", "昨天", "大家",
-    "一下", "现在", "还是", "但是", "因为", "所以", "然后", "已经", "感觉", "觉得", "真的",
-    "一点", "知道", "看看", "来", "去", "说", "好", "对", "会", "要", "能", "到", "这", "那",
-    "有", "不", "人", "就", "都", "也", "得", "着", "过", "吧", "呢", "啊", "吗", "么",
-    "http", "https", "www", "com", "cn", "图片", "表情", "动画表情", "语音", "视频", "转发",
+    "的",
+    "了",
+    "是",
+    "我",
+    "你",
+    "他",
+    "她",
+    "它",
+    "我们",
+    "你们",
+    "他们",
+    "这个",
+    "那个",
+    "一个",
+    "就是",
+    "不是",
+    "没有",
+    "在",
+    "和",
+    "与",
+    "也",
+    "都",
+    "很",
+    "吗",
+    "呢",
+    "吧",
+    "啊",
+    "呀",
+    "哦",
+    "嗯",
+    "哈哈",
+    "哈哈哈",
+    "可以",
+    "什么",
+    "怎么",
+    "今天",
+    "昨天",
+    "大家",
+    "一下",
+    "现在",
+    "还是",
+    "但是",
+    "因为",
+    "所以",
+    "然后",
+    "已经",
+    "感觉",
+    "觉得",
+    "真的",
+    "一点",
+    "知道",
+    "看看",
+    "来",
+    "去",
+    "说",
+    "好",
+    "对",
+    "会",
+    "要",
+    "能",
+    "到",
+    "这",
+    "那",
+    "有",
+    "不",
+    "人",
+    "就",
+    "都",
+    "也",
+    "得",
+    "着",
+    "过",
+    "吧",
+    "呢",
+    "啊",
+    "吗",
+    "么",
+    "http",
+    "https",
+    "www",
+    "com",
+    "cn",
+    "图片",
+    "表情",
+    "动画表情",
+    "语音",
+    "视频",
+    "转发",
 ];
 
 /// 轻量中文二元 + 英文词频，供词云服务不可用时的兜底。
@@ -667,15 +836,16 @@ pub fn top_words(texts: &[String], limit: usize) -> Vec<(String, i64)> {
                 }
                 continue;
             }
-            if ('\u{4E00}'..='\u{9FFF}').contains(&c) {
-                if i + 1 < chars.len() && ('\u{4E00}'..='\u{9FFF}').contains(&chars[i + 1]) {
-                    let bi: String = [c, chars[i + 1]].iter().collect();
-                    if !stops.contains(bi.as_str()) {
-                        *counts.entry(bi).or_default() += 1;
-                    }
-                    i += 2;
-                    continue;
+            if ('\u{4E00}'..='\u{9FFF}').contains(&c)
+                && i + 1 < chars.len()
+                && ('\u{4E00}'..='\u{9FFF}').contains(&chars[i + 1])
+            {
+                let bi: String = [c, chars[i + 1]].iter().collect();
+                if !stops.contains(bi.as_str()) {
+                    *counts.entry(bi).or_default() += 1;
                 }
+                i += 2;
+                continue;
             }
             i += 1;
         }

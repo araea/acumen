@@ -518,10 +518,7 @@ pub async fn apply_core(app: &Arc<App>) -> Result<Value, String> {
 }
 
 /// 与 apply_core 相同，但允许调用方指定重启延迟（聊天指令先回报结果再重启）。
-pub async fn apply_core_with_delay(
-    app: &Arc<App>,
-    restart_delay_ms: u64,
-) -> Result<Value, String> {
+pub async fn apply_core_with_delay(app: &Arc<App>, restart_delay_ms: u64) -> Result<Value, String> {
     if let Some(p) = read_pending(&app.instance)
         && p.status == "pending"
     {

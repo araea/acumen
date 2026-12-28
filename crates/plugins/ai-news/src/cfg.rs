@@ -75,7 +75,10 @@ pub fn poll_seconds(cfg: &Value) -> u64 {
     cfg_u64(cfg, "poll_seconds", 60).max(30)
 }
 pub fn mode_str(cfg: &Value) -> String {
-    match cfg_str(cfg, "mode", "selected").to_ascii_lowercase().as_str() {
+    match cfg_str(cfg, "mode", "selected")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "all" | "全部" => "all".into(),
         _ => "selected".into(),
     }

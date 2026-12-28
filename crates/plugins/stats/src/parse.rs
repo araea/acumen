@@ -232,23 +232,19 @@ pub fn period_for(canonical: &str, now: i64) -> Option<PeriodInfo> {
             prev_label: String::new(),
         },
         _ => {
-            if let Some(n) = canonical
+            let n = canonical
                 .strip_prefix('近')
                 .and_then(|s| s.strip_suffix('天'))
                 .and_then(|s| s.parse::<i64>().ok())
-                .filter(|n| (1..=3650).contains(n))
-            {
-                let since = today_start - (n - 1).max(0) * day;
-                PeriodInfo {
-                    since,
-                    before: now_end,
-                    bucket: if n == 1 { "hour" } else { "day" },
-                    prev_since: Some(since - n * day),
-                    prev_before: Some(now_end - n * day),
-                    prev_label: format!("较前 {n} 天"),
-                }
-            } else {
-                return None;
+                .filter(|n| (1..=3650).contains(n))?;
+            let since = today_start - (n - 1).max(0) * day;
+            PeriodInfo {
+                since,
+                before: now_end,
+                bucket: if n == 1 { "hour" } else { "day" },
+                prev_since: Some(since - n * day),
+                prev_before: Some(now_end - n * day),
+                prev_label: format!("较前 {n} 天"),
             }
         }
     };
@@ -343,7 +339,9 @@ pub fn metric_of(raw: &str) -> Option<(&'static str, &'static str)> {
             "禁言时长" | "累计禁言时长" | "禁言总时长" => {
                 Some(("ban_operator_secs", "管理员累计禁言时长"))
             }
-            "单次最长禁言" | "最长禁言" => Some(("ban_operator_longest", "管理员单次最长禁言")),
+            "单次最长禁言" | "最长禁言" => {
+                Some(("ban_operator_longest", "管理员单次最长禁言"))
+            }
             "灰条禁言时长" | "标称禁言时长" => {
                 Some(("ban_operator_declared", "管理员标称禁言时长"))
             }
@@ -383,7 +381,9 @@ pub fn metric_of(raw: &str) -> Option<(&'static str, &'static str)> {
             ("mention_given", "艾特他人")
         }
         "被回复次数" | "被回复" => ("reply_received", "被回复"),
-        "回复他人次数" | "回复他人" | "回复" | "回复次数" => ("reply_given", "回复他人"),
+        "回复他人次数" | "回复他人" | "回复" | "回复次数" => {
+            ("reply_given", "回复他人")
+        }
         _ => return None,
     })
 }
@@ -434,10 +434,9 @@ pub fn parse_natural_request(raw_text: &str, now: i64) -> Option<NaturalReq> {
         ("rank", r.trim())
     } else if let Some(r) = body.strip_suffix("走势") {
         ("trend", r.trim())
-    } else if let Some(r) = body.strip_suffix("趋势") {
-        ("trend", r.trim())
     } else {
-        return None;
+        let r = body.strip_suffix("趋势")?;
+        ("trend", r.trim())
     };
     if rest.is_empty() {
         return None;
@@ -537,16 +536,79 @@ mod tests {
     fn parses_v1_full_metric_matrix() {
         let now = 1_796_500_000;
         let cases = [
-            ("本群今日发言排行榜 10", "本群", "今日", "count", "rank", Some(10)),
-            ("所有群今日发言走势", "所有群", "今日", "count", "trend", None),
-            ("本群我的近7天发言走势", "本群我的", "近7天", "count", "trend", None),
-            ("本群我的昨日发言字数排行榜", "本群我的", "昨日", "chars", "rank", None),
+            (
+                "本群今日发言排行榜 10",
+                "本群",
+                "今日",
+                "count",
+                "rank",
+                Some(10),
+            ),
+            (
+                "所有群今日发言走势",
+                "所有群",
+                "今日",
+                "count",
+                "trend",
+                None,
+            ),
+            (
+                "本群我的近7天发言走势",
+                "本群我的",
+                "近7天",
+                "count",
+                "trend",
+                None,
+            ),
+            (
+                "本群我的昨日发言字数排行榜",
+                "本群我的",
+                "昨日",
+                "chars",
+                "rank",
+                None,
+            ),
             ("我的本周发言排行榜", "我的", "本周", "count", "rank", None),
-            ("跨群我的上月被艾特排行榜", "我的", "上月", "mention_received", "rank", None),
-            ("本群昨日消息类型走势", "本群", "昨日", "types", "trend", None),
-            ("本群今日禁言排行榜", "本群", "今日", "ban_member_times", "rank", None),
-            ("本群近7天被禁言排行榜", "本群", "近7天", "ban_member_times", "rank", None),
-            ("本群本月被禁言时长排行榜", "本群", "本月", "ban_member_secs", "rank", None),
+            (
+                "跨群我的上月被艾特排行榜",
+                "我的",
+                "上月",
+                "mention_received",
+                "rank",
+                None,
+            ),
+            (
+                "本群昨日消息类型走势",
+                "本群",
+                "昨日",
+                "types",
+                "trend",
+                None,
+            ),
+            (
+                "本群今日禁言排行榜",
+                "本群",
+                "今日",
+                "ban_member_times",
+                "rank",
+                None,
+            ),
+            (
+                "本群近7天被禁言排行榜",
+                "本群",
+                "近7天",
+                "ban_member_times",
+                "rank",
+                None,
+            ),
+            (
+                "本群本月被禁言时长排行榜",
+                "本群",
+                "本月",
+                "ban_member_secs",
+                "rank",
+                None,
+            ),
             (
                 "本群今日管理员单次最长禁言排行榜",
                 "本群",
@@ -555,12 +617,20 @@ mod tests {
                 "rank",
                 None,
             ),
-            ("本群近15天发言排行榜 ２０", "本群", "近15天", "count", "rank", Some(20)),
+            (
+                "本群近15天发言排行榜 ２０",
+                "本群",
+                "近15天",
+                "count",
+                "rank",
+                Some(20),
+            ),
             ("今日发言排行榜", "本群", "今日", "count", "rank", None),
             ("本群今日发言榜", "本群", "今日", "count", "rank", None),
         ];
         for (input, scope, time, metric, chart, count) in cases {
-            let req = parse_natural_request(input, now).unwrap_or_else(|| panic!("failed: {input}"));
+            let req =
+                parse_natural_request(input, now).unwrap_or_else(|| panic!("failed: {input}"));
             assert_eq!(req.scope_label, scope, "{input}");
             assert_eq!(req.time_label, time, "{input}");
             assert_eq!(req.metric, metric, "{input}");
@@ -568,7 +638,12 @@ mod tests {
             assert_eq!(req.count, count, "{input}");
         }
         assert!(parse_natural_request("今天天气怎么样", now).is_none());
-        assert!(parse_natural_request("本群今日禁言时长走势", now).unwrap().refusal.is_some());
+        assert!(
+            parse_natural_request("本群今日禁言时长走势", now)
+                .unwrap()
+                .refusal
+                .is_some()
+        );
         assert!(parse_natural_request("本群今日发言走势 5", now).is_none());
         let mine = parse_natural_request("本群我的今日发言排行榜", now).unwrap();
         assert!(mine.mine_rank_card);
@@ -579,7 +654,7 @@ mod tests {
         let now = 1_796_500_000; // 2026-12-06 前后
         let today = period_for("今日", now).unwrap();
         assert_eq!(today.bucket, "hour");
-        assert_eq!(today.before - today.since > 3600, true);
+        assert!(today.before - today.since > 3600);
         assert_eq!(today.prev_since.unwrap(), today.since - 86400);
         let month = period_for("本月", now).unwrap();
         assert!(month.prev_before.unwrap() <= month.since);

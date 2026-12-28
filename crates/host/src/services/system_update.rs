@@ -91,9 +91,9 @@ fn entry_for_pkg<'a>(entries: &'a [Value], pkg: &InstalledPackage) -> Option<&'a
             .get("features")
             .and_then(Value::as_array)
             .map(|a| {
-                a.iter().filter_map(Value::as_str).any(|f| {
-                    f == pkg.id || features.iter().any(|pf| pf == f)
-                })
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .any(|f| f == pkg.id || features.iter().any(|pf| pf == f))
             })
             .unwrap_or(false)
     })
@@ -191,9 +191,7 @@ fn build_status(app: &Arc<App>, refreshed: bool, check_error: Option<String>) ->
                 && u.get("needs_confirm").and_then(Value::as_bool) == Some(true)
         })
         .count();
-    let last_check = update_state
-        .get("last_check_at")
-        .and_then(Value::as_i64);
+    let last_check = update_state.get("last_check_at").and_then(Value::as_i64);
     let mut out = json!({
         "ok": true,
         "action": "status",
@@ -283,15 +281,18 @@ pub(crate) async fn system_update_service(
             let report = crate::coreupdate::rollback_core(app)
                 .map_err(|e| ProtoError::new("update_failed", e))?;
             let result = json!({"ok": true, "action": "rollback_core", "core": report});
-            audit_update(app, worker, &grant, "system.update.rollback_core", result.clone());
+            audit_update(
+                app,
+                worker,
+                &grant,
+                "system.update.rollback_core",
+                result.clone(),
+            );
             Ok(result)
         }
         "apply" => {
             let _guard = update_lock().lock().await;
-            let scope = params
-                .get("scope")
-                .and_then(Value::as_str)
-                .unwrap_or("all");
+            let scope = params.get("scope").and_then(Value::as_str).unwrap_or("all");
             let id_param = params
                 .get("id")
                 .and_then(Value::as_str)

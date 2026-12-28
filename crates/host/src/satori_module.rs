@@ -54,7 +54,10 @@ impl ModuleState {
     }
 
     pub fn endpoint(&self, spec: &ModuleSpec) -> String {
-        format!("http://127.0.0.1:{}", self.effective_port(spec.default_port))
+        format!(
+            "http://127.0.0.1:{}",
+            self.effective_port(spec.default_port)
+        )
     }
 
     pub fn available(&self) -> bool {
@@ -231,11 +234,11 @@ fn parse_su_output(text: &str) -> HashMap<String, ModuleState> {
     let mut saw_config = false;
     let mut saw_disabled = false;
     let mut finish = |id: &str,
-                  state: &mut ModuleState,
-                  config: &mut String,
-                  saw_installed: &mut bool,
-                  saw_config: &mut bool,
-                  saw_disabled: &mut bool| {
+                      state: &mut ModuleState,
+                      config: &mut String,
+                      saw_installed: &mut bool,
+                      saw_config: &mut bool,
+                      saw_disabled: &mut bool| {
         if let Some(spec) = known_module(id) {
             let text = if *saw_config {
                 Some(config.as_str())
@@ -255,7 +258,10 @@ fn parse_su_output(text: &str) -> HashMap<String, ModuleState> {
     };
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(id) = trimmed.strip_prefix("<<<ID:").and_then(|s| s.strip_suffix(">>>")) {
+        if let Some(id) = trimmed
+            .strip_prefix("<<<ID:")
+            .and_then(|s| s.strip_suffix(">>>"))
+        {
             if let Some(prev) = current.take() {
                 finish(
                     &prev,
@@ -421,7 +427,12 @@ mod tests {
 
     #[test]
     fn empty_or_missing_token_and_defaults() {
-        let qq = parse_state(spec("satori_qq"), true, false, Some("{\"port\": 3001, \"token\": \"\"}"));
+        let qq = parse_state(
+            spec("satori_qq"),
+            true,
+            false,
+            Some("{\"port\": 3001, \"token\": \"\"}"),
+        );
         assert_eq!(qq.token, None);
         assert_eq!(qq.endpoint(spec("satori_qq")), "http://127.0.0.1:3001");
         let none = parse_state(spec("satori_wx"), false, false, None);
@@ -442,7 +453,7 @@ port=5601
 token=tok_123
 <<<END>>>
 ";
-        let states = parse_su_output(&text);
+        let states = parse_su_output(text);
         assert!(!states["satori_qq"].installed);
         let wx = &states["satori_wx"];
         assert!(wx.installed && wx.disabled && wx.readable);

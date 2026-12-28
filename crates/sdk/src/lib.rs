@@ -166,11 +166,26 @@ mod prefix_tests {
     #[test]
     fn strip_command_prefix_handles_multiple_and_fullwidth() {
         let prefixes = vec!["!".to_string(), "#".to_string()];
-        assert_eq!(strip_command_prefix("!本群今日发言排行榜", &prefixes), Some("本群今日发言排行榜"));
-        assert_eq!(strip_command_prefix("！今日词云", &prefixes), Some("今日词云"));
-        assert_eq!(strip_command_prefix("# 本群近7天发言走势", &prefixes), Some("本群近7天发言走势"));
-        assert_eq!(strip_command_prefix("@知微 !今日词云", &prefixes), Some("今日词云"));
-        assert_eq!(strip_command_prefix("@知微 @小助手 ！今日词云", &prefixes), Some("今日词云"));
+        assert_eq!(
+            strip_command_prefix("!本群今日发言排行榜", &prefixes),
+            Some("本群今日发言排行榜")
+        );
+        assert_eq!(
+            strip_command_prefix("！今日词云", &prefixes),
+            Some("今日词云")
+        );
+        assert_eq!(
+            strip_command_prefix("# 本群近7天发言走势", &prefixes),
+            Some("本群近7天发言走势")
+        );
+        assert_eq!(
+            strip_command_prefix("@知微 !今日词云", &prefixes),
+            Some("今日词云")
+        );
+        assert_eq!(
+            strip_command_prefix("@知微 @小助手 ！今日词云", &prefixes),
+            Some("今日词云")
+        );
         assert_eq!(strip_command_prefix("本群今日发言排行榜", &prefixes), None);
         assert_eq!(strip_command_prefix("今日词云", &[]), None);
         assert!(has_command_prefix("  !词云", &prefixes));

@@ -373,7 +373,6 @@ fn parse_request(ctx: &PluginContext, event: &EventEnvelope) -> Option<(String, 
     ))
 }
 
-
 fn collect_word_counts(texts: &[String]) -> HashMap<String, i64> {
     let jieba = jieba();
     let stops = stop_words();
@@ -385,7 +384,9 @@ fn collect_word_counts(texts: &[String]) -> HashMap<String, i64> {
             if w.chars().count() <= 1 || stops.contains(w) {
                 continue;
             }
-            if w.chars().all(|c| c.is_numeric() || c.is_ascii_punctuation()) {
+            if w.chars()
+                .all(|c| c.is_numeric() || c.is_ascii_punctuation())
+            {
                 continue;
             }
             *freq.entry(w.to_string()).or_insert(0) += 1;
@@ -434,8 +435,7 @@ fn tokenize_texts(texts: &[String], limit: usize) -> Result<(Vec<WordInput>, Str
 fn load_font(path: &str, family: &str) -> Result<Option<Vec<u8>>, String> {
     let path = path.trim();
     if !path.is_empty() {
-        let data =
-            std::fs::read(path).map_err(|e| format!("加载字体文件失败：{path}（{e}）"))?;
+        let data = std::fs::read(path).map_err(|e| format!("加载字体文件失败：{path}（{e}）"))?;
         if &data[..data.len().min(4)] == b"ttcf" || &data[..data.len().min(4)] == b"OTTO" {
             return Err(format!(
                 "字体 {path} 是 TTC/OTC 或 CFF 轮廓，词云只支持 TrueType（.ttf）字体"
@@ -454,7 +454,9 @@ fn load_font(path: &str, family: &str) -> Result<Option<Vec<u8>>, String> {
         "/data/data/com.termux/files/usr/share/fonts/TTF/MiSans/MiSans-Bold.ttf",
     ];
     for file in candidates {
-        let Ok(data) = std::fs::read(file) else { continue };
+        let Ok(data) = std::fs::read(file) else {
+            continue;
+        };
         let mut face_db = fontdb::Database::new();
         face_db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(data.clone())));
         let matched = face_db.faces().any(|f| {
@@ -732,24 +734,41 @@ impl Plugin for Wordcloud {
             .get("until")
             .and_then(Value::as_i64)
             .unwrap_or_else(|| beijing().timestamp() + 1);
-        let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20000).clamp(1, 50000);
+        let limit = params
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(20000)
+            .clamp(1, 50000);
         let max_words = params
             .get("max_words")
             .and_then(Value::as_u64)
             .unwrap_or(60)
             .clamp(5, 200) as usize;
         let mut corpus_params = json!({"since": since, "until": until, "limit": limit});
-        if let Some(g) = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(g) = params
+            .get("group_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             corpus_params["group_id"] = json!(g);
         }
-        if let Some(u) = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(u) = params
+            .get("user_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             corpus_params["user_id"] = json!(u);
         }
         let corpus = ctx.text_corpus(corpus_params).await?;
         let texts: Vec<String> = corpus
             .get("texts")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         if texts.is_empty() {
             return Ok(json!({"words": [], "count": 0}));
@@ -758,10 +777,7 @@ impl Plugin for Wordcloud {
             .await
             .map_err(|e| ProtoError::new("io", format!("tokenize task: {e}")))?;
         words.truncate(max_words);
-        let pairs: Vec<Value> = words
-            .iter()
-            .map(|(w, c)| json!([w, c]))
-            .collect();
+        let pairs: Vec<Value> = words.iter().map(|(w, c)| json!([w, c])).collect();
         Ok(json!({"words": pairs, "count": pairs.len()}))
     }
 }

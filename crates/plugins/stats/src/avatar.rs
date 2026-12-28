@@ -26,7 +26,12 @@ struct MemEntry {
     at: Instant,
 }
 
-type FetchResult = (String, PathBuf, Option<String>, Option<Result<Vec<u8>, String>>);
+type FetchResult = (
+    String,
+    PathBuf,
+    Option<String>,
+    Option<Result<Vec<u8>, String>>,
+);
 
 fn mem() -> &'static Mutex<HashMap<String, MemEntry>> {
     static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
@@ -88,7 +93,9 @@ fn mark_network_down() {
 fn disk_fresh(path: &PathBuf) -> Option<Vec<u8>> {
     let meta = std::fs::metadata(path).ok()?;
     let modified = meta.modified().ok()?;
-    let age = SystemTime::now().duration_since(modified).unwrap_or(Duration::MAX);
+    let age = SystemTime::now()
+        .duration_since(modified)
+        .unwrap_or(Duration::MAX);
     if age > FRESH {
         return None;
     }
@@ -182,9 +189,13 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
         let path = cache_path(&dir, url);
         if let Some(bytes) = disk_fresh(&path) {
             let uri = data_uri(&bytes);
-            mem().lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(key, MemEntry { uri: uri.clone(), at: Instant::now() });
+            mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
+                key,
+                MemEntry {
+                    uri: uri.clone(),
+                    at: Instant::now(),
+                },
+            );
             resolved.insert(url.clone(), Some(uri));
             continue;
         }
@@ -221,9 +232,13 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
                     succeeded += 1;
                     store_disk(&path, &bytes);
                     let uri = data_uri(&bytes);
-                    mem().lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(key, MemEntry { uri: uri.clone(), at: Instant::now() });
+                    mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
+                        key,
+                        MemEntry {
+                            uri: uri.clone(),
+                            at: Instant::now(),
+                        },
+                    );
                     resolved.insert(url, Some(uri));
                 }
                 Some(Err(_)) => {
@@ -232,7 +247,10 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
                     if let Some(stale_uri) = stale {
                         mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
                             key,
-                            MemEntry { uri: stale_uri.clone(), at: Instant::now() },
+                            MemEntry {
+                                uri: stale_uri.clone(),
+                                at: Instant::now(),
+                            },
                         );
                         resolved.insert(url, Some(stale_uri));
                     } else {
@@ -291,11 +309,7 @@ pub fn theme_color(uri: &str) -> Option<[u8; 3]> {
         (b / w).round() as u8,
     ];
     // 明度收进 V1 的 0.36..0.50 窄带，避免白底头像的色相被 HSL 压扁。
-    let plain = [
-        (pr / count) as u8,
-        (pg / count) as u8,
-        (pb / count) as u8,
-    ];
+    let plain = [(pr / count) as u8, (pg / count) as u8, (pb / count) as u8];
     let l = hsl_lightness(plain).clamp(0.36, 0.50);
     let (h, s, _) = hsl(tinted);
     Some(from_hsl(h, s, l))

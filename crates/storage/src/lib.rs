@@ -1114,7 +1114,10 @@ impl Db {
             return Ok(0);
         }
         let state = self
-            .query("SELECT value FROM meta WHERE key = 'stats_backfill_v1'", &[])
+            .query(
+                "SELECT value FROM meta WHERE key = 'stats_backfill_v1'",
+                &[],
+            )
             .ok()
             .and_then(|r| {
                 r.first()
@@ -1445,7 +1448,10 @@ mod tests {
         db.execute("DELETE FROM messages WHERE timestamp = 1764067260", &[])
             .unwrap();
         let after = db
-            .query("SELECT SUM(cnt), SUM(chars), SUM(image_cnt), SUM(reply_cnt) FROM stats_daily_agg", &[])
+            .query(
+                "SELECT SUM(cnt), SUM(chars), SUM(image_cnt), SUM(reply_cnt) FROM stats_daily_agg",
+                &[],
+            )
             .unwrap();
         assert_eq!(after[0][0].as_i64(), 2);
         assert_eq!(after[0][1].as_i64(), 14);
@@ -1502,16 +1508,25 @@ mod tests {
         )
         .unwrap();
         let prof = db
-            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'", &[])
+            .query(
+                "SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'",
+                &[],
+            )
             .unwrap();
         assert_eq!(prof[0][0].as_str(), "新名");
         assert_eq!(prof[0][1].as_str(), "https://a/2.png");
         let new = db
-            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u2'", &[])
+            .query(
+                "SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u2'",
+                &[],
+            )
             .unwrap();
         assert_eq!(new[0][0].as_str(), "甲甲");
         let grp = db
-            .query("SELECT name, avatar FROM stats_group_profiles WHERE group_id = 'g1'", &[])
+            .query(
+                "SELECT name, avatar FROM stats_group_profiles WHERE group_id = 'g1'",
+                &[],
+            )
             .unwrap();
         assert_eq!(grp[0][0].as_str(), "一群");
         // 自回复不计入回复他人与 stats_reply_agg。
@@ -1520,16 +1535,23 @@ mod tests {
             .unwrap();
         assert_eq!(daily[0][0].as_i64(), 1);
         let reply = db
-            .query("SELECT SUM(cnt) FROM stats_reply_agg WHERE user_id = 'u1'", &[])
+            .query(
+                "SELECT SUM(cnt) FROM stats_reply_agg WHERE user_id = 'u1'",
+                &[],
+            )
             .unwrap();
         assert_eq!(reply[0][0].as_i64(), 1);
         // 重建物化层同样保留最新资料（u1 最新一条为 payload_b）。
-        db.execute("DELETE FROM meta WHERE key = 'stats_agg_v3'", &[]).unwrap();
+        db.execute("DELETE FROM meta WHERE key = 'stats_agg_v3'", &[])
+            .unwrap();
         // 直接调用内部重建（测试进程内的 stats_ready 置回 false 需要新实例）
         let db2 = Db::open(&path).unwrap();
         db2.ensure_stats_agg().unwrap();
         let prof2 = db2
-            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'", &[])
+            .query(
+                "SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'",
+                &[],
+            )
             .unwrap();
         assert_eq!(prof2[0][0].as_str(), "新名");
         assert_eq!(prof2[0][1].as_str(), "https://a/2.png");

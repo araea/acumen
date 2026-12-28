@@ -141,7 +141,9 @@ fn admin_identity(cfg: &Config, event: &EventEnvelope) -> bool {
         ids.push(event.self_id.clone());
         ids.push(format!("qq-client:{}", event.self_id));
     }
-    cfg.admins.iter().any(|admin| ids.iter().any(|id| id == admin))
+    cfg.admins
+        .iter()
+        .any(|admin| ids.iter().any(|id| id == admin))
 }
 
 async fn is_allowed(ctx: &PluginContext, cfg: &Config, event: &EventEnvelope) -> bool {
@@ -342,7 +344,9 @@ fn format_status(res: &Value) -> String {
         ));
     }
     if core_pending {
-        lines.push(format!("宿主核心：v{core_pending_version} 已下载，等待重启生效"));
+        lines.push(format!(
+            "宿主核心：v{core_pending_version} 已下载，等待重启生效"
+        ));
     } else if core_avail {
         lines.push(format!("宿主核心：v{core_cur} → v{core_remote} 可更新"));
     } else if core_remote.is_empty() {
@@ -351,7 +355,9 @@ fn format_status(res: &Value) -> String {
         lines.push(format!("宿主核心：v{core_cur} 已是最新"));
     }
     if console_avail {
-        lines.push(format!("控制台页面：v{console_cur} → v{console_remote} 可更新"));
+        lines.push(format!(
+            "控制台页面：v{console_cur} → v{console_remote} 可更新"
+        ));
     } else if console_remote.is_empty() {
         lines.push(format!("控制台页面：v{console_cur}"));
     } else {
@@ -522,10 +528,7 @@ fn format_apply(res: &Value, prefix: &str, minimal: bool) -> String {
     let needs_confirm = interesting.iter().any(|item| {
         matches!(
             item.get("reason").and_then(Value::as_str),
-            Some(
-                "major_upgrade_requires_confirmation"
-                    | "permission_change_requires_confirmation"
-            )
+            Some("major_upgrade_requires_confirmation" | "permission_change_requires_confirmation")
         )
     });
     let console = res.get("console").cloned().unwrap_or(Value::Null);
@@ -560,9 +563,7 @@ fn format_apply(res: &Value, prefix: &str, minimal: bool) -> String {
             bits.push(format!("控制台更新失败（{}）", short(err, 48)));
         } else if has_console && console.get("disabled").and_then(Value::as_bool) == Some(true) {
             // 配置已关闭，不占结论长度
-        } else if has_console
-            && console.get("up_to_date").and_then(Value::as_bool) == Some(true)
-        {
+        } else if has_console && console.get("up_to_date").and_then(Value::as_bool) == Some(true) {
             bits.push("控制台已是最新".into());
         }
         if core_updated {
@@ -583,7 +584,11 @@ fn format_apply(res: &Value, prefix: &str, minimal: bool) -> String {
         if !interesting.is_empty() {
             bits.push(format!("跳过 {} 项", interesting.len()));
         }
-        let head = if ok { "更新完成" } else { "更新未全部完成" };
+        let head = if ok {
+            "更新完成"
+        } else {
+            "更新未全部完成"
+        };
         let body = if bits.is_empty() {
             "没有需要应用的更新".to_string()
         } else {
@@ -593,10 +598,12 @@ fn format_apply(res: &Value, prefix: &str, minimal: bool) -> String {
         if needs_confirm {
             line.push_str(&format!("发「{prefix}更新 确认」可一并应用需确认的插件。"));
         }
-        if plugin_error.is_none() && console_error.is_none() && core_error.is_none() {
-            if let Some(error) = res.get("refresh_error").and_then(Value::as_str) {
-                line.push_str(&format!("刷新目录失败：{}。", short(error, 80)));
-            }
+        if plugin_error.is_none()
+            && console_error.is_none()
+            && core_error.is_none()
+            && let Some(error) = res.get("refresh_error").and_then(Value::as_str)
+        {
+            line.push_str(&format!("刷新目录失败：{}。", short(error, 80)));
         }
         return line;
     }
@@ -793,14 +800,24 @@ impl Plugin for UpdatePlugin {
                     "include_console": cfg.update_console,
                     "include_core": cfg.update_core,
                 });
-                if let Err(error) = submit_job(ctx, &event, payload, "正在检查并更新，完成后回报结果。").await {
-                    reply = Some(format!("无法启动更新任务：{}", short(&err_text(&error), 120)));
+                if let Err(error) =
+                    submit_job(ctx, &event, payload, "正在检查并更新，完成后回报结果。").await
+                {
+                    reply = Some(format!(
+                        "无法启动更新任务：{}",
+                        short(&err_text(&error), 120)
+                    ));
                 }
             }
             "检查" | "check" | "查" | "查看" => {
                 let payload = json!({"action": "check"});
-                if let Err(error) = submit_job(ctx, &event, payload, "正在检查更新，完成后回报结果。").await {
-                    reply = Some(format!("无法启动检查任务：{}", short(&err_text(&error), 120)));
+                if let Err(error) =
+                    submit_job(ctx, &event, payload, "正在检查更新，完成后回报结果。").await
+                {
+                    reply = Some(format!(
+                        "无法启动检查任务：{}",
+                        short(&err_text(&error), 120)
+                    ));
                 }
             }
             "状态" | "status" | "版本" | "version" => {
@@ -810,7 +827,10 @@ impl Plugin for UpdatePlugin {
                 {
                     Ok(res) => reply = Some(format_status(&res)),
                     Err(error) => {
-                        reply = Some(format!("读取更新状态失败：{}", short(&err_text(&error), 120)))
+                        reply = Some(format!(
+                            "读取更新状态失败：{}",
+                            short(&err_text(&error), 120)
+                        ))
                     }
                 }
             }
@@ -827,10 +847,16 @@ impl Plugin for UpdatePlugin {
                 let ack = if rest.trim().is_empty() {
                     "正在更新插件，完成后回报结果。".to_string()
                 } else {
-                    format!("正在更新插件「{}」，完成后回报结果。", short(rest.trim(), 30))
+                    format!(
+                        "正在更新插件「{}」，完成后回报结果。",
+                        short(rest.trim(), 30)
+                    )
                 };
                 if let Err(error) = submit_job(ctx, &event, payload, &ack).await {
-                    reply = Some(format!("无法启动插件更新：{}", short(&err_text(&error), 120)));
+                    reply = Some(format!(
+                        "无法启动插件更新：{}",
+                        short(&err_text(&error), 120)
+                    ));
                 }
             }
             "框架" | "framework" | "系统" => {
@@ -845,21 +871,40 @@ impl Plugin for UpdatePlugin {
                         "include_core": cfg.update_core,
                         "accept_major": force || cfg.accept_major,
                     });
-                    if let Err(error) = submit_job(ctx, &event, payload, "正在更新框架，完成后回报结果。").await {
-                        reply = Some(format!("无法启动框架更新：{}", short(&err_text(&error), 120)));
+                    if let Err(error) =
+                        submit_job(ctx, &event, payload, "正在更新框架，完成后回报结果。").await
+                    {
+                        reply = Some(format!(
+                            "无法启动框架更新：{}",
+                            short(&err_text(&error), 120)
+                        ));
                     }
                 }
             }
             "页面" | "控制台" | "console" => {
                 let payload = json!({"action": "apply", "scope": "console"});
-                if let Err(error) = submit_job(ctx, &event, payload, "正在更新控制台页面…").await {
-                    reply = Some(format!("无法启动控制台更新：{}", short(&err_text(&error), 120)));
+                if let Err(error) = submit_job(ctx, &event, payload, "正在更新控制台页面…").await
+                {
+                    reply = Some(format!(
+                        "无法启动控制台更新：{}",
+                        short(&err_text(&error), 120)
+                    ));
                 }
             }
             "核心" | "宿主" | "core" => {
                 let payload = json!({"action": "apply", "scope": "core"});
-                if let Err(error) = submit_job(ctx, &event, payload, "正在更新宿主核心，稍后会自动安全重启。").await {
-                    reply = Some(format!("无法启动核心更新：{}", short(&err_text(&error), 120)));
+                if let Err(error) = submit_job(
+                    ctx,
+                    &event,
+                    payload,
+                    "正在更新宿主核心，稍后会自动安全重启。",
+                )
+                .await
+                {
+                    reply = Some(format!(
+                        "无法启动核心更新：{}",
+                        short(&err_text(&error), 120)
+                    ));
                 }
             }
             "回滚" | "回滚核心" | "rollback" => {
@@ -882,15 +927,18 @@ impl Plugin for UpdatePlugin {
                         });
                     }
                     Err(error) => {
-                        reply = Some(format!(
-                            "核心回滚失败：{}",
-                            short(&err_text(&error), 140)
-                        ))
+                        reply = Some(format!("核心回滚失败：{}", short(&err_text(&error), 140)))
                     }
                 }
             }
             "帮助" | "help" | "?" | "-h" | "--help" => reply = Some(usage(&prefix)),
-            _ => reply = Some(format!("无法识别「{}」。\n{}", short(head, 24), usage(&prefix))),
+            _ => {
+                reply = Some(format!(
+                    "无法识别「{}」。\n{}",
+                    short(head, 24),
+                    usage(&prefix)
+                ))
+            }
         }
         if let Some(text) = reply
             && !text.trim().is_empty()
@@ -937,10 +985,7 @@ impl Plugin for UpdatePlugin {
         }
         let cfg = Config::from_value(&ctx.config());
         let prefix = prefix(ctx);
-        match ctx
-            .call_timeout("system_update", service, 900_000)
-            .await
-        {
+        match ctx.call_timeout("system_update", service, 900_000).await {
             Ok(res) => {
                 let text = if action == "check" {
                     format_check(&res, &prefix)
@@ -957,10 +1002,7 @@ impl Plugin for UpdatePlugin {
             Err(error) => {
                 let text = format!("更新执行失败：{}", short(&err_text(&error), 200));
                 let _ = ctx.send_text(&text).await;
-                ctx.log(
-                    "error",
-                    &format!("system_update {action} failed: {error}"),
-                );
+                ctx.log("error", &format!("system_update {action} failed: {error}"));
                 Ok(json!({"ok": false, "error": error.code}))
             }
         }

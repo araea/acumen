@@ -200,7 +200,11 @@ pub(crate) async fn api_avatar(
         && !avatar_url.is_empty()
         && now - entry.at < 6 * 3600
     {
-        return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
+        return serve(
+            entry.bytes.clone(),
+            entry.content_type.clone(),
+            entry.etag.clone(),
+        );
     }
     if avatar_url.is_empty()
         || !(avatar_url.starts_with("http://") || avatar_url.starts_with("https://"))
@@ -212,7 +216,10 @@ pub(crate) async fn api_avatar(
         .satori
         .http()
         .get(&avatar_url)
-        .header(header::ACCEPT, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
+        .header(
+            header::ACCEPT,
+            "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+        )
         .timeout(std::time::Duration::from_secs(8))
         .send()
         .await;
@@ -220,7 +227,11 @@ pub(crate) async fn api_avatar(
         if let Some(entry) = &cache_entry
             && entry.source_url == avatar_url
         {
-            return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
+            return serve(
+                entry.bytes.clone(),
+                entry.content_type.clone(),
+                entry.etag.clone(),
+            );
         }
         return (StatusCode::BAD_GATEWAY, "avatar fetch failed").into_response();
     };
@@ -228,7 +239,11 @@ pub(crate) async fn api_avatar(
         if let Some(entry) = &cache_entry
             && entry.source_url == avatar_url
         {
-            return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
+            return serve(
+                entry.bytes.clone(),
+                entry.content_type.clone(),
+                entry.etag.clone(),
+            );
         }
         return (StatusCode::BAD_GATEWAY, "avatar upstream error").into_response();
     }

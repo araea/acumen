@@ -768,9 +768,10 @@ fn resolve_satori_method(
         || static_write
     {
         "write"
-    } else if matches!(kind, "read" | "query") || name_in(SATORI_READ_METHODS, raw, bare) {
-        "read"
-    } else if heuristic_read(bare) {
+    } else if matches!(kind, "read" | "query")
+        || name_in(SATORI_READ_METHODS, raw, bare)
+        || heuristic_read(bare)
+    {
         "read"
     } else if advertised {
         // 目录里未标 mutating 的扩展动作按保守策略视为写动作。

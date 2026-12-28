@@ -982,7 +982,10 @@ mod tests {
         assert!(matches("!本群今日发言排行榜"), "全局前缀应放行");
         assert!(matches("！本群今日发言排行榜"), "全角同形前缀应放行");
         assert!(matches("#本群今日发言排行榜"), "第二个全局前缀应放行");
-        assert!(matches("@知微 !本群今日发言排行榜"), "@ 机器人后的前缀应放行");
+        assert!(
+            matches("@知微 !本群今日发言排行榜"),
+            "@ 机器人后的前缀应放行"
+        );
         assert!(!matches("!今天天气不错"), "关键词不匹配不应唤醒");
         assert_eq!(prefix_match_len("!词云", "!"), Some(1));
         assert_eq!(prefix_match_len("  ！词云", "!"), None);

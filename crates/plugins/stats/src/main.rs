@@ -13,8 +13,8 @@ use acumen_sdk::{
 };
 use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use parse::{
-    DEFAULT_DAYS, bj_midnight_ts, beijing_date, parse_command_args,
-    parse_hhmm, parse_natural_request, today_start_ts, yesterday_window,
+    DEFAULT_DAYS, beijing_date, bj_midnight_ts, parse_command_args, parse_hhmm,
+    parse_natural_request, today_start_ts, yesterday_window,
 };
 use push::{
     MineViewCtx, PushInput, bans_board_view, deliver_push, guilds_board_view,
@@ -106,9 +106,7 @@ fn target_of(cfg: &Value, raw: &str) -> Result<Target, String> {
         return Err("目标为空".into());
     }
     let (body, login_id) = match raw.rsplit_once('|') {
-        Some((h, t)) if !h.trim().is_empty() && !t.trim().is_empty() => {
-            (h.trim(), Some(t.trim()))
-        }
+        Some((h, t)) if !h.trim().is_empty() && !t.trim().is_empty() => (h.trim(), Some(t.trim())),
         _ => (raw, None),
     };
     let parts: Vec<&str> = body.splitn(3, ':').collect();
@@ -143,7 +141,11 @@ fn all_targets(cfg: &Value) -> Vec<String> {
     out
 }
 
-async fn send_reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) -> Result<Value, ProtoError> {
+async fn send_reply(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    text: &str,
+) -> Result<Value, ProtoError> {
     let channel = if !event.channel_id.is_empty() {
         event.channel_id.clone()
     } else if let Some(group) = event.group_id.as_deref().filter(|s| !s.is_empty()) {
@@ -167,7 +169,8 @@ async fn send_reply(ctx: &PluginContext, event: &EventEnvelope, text: &str) -> R
         };
         params.insert("user_id".into(), json!(user));
     }
-    ctx.call_timeout("send_message", Value::Object(params), SEND_TIMEOUT_MS).await
+    ctx.call_timeout("send_message", Value::Object(params), SEND_TIMEOUT_MS)
+        .await
 }
 
 async fn remember_report(ctx: &PluginContext, kind: &str, target: &str, text: &str) {
@@ -210,7 +213,11 @@ fn headlines_of(value: &Value) -> Vec<String> {
                     if title.is_empty() {
                         return None;
                     }
-                    let source = it.get("source").and_then(Value::as_str).unwrap_or("").trim();
+                    let source = it
+                        .get("source")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
                     let link = it.get("link").and_then(Value::as_str).unwrap_or("").trim();
                     Some(format!(
                         "{}. {}{}{}",
@@ -464,11 +471,7 @@ async fn build_natural_reply(
         }
     } else {
         // 走势：按时间词选择分桶
-        extra["bucket"] = json!(trend_bucket_for(
-            &req.time_label,
-            req.since,
-            req.before
-        ));
+        extra["bucket"] = json!(trend_bucket_for(&req.time_label, req.since, req.before));
     }
     if req.metric == "types" {
         extra["mine_metric"] = json!("count");
@@ -504,7 +507,11 @@ async fn build_natural_reply(
         req.scope_label,
         req.time_label,
         req.metric_label,
-        if req.chart == "trend" { "走势" } else { "排行榜" }
+        if req.chart == "trend" {
+            "走势"
+        } else {
+            "排行榜"
+        }
     );
     let rctx = ReportCtx {
         title: &title,
@@ -610,18 +617,48 @@ fn due_pushes(cfg: &Value, now: i64) -> Vec<PushSpec> {
     let today = dt.date_naive();
     let today_start = bj_midnight_ts(today);
     let recaps: [(&str, &str, &str, &str); 5] = [
-        ("morning_recap", "morning_recap_enabled", "morning_recap_time", "09:00"),
-        ("noon_brief", "noon_brief_enabled", "noon_brief_time", "12:30"),
-        ("daily_push", "daily_push_enabled", "daily_push_time", "23:30"),
-        ("weekly_recap", "weekly_recap_enabled", "weekly_recap_time", "10:00"),
-        ("monthly_recap", "monthly_recap_enabled", "monthly_recap_time", "10:20"),
+        (
+            "morning_recap",
+            "morning_recap_enabled",
+            "morning_recap_time",
+            "09:00",
+        ),
+        (
+            "noon_brief",
+            "noon_brief_enabled",
+            "noon_brief_time",
+            "12:30",
+        ),
+        (
+            "daily_push",
+            "daily_push_enabled",
+            "daily_push_time",
+            "23:30",
+        ),
+        (
+            "weekly_recap",
+            "weekly_recap_enabled",
+            "weekly_recap_time",
+            "10:00",
+        ),
+        (
+            "monthly_recap",
+            "monthly_recap_enabled",
+            "monthly_recap_time",
+            "10:20",
+        ),
     ];
     for (key, enabled_key, time_key, default_time) in recaps {
         if !cfg_bool(cfg, enabled_key, false) {
             continue;
         }
-        let tstr = cfg.get(time_key).and_then(Value::as_str).unwrap_or(default_time);
-        let Some((h, m)) = parse_hhmm(tstr) else { continue };
+        let tstr = cfg
+            .get(time_key)
+            .and_then(Value::as_str)
+            .unwrap_or(default_time);
+        let Some((h, m)) = parse_hhmm(tstr) else {
+            continue;
+        };
         let target_min = h * 60 + m;
         if now_min < target_min || now_min >= target_min + 5 {
             continue;
@@ -675,10 +712,7 @@ fn due_pushes(cfg: &Value, now: i64) -> Vec<PushSpec> {
                 let last_monday = this_monday - Duration::days(7);
                 let last_sunday = this_monday.pred_opt().unwrap_or(last_monday);
                 out.push(PushSpec {
-                    slot_key: format!(
-                        "push:weekly_recap:{}",
-                        last_monday.format("%Y-%m-%d")
-                    ),
+                    slot_key: format!("push:weekly_recap:{}", last_monday.format("%Y-%m-%d")),
                     kind: key.into(),
                     title: format!(
                         "上周回顾（{} 至 {}）",
@@ -696,8 +730,7 @@ fn due_pushes(cfg: &Value, now: i64) -> Vec<PushSpec> {
                 if dt.day() != 1 {
                     continue;
                 }
-                let this_first =
-                    NaiveDate::from_ymd_opt(dt.year(), dt.month(), 1).unwrap_or(today);
+                let this_first = NaiveDate::from_ymd_opt(dt.year(), dt.month(), 1).unwrap_or(today);
                 let prev_last = this_first.pred_opt().unwrap_or(this_first);
                 let prev_first = NaiveDate::from_ymd_opt(prev_last.year(), prev_last.month(), 1)
                     .unwrap_or(prev_last);
@@ -726,7 +759,9 @@ async fn register_schedules(ctx: &PluginContext, cfg: &Value) {
     let mut wanted_ids = Vec::new();
     if cfg_bool(cfg, "enabled", true) {
         for key in all_targets(cfg) {
-            let Ok(target) = target_of(cfg, &key) else { continue };
+            let Ok(target) = target_of(cfg, &key) else {
+                continue;
+            };
             let id = format!("push-{}", hash_hex(&target.key()));
             wanted_ids.push(id.clone());
             let payload = json!({"phase": "stats_tick", "target": target.key()});
@@ -845,10 +880,14 @@ impl Plugin for Stats {
         if let Some(cmd) = event.command.as_ref() {
             let name = cmd.name.as_str();
             if name == "统计" || name == "排行" {
-                if let Err(e) = build_command_reply(ctx, &cfg, &event, name, cmd.args.trim()).await {
+                if let Err(e) = build_command_reply(ctx, &cfg, &event, name, cmd.args.trim()).await
+                {
                     ctx.log("error", &format!("stats reply failed: {e}"));
                 }
-                return EventResult { action: EventAction::Consume, rewrite_text: None };
+                return EventResult {
+                    action: EventAction::Consume,
+                    rewrite_text: None,
+                };
             }
             return EventResult::default();
         }
@@ -862,7 +901,10 @@ impl Plugin for Stats {
             if let Err(e) = build_natural_reply(ctx, &cfg, &event, &req).await {
                 ctx.log("error", &format!("stats natural reply failed: {e}"));
             }
-            return EventResult { action: EventAction::Consume, rewrite_text: None };
+            return EventResult {
+                action: EventAction::Consume,
+                rewrite_text: None,
+            };
         }
         EventResult::default()
     }
@@ -876,10 +918,21 @@ impl Plugin for Stats {
             return Ok(json!({"skipped": true, "reason": "disabled"}));
         }
         let p = &job.payload;
-        let slot_key = p.get("slot_key").and_then(Value::as_str).unwrap_or("").to_string();
-        let target_raw = p.get("target").and_then(Value::as_str).unwrap_or("").to_string();
+        let slot_key = p
+            .get("slot_key")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let target_raw = p
+            .get("target")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if slot_key.is_empty() || target_raw.is_empty() {
-            return Err(ProtoError::new("bad_params", "push job missing slot_key or target"));
+            return Err(ProtoError::new(
+                "bad_params",
+                "push job missing slot_key or target",
+            ));
         }
         if ctx
             .kv_get(&slot_key)
@@ -891,11 +944,13 @@ impl Plugin for Stats {
             return Ok(json!({"sent": false, "duplicate": true}));
         }
         let min_s = cfg_u64(&cfg, "push_group_gap_min_seconds", 20).min(600);
-        let max_s = cfg_u64(&cfg, "push_group_gap_max_seconds", 75).min(900).max(min_s);
+        let max_s = cfg_u64(&cfg, "push_group_gap_max_seconds", 75)
+            .min(900)
+            .max(min_s);
         if max_s > 0 {
             let span = max_s - min_s + 1;
-            let seed = now_ms_u64()
-                ^ u64::from_str_radix(&hash_hex(&target_raw)[..12], 16).unwrap_or(0);
+            let seed =
+                now_ms_u64() ^ u64::from_str_radix(&hash_hex(&target_raw)[..12], 16).unwrap_or(0);
             let sleep_s = (min_s + (seed % span)).min(600);
             if sleep_s > 0 {
                 tokio::time::sleep(StdDuration::from_secs(sleep_s)).await;
@@ -903,11 +958,28 @@ impl Plugin for Stats {
         }
         let target = target_of(&cfg, &target_raw).map_err(|e| ProtoError::new("bad_params", e))?;
         let since = p.get("since").and_then(Value::as_i64).unwrap_or(0);
-        let before = p.get("before").and_then(Value::as_i64).unwrap_or_else(now_secs);
-        let title = p.get("title").and_then(Value::as_str).unwrap_or("统计报告").to_string();
-        let kind = p.get("kind").and_then(Value::as_str).unwrap_or("push").to_string();
-        let include_days = p.get("include_days").and_then(Value::as_bool).unwrap_or(false);
-        let include_news = p.get("include_news").and_then(Value::as_bool).unwrap_or(false);
+        let before = p
+            .get("before")
+            .and_then(Value::as_i64)
+            .unwrap_or_else(now_secs);
+        let title = p
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("统计报告")
+            .to_string();
+        let kind = p
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("push")
+            .to_string();
+        let include_days = p
+            .get("include_days")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let include_news = p
+            .get("include_news")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let bucket = p.get("bucket").and_then(Value::as_str).unwrap_or("day");
         let limit = ranking_limit(&cfg);
 
@@ -920,7 +992,9 @@ impl Plugin for Stats {
         let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
         let min_messages = cfg_u64(&cfg, "push_min_messages", 0);
         if min_messages > 0 && total < min_messages as i64 {
-            return Ok(json!({"sent": false, "skipped_min_messages": true, "total": total, "min_messages": min_messages}));
+            return Ok(
+                json!({"sent": false, "skipped_min_messages": true, "total": total, "min_messages": min_messages}),
+            );
         }
         let news = if include_news {
             news_lines(ctx).await
@@ -932,7 +1006,7 @@ impl Plugin for Stats {
             metric: "count",
             metric_label: "发言",
             chart: "rank",
-                scope_label: "本群",
+            scope_label: "本群",
             all_groups: false,
             mine: false,
             time_label: "",
@@ -958,8 +1032,10 @@ impl Plugin for Stats {
         .await?;
         let _ = ctx.kv_set(&slot_key, json!(now_secs())).await;
         remember_report(ctx, &kind, &target.key(), &text).await;
-        Ok(json!({"sent": true, "mode": if sent_image { "image" } else { "text" },
-            "target": target.key(), "kind": kind, "total": total}))
+        Ok(
+            json!({"sent": true, "mode": if sent_image { "image" } else { "text" },
+            "target": target.key(), "kind": kind, "total": total}),
+        )
     }
 
     async fn on_panel_view(
@@ -975,14 +1051,23 @@ impl Plugin for Stats {
         let targets = all_targets(&cfg);
         let daily_report = cfg_bool(&cfg, "daily_report", true);
         let report_hour = cfg_u64(&cfg, "report_hour", 9);
-        let last = ctx.kv_get("last_report").await.ok().flatten().unwrap_or(Value::Null);
+        let last = ctx
+            .kv_get("last_report")
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(Value::Null);
         let recent_list = ctx
             .kv_get("recent_reports")
             .await
             .ok()
             .flatten()
             .unwrap_or_else(|| json!([]));
-        let recent_text = last.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+        let recent_text = last
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         let push_limit = ranking_limit(&cfg) as u64;
         let summary = format!(
             "{} 个推送目标 · 每日日报 {} · 日报 {} 点 · 推送榜前 {} · {} 风格",
@@ -990,7 +1075,9 @@ impl Plugin for Stats {
             if daily_report { "开启" } else { "关闭" },
             report_hour,
             push_limit,
-            cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen")
+            cfg.get("chart_style")
+                .and_then(Value::as_str)
+                .unwrap_or("lumen")
         );
         Ok(json!({
             "panel": "stats_console", "enabled": cfg_bool(&cfg, "enabled", true),
@@ -1020,7 +1107,9 @@ impl Plugin for Stats {
                 let mut sent = 0usize;
                 let mut errors = Vec::new();
                 for key in &targets {
-                    let Ok(target) = target_of(&cfg, key) else { continue };
+                    let Ok(target) = target_of(&cfg, key) else {
+                        continue;
+                    };
                     let now = now_secs();
                     let since = today_start_ts(now) - (DEFAULT_DAYS - 1) * 86400;
                     let title = format!("统计报告（近{DEFAULT_DAYS}天）");
@@ -1040,14 +1129,14 @@ impl Plugin for Stats {
                                 metric: "count",
                                 metric_label: "发言",
                                 chart: "rank",
-                                                        scope_label: "本群",
+                                scope_label: "本群",
                                 all_groups: false,
                                 mine: false,
                                 time_label: "近7天",
                                 prev_label: "",
                                 top_n: top_n(&cfg),
                                 include_days: true,
-                                                };
+                            };
                             let text = build_text_report(&rctx, &stats, &[]);
                             let slot = hash_hex(&format!("{key}:{}", now_secs()));
                             let target_group =
@@ -1077,7 +1166,9 @@ impl Plugin for Stats {
                         Err(error) => errors.push(format!("{key}: {error}")),
                     }
                 }
-                Ok(json!({"ok": errors.is_empty(), "sent": sent, "total": targets.len(), "targets": targets, "errors": errors}))
+                Ok(
+                    json!({"ok": errors.is_empty(), "sent": sent, "total": targets.len(), "targets": targets, "errors": errors}),
+                )
             }
             other => Err(ProtoError::new(
                 "unknown_action",
