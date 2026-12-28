@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Draw the 知微 (Acumen · 明眸微芽) icon family, then sync HTML and manifest URLs.
 
-The mark is a calm lens with an emerald seed and a small sprout.  The lens keeps the
-original insight cue while the seed gives the console one unmistakable signal color.
-Its geometry is intentionally simple so it stays legible in a 16 px favicon, a PWA
-launcher icon, and the responsive navigation rail.  Run `python scripts/make-icons.py`
-after artwork changes or add --check to verify.  Only regenerating assets requires
-rsvg-convert (Termux: pkg install librsvg).  --out DIR exports the images alone,
-leaving the console untouched.
+Lumen 澄明 version: the icon is the console's signal color taken at full strength —
+a deep emerald tile (#007650, the default Lumen accent) carrying a paper-white eye,
+a mint seed-pupil and a two-leaf sprout.  No gradients, glows or sparkles: the same
+flat, calm geometry works as a 16 px tab icon, a maskable launcher icon, a monochrome
+themed icon and the in-app sprite symbol.
+
+Run `python scripts/make-icons.py` after artwork changes or add --check to verify.
+Only regenerating assets requires rsvg-convert (Termux: pkg install librsvg).
+--out DIR exports the images alone, leaving the console untouched.
 """
 import argparse
 import hashlib
@@ -20,86 +22,72 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
 
-# Acumen aperture mark.  The ink tile keeps the mark readable on launcher surfaces,
-# while the emerald aperture and two leaves carry the product's insight/growth cue.
-# The drawing is intentionally shared by the in-app sprite, PWA icons and favicon.
-GRADIENT = (
-    '<defs>'
-    '<linearGradient id="acumen-bg" x1="0" y1="0" x2="1" y2="1">'
-    '<stop stop-color="#273443"/><stop offset=".52" stop-color="#16232d"/>'
-    '<stop offset="1" stop-color="#0a1118"/></linearGradient>'
-    '<radialGradient id="acumen-glow" cx=".79" cy=".12" r=".76">'
-    '<stop stop-color="#5eead4" stop-opacity=".34"/>'
-    '<stop offset=".48" stop-color="#34d399" stop-opacity=".11"/>'
-    '<stop offset="1" stop-color="#34d399" stop-opacity="0"/></radialGradient>'
-    '<radialGradient id="acumen-halo" cx=".5" cy=".57" r=".34">'
-    '<stop stop-color="#6ee7b7" stop-opacity=".24"/><stop offset="1" stop-color="#6ee7b7" stop-opacity="0"/>'
-    '</radialGradient>'
-    '<linearGradient id="acumen-seed" x1="0" y1="1" x2="1" y2="0">'
-    '<stop stop-color="#10b981"/><stop offset=".56" stop-color="#34d399"/><stop offset="1" stop-color="#a7f3d0"/></linearGradient>'
-    '</defs>'
-)
-EYE = (
-    'M13.1 33.7C17.7 25.5 24.1 21.2 32 21.2C39.9 21.2 46.3 25.5 50.9 33.7'
-    'C46.3 41.9 39.9 46.1 32 46.1C24.1 46.1 17.7 41.9 13.1 33.7Z'
-)
-# Two leaves sprouting from the upper lid.  Their shared stem makes the symbol
-# read as one mark at launcher size, while the second leaf adds a small expressive
-# asymmetry at navigation size.
-LEAF = 'M34.4 21.5C34.8 16.9 38.2 13.4 43.4 12.7C42.9 17.6 39.8 21 34.4 21.5Z'
-LEAF_SMALL = 'M34.9 22.2C33.6 18.9 34 15.8 36.1 13.1C38 16 37.8 19.8 34.9 22.2Z'
-SEED_HI = 'M27.4 31.1C29.2 29.4 31 29 32.8 29.6'
-SEED_GLINT = 'M35.9 31.8l.45 1.15 1.15.45-1.15.45-.45 1.15-.45-1.15-1.15-.45 1.15-.45Z'
+# Lumen 澄明默认牌面：晨白纸面 + 翡翠信号色。图标以强调色为底、纸白为形、薄荷为瞳，
+# 与界面主按钮/开关/在线状态共用同一组令牌色，不再是独立的深蓝渐变插画。
+BG = "#007650"
+INK = "#F7FEFA"
+MINT = "#A7F3D0"
+RIM = 0.14
 
-# Dedicated 16px pixel-grid mark (drawn on a 16-unit grid, scaled 4× into 64).
+# 杏仁形明眸（上睑略高、下睑饱满）+ 瞳孔中的种子 + 右上方双叶嫩芽。
+EYE = (
+    "M13.1 33.7C17.7 25.5 24.1 21.2 32 21.2C39.9 21.2 46.3 25.5 50.9 33.7"
+    "C46.3 41.9 39.9 46.1 32 46.1C24.1 46.1 17.7 41.9 13.1 33.7Z"
+)
+LEAF = "M34.4 21.5C34.8 16.9 38.2 13.4 43.4 12.7C42.9 17.6 39.8 21 34.4 21.5Z"
+LEAF_SMALL = "M34.9 22.2C33.6 18.9 34 15.8 36.1 13.1C38 16 37.8 19.8 34.9 22.2Z"
+PUPIL = (32, 33.4, 6.3)
+
+# 16 px tab icon: same composition redrawn on the 16-unit pixel grid (scaled 4x into 64)
+# so the eyelid stroke, seed and sprout stay crisp at one CSS pixel.
 PIXEL = (
     '<g transform="scale(4)">'
-    '<path d="M2.25 8Q4.45 4.25 8 4.25Q11.55 4.25 13.75 8Q11.55 11.75 8 11.75Q4.45 11.75 2.25 8Z" '
-    'fill="none" stroke="#f8fafc" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>'
-    '<circle cx="8" cy="8.2" r="2.25" fill="#34d399"/>'
-    '<path d="M8.6 5.75Q9 3.5 11.35 2.8Q11 5.15 8.6 5.75Z" fill="#a7f3d0"/>'
-    '<path d="M8.9 5.85Q10.35 4.35 12.2 4.55Q11.05 6.05 8.9 5.85Z" fill="#34d399"/>'
-    '<path d="m9.55 8.2.45.45m-.45 0 .45-.45" stroke="#ecfdf5" stroke-width=".42" stroke-linecap="round"/>'
+    '<path d="M2.5 8.15C4.3 5.85 6.1 4.75 8 4.75C9.9 4.75 11.7 5.85 13.5 8.15'
+    'C11.7 10.3 9.9 11.3 8 11.3C6.1 11.3 4.3 10.3 2.5 8.15Z" '
+    'fill="none" stroke="#F7FEFA" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>'
+    f'<circle cx="8" cy="8.1" r="1.6" fill="{MINT}"/>'
+    f'<path d="M8.65 5.2C8.85 3.6 9.95 2.65 11.7 2.45C11.5 4.05 10.45 5.05 8.65 5.2Z" fill="{MINT}"/>'
     '</g>'
 )
 
-def drawing(purpose="any"):
-    mono = purpose == "monochrome"
-    radius = 15 if purpose in ("any", "favicon") else 0
-    if purpose == "favicon":
-        tile = (f'<rect width="64" height="64" rx="{radius}" fill="#16232d"/>'
-                f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>')
-        rim = f'<rect x=".5" y=".5" width="63" height="63" rx="{radius - 0.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
-        return GRADIENT + tile + PIXEL + rim
-    if mono:
-        tile = ""
-    else:
-        tile = (
-            GRADIENT
-            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
-            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
-            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-halo)"/>'
-        )
-    ink = "#000" if mono else "#FAFAFA"
-    seed = "#000" if mono else "url(#acumen-seed)"
-    # Optical scale per purpose: the mark no longer fills the whole tile; maskable/monochrome
-    # stay comfortably inside the 80% safe circle and Apple touch keeps a little breathing room.
-    scale = 0.86 if purpose in ("maskable", "monochrome") else 0.94 if purpose == "apple" else 1.0
-    hi = "" if mono else f'<path d="{SEED_HI}" fill="none" stroke="#ECFDF5" stroke-width="1.35" stroke-linecap="round" opacity=".55"/>'
-    mark = (
+
+def mark(ink, mint, scale):
+    cx, cy, r = PUPIL
+    return (
         f'<g transform="translate(32 32) scale({scale:.4f}) translate(-32 -32)">'
         f'<path d="{EYE}" fill="none" stroke="{ink}" stroke-width="4.1" stroke-linecap="round" stroke-linejoin="round"/>'
-        f'<circle cx="32" cy="33.8" r="10.1" fill="url(#acumen-halo)"/>'
-        f'<circle cx="32" cy="33.8" r="6.25" fill="{seed}"/>'
-        f'<path d="{LEAF}" fill="{seed}"/>'
-        f'<path d="{LEAF_SMALL}" fill="{seed}"/>'
-        f'{hi}'
-        + ('' if mono else f'<path d="{SEED_GLINT}" fill="#ecfdf5" opacity=".72"/>')
-        + '</g>'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{mint}"/>'
+        f'<path d="{LEAF}" fill="{mint}"/>'
+        f'<path d="{LEAF_SMALL}" fill="{mint}"/>'
+        '</g>'
     )
-    if not mono:
-        mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
-    return tile + mark
+
+
+def rim(radius):
+    return (
+        f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" '
+        f'stroke="#FFFFFF" stroke-opacity="{RIM}"/>'
+    )
+
+
+def drawing(purpose="any"):
+    """purpose: any | favicon | maskable | monochrome | apple"""
+    if purpose == "favicon":
+        return (
+            f'<g transform="scale(4)"><rect width="16" height="16" rx="3.5" fill="{BG}"/></g>'
+            + PIXEL
+            + f'<g transform="scale(4)"><rect x=".125" y=".125" width="15.75" height="15.75" rx="3.375" '
+              f'fill="none" stroke="#FFFFFF" stroke-opacity="{RIM}"/></g>'
+        )
+    if purpose == "monochrome":
+        # Android themed icons tint the alpha channel; solid black shapes only.
+        return mark("#000", "#000", 0.86)
+    if purpose == "maskable":
+        return f'<rect width="64" height="64" fill="{BG}"/>' + mark(INK, MINT, 0.86)
+    if purpose == "apple":
+        # iOS applies its own corner mask; fill the square and keep breathing room.
+        return f'<rect width="64" height="64" fill="{BG}"/>' + mark(INK, MINT, 0.94)
+    return f'<rect width="64" height="64" rx="15" fill="{BG}"/>' + mark(INK, MINT, 1.0) + rim(15)
 
 
 def vector(purpose):
@@ -130,9 +118,9 @@ def outputs():
     # Keep launcher actions recognizable by sharing the console's symbols.
     html = (OUT / "index.html").read_text(encoding="utf-8")
     for name, symbol, bg, ink in (
-        ("memory", "search", "#ECFDF5", "#047857"),
-        ("installed", "grid", "#F4F4F5", "#18181B"),
-        ("help", "book", "#FEFCE8", "#A16207"),
+        ("memory", "search", "#E0F7EA", "#006443"),
+        ("installed", "grid", "#EEEEEA", "#17181B"),
+        ("help", "book", "#FBF1DF", "#8A4B03"),
     ):
         body = re.search(fr'<symbol id="i-{symbol}"[^>]*>(.*?)</symbol>', html).group(1)
         source = (
@@ -164,13 +152,27 @@ def sync_references(files):
                   lambda m: m[1] + versioned(m[2], files[m[2].split("?")[0]]) + '"', html)
     html = re.sub(r'(<link rel="manifest" href=")[^"]+"',
                   lambda m: m[1] + manifest_url + '"', html)
-    html = html.replace('rel="mask-icon"', 'rel="mask-icon"')
-    html = re.sub(r'(<link rel="mask-icon" href="[^"]+" color=")[^"]+"', r'\1#18181b"', html)
+    html = re.sub(r'(<link rel="mask-icon" href="[^"]+" color=")[^"]+"', r'\g<1>' + BG + '"', html)
     symbol = f'<symbol id="i-logo" {VIEWBOX}>{drawing()}</symbol>'
-    html, replaced = re.subn(r'<symbol id="i-logo".*?</symbol>', symbol, html)
+    html, replaced = re.subn(r'<symbol id="i-logo".*?</symbol>', lambda m: symbol, html)
     if replaced != 1:
         raise SystemExit("Expected one inline i-logo symbol in index.html")
     files["index.html"] = html.encode()
+
+    # 同一份标志同步到源 sprite 与宿主兜底页：三处不再各写一份、永不漂移。
+    sprite_path = OUT.parent / "console-src/sprite.html"
+    sprite = sprite_path.read_text(encoding="utf-8")
+    sprite, n = re.subn(r'<symbol id="i-logo".*?</symbol>', lambda m: symbol, sprite, flags=re.S)
+    if n != 1:
+        raise SystemExit("Expected one inline i-logo symbol in sprite.html")
+    files["../console-src/sprite.html"] = sprite.encode()
+    mod_path = OUT.parents[1] / "crates/host/src/console/mod.rs"
+    mod = mod_path.read_text(encoding="utf-8")
+    logo = f'<svg class="logo" xmlns="http://www.w3.org/2000/svg" {VIEWBOX}>{drawing()}</svg>'
+    mod, n = re.subn(r'<svg class="logo".*?</svg>', lambda m: logo, mod, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit("Expected one fallback logo in host console/mod.rs")
+    files["../../crates/host/src/console/mod.rs"] = mod.encode()
 
 
 def main():

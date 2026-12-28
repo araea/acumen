@@ -384,7 +384,7 @@ function ScopesTab({ form }) {
     ),
     h(SectionHead, { title: '按功能范围', count: counts.limited + ' 个已限制 / 共 ' + counts.all + ' 个' }),
     h(SearchBox, { value: q, onChange: setQ, placeholder: '搜索功能名称或已限制的目标', ariaLabel: '搜索功能范围' }),
-    h('div', { class: 'hscroll' }, [['all', '全部', counts.all], ['limited', '已限制', counts.limited], ['free', '不限', counts.free]].map(([k, label, n]) => h('button', { key: k, type: 'button', class: 'chip-btn chip-btn-sm' + (quick === k ? ' on' : ''), onClick: () => setQuick(k) }, label, h('span', { class: 'n' }, String(n))))),
+    h('div', { class: 'scope-quick', role: 'tablist', 'aria-label': '按范围筛选' }, [['all', '全部', counts.all], ['limited', '已限制', counts.limited], ['free', '不限', counts.free]].map(([k, label, n]) => h('button', { key: k, type: 'button', class: 'chip-btn chip-btn-sm' + (quick === k ? ' on' : ''), onClick: () => setQuick(k) }, label, h('span', { class: 'n' }, String(n))))),
     !shown.length ? h('div', { class: 'card' }, h(Empty, { icon: 'filter', title: '没有匹配的功能', desc: '换个关键词或切换筛选条件。' })) : null,
     h('div', { class: 'card scope-list' },
       shown.map((f) => {

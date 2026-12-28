@@ -522,6 +522,29 @@ impl App {
     }
 }
 
+/// 合成写回 TOML 的最终表：未建模的历史键默认保留（避免普通保存丢失非 schema 键），
+/// 但显式列入 `remove_keys` 的键必须真正删除，不能被旧值兜底加回。
+fn finalize_saved_table(
+    existing_table: toml::Table,
+    map: toml::Table,
+    saved: &serde_json::Value,
+    remove_keys: &[String],
+) -> toml::Table {
+    let mut table = toml::Table::new();
+    for (k, v) in existing_table {
+        if !map.contains_key(&k)
+            && saved.get(k.as_str()).is_none()
+            && !remove_keys.iter().any(|r| r == &k)
+        {
+            table.insert(k, v);
+        }
+    }
+    for (k, v) in map {
+        table.insert(k, v);
+    }
+    table
+}
+
 fn merge_plugin_json(
     existing: &serde_json::Value,
     incoming: &serde_json::Value,
@@ -827,17 +850,12 @@ impl App {
             let Some(toml_value) = json_to_toml_value(&report.config) else {
                 return Err("配置无法写入 TOML".into());
             };
-            let mut table = toml::Table::new();
-            if let toml::Value::Table(map) = toml_value {
-                for (k, v) in existing_table {
-                    if !map.contains_key(&k) && report.config.get(&k).is_none() {
-                        table.insert(k, v);
-                    }
+            let table = match toml_value {
+                toml::Value::Table(map) => {
+                    finalize_saved_table(existing_table, map, &report.config, remove_keys)
                 }
-                for (k, v) in map {
-                    table.insert(k, v);
-                }
-            }
+                _ => toml::Table::new(),
+            };
             cfg.set_plugin_config(feature, table);
             cfg.save(&self.instance.config_path())?;
             let state = InstalledState::load(&self.instance)?;
@@ -865,5 +883,28 @@ impl App {
         self.state_revision.fetch_add(1, Ordering::Relaxed);
         self.log_line(&format!("package {id} pinned={pinned}"));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod saved_table_tests {
+    use super::finalize_saved_table;
+
+    #[test]
+    fn remove_keys_are_not_resurrected_from_existing_table() {
+        let existing: toml::Table = toml::from_str("legacy = 1\nkeep = 2\nuntouched = 3\n").unwrap();
+        let map: toml::Table = toml::from_str("keep = 20\nfresh = 4\n").unwrap();
+        let saved = serde_json::json!({"keep": 20, "fresh": 4});
+        let out = finalize_saved_table(existing, map, &saved, &["legacy".to_string()]);
+        assert!(!out.contains_key("legacy"));
+        assert_eq!(out.get("keep").and_then(toml::Value::as_integer), Some(20));
+        assert_eq!(out.get("fresh").and_then(toml::Value::as_integer), Some(4));
+        assert_eq!(out.get("untouched").and_then(toml::Value::as_integer), Some(3));
+
+        // 不传 remove_keys 时未建模键保持旧行为（保留）
+        let existing: toml::Table = toml::from_str("legacy = 1\n").unwrap();
+        let map: toml::Table = toml::from_str("fresh = 2\n").unwrap();
+        let out = finalize_saved_table(existing, map, &serde_json::json!({"fresh": 2}), &[]);
+        assert_eq!(out.get("legacy").and_then(toml::Value::as_integer), Some(1));
     }
 }

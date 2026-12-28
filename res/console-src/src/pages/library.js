@@ -2,9 +2,9 @@
 import { h, memo, useState, useEffect, useMemo } from '../core/runtime.js';
 import { useStore, setS, getS, toast, confirmDialog, recentPlugins, touchRecent } from '../core/store.js';
 import { go, openSheet, closeSheet } from '../core/router.js';
-import { refreshState, updateEntries, sectionOf, sectionLabel, sectionIcon, SECTION_ORDER, permLabel, pluginById, catalogById, featureOf } from '../core/data.js';
+import { refreshState, updateEntries, sectionOf, sectionLabel, sectionShort, sectionIcon, SECTION_ORDER, permLabel, pluginById, catalogById, featureOf } from '../core/data.js';
 import { norm, queryTerms, matchAll, fmtSize, verCmp, relTime } from '../core/util.js';
-import { Icon, Btn, IconBtn, Chip, Dot, Switch, Segmented, SearchBox, Empty, PageHead, SectionHead, Loading } from '../ui/primitives.js';
+import { Icon, Btn, IconBtn, Chip, Dot, Switch, Segmented, SearchBox, Empty, PageHead, SectionHead, Loading, useMedia } from '../ui/primitives.js';
 import { setFeatureEnabled, installOrUpdate, batchAction, batchSkipLabel, removePlugin, lockPlugin } from '../domain/actions.js';
 import { openPlugin } from './plugin-sheet.js';
 
@@ -44,8 +44,20 @@ export function computeLibraryView(S, mode) {
   }
   const sectionCounts = {};
   for (const r of rows) sectionCounts[r.sec] = (sectionCounts[r.sec] || 0) + 1;
+  // 先按用途与关键词收窄，再统计各状态数量供状态条展示（不含状态筛选本身）
   let list = rows;
   if (lib.section !== 'all') list = list.filter((r) => r.sec === lib.section);
+  if (terms.length) list = list.filter((r) => matchAll(r.hay, terms));
+  const statusCounts = { all: list.length };
+  if (mode === 'installed') {
+    let enabledN = 0, errN = 0, updN = 0;
+    for (const r of list) { if (isPluginEnabled(r.pkg)) enabledN++; if (pluginHasError(r.pkg)) errN++; if (r.upd) updN++; }
+    statusCounts.enabled = enabledN; statusCounts.disabled = list.length - enabledN; statusCounts.error = errN; statusCounts.updatable = updN;
+  } else {
+    let newN = 0, updN = 0;
+    for (const r of list) { if (r.kind === 'update') updN++; else if (r.kind === 'available') newN++; }
+    statusCounts.new = newN; statusCounts.updatable = updN;
+  }
   if (lib.status && lib.status !== 'all') {
     if (mode === 'installed') {
       if (lib.status === 'enabled') list = list.filter((r) => isPluginEnabled(r.pkg));
@@ -55,7 +67,6 @@ export function computeLibraryView(S, mode) {
     } else if (lib.status === 'updatable') list = list.filter((r) => r.kind === 'update');
     else if (lib.status === 'new') list = list.filter((r) => r.kind === 'available');
   }
-  if (terms.length) list = list.filter((r) => matchAll(r.hay, terms));
   const sort = lib.sort || 'default';
   const secIdx = (s) => { const i = SECTION_ORDER.indexOf(s); return i < 0 ? 99 : i; };
   const nameCmp = (a, b) => String((a.pkg || a.entry || {}).display_name || a.id).localeCompare(String((b.pkg || b.entry || {}).display_name || b.id), 'zh-CN');
@@ -70,20 +81,10 @@ export function computeLibraryView(S, mode) {
     const map = new Map();
     for (const r of list) { if (!map.has(r.sec)) { map.set(r.sec, []); groups.push({ sec: r.sec, rows: map.get(r.sec) }); } map.get(r.sec).push(r); }
   }
-  return { rows, list, groups, sectionCounts, recentRank };
+  return { rows, list, groups, sectionCounts, statusCounts, recentRank };
 }
 
-function useMedia(query) {
-  const [match, setMatch] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const mq = matchMedia(query); const on = () => setMatch(mq.matches);
-    if (mq.addEventListener) mq.addEventListener('change', on); else if (mq.addListener) mq.addListener(on);
-    return () => { if (mq.removeEventListener) mq.removeEventListener('change', on); else if (mq.removeListener) mq.removeListener(on); };
-  }, []);
-  return match;
-}
-export { useMedia };
+
 
 function patchLib(p) { setS({ lib: { ...getS().lib, ...p } }); }
 
@@ -226,23 +227,31 @@ const CatalogRow = memo(function CatalogRow({ r, batch }) {
 
 function SectionChips({ mode, sectionCounts, total }) {
   const lib = useStore((s) => s.lib);
+  const wide = useMedia('(min-width: 760px)');
   const items = [['all', '全部', total], ...SECTION_ORDER.filter((s) => sectionCounts[s]).map((s) => [s, sectionLabel(s), sectionCounts[s]])];
-  return h('div', { class: 'hscroll section-chips', role: 'tablist', 'aria-label': '按用途筛选' },
-    items.map(([k, label, n]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': lib.section === k ? 'true' : 'false', class: 'chip-btn' + (lib.section === k ? ' on' : ''), onClick: () => patchLib({ section: k }) },
-      k !== 'all' ? h(Icon, { name: sectionIcon(k), cls: 'ico-sm' }) : null, label, h('span', { class: 'n' }, String(n))))
+  return h('div', { class: 'section-chips', role: 'tablist', 'aria-label': '按用途筛选' },
+    items.map(([k, label, n]) => h('button', {
+      key: k, type: 'button', role: 'tab', 'aria-selected': lib.section === k ? 'true' : 'false', 'aria-label': sectionLabel(k) + '，' + n + ' 项',
+      class: 'chip-btn section-chip' + (lib.section === k ? ' on' : ''), onClick: () => patchLib({ section: k }),
+    },
+      k !== 'all' ? h(Icon, { name: sectionIcon(k), cls: 'sec-ico' }) : null,
+      h('span', { class: 'sec-name' }, wide ? label : sectionShort(k)),
+      h('span', { class: 'n' }, String(n))))
   );
 }
 
-function StatusChips({ mode, list, rows }) {
+/* 状态统计条：数字 + 名称，点击即筛选；同屏读数，不隐藏任何选项、不横向滚动。 */
+function StatusStrip({ mode, counts }) {
   const lib = useStore((s) => s.lib);
-  if (mode === 'installed') {
-    return h('div', { class: 'hscroll status-chips', role: 'tablist', 'aria-label': '按状态筛选' },
-      STATUS_INSTALLED.map(([k, label]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': lib.status === k ? 'true' : 'false', class: 'chip-btn chip-btn-sm' + (lib.status === k ? ' on' : ''), onClick: () => patchLib({ status: k }) }, label))
-    );
-  }
-  const opt = [['all', '全部'], ['new', '可安装'], ['updatable', '可更新']];
-  return h('div', { class: 'hscroll status-chips', role: 'tablist', 'aria-label': '按状态筛选' },
-    opt.map(([k, label]) => h('button', { key: k, type: 'button', class: 'chip-btn chip-btn-sm' + (lib.status === k ? ' on' : ''), onClick: () => patchLib({ status: k }) }, label))
+  const items = mode === 'installed'
+    ? [['all', '全部'], ['enabled', '已启用'], ['disabled', '已停用'], ['error', '配置有误'], ['updatable', '可更新']]
+    : [['all', '全部'], ['new', '可安装'], ['updatable', '可更新']];
+  return h('div', { class: 'status-strip card' + (items.length === 3 ? ' is-3' : ''), role: 'tablist', 'aria-label': '按状态筛选' },
+    items.map(([k, label]) => h('button', {
+      key: k, type: 'button', role: 'tab', 'aria-selected': lib.status === k ? 'true' : 'false',
+      class: 'status-cell' + (lib.status === k ? ' on' : '') + (k !== 'all' && !(counts || {})[k] ? ' is-zero' : ''),
+      onClick: () => patchLib({ status: k }),
+    }, h('b', { class: 'num' }, String(((counts || {})[k]) || 0)), h('span', null, label)))
   );
 }
 
@@ -252,7 +261,6 @@ export function LibraryPage({ mode = 'installed' }) {
   const recent = useStore((s) => s.recent);
   const S = { data, lib, recent };
   const view = useMemo(() => computeLibraryView(S, mode), [data, lib, recent, mode]);
-  const wide = useMedia('(min-width: 760px)');
   const entries = useMemo(() => (data ? updateEntries(data) : []), [data]);
   const availCount = entries.filter((x) => x.kind === 'available').length;
   const updCount = entries.filter((x) => x.kind === 'update').length;
@@ -301,21 +309,23 @@ export function LibraryPage({ mode = 'installed' }) {
         { k: 'installed', label: '已安装', icon: 'grid', n: total },
         { k: 'available', label: '发现新功能', icon: 'compass', n: availCount + updCount },
       ] }),
-      recents.length && mode === 'installed' && !lib.batch ? h('div', { class: 'hscroll recent-strip', 'aria-label': '最近使用' },
+      recents.length && mode === 'installed' && !lib.batch ? h('div', { class: 'recent-strip', 'aria-label': '最近使用' },
         recents.map((p) => h('button', { key: p.id, type: 'button', class: 'recent-chip', onClick: () => openPlugin(p.id) },
           h('span', { class: 'tile tile-sm tone-' + sectionOf(p) }, h(Icon, { name: sectionIcon(sectionOf(p)) })), h('span', { class: 'ellipsis' }, p.display_name || p.id)))
       ) : null,
-      h(SectionChips, { mode, sectionCounts: view.sectionCounts, total: view.rows.length }),
-      h('div', { class: 'filter-row' },
-        h(StatusChips, { mode, list: view.list, rows: view.rows }),
-        h('label', { class: 'sort-wrap' },
-          h('span', { class: 'visually-hidden' }, '排序方式'),
-          h('select', { class: 'select input-sm sort-select', value: lib.sort || 'default', onChange: (e) => patchLib({ sort: e.target.value }), 'aria-label': '排序方式' },
-            sortOpts.map(([k, label]) => h('option', { key: k, value: k }, label)))
-        )
-      )
+      view.rows.length ? h(SectionChips, { mode, sectionCounts: view.sectionCounts, total: view.rows.length }) : null,
+      view.rows.length ? h(StatusStrip, { mode, counts: view.statusCounts }) : null
     ),
-    h('div', { class: 'lib-count' }, '显示 ' + view.list.length + ' 项', hasFilters ? h('button', { class: 'sec-link', type: 'button', onClick: clearFilters }, '清除筛选') : null, batch ? h('span', { class: 'batch-hint' }, ' · 点选条目以批量处理') : null),
+    (view.rows.length || hasFilters) ? h('div', { class: 'lib-count' },
+      h('span', { class: 'lib-count-num' }, '显示 ', h('b', { class: 'num' }, String(view.list.length)), ' 项'),
+      hasFilters ? h('button', { class: 'sec-link', type: 'button', onClick: clearFilters }, '清除筛选') : null,
+      batch ? h('span', { class: 'batch-hint' }, '· 点选条目以批量处理') : null,
+      h('label', { class: 'sort-wrap' },
+        h('span', { class: 'visually-hidden' }, '排序方式'),
+        h('select', { class: 'select input-sm sort-select', value: lib.sort || 'default', onChange: (e) => patchLib({ sort: e.target.value }), 'aria-label': '排序方式' },
+          sortOpts.map(([k, label]) => h('option', { key: k, value: k }, label)))
+      )
+    ) : null,
     !data && h(Loading, { text: '正在读取功能列表…' }),
     data ? h('div', { class: 'lib-list' }, rowsHtml) : null,
     h(BatchBar, { mode, list: view.list })

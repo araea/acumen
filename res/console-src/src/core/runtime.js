@@ -7,13 +7,32 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const ATTR_ALIAS = { className: 'class', htmlFor: 'for', readOnly: 'readonly', tabIndex: 'tabindex' };
 
 /* ---------- VNode ---------- */
+/* 已挂载过的 vnode 是一个有主的 DOM 描述（每个 vnode 只能位于一棵树的一个位置）。
+   函数组件重渲染时会把自己 props.children 里的 vnode 原样放进新树——如果直接复用旧对象，
+   patchVnode(old, new) 会遇到 old === new：旧对象被标 dead，下一轮被当成“新建”再插入一份，
+   DOM 节点便成倍重复（复制按钮的文字越点越长）。遇到已挂载对象时克隆一个未挂载的壳，
+   让新旧两棵树各自持有独立节点。 */
+function remount(k) {
+  const nv = { __v: true, t: k.t, p: k.p, c: null, k: k.k, d: null, e: null, x: null, i: null, dead: false };
+  if (k.c) {
+    const c = new Array(k.c.length);
+    for (let i = 0; i < k.c.length; i++) {
+      const ch = k.c[i];
+      c[i] = (ch && typeof ch === 'object' && ch.t !== undefined && (ch.d != null || ch.x != null || ch.dead)) ? remount(ch) : ch;
+    }
+    nv.c = c;
+    if (k.p && k.p.children === k.c) nv.p = Object.assign({}, k.p, { children: c });
+  }
+  return nv;
+}
+function adopt(k) { return (k.d != null || k.x != null || k.dead) ? remount(k) : k; }
 function normKids(arr, out) {
   for (let i = 0; i < arr.length; i++) {
     const k = arr[i];
     if (k == null || k === false || k === true) continue;
     if (Array.isArray(k)) { normKids(k, out); continue; }
     if (typeof k === 'string' || typeof k === 'number') { out.push({ t: '#text', p: String(k), c: null, k: null }); continue; }
-    if (k && k.t !== undefined) { out.push(k); continue; }
+    if (k && k.t !== undefined) { out.push(adopt(k)); continue; }
     out.push({ t: '#text', p: String(k), c: null, k: null });
   }
 }

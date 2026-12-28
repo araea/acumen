@@ -72,12 +72,6 @@ export function JobsPage() {
   const list = (jobs.data && jobs.data.jobs) || [];
   const summary = (jobs.data && jobs.data.summary) || (data && data.jobs) || {};
   const counts = summary.counts || {};
-  const filters = [['all', '全部'], ['active', '进行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']];
-  const countOf = (k) => {
-    if (k === 'all') { const s = ['queued', 'running', 'done', 'failed', 'cancelled', 'expired'].reduce((n, x) => n + Number(counts[x] || 0), 0); return s || list.length; }
-    if (k === 'active') return Number(counts.queued || 0) + Number(counts.running || 0) || list.filter((j) => j.status === 'queued' || j.status === 'running').length;
-    return Number(counts[k] || 0) || list.filter((j) => j.status === k).length;
-  };
   const matched = list.filter((j) => { if (jobs.filter === 'all') return true; if (jobs.filter === 'active') return j.status === 'queued' || j.status === 'running'; return j.status === jobs.filter; });
   const limit = Math.max(JOB_PAGE, jobs.limit || JOB_PAGE);
   const shown = matched.slice(0, limit);
@@ -86,13 +80,10 @@ export function JobsPage() {
   const metricCells = [['queued', '排队'], ['running', '运行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']].map(([k, label]) => [k, label, Number(counts[k] || 0)]);
   return h('div', { class: 'stack jobs-page' },
     h(PageHead, { title: '后台任务', sub: '慢模型、媒体处理等需要等待的事情会排在这里；失败可重新尝试，重启也不会丢', actions: h(IconBtn, { icon: 'refresh', label: '刷新任务', onClick: () => loadJobs(false) }) }),
-    h('div', { class: 'stat-strip card' },
-      metricCells.map(([k, label, n]) => h('button', { key: k, type: 'button', class: 'stat-cell' + ((jobs.filter === k || (jobs.filter === 'active' && (k === 'queued' || k === 'running'))) ? ' on' : ''), onClick: () => setS({ jobs: { ...getS().jobs, filter: k, limit: JOB_PAGE } }) },
+    h('div', { class: 'stat-strip card', role: 'tablist', 'aria-label': '按状态筛选任务' },
+      metricCells.map(([k, label, n]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': (jobs.filter === k || (jobs.filter === 'active' && (k === 'queued' || k === 'running'))) ? 'true' : 'false', class: 'stat-cell' + ((jobs.filter === k || (jobs.filter === 'active' && (k === 'queued' || k === 'running'))) ? ' on' : ''), onClick: () => setS({ jobs: { ...getS().jobs, filter: k, limit: JOB_PAGE } }) },
         h('b', { class: 'num' }, String(n)), h('span', null, label))))
     ,
-    h('div', { class: 'hscroll', role: 'tablist', 'aria-label': '按状态筛选任务' },
-      filters.map(([k, label]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': jobs.filter === k ? 'true' : 'false', class: 'chip-btn chip-btn-sm' + (jobs.filter === k ? ' on' : ''), onClick: () => setS({ jobs: { ...getS().jobs, filter: k, limit: JOB_PAGE } }) }, label, h('span', { class: 'n' }, String(countOf(k)))))
-    ),
     h('div', { class: 'lib-count' }, '显示 ' + shown.length + ' / 共 ' + matched.length + ' 条 · 进行中 ' + activeN + (counts && data && data.jobs && data.jobs.concurrency ? ' · 并发上限 ' + data.jobs.concurrency : '')),
     jobs.error ? h(Alert, { tone: 'err', icon: 'warn' }, jobs.error) : null,
     jobs.loading && !jobs.data ? h(Loading, { text: '正在读取后台任务…' }) : null,
@@ -335,7 +326,7 @@ export function RecoveryPage() {
     rv.failed !== null || rv.receipts !== null ? h(Verdict, { data, rv }) : null,
 
     (failed.length > 0) ? h(Section, { id: 'rc-failed', title: '发送失败', count: failed.length + ' 条', actions: h(Btn, { variant: 'ghost', size: 'sm', icon: 'close', onClick: dismissAllFailed }, '忽略全部') },
-      groups.length > 1 ? h('div', { class: 'hscroll', role: 'tablist', 'aria-label': '按失败原因筛选' },
+      groups.length > 1 ? h('div', { class: 'fail-reasons', role: 'tablist', 'aria-label': '按失败原因筛选' },
         [['all', '全部', failed.length, ''], ...groups.map((g) => [g.key, g.label, g.count, g.tone])].map(([k, label, n, tone]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': failFilter === k ? 'true' : 'false', class: 'chip-btn chip-btn-sm' + (failFilter === k ? ' on' : ''), onClick: () => patch({ failFilter: k }) }, label, h('span', { class: 'n' }, String(n))))) : null,
       h('div', { class: 'rc-list' }, shownFailed.map((r) => h(ReceiptCard, { key: r.receipt_id, r, mode: 'failed', data })))
     ) : null,

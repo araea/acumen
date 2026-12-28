@@ -1,3 +1,13 @@
+# 知微 Web 控制台（12.2.0 · Lumen 澄明）
+
+## 12.2.0 更新：零闪烁指令复制、全平铺筛选器、保留键清理与翡翠明眸 Logo
+
+- **指令复制修复（运行时根因）**：`res/console-src/src/core/runtime.js` 的 `normKids` 现在对已挂载的 vnode 调用 `remount()` 克隆独立节点，避免函数组件重渲染透传 `props.children` 时 `patchVnode(old, new)` 遇到 `old === new` 把节点标死并在下一轮重复插入 DOM；点击指令/示例/别名复制后文本与节点数恒定，不再闪烁或叠加。`PluginSheet` 初始页签 effect 等待 `pkg` 就绪，消除深链空指针。
+- **配置工作台**：删除 `ExtraKeys`「其他保留的配置键」JSON 展示与 `legacyHidden`；未知键原样保留。7 个插件 84 个废弃历史键经 `remove_keys` 清理。
+- **功能页与全站筛选**：`.section-chips` 移动 4 列等宽网格（桌面带图标 wrap）＋ `.status-strip` 数字统计条（5 格，点选筛选，随用途/搜索联动）；排序移入 `.lib-count` 行；发现页空态隐藏筛选。`help-cats`、`ev-type-chips`、`scope-quick`、`fail-reasons` 全部 wrap；`cfg-locator` 桌面 wrap、移动端 `分区 ▾` 下拉；任务页删除重复状态行。`PageHead` 结构改为 `.page-head-top`（标题 + `.page-head-actions` 同行）与整行 `.page-sub`。
+- **品牌资产**：`scripts/make-icons.py` 生成 `#007650` 翡翠底 + `#F7FEFA` 明眸 + `#A7F3D0` 瞳/芽的平涂图标家族（18 处产物含 sprite 与宿主 `FALLBACK_HTML` 自动同步，`--check` 18/18）。
+- **验证**：`tests/ui_v12.py` 19/19、`scripts/ui_v12_audit.mjs` 124/124、`ui_prod_check.mjs` 见 RELEASE、`cargo test -p acumen-host` 28 passed / 6 ignored。设计记录 `docs/design-12.2.0.md`，对比数据 `docs/design-12.2.0-compare.json`，基准 `docs/performance/console-12.2.0.json`，截图 `docs/screenshots/v1220/`。
+
 # 知微 Web 控制台（12.0.1 · Lumen 澄明精修）
 
 ## 12.0.1 更新：Logo/PWA 资产统一、回执与页头排版、长列表与后台轮询优化

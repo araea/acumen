@@ -128,15 +128,17 @@ export function HelpSheet() {
           h('h2', { class: 'sheet-title', id: 'sheet-title' }, '帮助与指令'),
           h('p', { class: 'sheet-sub' }, data ? ('前缀 ' + prefixes.join(' ') + ' · 共 ' + data.command_count + ' 条指令 · ' + (data.features || []).length + ' 个插件 · 点指令或示例即可复制') : '正在读取指令…')
         ),
-        h('div', { class: 'sheet-head-actions' }, h(IconBtn, { icon: 'close', label: '关闭', onClick: () => closeSheet() }))
+        h('div', { class: 'sheet-head-actions' },
+          h('label', { class: 'help-disabled-toggle' }, h('span', null, '含已停用'), h(Switch, { checked: showDisabled, label: '包含已停用插件的指令', onChange: setShowDisabled })),
+          h(IconBtn, { icon: 'close', label: '关闭', onClick: () => closeSheet() })
+        )
       ),
       h('div', { class: 'help-sticky' },
         h(SearchBox, { inputRef, value: q, onChange: setQ, placeholder: '搜索指令、别名、说明或插件（支持多词）', ariaLabel: '搜索帮助与指令', cls: 'help-search' }),
         h('div', { class: 'help-filter-row' },
-          h('div', { class: 'hscroll help-cats', role: 'tablist', 'aria-label': '按用途筛选' },
+          h('div', { class: 'help-cats', role: 'tablist', 'aria-label': '按用途筛选' },
             cats.map(([k, label, n]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': cat === k ? 'true' : 'false', class: 'chip-btn chip-btn-sm' + (cat === k ? ' on' : ''), onClick: () => setCat(k) }, label, h('span', { class: 'n' }, String(n))))
-          ),
-          h('label', { class: 'help-disabled-toggle' }, h('span', null, '含已停用'), h(Switch, { checked: showDisabled, label: '包含已停用插件的指令', onChange: setShowDisabled }))
+          )
         )
       ),
       h('div', { class: 'sheet-body help-body', ref: bodyRef },

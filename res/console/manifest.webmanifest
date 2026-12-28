@@ -17,37 +17,37 @@
   },
   "icons": [
     {
-      "src": "icon-192.png?v=d6a23f981c",
+      "src": "icon-192.png?v=f2981d86a9",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-512.png?v=5a6d66dcda",
+      "src": "icon-512.png?v=e10b1a45c9",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon-maskable-192.png?v=89cd24322a",
+      "src": "icon-maskable-192.png?v=654653c93b",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon-maskable-512.png?v=aeacd583f1",
+      "src": "icon-maskable-512.png?v=1be8e689d5",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icon.svg?v=94ab06663f",
+      "src": "icon.svg?v=df7da5524d",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "icon-monochrome-512.png?v=4c5fcc4020",
+      "src": "icon-monochrome-512.png?v=2348f534ca",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "monochrome"
@@ -60,7 +60,7 @@
       "description": "按关键词查找聊天记录",
       "icons": [
         {
-          "src": "shortcut-memory.png?v=489ddb8679",
+          "src": "shortcut-memory.png?v=ea5d9514a0",
           "type": "image/png",
           "sizes": "192x192"
         }
@@ -72,7 +72,7 @@
       "description": "查看和调整已安装的功能",
       "icons": [
         {
-          "src": "shortcut-installed.png?v=f1e6dad7f6",
+          "src": "shortcut-installed.png?v=3b9dc19589",
           "type": "image/png",
           "sizes": "192x192"
         }
@@ -84,7 +84,7 @@
       "description": "查找机器人指令和使用示例",
       "icons": [
         {
-          "src": "shortcut-help.png?v=6241522207",
+          "src": "shortcut-help.png?v=a011650258",
           "type": "image/png",
           "sizes": "192x192"
         }

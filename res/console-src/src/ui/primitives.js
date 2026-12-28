@@ -126,8 +126,11 @@ export function Alert({ tone = '', icon, children, actions }) {
 
 export function PageHead({ title, sub, actions }) {
   return h('div', { class: 'page-head' },
-    h('div', { class: 'grow' }, h('h1', { class: 'page-title' }, title), sub ? h('div', { class: 'page-sub' }, sub) : null),
-    actions ? h('div', { class: 'row' }, actions) : null
+    h('div', { class: 'page-head-top' },
+      h('h1', { class: 'page-title' }, title),
+      actions ? h('div', { class: 'page-head-actions row' }, actions) : null
+    ),
+    sub ? h('div', { class: 'page-sub' }, sub) : null
   );
 }
 
@@ -156,6 +159,18 @@ function CopyImpl({ text, label, cls, title }) {
       if (done) { setOk(true); setTimeout(() => setOk(false), 1400); } else toast('复制失败，请长按手动复制', 'err');
     },
   }, h(Icon, { name: ok ? 'check' : 'copy' }), label ? h('span', null, ok ? '已复制' : label) : null);
+}
+
+/* 媒体查询 hook：断点变化时重渲染，让同一页面按视口选用更合适的控件形态。 */
+export function useMedia(query) {
+  const [match, setMatch] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia(query); const on = () => setMatch(mq.matches);
+    if (mq.addEventListener) mq.addEventListener('change', on); else if (mq.addListener) mq.addListener(on);
+    return () => { if (mq.removeEventListener) mq.removeEventListener('change', on); else if (mq.removeListener) mq.removeListener(on); };
+  }, [query]);
+  return match;
 }
 
 export function Code({ children, cls = '' }) { return h('code', { class: 'code-inline ' + cls }, children); }

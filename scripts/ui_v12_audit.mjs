@@ -103,6 +103,8 @@ async function viewport(w, h, mobile, theme) {
 async function nav(tab, { theme = 'light', w = 1280, h = 860, mobile = false, waitExpr = '', settle = 260, before = null } = {}) {
   await viewport(w, h, mobile, theme);
   const e0 = errorCount;
+  // 先把旧文档的 boot 标记作废，避免 Page.navigate 尚未提交时 waitFor 误读旧页面。
+  await ev("document.body && document.body.dataset.boot ? (document.body.dataset.boot = 'stale') : null");
   await send('Page.navigate', { url: urlFor(tab, theme) }, sid);
   const ready = await waitFor("document.body && document.body.dataset.boot === 'ready'", 12000);
   if (waitExpr) await waitFor(waitExpr, 8000);
@@ -247,7 +249,7 @@ async function interact(name, fn) {
   if (remainingMs() < 6000) { check('interact.' + name, false, 'timeout budget'); return; }
   try {
     const detail = await fn();
-    check('interact.' + name, detail && detail.ok, detail && detail.detail);
+    check('interact.' + name, detail && detail.ok, detail && (detail.detail || (detail.why ? { why: detail.why } : undefined)));
   } catch (e) {
     check('interact.' + name, false, 'exception');
   }
@@ -273,7 +275,7 @@ await interact('palette_open_filter_close', async () => {
   await nav('home', { theme: 'light' });
   const r = await ev(`(async () => {
     ${SETTER}
-    const b = document.querySelector('.ab-search') || document.querySelector('.ab-search-m'); if (!b) return { ok: false, why: 'no-btn' };
+    const b = document.querySelector('.ab-search') || document.querySelector('.ab-search-m'); if (!b) return { ok: false, why: 'no-btn', detail: { href: location.href, boot: document.body.dataset.boot, btns: document.querySelectorAll('button').length, hasShell: !!document.querySelector('.shell'), head: document.body.innerText.slice(0, 60) } };
     b.click(); await new Promise((r) => setTimeout(r, 160));
     const inp = document.querySelector('.palette-input'); if (!inp) return { ok: false, why: 'no-palette' };
     const n0 = document.querySelectorAll('.palette-item').length;

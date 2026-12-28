@@ -143,6 +143,7 @@ export function healthTone(data) {
 /* 插件用途分区（所有页面统一口径） */
 export const SECTION_ORDER = ['ai', 'chat', 'group', 'media', 'feed', 'system'];
 export const SECTION_LABEL = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片与视频', feed: '资讯与提醒', system: '系统与工具' };
+export const SECTION_SHORT = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片视频', feed: '资讯提醒', system: '系统工具' };
 export const SECTION_ICON = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
 export const SECTION_DESC = {
   ai: 'AI 房间与模型供应商', chat: '陪聊、点歌、复读与表情玩法', group: '迎新守规、清理头衔、自动回复与群聊统计',
@@ -157,6 +158,7 @@ export const SECTION_BY_ID = {
 };
 export const sectionOf = (x) => (x && (SECTION_BY_ID[x.id] || (SECTION_LABEL[x.section] ? x.section : 'system'))) || 'system';
 export const sectionLabel = (k) => SECTION_LABEL[k] || '其他';
+export const sectionShort = (k) => (k === 'all' ? '全部' : (SECTION_SHORT[k] || SECTION_LABEL[k] || '其他'));
 export const sectionIcon = (k) => SECTION_ICON[k] || 'grid';
 
 export const PERM_LABELS = {

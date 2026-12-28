@@ -1,0 +1,93 @@
+{
+  "version": "12.2.0",
+  "recorded_at": 1798438295,
+  "filter_variants": {
+    "method": "390x844@2x 真实 Chromium，生产数据，同一页面三套 CSS 方案注入对比；指标：筛选区高度、横向溢出像素、首屏可见插件行",
+    "old-hscroll": {
+      "controls_h": 210,
+      "section_h": 46,
+      "section_overflow_x": 491,
+      "status_h": 44,
+      "status_overflow_x": 90,
+      "first_row_top": 417,
+      "rows_in_view": 5,
+      "verdict": "被否：7 个用途仅露出 3 个、5 个状态露出 4 个且“配置有误”被裁切，需横滑发现"
+    },
+    "A-wrap": {
+      "controls_h": 269,
+      "section_h": 88,
+      "section_overflow_x": 0,
+      "status_h": 61,
+      "status_overflow_x": 0,
+      "first_row_top": 494,
+      "rows_in_view": 4,
+      "verdict": "可行：自然换行 4+3 两行胶囊，但每行右端参差"
+    },
+    "B-grid": {
+      "controls_h": 271,
+      "section_h": 90,
+      "section_overflow_x": 0,
+      "status_h": 61,
+      "status_overflow_x": 0,
+      "first_row_top": 496,
+      "rows_in_view": 4,
+      "verdict": "采用：4 列等宽网格 4+3 两行齐整，与上方分段控件同一等宽语言；状态改为 5 格数字统计条（读数与筛选合一）"
+    }
+  },
+  "logo_schemes": [
+    {
+      "id": "O",
+      "name": "旧版 明眸微芽（深墨蓝渐变 + 光晕 + 微星）",
+      "verdict": "替换：渐变/光晕/微星与 Lumen 晨白纸面 + 翡翠信号色的克制语言不一致，16px 另画像素图与主图不同源"
+    },
+    {
+      "id": "A",
+      "name": "墨眸 · 平涂墨底 + 亮翡翠瞳/芽",
+      "verdict": "备选：干净，但在浅色纸面界面中偏沉"
+    },
+    {
+      "id": "B",
+      "name": "翡翠明眸 · #007650 翡翠底 + 纸白明眸 + 薄荷瞳/芽",
+      "verdict": "采用：与 Lumen 默认强调色同源，深浅界面与浏览器标签页辨识度最高"
+    },
+    {
+      "id": "C",
+      "name": "A·芽 字母几何",
+      "verdict": "未采用：16px 过小、语义偏弱"
+    },
+    {
+      "id": "D",
+      "name": "叶眸 开口双弧",
+      "verdict": "未采用：弧线在 34px 导航尺寸下辨识度低于闭合杏仁"
+    },
+    {
+      "id": "F",
+      "name": "晨白纸面底",
+      "verdict": "未采用：浅色标签页上边界弱"
+    }
+  ],
+  "chosen": {
+    "filter": "B-grid + status stat strip",
+    "logo": "B 翡翠明眸"
+  },
+  "assets": {
+    "bg": "#007650",
+    "ink": "#F7FEFA",
+    "mint": "#A7F3D0",
+    "favicon_16": "16 网格专用图，同构图同色",
+    "maskable_scale": 0.86,
+    "monochrome": "透明底纯黑 alpha",
+    "synced": [
+      "sprite #i-logo",
+      "icon.svg",
+      "icon-16/32/192/512",
+      "icon-maskable 192/512/svg",
+      "icon-monochrome 512/svg",
+      "apple-touch-icon 180",
+      "shortcut-*.png",
+      "manifest.webmanifest 内容哈希",
+      "宿主 FALLBACK_HTML"
+    ],
+    "make_icons_check": "18/18"
+  }
+}

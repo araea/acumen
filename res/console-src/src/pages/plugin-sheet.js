@@ -11,9 +11,9 @@ import {
 } from '../domain/schema.js';
 import { setFeatureEnabled, installOrUpdate, lockPlugin, rollbackPlugin, removePlugin, permConfirmLines } from '../domain/actions.js';
 import { Icon } from '../ui/icons.js';
-import { Btn, IconBtn, Chip, Dot, Switch, SearchBox, Empty, Alert, Loading, CopyBtn, Spinner } from '../ui/primitives.js';
+import { Btn, IconBtn, Chip, Dot, Switch, SearchBox, Empty, Alert, Loading, CopyBtn, Spinner, useMedia } from '../ui/primitives.js';
 import { CmdList, extractPoints } from '../ui/cmd.js';
-import { FieldCtl, draftSet, WelcomeGallery } from './config-fields.js';
+import { FieldCtl, WelcomeGallery } from './config-fields.js';
 import { openPanel } from './panel.js';
 
 /* ---------- 草稿生命周期 ---------- */
@@ -158,7 +158,7 @@ export function discardDrafts(pkg) {
 }
 
 export async function resetFeatureDefaults(pkg, featureId) {
-  const ok = await confirmDialog({ title: '载入默认配置？', body: '表单里的字段会恢复为默认值（不会立即保存，点「保存」后才生效）。未在表单里出现的额外配置键会原样保留。', confirmLabel: '载入默认值' });
+  const ok = await confirmDialog({ title: '载入默认配置？', body: '所有配置项会恢复为默认值（不会立即保存，点「保存」后才生效）。', confirmLabel: '载入默认值' });
   if (!ok) return;
   const feat = (pkg.features || []).find((f) => f.id === featureId);
   if (!feat) return;
@@ -284,39 +284,26 @@ function MasterNote({ pkgId, feature }) {
   return h('div', { class: 'cfg-master-off' }, h(Icon, { name: 'info', cls: 'ico-sm' }), '总开关当前关闭：以下设置会保留但暂不生效，开启后自动按这里的配置运行。');
 }
 
-function ExtraKeys({ pkgId, feature, keys }) {
-  const draft = useStore((s) => (s.drafts[pkgId] && s.drafts[pkgId][feature]) || {}, (a, b) => a === b);
-  const [texts, setTexts] = useState({});
-  const [errs, setErrs] = useState({});
-  return h('details', { class: 'cfg-extra card' },
-    h('summary', null, h('span', null, '其他保留的配置键'), h('span', { class: 'sec-count' }, keys.length + ' 项')),
-    h('p', { class: 'cf-hint' }, '这些键不在当前表单模型内，会原样保留。按 JSON 值编辑（例如 true、数字或带引号的文字），保存时一起写回。'),
-    keys.map((key) => {
-      const raw = texts[key] !== undefined ? texts[key] : JSON.stringify(draft[key]);
-      return h('div', { key, class: 'cf-extra-row' },
-        h('label', { class: 'cf-mini-label mono', for: 'extra-' + feature + '-' + key }, key),
-        h('textarea', {
-          id: 'extra-' + feature + '-' + key, class: 'textarea mono' + (errs[key] ? ' bad' : ''), rows: 2, value: raw, onInput: (e) => {
-            const v = e.target.value; setTexts((t) => ({ ...t, [key]: v }));
-            try { const parsed = JSON.parse(v); draftSet(pkgId, feature, [key], parsed); setErrs((x) => { if (!x[key]) return x; const n = { ...x }; delete n[key]; return n; }); }
-            catch (er) { setErrs((x) => ({ ...x, [key]: 'JSON 格式不正确' })); }
-          },
-        }),
-        errs[key] ? h('div', { class: 'cf-err' }, errs[key]) : null
-      );
-    })
-  );
-}
-
 function StickyToolbar({ pkgId, feature, sections, allFields, hays, bodyRef, active, stickyRef }) {
   const q = useStore((s) => (s.cfg && s.cfg.q) || '', (a, b) => a === b);
+  const wide = useMedia('(min-width: 760px)');
+  const cur = sections.find((it) => it.id === active) || sections[0];
   return h('div', { class: 'cfg-sticky', ref: stickyRef },
     h('div', { class: 'cfg-toolbar-row' },
       h(SearchBox, { value: q, onChange: (v) => setS({ cfg: { ...getS().cfg, q: v, terms: queryTerms(v) } }), placeholder: '搜索设置项或说明', ariaLabel: '搜索当前配置' }),
       h('div', { class: 'cfg-toolbar-actions' }, h(Counters, { pkgId, feature, allFields, hays }))
     ),
-    sections.length > 1 ? h('div', { class: 'cfg-locator hscroll', role: 'navigation', 'aria-label': '配置分区定位' },
-      sections.map((it) => h('button', { key: it.id, type: 'button', class: 'cfg-loc-chip' + (active === it.id ? ' on' : ''), 'aria-current': active === it.id ? 'true' : undefined, onClick: () => jumpToSection(bodyRef, stickyRef, it.id, it.adv) }, it.label, h('span', { class: 'n' }, String(it.count))))
+    sections.length > 1 ? (wide
+      ? h('div', { class: 'cfg-locator', role: 'navigation', 'aria-label': '配置分区定位' },
+          sections.map((it) => h('button', { key: it.id, type: 'button', class: 'cfg-loc-chip' + (active === it.id ? ' on' : ''), 'aria-current': active === it.id ? 'true' : undefined, onClick: () => jumpToSection(bodyRef, stickyRef, it.id, it.adv) }, it.label, h('span', { class: 'n' }, String(it.count)))))
+      : h('label', { class: 'cfg-locator-select' },
+          h(Icon, { name: 'list', cls: 'ico-sm' }),
+          h('span', { class: 'cf-mini-label' }, '分区'),
+          h('select', {
+            class: 'select input-sm', 'aria-label': '跳转到配置分区', value: cur ? cur.id : '',
+            onChange: (e) => { const it = sections.find((x) => x.id === e.target.value); if (it) jumpToSection(bodyRef, stickyRef, it.id, it.adv); },
+          }, sections.map((it) => h('option', { key: it.id, value: it.id }, it.label + ' · ' + it.count + ' 项'))),
+          h('span', { class: 'cfg-locator-pos num' }, (sections.indexOf(cur) + 1) + ' / ' + sections.length))
     ) : null
   );
 }
@@ -349,10 +336,6 @@ function FeatureForm({ pkg, feature, bodyRef, scrolled }) {
   const masterField = schema.find((f) => f.key === 'enabled' && f.kind === 'bool');
   const rest = schema.filter((f) => !f.advanced && f !== masterField);
   const advFields = schema.filter((f) => f.advanced);
-  const known = new Set(schema.map((f) => f.key));
-  const legacyHidden = new Set(pkg.id === 'welcome' ? ['welcome_text', 'farewell_text', 'verify_enabled', 'verify_question', 'verify_answer', 'verify_timeout_seconds', 'verify_timeout_action', 'verify_max_attempts', 'verify_record_days', 'verify_record_limit', 'verify_review_hours', 'verify_timeout_mute_minutes', 'approve_enabled', 'approve_keywords', 'approve_reject', 'approve_reject_message'] : []);
-  const draftNow = (getS().drafts[pkgId] && getS().drafts[pkgId][fid]) || {};
-  const extraKeys = Object.keys(draftNow).filter((k) => !known.has(k) && !legacyHidden.has(k));
   const groups = useMemo(() => groupFields(rest), [pkg.id, fid, schema.length]);
   const advGroups = useMemo(() => groupFields(advFields), [pkg.id, fid, schema.length]);
   const normalSections = useMemo(() => groups.map((g, i) => ({ id: 'cfg-' + fid + '-n' + i, label: g.sec, count: g.items.length, adv: false })), [groups, fid, advFields.length]);
@@ -397,7 +380,7 @@ function FeatureForm({ pkg, feature, bodyRef, scrolled }) {
     pkg.id === 'welcome' ? h(WelcomeGallery, { pkgId: pkg.id, feature: fid }) : null,
     masterField ? h('div', { class: 'cf-master card' }, h(FieldCtl, { pkgId, feature: fid, field: Object.assign({}, masterField, { label: masterField.label === '启用' || masterField.label === '开启' ? '启用 ' + (pkg.display_name || pkg.id) : masterField.label }), path: ['enabled'], schema })) : null,
     masterField ? h(MasterNote, { pkgId, feature: fid }) : null,
-    (schema.length || extraKeys.length)
+    schema.length
       ? h(Fragment, null,
           h(StickyToolbar, { pkgId, feature: fid, sections: allSections, allFields, hays, bodyRef, active, stickyRef }),
           h('div', { class: 'cfg-groups' },
@@ -409,7 +392,6 @@ function FeatureForm({ pkg, feature, bodyRef, scrolled }) {
               advGroups.map((g, i) => h(GroupSec, { key: 'a' + i, pkgId, feature: fid, sec: g.sec, items: g.items, schema, sectionId: 'cfg-' + fid + '-adv-s' + i, adv: true }))
             )
           ) : null,
-          extraKeys.length ? h(ExtraKeys, { pkgId, feature: fid, keys: extraKeys }) : null,
           h(EmptyFilter, { pkgId, feature: fid, allFields, hays }),
           h('div', { class: 'cfg-inline-actions' },
             h(Btn, { variant: 'tonal', size: 'sm', icon: 'save', onClick: () => saveDrafts(pkg) }, '保存配置'),
@@ -544,20 +526,23 @@ export function PluginSheet({ sheet }) {
   const [scrolled, setScrolled] = useState(false);
   const schema = (pkg && pkg.config_schema) || [];
   const configPanel = pkg && (pkg.panels || []).find((x) => x.manages_config);
-  const hasConfig = pkg && ((pkg.features || []).length > 0 && (schema.length > 0 || !!configPanel || (pkg.features || []).length > 1));
+  const hasConfig = !!(pkg && ((pkg.features || []).length > 0 && (schema.length > 0 || !!configPanel || (pkg.features || []).length > 1)));
+  const sheetReady = !!pkg;
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape' && !showDiff) { e.preventDefault(); closeSheet(); } };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [showDiff]);
   useEffect(() => {
-    // 初始页签：打开配置入口时直达配置；只有面板/指令的插件跳到对应页签
+    // 初始页签：打开配置入口时直达配置；只有面板/指令的插件跳到对应页签。
+    // 深链打开时状态数据尚未到达（pkg 为 null），等数据就绪后再落定一次，避免空指针。
+    if (!pkg) return;
+    const panels = pkg.panels || [], commands = pkg.commands || [];
     if (sheet.focus === 'config' && hasConfig) setTab('config');
-    else if (!hasConfig && (pkg.panels || []).length) setTab('panels');
-    else if (!hasConfig && !(pkg.panels || []).length && (pkg.commands || []).length) setTab('commands');
-    else if (!hasConfig && (pkg.commands || []).length) setTab('commands');
+    else if (!hasConfig && panels.length) setTab('panels');
+    else if (!hasConfig && commands.length) setTab('commands');
     else setTab('config');
-  }, [sheet.id]);
+  }, [sheet.id, sheetReady]);
   useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [tab]);
   useEffect(() => {
     const body = bodyRef.current; if (!body) return;
@@ -611,7 +596,7 @@ export function PluginSheet({ sheet }) {
           h('div', { class: 'row-main' }, h('b', null, '人设、语感与世界记录在专页管理'), h('span', { class: 'cf-desc' }, '四个 .md 人设文件、群规与近期搭话记录集中在「群聊搭话」专页；下方配置搭话门槛、开启群与模型参数。')),
           h(Btn, { variant: 'tonal', size: 'sm', icon: 'chat', onClick: () => { closeSheet({ force: true }); setTimeout(() => go('ambient'), 30); } }, '打开群聊搭话专页')) : null,
         features.length > 1 ? h('div', { class: 'cfg-feature-pick' },
-          h('span', { class: 'cf-mini-label' }, '功能区'), h('div', { class: 'hscroll' },
+          h('span', { class: 'cf-mini-label' }, '功能区'), h('div', { class: 'feature-chips' },
             features.map((f) => h('button', { key: f.id, type: 'button', class: 'chip-btn' + (f.id === (feature && feature.id) ? ' on' : ''), onClick: () => setFid(f.id) }, f.id, h('span', { class: 'n' }, f.enabled ? '已启用' : '已停用'))))
         ) : null,
         feature ? h('div', { class: 'cfg-feature-meta' },

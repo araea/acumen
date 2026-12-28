@@ -1,0 +1,124 @@
+{
+  "version": "12.2.0",
+  "recorded_at": 1798438286,
+  "device": "aarch64-android-termux",
+  "viewport": "390x844@2x (mobile) / 1280 桌面巡检见 ui_v12_audit",
+  "method": "同一台设备与同一 Chromium，背靠背打开 12.1.0（生产 ~/acumen 资源）与 12.2.0（只读预览代理 res/console）；交互耗时 5 轮中位；指令复制用 CDP 真实鼠标事件并等待每轮 setOk 复位",
+  "old_12_1_0": {
+    "label": "12.1.0",
+    "libraryLayout": {
+      "controlsH": 210,
+      "sectionH": 46,
+      "sectionOverflowX": 491,
+      "statusH": 44,
+      "statusOverflowX": 90,
+      "firstRowTop": 417,
+      "rowsInView": 5,
+      "chips": 7
+    },
+    "sectionFilterMs": 21.600000001490116,
+    "paletteOpenFilterMs": 64.69999999925494,
+    "cmdCopy": {
+      "rounds": [
+        {
+          "textBefore": 37,
+          "textAfter": 37,
+          "nodesBefore": 5,
+          "nodesAfter": 5,
+          "growth": 1
+        },
+        {
+          "textBefore": 74,
+          "textAfter": 111,
+          "nodesBefore": 8,
+          "nodesAfter": 11,
+          "growth": 1.5
+        },
+        {
+          "textBefore": 185,
+          "textAfter": 185,
+          "nodesBefore": 17,
+          "nodesAfter": 17,
+          "growth": 1
+        },
+        {
+          "textBefore": 222,
+          "textAfter": 259,
+          "nodesBefore": 20,
+          "nodesAfter": 23,
+          "growth": 1.17
+        }
+      ],
+      "maxGrowth": 1.5,
+      "finalNodes": 23
+    }
+  },
+  "new_12_2_0": {
+    "label": "12.2.0",
+    "libraryLayout": {
+      "controlsH": 271,
+      "sectionH": 90,
+      "sectionOverflowX": 0,
+      "statusH": 61,
+      "statusOverflowX": 0,
+      "firstRowTop": 504,
+      "rowsInView": 4,
+      "chips": 7
+    },
+    "sectionFilterMs": 24.799999997019768,
+    "paletteOpenFilterMs": 63.19999999925494,
+    "cmdCopy": {
+      "rounds": [
+        {
+          "textBefore": 37,
+          "textAfter": 37,
+          "nodesBefore": 5,
+          "nodesAfter": 5,
+          "growth": 1
+        },
+        {
+          "textBefore": 37,
+          "textAfter": 37,
+          "nodesBefore": 5,
+          "nodesAfter": 5,
+          "growth": 1
+        },
+        {
+          "textBefore": 37,
+          "textAfter": 37,
+          "nodesBefore": 5,
+          "nodesAfter": 5,
+          "growth": 1
+        },
+        {
+          "textBefore": 37,
+          "textAfter": 37,
+          "nodesBefore": 5,
+          "nodesAfter": 5,
+          "growth": 1
+        }
+      ],
+      "maxGrowth": 1,
+      "finalNodes": 5
+    }
+  },
+  "highlights": {
+    "cmd_copy_dom_growth_after_4_clicks": {
+      "old_text_chars": 259,
+      "old_nodes": 23,
+      "new_text_chars": 37,
+      "new_nodes": 5
+    },
+    "library_horizontal_overflow_px": {
+      "old_section": 491,
+      "old_status": 90,
+      "new_section": 0,
+      "new_status": 0
+    },
+    "library_filter_controls_height_px": {
+      "old": 210,
+      "new": 271,
+      "note": "高度 +61px 换取 7 个用途与 5 个状态全部可见可点（原 491px+90px 隐藏溢出）；PageHead 重排后其余页面首屏多出约一行空间"
+    }
+  }
+}

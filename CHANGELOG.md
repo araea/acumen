@@ -1,3 +1,14 @@
+## 12.2.0
+
+**WebUI 零闪烁与全平铺筛选、配置保留键清理、翡翠明眸 Logo 重设计（宿主/控制台 12.2.0；SDK 6.1.0、proto 3.10.0；29 个插件包全部不变；TUF 保持线上 v57，仅 console/latest 与 core/latest 指向 12.2.0）。**
+
+- **指令复制重复/闪烁修复（VDOM 运行时根因）**：`res/console-src/src/core/runtime.js` 新增 `remount()/adopt()`——函数组件重渲染时 `props.children` 里的 vnode 会被新旧两棵树共享，`patchVnode(old, new)` 遇到 `old === new` 把对象标死后下一轮重建重复 DOM，导致复制按钮每次重渲染内容翻倍（`!更新` → `!!更新更新` → `!!!更新更新更新`……）。现在已挂载 vnode 进入新树前克隆为未挂载的壳；一次点击后指令文本与节点数恒定（旧版 4 次点击 37 字/5 节点膨胀到 259 字/23 节点）。顺带修复插件深链首屏 `pkg` 未就绪时读取 `pkg.panels` 的空指针报错。
+- **配置页移除「其他保留的配置键」**：删除 `ExtraKeys` JSON textarea 区域与 `legacyHidden` 白名单；未知键保存时仍原样保留。通过宿主 `remove_keys` 清理 7 个插件 84 个确认废弃的历史键（stats 6、ambient 52、ai_news 7、welcome 16（先把生效中的 `welcome_text` 固定进 `join.text`）、keyword_guard `exempt`、oai `media`、webshot `allow_private_hosts`）。
+- **功能页筛选器全平铺**：用途筛选改为移动 4 列等宽网格（4+3 两行，桌面带图标胶囊 wrap）+ 移动端短标签；状态筛选升级为数字 + 名称的统计条（读数与筛选合一、随用途/搜索联动计数、0 值弱化）；排序并入「显示 N 项」行；发现页空态不渲染筛选。同类横滑筛选器全站平铺（帮助分类、事件类型、范围快速筛选、失败原因、配置分区定位移动端 `分区 ▾` 下拉 / 桌面 wrap）；任务页删除与统计条重复的横滑状态行；触屏常显指令复制图标；`PageHead` 重排为标题+操作同行、副标题整行（移动端每页多出约 44px 内容空间）。三方案 390px 实测对比后择优（`docs/design-12.2.0.md`）。
+- **Logo 重设计「翡翠明眸」**：Lumen 默认强调色 `#007650` 满格底 + 纸白 `#F7FEFA` 杏仁明眸 + 薄荷 `#A7F3D0` 种子瞳与双叶嫩芽，去渐变/光晕/高光/微星；16px favicon 用同构图 16 网格专用版。`scripts/make-icons.py` 一次生成并校验 18 处产物（SVG/PNG/maskable 安全区/monochrome/apple-touch/shortcut/sprite `#i-logo`/manifest 内容哈希/宿主兜底页），`--check` 18/18；`mask-icon` 颜色改 `#007650`。
+- **验证**：`tests/ui_v12.py` 19/19；`scripts/ui_v12_audit.mjs` 124/124（60 页面组合 0 溢出 0 异常，47 状态 17,862 文本节点 0 对比度违规，17 交互全过）；`cargo test --locked --offline -p acumen-host` 28 passed / 6 ignored；`make-console-tokens.py --check` 通过；`console.css` 107,970 B、`app.js` 407,687 B、`theme.js` 9,398 B、`index.html` 16,459 B；生产只读 `ui_prod_check` 与云端校验见 `docs/RELEASE.md`。
+- **发布与生产**：宿主 12.2.0 release 26,464,968 B sha256 `b54b8054…`；console-assets 30 文件（bundle 29 项 sha256 `6cc75508…`，key_id `dbfc4131…`）重新签名；发布过程中发现宿主 `remove_keys` 被旧值兜底加回，已修复（`finalize_saved_table` + 单测）并重发 core/12.2.0（11,445,886 B sha256 `5f9e7996…`）；本机 `~/acumen` 原子升级（PID 9807，回滚点 `architecture-upgrade-20261228T062551Z`）与清理 7 个插件 84 个历史键（remaining extras {}）；阿里云静态镜像发布 console/12.2.0、core/12.2.0、install/notes/SHA256SUMS/离线包，云端核验 53/53；生产只读巡检 36/36；GitHub Release v12.2.0。
+
 ## 12.1.0
 
 **统计 2.1.0 全面超越 V1、真实昵称/头像卡片、satori-wx 微信头像与 WebUI 头像叠加修复、统计引擎 v3（宿主/控制台 12.1.0；stats 2.1.0、wordcloud 1.1.0；SDK 6.1.0、proto 3.10.0；其余 27 个插件包不变；TUF v56→v57，405 目标）。**

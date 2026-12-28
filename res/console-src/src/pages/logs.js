@@ -300,7 +300,7 @@ function EventsPane() {
   return h(Fragment, null,
     h('div', { class: 'log-filters' },
       h(SearchBox, { value: evQ, onChange: (v) => patchLogs({ evQ: v }), placeholder: '搜索消息、成员、群名或事件（支持多词）', ariaLabel: '搜索消息与事件' }),
-      h('div', { class: 'hscroll ev-type-chips', role: 'tablist', 'aria-label': '事件类型' },
+      h('div', { class: 'ev-type-chips', role: 'tablist', 'aria-label': '事件类型' },
         types.map(([k, label, n]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': evFilter === k ? 'true' : 'false', class: 'chip-btn chip-btn-sm' + (evFilter === k ? ' on' : ''), onClick: () => patchLogs({ evFilter: k, evLimit: 200 }) }, label, h('span', { class: 'n' }, String(n))))
       ),
       h('div', { class: 'log-filter-row' },
