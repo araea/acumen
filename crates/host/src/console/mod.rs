@@ -205,10 +205,12 @@ struct DirectoryItem {
     platform: String,
 }
 
+#[derive(Clone)]
 struct AvatarCache {
     bytes: Arc<Vec<u8>>,
     content_type: String,
     etag: String,
+    source_url: String,
     at: i64,
 }
 

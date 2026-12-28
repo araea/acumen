@@ -1,0 +1,118 @@
+{
+  "version": "2.1.0",
+  "recorded_at": 1798435829,
+  "themes": [
+    {
+      "id": "lumen",
+      "name": "Lumen 澄明",
+      "role": "default",
+      "contrast": {
+        "ink/paper": 15.75,
+        "sub/paper": 5.5
+      },
+      "notes": "默认主题：晨白纸面 + 翡翠强调，真实头像五列横条、双轴折线、类型构图、椭圆碰撞词云"
+    },
+    {
+      "id": "parchment",
+      "name": "暖纸编辑",
+      "role": "alternative",
+      "contrast": {
+        "ink/paper": 14.67,
+        "sub/paper": 6.93
+      },
+      "notes": "暖纸墨色编辑风，适合长报告与打印感"
+    },
+    {
+      "id": "mist",
+      "name": "雾蓝精密",
+      "role": "alternative",
+      "contrast": {
+        "ink/paper": 14.04,
+        "sub/paper": 5.33
+      },
+      "notes": "雾蓝冷调高密度，适合数据密集型群"
+    }
+  ],
+  "cards": {
+    "lumen-bar": {
+      "file": "lumen-bar.png",
+      "png_bytes": 236180,
+      "height": 824,
+      "contrast": {
+        "ink/paper": 15.75,
+        "sub/paper": 5.5
+      },
+      "rc": 0
+    },
+    "lumen-line": {
+      "file": "lumen-line.png",
+      "png_bytes": 79219,
+      "height": 420,
+      "contrast": {
+        "ink/paper": 15.75,
+        "sub/paper": 5.5
+      },
+      "rc": 0
+    },
+    "lumen-mine": {
+      "file": "lumen-mine.png",
+      "png_bytes": 106868,
+      "height": 460,
+      "contrast": {
+        "ink/paper": 15.75,
+        "sub/paper": 5.5
+      },
+      "rc": 0
+    },
+    "lumen-types": {
+      "file": "lumen-types.png",
+      "png_bytes": 79578,
+      "height": 340,
+      "contrast": {
+        "ink/paper": 15.75,
+        "sub/paper": 5.5
+      },
+      "rc": 0
+    },
+    "lumen-wc": {
+      "file": "lumen-wc.png",
+      "png_bytes": 100924,
+      "height": null,
+      "contrast": null,
+      "rc": 0
+    },
+    "mist-wc": {
+      "file": "mist-wc.png",
+      "png_bytes": 73423,
+      "height": null,
+      "contrast": null,
+      "rc": 0
+    },
+    "parchment-bar": {
+      "file": "parchment-bar.png",
+      "png_bytes": 240688,
+      "height": 792,
+      "contrast": {
+        "ink/paper": 14.67,
+        "sub/paper": 6.93
+      },
+      "rc": 0
+    }
+  },
+  "screenshots": [
+    "lumen-bar.png",
+    "lumen-line.png",
+    "lumen-mine.png",
+    "lumen-types.png",
+    "lumen-wc.png",
+    "mist-wc.png",
+    "parchment-bar.png"
+  ],
+  "changes": [
+    "真实头像 data URI + 首字回退",
+    "奖牌环/★本人/OKLCH 同色相四色/参考网格/条末手柄",
+    "峰值标签避让与双轴 nice 刻度",
+    "椭圆螺旋碰撞词云自适应高度",
+    "三主题对比度主文 14.04–15.75:1、次级 5.33–5.50:1"
+  ]
+}

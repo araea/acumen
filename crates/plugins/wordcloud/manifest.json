@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "wordcloud",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "display_name": "词云",
   "summary": "按群、时间和关键词范围生成词云图",
   "tagline": "把群聊话题长成一张词云",
@@ -53,7 +53,9 @@
   "features": [
     "wordcloud"
   ],
-  "provides": [],
+  "provides": [
+    "wordcloud.tokens"
+  ],
   "uses": [],
   "requires": [],
   "config": [
@@ -151,6 +153,6 @@
   "entry": "bin/acumen-wordcloud",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.x 词云迁移：完整范围/时间解析、jieba 分词与停用词、M3E 配色与字体回退",
+  "release_notes": "1.1.0：新增 wordcloud.tokens.extract 服务（jieba 分词 + 停用词过滤），供统计卡片生成高质量热词词云；保留 1.x 全部范围/时间解析与 M3E 词云出图能力",
   "version_epoch": 1
 }

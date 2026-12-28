@@ -201,6 +201,43 @@ fn id_val(value: &Value) -> String {
     }
 }
 
+/// 把登录资料里的非空字段合并进连接快照：后到的登录事件只补全变化的部分，
+/// 不会因为某次事件缺了头像或昵称而把已有资料清空。
+fn merge_login_profile(snap: &mut ConnectionSnapshot, next: &ConnectionProfile) {
+    if !next.name.is_empty() {
+        snap.profile.name = next.name.clone();
+    }
+    if !next.nick.is_empty() {
+        snap.profile.nick = next.nick.clone();
+    }
+    if !next.avatar.is_empty() {
+        snap.profile.avatar = next.avatar.clone();
+    }
+}
+
+
+/// 处理 login-added / login-updated / login-removed 事件对连接快照的更新。
+fn apply_login_event_snapshot(
+    snap: &mut ConnectionSnapshot,
+    event_type: &str,
+    login: &Value,
+    fallback_profile: &PlatformProfile,
+) {
+    if event_type == "login-removed" {
+        snap.online = false;
+        return;
+    }
+    if login.is_null() {
+        return;
+    }
+    if let Some(pp) = PlatformProfile::from_login(login) {
+        snap.platform_profile = Some(pp);
+    }
+    let next = profile_from_login(login, Some(fallback_profile));
+    merge_login_profile(snap, &next);
+    snap.online = login_status_online(login);
+}
+
 fn profile_from_login(
     login: &Value,
     platform_profile: Option<&PlatformProfile>,
@@ -223,9 +260,9 @@ fn profile_from_login(
         "avatar",
         "avatar_url",
         "avatarUrl",
+        "headimg",
         "headimgurl",
         "icon",
-        "avatarUrl",
     ]
     .iter()
     .find_map(|key| {
@@ -2057,6 +2094,29 @@ async fn connect_once(
             info.identity.session.id,
             cap_desc
         ));
+        // READY 里缺少头像（例如 satori-wx 的消息库稍后才打开）时，短延时补查一次
+        // login.get；后续若模块再发 login-updated 也会继续合并，不会互相覆盖。
+        let missing_avatar = manager
+            .lookup_connection(login_id)
+            .map(|s| s.profile.avatar.is_empty())
+            .unwrap_or(false);
+        if missing_avatar {
+            let mgr = manager.clone();
+            let lid = login_id.clone();
+            let tx = info.snapshot_tx.clone();
+            let pp = info.platform_profile.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(350)).await;
+                if let Ok(value) = mgr.call_api(&lid, "login.get", json!({})).await {
+                    let next = profile_from_login(&value, Some(&pp));
+                    let online = login_status_online(&value);
+                    tx.send_modify(|snap| {
+                        merge_login_profile(snap, &next);
+                        snap.online = online;
+                    });
+                }
+            });
+        }
     }
     let outcome = run_session(
         manager,
@@ -2128,6 +2188,44 @@ async fn run_session(
                         match packet.get("op").and_then(Value::as_i64) {
                             Some(OP_EVENT) => {
                                 let Some(body) = packet.get("body") else { continue; };
+                                let ev_type = body.get("type").and_then(Value::as_str).unwrap_or("");
+                                // 登录资料变化（satori-wx 在打开消息库后补发头像，或账号名变更）：
+                                // 同步更新连接快照，WebUI 与控制台的账号头像/昵称会立刻跟上。
+                                if matches!(ev_type, "login-updated" | "login-added" | "login-removed") {
+                                    let login_obj = body.get("login").cloned().unwrap_or(Value::Null);
+                                    let lp = login_obj.get("platform").and_then(Value::as_str).unwrap_or("");
+                                    let ls = id_val(login_obj.pointer("/user/id").unwrap_or(&Value::Null));
+                                    let lid = if !lp.is_empty() && !ls.is_empty() {
+                                        canonical_login_id(lp, &ls).ok()
+                                    } else {
+                                        None
+                                    };
+                                    let target = lid
+                                        .filter(|id| logins.contains_key(id))
+                                        .or_else(|| {
+                                            if logins.len() == 1 {
+                                                logins.keys().next().cloned()
+                                            } else {
+                                                None
+                                            }
+                                        });
+                                    if let Some(lid) = target
+                                        && let Some(info) = logins.get(&lid)
+                                    {
+                                        info.snapshot_tx.send_modify(|snap| {
+                                            apply_login_event_snapshot(
+                                                snap,
+                                                ev_type,
+                                                &login_obj,
+                                                &info.platform_profile,
+                                            );
+                                        });
+                                        manager.log(format!(
+                                            "satori {} {} applied for {}",
+                                            cfg.id, ev_type, lid
+                                        ));
+                                    }
+                                }
                                 let ev_platform = body.pointer("/login/platform").and_then(Value::as_str).unwrap_or("");
                                 let ev_self = id_val(body.pointer("/login/user/id").unwrap_or(&Value::Null));
                                 let ev_login_id = if !ev_self.is_empty() && !ev_platform.is_empty() {
@@ -2229,8 +2327,11 @@ async fn run_session(
                                                 }
                                                 info.snapshot_tx.send_modify(|snap| {
                                                     snap.online = online;
-                                                    if !next_profile.name.is_empty() || !next_avatar.is_empty() {
-                                                        snap.profile = next_profile;
+                                                    if !next_profile.name.is_empty()
+                                                        || !next_profile.nick.is_empty()
+                                                        || !next_avatar.is_empty()
+                                                    {
+                                                        merge_login_profile(snap, &next_profile);
                                                     }
                                                     if let Some(cap) = normalized.clone() {
                                                         snap.capability = Some(cap);
@@ -2508,5 +2609,51 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ident.login_id, "red:42");
+    }
+
+    #[test]
+    fn login_lifecycle_event_refreshes_wechat_profile_without_wiping_fields() {
+        let catalog = test_catalog();
+        let pp = catalog.profile("wechat").unwrap();
+        let mut snap = ConnectionSnapshot {
+            connection_id: 7,
+            login_id: "wechat:wxid_bot".into(),
+            platform: "wechat".into(),
+            adapter: "satori-wx".into(),
+            self_id: "wxid_bot".into(),
+            endpoint: "http://127.0.0.1:5601".into(),
+            token: String::new(),
+            online: true,
+            events_live: true,
+            connected_at: 1,
+            last_pong: 1,
+            session_id: "s".into(),
+            session_epoch: 1,
+            profile: ConnectionProfile { name: "nawyjx".into(), nick: "nawyjx".into(), avatar: String::new() },
+            platform_profile: Some(pp.clone()),
+            capability: None,
+            capabilities_stale: true,
+        };
+        // satori-wx 在消息库打开后补发头像的 login-updated 事件。
+        let updated = json!({
+            "platform": "wechat", "adapter": "satori-wx", "status": "online",
+            "user": {"id": "wxid_bot", "nick": "nawyjx", "name": "nawyjx",
+                     "avatar": "https://wx.qlogo.cn/mmhead/ver_1/abc/96"},
+            "platform_profile": {"platform": "wechat", "adapter": "satori-wx", "aliases": ["wx", "wechat"], "self_chat": "filehelper"}
+        });
+        apply_login_event_snapshot(&mut snap, "login-updated", &updated, &pp);
+        assert_eq!(snap.profile.avatar, "https://wx.qlogo.cn/mmhead/ver_1/abc/96");
+        assert_eq!(snap.profile.name, "nawyjx");
+        assert!(snap.online);
+        // 仅改名的事件不会把已有头像清空。
+        let renamed = json!({
+            "platform": "wechat", "adapter": "satori-wx", "status": "online",
+            "user": {"id": "wxid_bot", "name": "新昵称"}
+        });
+        apply_login_event_snapshot(&mut snap, "login-updated", &renamed, &pp);
+        assert_eq!(snap.profile.name, "新昵称");
+        assert_eq!(snap.profile.avatar, "https://wx.qlogo.cn/mmhead/ver_1/abc/96");
+        apply_login_event_snapshot(&mut snap, "login-removed", &Value::Null, &pp);
+        assert!(!snap.online);
     }
 }

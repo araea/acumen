@@ -290,6 +290,11 @@ pub struct Db {
     write: Mutex<Conn>,
     reads: Vec<Mutex<Conn>>,
     next_read: AtomicUsize,
+    /// 写版本号：每次经宿主写入（含触发器产出的物化行与消息插入）递增，
+    /// 供统计查询构造「零陈旧读」的精确结果缓存键。
+    revision: std::sync::atomic::AtomicU64,
+    /// 物化统计层是否已在本进程内确认就绪（避免每次查询都读 meta 表）。
+    stats_ready: std::sync::atomic::AtomicBool,
 }
 
 pub struct Tx<'a> {
@@ -337,6 +342,8 @@ impl Db {
             write: Mutex::new(Conn::open(path, true, false)?),
             reads: vec![Mutex::new(conn)],
             next_read: AtomicUsize::new(0),
+            revision: std::sync::atomic::AtomicU64::new(0),
+            stats_ready: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -364,6 +371,8 @@ impl Db {
             write: Mutex::new(write),
             reads,
             next_read: AtomicUsize::new(0),
+            revision: std::sync::atomic::AtomicU64::new(0),
+            stats_ready: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -375,15 +384,36 @@ impl Db {
         self.write.lock().unwrap_or_else(|e| e.into_inner()).err()
     }
 
+    /// 当前写版本号（单调递增）。统计结果缓存以它为精确失效键。
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Acquire)
+    }
+
+    pub fn stats_agg_ready(&self) -> bool {
+        self.stats_ready.load(Ordering::Acquire)
+    }
+
+    fn bump(&self) {
+        self.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// 执行可能包含多条语句的脚本（DDL/迁移/PRAGMA）。
     pub fn exec(&self, sql: &str) -> Result<(), String> {
         let conn = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        conn.exec_script(sql)
+        let result = conn.exec_script(sql);
+        if result.is_ok() {
+            self.bump();
+        }
+        result
     }
 
     pub fn execute(&self, sql: &str, params: &[SqlVal]) -> Result<i64, String> {
         let mut conn = self.write.lock().unwrap_or_else(|e| e.into_inner());
-        conn.exec_single(sql, params)
+        let result = conn.exec_single(sql, params);
+        if result.is_ok() {
+            self.bump();
+        }
+        result
     }
 
     /// 同一 SQL 批量写入：只 prepare 一次，逐条 reset/rebind/step；调用方可用事务包住。
@@ -417,6 +447,7 @@ impl Db {
             ffi::sqlite3_reset(stmt);
             ffi::sqlite3_clear_bindings(stmt);
         }
+        self.bump();
         Ok(total)
     }
 
@@ -459,6 +490,7 @@ impl Db {
                     let _ = tx.conn.exec_script("ROLLBACK");
                     return Err(e);
                 }
+                self.bump();
                 Ok(value)
             }
             Err(e) => {
@@ -784,9 +816,13 @@ impl Db {
             PRIMARY KEY (login_id, group_id, channel_id, user_id, day)
         );
         CREATE INDEX IF NOT EXISTS idx_stats_reply_day ON stats_reply_agg(login_id, group_id, day);
+        CREATE INDEX IF NOT EXISTS idx_stats_reply_cover ON stats_reply_agg(
+            login_id, group_id, day, user_id, cnt);
         CREATE INDEX IF NOT EXISTS idx_stats_agg_cover ON stats_daily_agg(
             login_id, group_id, day, channel_id, user_id, cnt, chars, text_cnt,
             image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt);
+        CREATE INDEX IF NOT EXISTS idx_stats_agg_user_day ON stats_daily_agg(
+            login_id, group_id, user_id, day, cnt);
         CREATE INDEX IF NOT EXISTS idx_mentions_group_cover ON message_mentions(
             group_id, ts, login_id, message_id, from_user, to_user);
         CREATE TRIGGER IF NOT EXISTS trg_stats_agg_insert AFTER INSERT ON messages
@@ -806,7 +842,7 @@ impl Db {
                 MAX(0, COALESCE(NEW.image_count, 0) - COALESCE(NEW.is_anim, 0)),
                 COALESCE(NEW.is_voice, 0), COALESCE(NEW.is_video, 0),
                 COALESCE(NEW.is_anim, 0), COALESCE(NEW.face_count, 0),
-                CASE WHEN COALESCE(NEW.reply_user, '') != '' THEN 1 ELSE 0 END
+                CASE WHEN COALESCE(NEW.reply_user, '') != '' AND NEW.reply_user != COALESCE(NEW.user_id, '') THEN 1 ELSE 0 END
             )
             ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET
                 cnt = cnt + excluded.cnt,
@@ -844,7 +880,7 @@ impl Db {
                 video_cnt = video_cnt - COALESCE(OLD.is_video, 0),
                 anim_cnt = anim_cnt - COALESCE(OLD.is_anim, 0),
                 face_cnt = face_cnt - COALESCE(OLD.face_count, 0),
-                reply_cnt = reply_cnt - (CASE WHEN COALESCE(OLD.reply_user, '') != '' THEN 1 ELSE 0 END)
+                reply_cnt = reply_cnt - (CASE WHEN COALESCE(OLD.reply_user, '') != '' AND OLD.reply_user != COALESCE(OLD.user_id, '') THEN 1 ELSE 0 END)
             WHERE login_id = COALESCE(OLD.login_id, '') AND group_id = COALESCE(OLD.group_id, '')
               AND channel_id = OLD.channel_id AND user_id = COALESCE(OLD.user_id, '')
               AND day = CAST((OLD.timestamp + 28800) / 86400 AS INTEGER);
@@ -860,6 +896,114 @@ impl Db {
               AND COALESCE(OLD.reply_user, '') != '' AND OLD.reply_user != COALESCE(OLD.user_id, '');
             DELETE FROM stats_reply_agg WHERE cnt <= 0;
         END;",
+        )?;
+        // 统计身份资料层：从消息 payload 抽取昵称与头像，随消息写入 O(1) 维护；
+        // 只保留每个用户/群最近一次非空资料，历史导入的旧消息不会覆盖较新的资料。
+        conn.exec_script(
+            r#"CREATE TABLE IF NOT EXISTS stats_user_profiles (
+            login_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            avatar TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, user_id)
+        );
+        CREATE TABLE IF NOT EXISTS stats_group_profiles (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            avatar TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, group_id)
+        );
+        CREATE TRIGGER IF NOT EXISTS trg_stats_user_profile_insert AFTER INSERT ON messages
+        WHEN COALESCE(NEW.user_id, '') != '' AND COALESCE(NEW.login_id, '') != '' AND NEW.timestamp > 0
+        BEGIN
+            INSERT INTO stats_user_profiles(login_id, user_id, name, avatar, updated_at)
+            VALUES (
+                NEW.login_id, NEW.user_id,
+                COALESCE(
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.member.name') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.member.nick') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.user.name') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.user.nick') END, ''),
+                    ''),
+                COALESCE(
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.user.avatar') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.member.avatar') END, ''),
+                    ''),
+                NEW.timestamp
+            )
+            ON CONFLICT(login_id, user_id) DO UPDATE SET
+                name = CASE WHEN excluded.name != '' AND excluded.updated_at >= stats_user_profiles.updated_at
+                            THEN excluded.name ELSE stats_user_profiles.name END,
+                avatar = CASE WHEN excluded.avatar != '' AND excluded.updated_at >= stats_user_profiles.updated_at
+                              THEN excluded.avatar ELSE stats_user_profiles.avatar END,
+                updated_at = CASE WHEN excluded.updated_at > stats_user_profiles.updated_at
+                                  THEN excluded.updated_at ELSE stats_user_profiles.updated_at END;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_stats_group_profile_insert AFTER INSERT ON messages
+        WHEN COALESCE(NEW.group_id, '') != '' AND COALESCE(NEW.login_id, '') != '' AND NEW.timestamp > 0
+        BEGIN
+            INSERT INTO stats_group_profiles(login_id, group_id, name, avatar, updated_at)
+            VALUES (
+                NEW.login_id, NEW.group_id,
+                COALESCE(
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.guild.name') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.channel.name') END, ''),
+                    ''),
+                COALESCE(
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.guild.avatar') END, ''),
+                    NULLIF(CASE WHEN json_valid(NEW.payload) THEN json_extract(NEW.payload, '$.channel.avatar') END, ''),
+                    ''),
+                NEW.timestamp
+            )
+            ON CONFLICT(login_id, group_id) DO UPDATE SET
+                name = CASE WHEN excluded.name != '' AND excluded.updated_at >= stats_group_profiles.updated_at
+                            THEN excluded.name ELSE stats_group_profiles.name END,
+                avatar = CASE WHEN excluded.avatar != '' AND excluded.updated_at >= stats_group_profiles.updated_at
+                              THEN excluded.avatar ELSE stats_group_profiles.avatar END,
+                updated_at = CASE WHEN excluded.updated_at > stats_group_profiles.updated_at
+                                  THEN excluded.updated_at ELSE stats_group_profiles.updated_at END;
+        END;"#,
+        )?;
+        // 艾特日物化层：message_mentions 窄行按（登录/群/渠道/日/发起/目标）汇总，
+        // 触发器 O(1) 维护；查询榜/走势/分群不再逐行扫描 message_mentions 或做 DISTINCT。
+        conn.exec_script(
+            r#"CREATE TABLE IF NOT EXISTS stats_mentions_daily (
+            login_id TEXT NOT NULL,
+            group_id TEXT NOT NULL,
+            channel_id TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            from_user TEXT NOT NULL,
+            to_user TEXT NOT NULL,
+            cnt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (login_id, group_id, day, from_user, to_user, channel_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_mentions_daily_channel
+            ON stats_mentions_daily(login_id, channel_id, day, from_user, to_user);
+        CREATE INDEX IF NOT EXISTS idx_mentions_daily_cover ON stats_mentions_daily(
+            login_id, group_id, day, from_user, to_user, channel_id, cnt);
+        CREATE TRIGGER IF NOT EXISTS trg_mentions_daily_insert AFTER INSERT ON message_mentions
+        WHEN COALESCE(NEW.from_user, '') != '' AND COALESCE(NEW.to_user, '') != '' AND NEW.ts > 0
+        BEGIN
+            INSERT INTO stats_mentions_daily(login_id, group_id, channel_id, day, from_user, to_user, cnt)
+            VALUES (
+                COALESCE(NEW.login_id, ''), COALESCE(NEW.group_id, ''), COALESCE(NEW.channel_id, ''),
+                CAST((NEW.ts + 28800) / 86400 AS INTEGER), NEW.from_user, NEW.to_user, 1
+            )
+            ON CONFLICT(login_id, group_id, day, from_user, to_user, channel_id) DO UPDATE SET cnt = cnt + 1;
+        END;
+        CREATE TRIGGER IF NOT EXISTS trg_mentions_daily_delete AFTER DELETE ON message_mentions
+        WHEN COALESCE(OLD.from_user, '') != '' AND COALESCE(OLD.to_user, '') != '' AND OLD.ts > 0
+        BEGIN
+            UPDATE stats_mentions_daily SET cnt = cnt - 1
+            WHERE login_id = COALESCE(OLD.login_id, '') AND group_id = COALESCE(OLD.group_id, '')
+              AND day = CAST((OLD.ts + 28800) / 86400 AS INTEGER)
+              AND from_user = OLD.from_user AND to_user = OLD.to_user
+              AND channel_id = COALESCE(OLD.channel_id, '');
+            DELETE FROM stats_mentions_daily WHERE cnt <= 0;
+        END;"#,
         )?;
         conn.exec_script(
             "CREATE TABLE IF NOT EXISTS jobs (
@@ -953,9 +1097,22 @@ impl Db {
         Ok(total)
     }
 
-    /// 幂等重建统计物化层。触发器的写开销 O(1)；历史存量只在
-    /// 首次启动或 `stats_backfill_v1` 状态变化后全量重算一次。
+    /// 幂等重建统计物化层（聚合三表 + 身份资料两表）。
+    /// 触发器的写开销 O(1)；历史存量只在首次启动或口径版本变化后全量重算一次。
+    /// 全程单事务 + 进程内互斥：读连接在提交前始终看到旧的完整快照，不会读到半成品；
+    /// 后台重建与首个查询并发调用时也只真正执行一次。
     pub fn ensure_stats_agg(&self) -> Result<i64, String> {
+        if self.stats_ready.load(Ordering::Acquire) {
+            return Ok(0);
+        }
+        static ENSURE_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        let guard = ENSURE_LOCK
+            .get_or_init(|| std::sync::Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.stats_ready.load(Ordering::Acquire) {
+            return Ok(0);
+        }
         let state = self
             .query("SELECT value FROM meta WHERE key = 'stats_backfill_v1'", &[])
             .ok()
@@ -965,9 +1122,9 @@ impl Db {
                     .map(|v| v.as_str().to_string())
             })
             .unwrap_or_else(|| "pending".into());
-        let marker = format!("agg_v1:{state}");
+        let marker = format!("agg_v3:{state}");
         let done = self
-            .query("SELECT value FROM meta WHERE key = 'stats_agg_v1'", &[])
+            .query("SELECT value FROM meta WHERE key = 'stats_agg_v3'", &[])
             .ok()
             .and_then(|r| {
                 r.first()
@@ -976,65 +1133,130 @@ impl Db {
             })
             .unwrap_or(false);
         if done {
+            self.stats_ready.store(true, Ordering::Release);
+            drop(guard);
             return Ok(0);
         }
-        self.execute("DELETE FROM stats_daily_agg", &[])?;
-        self.execute("DELETE FROM stats_hour_agg", &[])?;
-        let n = self.execute(
-            "INSERT INTO stats_daily_agg(
-                login_id, group_id, channel_id, user_id, day, cnt, chars, text_cnt,
-                image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt
-            )
-            SELECT
-                COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, COALESCE(user_id, ''),
-                CAST((timestamp + 28800) / 86400 AS INTEGER),
-                COUNT(*),
-                COALESCE(SUM(CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END), 0),
-                COALESCE(SUM(CASE WHEN COALESCE(image_count, 0) = 0 AND COALESCE(is_anim, 0) = 0
-                    AND CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END > 0
-                    THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(MAX(0, COALESCE(image_count, 0) - COALESCE(is_anim, 0))), 0),
-                COALESCE(SUM(COALESCE(is_voice, 0)), 0),
-                COALESCE(SUM(COALESCE(is_video, 0)), 0),
-                COALESCE(SUM(COALESCE(is_anim, 0)), 0),
-                COALESCE(SUM(COALESCE(face_count, 0)), 0),
-                COALESCE(SUM(CASE WHEN COALESCE(reply_user, '') != '' THEN 1 ELSE 0 END), 0)
-            FROM messages WHERE timestamp > 0
-            GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
-                     COALESCE(user_id, ''), CAST((timestamp + 28800) / 86400 AS INTEGER)
-            ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET
-                cnt = excluded.cnt, chars = excluded.chars, text_cnt = excluded.text_cnt,
-                image_cnt = excluded.image_cnt, voice_cnt = excluded.voice_cnt,
-                video_cnt = excluded.video_cnt, anim_cnt = excluded.anim_cnt,
-                face_cnt = excluded.face_cnt, reply_cnt = excluded.reply_cnt",
-            &[],
-        )?;
-        self.execute(
-            "INSERT INTO stats_reply_agg(login_id, group_id, channel_id, user_id, day, cnt)
-             SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
-                    CAST((timestamp + 28800) / 86400 AS INTEGER), COUNT(*)
-             FROM messages WHERE timestamp > 0 AND COALESCE(reply_user, '') != ''
-               AND reply_user != COALESCE(user_id, '')
-             GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
-                      CAST((timestamp + 28800) / 86400 AS INTEGER)
-             ON CONFLICT(login_id, group_id, channel_id, user_id, day) DO UPDATE SET cnt = excluded.cnt",
-            &[],
-        )?;
-        self.execute(
-            "INSERT INTO stats_hour_agg(login_id, group_id, channel_id, hour, cnt)
-             SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
-                    CAST((timestamp + 28800) / 3600 AS INTEGER), COUNT(*)
-             FROM messages WHERE timestamp > 0
-             GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
-                      CAST((timestamp + 28800) / 3600 AS INTEGER)
-             ON CONFLICT(login_id, group_id, channel_id, hour) DO UPDATE SET cnt = excluded.cnt",
-            &[],
-        )?;
-        let _ = self.execute(
-            "INSERT INTO meta(key, value) VALUES('stats_agg_v1', ?)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            &[SqlVal::Text(marker)],
-        );
+        let marker_for_db = marker.clone();
+        let n = self.transaction(|tx| {
+            tx.execute("DELETE FROM stats_daily_agg", &[])?;
+            tx.execute("DELETE FROM stats_hour_agg", &[])?;
+            tx.execute("DELETE FROM stats_reply_agg", &[])?;
+            tx.execute("DELETE FROM stats_user_profiles", &[])?;
+            tx.execute("DELETE FROM stats_group_profiles", &[])?;
+            tx.execute("DELETE FROM stats_mentions_daily", &[])?;
+            let n = tx.execute(
+                "INSERT INTO stats_daily_agg(
+                    login_id, group_id, channel_id, user_id, day, cnt, chars, text_cnt,
+                    image_cnt, voice_cnt, video_cnt, anim_cnt, face_cnt, reply_cnt
+                )
+                SELECT
+                    COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, COALESCE(user_id, ''),
+                    CAST((timestamp + 28800) / 86400 AS INTEGER),
+                    COUNT(*),
+                    COALESCE(SUM(CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END), 0),
+                    COALESCE(SUM(CASE WHEN COALESCE(image_count, 0) = 0 AND COALESCE(is_anim, 0) = 0
+                        AND CASE WHEN COALESCE(msg_chars, 0) > 0 THEN msg_chars ELSE LENGTH(COALESCE(text, '')) END > 0
+                        THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(MAX(0, COALESCE(image_count, 0) - COALESCE(is_anim, 0))), 0),
+                    COALESCE(SUM(COALESCE(is_voice, 0)), 0),
+                    COALESCE(SUM(COALESCE(is_video, 0)), 0),
+                    COALESCE(SUM(COALESCE(is_anim, 0)), 0),
+                    COALESCE(SUM(COALESCE(face_count, 0)), 0),
+                    COALESCE(SUM(CASE WHEN COALESCE(reply_user, '') != '' AND reply_user != COALESCE(user_id, '') THEN 1 ELSE 0 END), 0)
+                FROM messages WHERE timestamp > 0
+                GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                         COALESCE(user_id, ''), CAST((timestamp + 28800) / 86400 AS INTEGER)",
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO stats_reply_agg(login_id, group_id, channel_id, user_id, day, cnt)
+                 SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
+                        CAST((timestamp + 28800) / 86400 AS INTEGER), COUNT(*)
+                 FROM messages WHERE timestamp > 0 AND COALESCE(reply_user, '') != ''
+                   AND reply_user != COALESCE(user_id, '')
+                 GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id, reply_user,
+                          CAST((timestamp + 28800) / 86400 AS INTEGER)",
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO stats_hour_agg(login_id, group_id, channel_id, hour, cnt)
+                 SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                        CAST((timestamp + 28800) / 3600 AS INTEGER), COUNT(*)
+                 FROM messages WHERE timestamp > 0
+                 GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), channel_id,
+                          CAST((timestamp + 28800) / 3600 AS INTEGER)",
+                &[],
+            )?;
+            // 每个身份只取最新一条消息的 payload，避免对三百万行逐行解析 JSON。
+            tx.execute(
+                r#"INSERT INTO stats_user_profiles(login_id, user_id, name, avatar, updated_at)
+                SELECT COALESCE(m.login_id, ''), COALESCE(m.user_id, ''),
+                    COALESCE(
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.member.name') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.member.nick') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.user.name') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.user.nick') END, ''),
+                        ''),
+                    COALESCE(
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.user.avatar') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.member.avatar') END, ''),
+                        ''),
+                    m.timestamp
+                FROM messages m
+                JOIN (
+                    SELECT COALESCE(login_id, '') AS login_id, COALESCE(user_id, '') AS user_id,
+                           MAX(id) AS mid
+                    FROM messages
+                    WHERE COALESCE(user_id, '') != ''
+                    GROUP BY 1, 2
+                ) latest ON latest.mid = m.id"#,
+                &[],
+            )?;
+            tx.execute(
+                r#"INSERT INTO stats_group_profiles(login_id, group_id, name, avatar, updated_at)
+                SELECT COALESCE(m.login_id, ''), COALESCE(m.group_id, ''),
+                    COALESCE(
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.guild.name') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.channel.name') END, ''),
+                        ''),
+                    COALESCE(
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.guild.avatar') END, ''),
+                        NULLIF(CASE WHEN json_valid(m.payload) THEN json_extract(m.payload, '$.channel.avatar') END, ''),
+                        ''),
+                    m.timestamp
+                FROM messages m
+                JOIN (
+                    SELECT COALESCE(login_id, '') AS login_id, COALESCE(group_id, '') AS group_id,
+                           MAX(id) AS mid
+                    FROM messages
+                    WHERE COALESCE(group_id, '') != ''
+                    GROUP BY 1, 2
+                ) latest ON latest.mid = m.id"#,
+                &[],
+            )?;
+            tx.execute(
+                r#"INSERT INTO stats_mentions_daily(login_id, group_id, channel_id, day, from_user, to_user, cnt)
+                SELECT COALESCE(login_id, ''), COALESCE(group_id, ''), COALESCE(channel_id, ''),
+                       CAST((ts + 28800) / 86400 AS INTEGER), from_user, to_user,
+                       COUNT(DISTINCT CASE WHEN COALESCE(message_id, '') != ''
+                            THEN message_id || ':' || from_user || ':' || to_user
+                            ELSE '#' || id END)
+                FROM message_mentions
+                WHERE COALESCE(from_user, '') != '' AND COALESCE(to_user, '') != '' AND ts > 0
+                GROUP BY COALESCE(login_id, ''), COALESCE(group_id, ''), COALESCE(channel_id, ''),
+                         CAST((ts + 28800) / 86400 AS INTEGER), from_user, to_user"#,
+                &[],
+            )?;
+            tx.execute(
+                "INSERT INTO meta(key, value) VALUES('stats_agg_v3', ?)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                &[SqlVal::Text(marker_for_db)],
+            )?;
+            Ok(n)
+        })?;
+        self.stats_ready.store(true, Ordering::Release);
+        drop(guard);
         Ok(n)
     }
 
@@ -1198,8 +1420,28 @@ mod tests {
             .query("SELECT COUNT(*), SUM(cnt) FROM stats_hour_agg", &[])
             .unwrap();
         assert_eq!(hours[0][1].as_i64(), 3);
+        // 艾特日物化层：重复 message_id/目标行在触发器增量下累计、回填时仍按去重口径。
+        db.execute(
+            "INSERT INTO message_mentions(ts, login_id, group_id, channel_id, message_id, from_user, to_user)
+             VALUES(1764067200,'red:1','337','red:group:337','m1','u1','u2'),
+                   (1764067210,'red:1','337','red:group:337','m2','u2','u1')",
+            &[],
+        )
+        .unwrap();
+        let md = db
+            .query("SELECT COUNT(*), SUM(cnt) FROM stats_mentions_daily", &[])
+            .unwrap();
+        assert_eq!(md[0][0].as_i64(), 2);
+        assert_eq!(md[0][1].as_i64(), 2);
         assert_eq!(db.ensure_stats_agg().unwrap(), 3);
         assert_eq!(db.ensure_stats_agg().unwrap(), 0);
+        db.execute("DELETE FROM message_mentions WHERE message_id = 'm2'", &[])
+            .unwrap();
+        let md2 = db
+            .query("SELECT COUNT(*), SUM(cnt) FROM stats_mentions_daily", &[])
+            .unwrap();
+        assert_eq!(md2[0][0].as_i64(), 1);
+        assert_eq!(md2[0][1].as_i64(), 1);
         db.execute("DELETE FROM messages WHERE timestamp = 1764067260", &[])
             .unwrap();
         let after = db
@@ -1238,6 +1480,60 @@ mod tests {
             elapsed.as_secs_f64() < 1.0,
             "10000 cached inserts should be fast, took {elapsed:?}"
         );
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn stats_profiles_capture_latest_identity_and_skip_self_replies() {
+        let path = temp_db("stats-profiles");
+        let db = Db::open(&path).unwrap();
+        let payload_a = r#"{"user":{"id":"u1","name":"甲","avatar":"https://a/1.png"},"member":{"name":"甲甲"},"guild":{"id":"g1","name":"一群","avatar":"https://a/g.png"}}"#;
+        let payload_b = r#"{"user":{"id":"u1","name":"新名","avatar":"https://a/2.png"},"guild":{"id":"g1","name":"新群名"}}"#;
+        db.execute(
+            "INSERT INTO messages(platform, login_id, group_id, channel_id, user_id, timestamp, msg_chars, payload, reply_user, text)
+             VALUES('red','red:1','g1','g1','u1',1764067200,3,?, '', 'abc'),
+                    ('red','red:1','g1','g1','u1',1764067260,3,?, 'u1', 'self'),
+                    ('red','red:1','g1','g1','u2',1764067320,3,?, 'u1', 'reply')",
+            &[
+                SqlVal::Text(payload_a.into()),
+                SqlVal::Text(payload_b.into()),
+                SqlVal::Text(payload_a.into()),
+            ],
+        )
+        .unwrap();
+        let prof = db
+            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'", &[])
+            .unwrap();
+        assert_eq!(prof[0][0].as_str(), "新名");
+        assert_eq!(prof[0][1].as_str(), "https://a/2.png");
+        let new = db
+            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u2'", &[])
+            .unwrap();
+        assert_eq!(new[0][0].as_str(), "甲甲");
+        let grp = db
+            .query("SELECT name, avatar FROM stats_group_profiles WHERE group_id = 'g1'", &[])
+            .unwrap();
+        assert_eq!(grp[0][0].as_str(), "一群");
+        // 自回复不计入回复他人与 stats_reply_agg。
+        let daily = db
+            .query("SELECT SUM(reply_cnt) FROM stats_daily_agg", &[])
+            .unwrap();
+        assert_eq!(daily[0][0].as_i64(), 1);
+        let reply = db
+            .query("SELECT SUM(cnt) FROM stats_reply_agg WHERE user_id = 'u1'", &[])
+            .unwrap();
+        assert_eq!(reply[0][0].as_i64(), 1);
+        // 重建物化层同样保留最新资料（u1 最新一条为 payload_b）。
+        db.execute("DELETE FROM meta WHERE key = 'stats_agg_v3'", &[]).unwrap();
+        // 直接调用内部重建（测试进程内的 stats_ready 置回 false 需要新实例）
+        let db2 = Db::open(&path).unwrap();
+        db2.ensure_stats_agg().unwrap();
+        let prof2 = db2
+            .query("SELECT name, avatar FROM stats_user_profiles WHERE user_id = 'u1'", &[])
+            .unwrap();
+        assert_eq!(prof2[0][0].as_str(), "新名");
+        assert_eq!(prof2[0][1].as_str(), "https://a/2.png");
+        assert_eq!(prof2.len(), 1);
         let _ = std::fs::remove_file(path);
     }
 }

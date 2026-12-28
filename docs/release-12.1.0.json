@@ -1,0 +1,106 @@
+{
+  "version": "12.1.0",
+  "recorded_at": 1798435829,
+  "host": "12.1.0",
+  "console": "12.1.0",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {
+    "stats": "2.1.0",
+    "wordcloud": "1.1.0"
+  },
+  "plugins_unchanged": 27,
+  "plugins_total": 29,
+  "summary": "统计 2.1.0 全面超越 V1：真实昵称/头像卡片与词云服务、全指标/全范围/全周期与环比；satori-wx 微信头像与 WebUI 头像叠加修复；统计物化引擎 v3 与 112× 冷缓存整查性能。",
+  "host_binary": {
+    "size": 26476496,
+    "sha256": "8bc52bba980367de5074f7020cafacfe5a73fb12f66593b89918fe1953dce46b"
+  },
+  "stats_apkg": {
+    "version": "2.1.0",
+    "size": 3321057,
+    "sha256": "cfdbca573135204d094a964f9af2e9e8ca172485c97468c741776d68ab45b3e3"
+  },
+  "wordcloud_apkg": {
+    "version": "1.1.0",
+    "size": 11827117,
+    "sha256": "cd202eeca37733117d27e170fd11b379b5aad5a84f0e22da58ff092aebb45c01"
+  },
+  "console_bundle": {
+    "files": 29,
+    "sha256": "c0625c766ec7ae657d1d5cb42a28f3e6eb2c7fc943caa6e97a42a9eb6613b8da",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css": 105731,
+    "app_js": 408578,
+    "theme_js": 9398,
+    "sw_js": 1739,
+    "index_html": 17731
+  },
+  "core": {
+    "version": "12.1.0",
+    "filename": "acumen-12.1.0-android-aarch64.gz",
+    "size": 11446867,
+    "sha256": "6f0d9f224f7066e460ebb2fac6f352d3d036bf536983716e8bc225b0875cbd31"
+  },
+  "release": {
+    "acumen-12.1.0-android-aarch64.gz": {
+      "size": 11437407,
+      "sha256": "17ddfe2d306304f575996570dee3dc15fa69dee311eaece7e720adaefb3678b7"
+    },
+    "acumen-v3-12.1.0-offline.tar.gz": {
+      "size": 58329111,
+      "sha256": "d752a96f17e3436a35e67b66a57f0a27fea1efffa8ec79051327cc98c902a860"
+    },
+    "acumen-v3-12.1.0-repo.tar.gz": {
+      "size": 46272282,
+      "sha256": "f6c4c5d6b86214d062851fe1ca9dcf1e74cc066781f1aba83c04063873992aaa"
+    },
+    "SHA256SUMS": {
+      "size": 382,
+      "sha256": "5e7edec2fba4977e28b763e7b67da9b5af56a94661f80a4d443183fb16684cd9"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31485,
+      "sha256": "d956b7f5de4f421e337a2c70e0926efdeac09c6cdf7021a53be6c03f40821826"
+    },
+    "SHA256SUMS-12.1.0.txt": {
+      "size": 382,
+      "sha256": "5e7edec2fba4977e28b763e7b67da9b5af56a94661f80a4d443183fb16684cd9"
+    },
+    "install.sh": {
+      "size": 129663,
+      "sha256": "ec008026174311005fbddcf78e2ecb08f798ec50cab35c0ca51dd611bdc8bda5"
+    },
+    "notes.md": {
+      "size": 2639,
+      "sha256": "ce45b28ca4da95b2a0d748ba08aae1d30968ac9c1d0fe0b888dc1d85574cc40f"
+    }
+  },
+  "tuf": {
+    "baseline_timestamp_version": 56,
+    "timestamp_version": 57,
+    "targets_version": 57,
+    "snapshot_version": 57,
+    "targets_total": 405,
+    "timestamp_sha256": "bf2d483d6c2293d1e7ed315d8524919e773b0038b9c680b081eefe1530b2cc64",
+    "targets_sha256": "15bc595447e4de1e204e0ff61650a3a3998f307b8978f879b7b0330888424cae",
+    "snapshot_sha256": "8704fd3e67eaaa6187c7b9ba6043809fb3a5ebf4e3337bedb7a16a0e5aeb57c2"
+  },
+  "tests": {
+    "cargo test --workspace": "all passed (storage 5, stats 4, adapter 14, host 27 passed/6 ignored, proto 18, sdk/proto/contract ok)",
+    "tests/stats_v2.py": "17/17",
+    "tests/stats_history.py": "33/33",
+    "tests/v1_restore.py": "65/65",
+    "tests/ui_v12.py": "19/19",
+    "tests/config_truth.py": "17/17",
+    "bench_stats_sql.py": "docs/performance/stats-2.1.0.json (warm 82.9x, cold 112.4x)",
+    "design compare": "docs/design-stats-2.1.0-compare.json",
+    "screenshots": "docs/screenshots/stats-2.1.0/",
+    "prod_ui_check": "36/36 docs/prod-ui-results-12.1.0.json",
+    "avatar_ui_check": "docs/avatar-ui-check-12.1.0.json"
+  },
+  "cloud_verify": "docs/cloud-verify-12.1.0.json (44/44)",
+  "production": "docs/production-12.1.0.json",
+  "backup": "~/dev/backups/acumen-pre-12.1.0-20261228-131632",
+  "rollback_point": "~/acumen/backups/architecture-upgrade-20261228T052407Z"
+}

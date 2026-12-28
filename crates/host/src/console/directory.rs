@@ -145,20 +145,20 @@ pub(crate) async fn api_avatar(
         return (StatusCode::BAD_REQUEST, "login_id required").into_response();
     }
     let now = now_secs();
-    let cached = {
+    let mut avatar_url = st
+        .app
+        .satori
+        .lookup_connection(login_id)
+        .map(|conn| conn.profile.avatar.trim().to_string())
+        .unwrap_or_default();
+    if let Some(rest) = avatar_url.strip_prefix("//") {
+        avatar_url = format!("https://{rest}");
+    }
+    let cache_entry = {
         let cache = st.avatar_cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache
-            .get(login_id)
-            .filter(|entry| now - entry.at < 6 * 3600)
-            .map(|entry| {
-                (
-                    entry.bytes.clone(),
-                    entry.content_type.clone(),
-                    entry.etag.clone(),
-                )
-            })
+        cache.get(login_id).cloned()
     };
-    if let Some((bytes, content_type, etag)) = cached {
+    let serve = |bytes: Arc<Vec<u8>>, content_type: String, etag: String| -> Response {
         if headers
             .get(header::IF_NONE_MATCH)
             .and_then(|v| v.to_str().ok())
@@ -174,7 +174,7 @@ pub(crate) async fn api_avatar(
             )
                 .into_response();
         }
-        return (
+        (
             [
                 (
                     header::CONTENT_TYPE,
@@ -192,14 +192,16 @@ pub(crate) async fn api_avatar(
             ],
             bytes.as_ref().clone(),
         )
-            .into_response();
+            .into_response()
+    };
+    // 缓存必须同时匹配当前头像地址：账号换头像/首次拿到头像后立刻重新拉取。
+    if let Some(entry) = &cache_entry
+        && entry.source_url == avatar_url
+        && !avatar_url.is_empty()
+        && now - entry.at < 6 * 3600
+    {
+        return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
     }
-    let avatar_url = st
-        .app
-        .satori
-        .lookup_connection(login_id)
-        .map(|conn| conn.profile.avatar.clone())
-        .unwrap_or_default();
     if avatar_url.is_empty()
         || !(avatar_url.starts_with("http://") || avatar_url.starts_with("https://"))
     {
@@ -210,13 +212,24 @@ pub(crate) async fn api_avatar(
         .satori
         .http()
         .get(&avatar_url)
+        .header(header::ACCEPT, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
         .timeout(std::time::Duration::from_secs(8))
         .send()
         .await;
     let Ok(resp) = fetched else {
+        if let Some(entry) = &cache_entry
+            && entry.source_url == avatar_url
+        {
+            return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
+        }
         return (StatusCode::BAD_GATEWAY, "avatar fetch failed").into_response();
     };
     if !resp.status().is_success() {
+        if let Some(entry) = &cache_entry
+            && entry.source_url == avatar_url
+        {
+            return serve(entry.bytes.clone(), entry.content_type.clone(), entry.etag.clone());
+        }
         return (StatusCode::BAD_GATEWAY, "avatar upstream error").into_response();
     }
     let content_type = resp
@@ -243,6 +256,7 @@ pub(crate) async fn api_avatar(
                 bytes: arc,
                 content_type: content_type.clone(),
                 etag: etag.clone(),
+                source_url: avatar_url,
                 at: now,
             },
         );

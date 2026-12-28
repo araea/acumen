@@ -4,7 +4,7 @@ import { useStore, setS, getS, recentPlugins, toast, confirmDialog } from '../co
 import { go, openSheet } from '../core/router.js';
 import { refreshState, totals, healthTone, connections, connLive, platformLabel, platformKey, pluginById, sectionOf, sectionIcon, sectionLabel, readRecent, featureOf, avatarSrc } from '../core/data.js';
 import { timeGreeting, dateLabel, fmtUptime, cnClock, relTime, fmtNum, clampNum } from '../core/util.js';
-import { Icon, Btn, Chip, Dot, SectionHead, Spinner } from '../ui/primitives.js';
+import { Icon, Btn, Chip, Dot, SectionHead, Spinner, Avatar } from '../ui/primitives.js';
 import { openPlugin } from './plugin-sheet.js';
 
 function healthCopy(data, t) {
@@ -153,10 +153,7 @@ function Accounts() {
         const name = c.name || c.nick || c.login_id || c.self_id || '账号';
         const pk = platformKey(c);
         return h('div', { key: c.connection_id || c.login_id, class: 'list-row account-row' },
-          h('span', { class: 'avatar avatar-' + pk },
-            avatarSrc(c) ? h('img', { src: avatarSrc(c), alt: '', loading: 'lazy', decoding: 'async', onError: (e) => { e.target.style.display = 'none'; } }) : null,
-            h('span', { class: 'avatar-mono' }, Array.from(String(name))[0] || '?')
-          ),
+          h(Avatar, { src: avatarSrc(c), name, tone: pk }),
           h('span', { class: 'row-main' },
             h('span', { class: 'row-title' }, h('span', null, name), h(Chip, { cls: 'chip-xs' }, platformLabel(c))),
             h('span', { class: 'row-sub mono' }, (c.self_id || c.login_id || '') + (c.endpoint ? ' · ' + String(c.endpoint).replace(/^https?:\/\//, '') : ''))

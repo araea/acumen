@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.0.2"
+version = "12.1.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -490,12 +490,15 @@ dependencies = [
 
 [[package]]
 name = "acumen-stats"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
+ "base64 0.22.1",
  "chrono",
+ "futures-util",
+ "image",
  "serde",
  "serde_json",
  "tokio",
@@ -593,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-wordcloud"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",

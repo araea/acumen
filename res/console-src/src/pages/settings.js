@@ -10,6 +10,7 @@ import { norm, queryTerms, matchAll, fmtUptime, fmtSize, cnDateTime } from '../c
 import { openPicker } from './picker.js';
 import { ensureHelp } from './help.js';
 import { Icon } from '../ui/icons.js';
+import { Avatar } from '../ui/primitives.js';
 import { Btn, IconBtn, Chip, Dot, Switch, Segmented, SearchBox, Field, Empty, PageHead, SectionHead, Loading, Alert, KV } from '../ui/primitives.js';
 
 const SORT_CHANNELS = ['stable', 'beta'];
@@ -243,7 +244,7 @@ function ConnectionsTab({ form, modules }) {
         const plat = (c.platform === 'wechat' || /wx/.test(c.adapter || '')) ? 'wx' : 'qq';
         const name = c.name || c.nick || c.login_id || c.self_id || '账号';
         return h('div', { key: c.connection_id || c.login_id, class: 'conn-row' },
-          h('span', { class: 'avatar avatar-' + plat }, avatarSrc(c) ? h('img', { src: avatarSrc(c), alt: '', loading: 'lazy', decoding: 'async' }) : null, h('span', { class: 'avatar-mono' }, Array.from(String(name))[0] || '?')),
+          h(Avatar, { src: avatarSrc(c), name, tone: plat }),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, h('span', null, name), h(Chip, { cls: 'chip-xs' }, plat === 'wx' ? '微信' : 'QQ')), h('span', { class: 'row-sub mono' }, (c.self_id || c.login_id || '') + (c.endpoint ? ' · ' + String(c.endpoint).replace(/^https?:\/\//, '') : ''))),
           h(Chip, { tone: live ? 'ok' : 'warn', dot: true }, live ? '在线' : (c.connected ? '连接中' : '离线'))
         );

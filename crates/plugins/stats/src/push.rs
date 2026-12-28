@@ -1,13 +1,17 @@
 //! 推送与卡片组合：排行榜 + 走势 + 类型构成 + 词云，失败自动回退纯文本。
+//! 卡片数据视图（BoardView / TrendView）也供聊天内自然语言查询复用。
 
+use crate::avatar;
 use crate::chart::{
-    BarRow, ChartInfo, Series, bar_ranking_html, fmt_num, fmt_pct,
-    line_chart_html, theme_of, type_cards_html, wordcloud_html,
+    BarRow, ChartInfo, Series, bar_ranking_html, fmt_duration, fmt_num, fmt_pct, line_chart_html,
+    theme_of, type_cards_html, type_color, wordcloud_html,
 };
-use crate::report::top_words;
+use crate::parse::metric_unit;
+use crate::report::{ban_field, ban_notes, display_name, top_words, trend_val, val_of};
 use acumen_proto::ProtoError;
 use acumen_sdk::{PluginContext, Target};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 fn cfg_bool(cfg: &Value, key: &str, default: bool) -> bool {
     cfg.get(key).and_then(Value::as_bool).unwrap_or(default)
@@ -37,44 +41,468 @@ pub fn chart_width(cfg: &Value) -> u32 {
     cfg_u64(cfg, "chart_width", 760).clamp(600, 960) as u32
 }
 
-pub fn build_rank_card(cfg: &Value, title: &str, stats: &Value, top_n: usize) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+pub fn summary_val(summary: &Value, metric: &str) -> i64 {
+    let get = |k: &str| summary.get(k).and_then(Value::as_i64).unwrap_or(0);
+    match metric {
+        "count" | "types" => get("count"),
+        "chars" => get("chars"),
+        "text" | "text_count" => get("text_count"),
+        "emoji" => get("emoji"),
+        "image" => get("image"),
+        "voice" => get("voice"),
+        "video" => get("video"),
+        "anim_emoji" | "anim" => get("anim_emoji"),
+        "face" => get("face"),
+        "mention_given" => get("mention_given_total"),
+        "mention_received" => get("mention_received_total"),
+        "reply_given" => get("reply_given_total"),
+        "reply_received" => get("reply_received_total"),
+        _ => get("count"),
+    }
+}
+
+fn item_detail(item: &Value, metric: &str) -> String {
+    let g = |k: &str| item.get(k).and_then(Value::as_i64).unwrap_or(0);
+    match metric {
+        "chars" => format!(
+            "{} 条发言 · {} 文本消息",
+            fmt_num(g("count")),
+            fmt_num(g("text_count"))
+        ),
+        "text" | "text_count" => format!(
+            "{} 字 · {} 条发言",
+            fmt_num(g("chars")),
+            fmt_num(g("count"))
+        ),
+        "emoji" => format!("{} 条发言 · {} 字", fmt_num(g("count")), fmt_num(g("chars"))),
+        "image" | "voice" | "video" | "face" | "anim_emoji" | "anim" => {
+            format!("{} 条发言 · {} 字", fmt_num(g("count")), fmt_num(g("chars")))
+        }
+        _ => format!(
+            "{} 字 · {} 文本 · {} 表情",
+            fmt_num(g("chars")),
+            fmt_num(g("text_count")),
+            fmt_num(g("emoji"))
+        ),
+    }
+}
+
+pub struct BoardView {
+    pub info: ChartInfo,
+    pub rows: Vec<BarRow>,
+}
+
+fn mine_entry<'a>(detail: &'a Value, metric: &str, self_uid: &str) -> Option<&'a Value> {
+    let mine = detail.get("mine")?;
+    if self_uid.is_empty() {
+        return None;
+    }
+    if mine.get("user_id").and_then(Value::as_str) != Some(self_uid) {
+        return None;
+    }
+    let mine_metric = mine.get("metric").and_then(Value::as_str).unwrap_or("count");
+    let want = match metric {
+        "text" => "text_count",
+        other => other,
+    };
+    (mine_metric == want).then_some(mine)
+}
+
+/// 用户榜 / 互动榜共用的横条视图：含头像、昵称、榜外本人补位与去重 ★。
+pub fn users_board_view(
+    title: &str,
+    stats: &Value,
+    metric: &str,
+    label: &str,
+    top_n: usize,
+    self_uid: &str,
+) -> BoardView {
     let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
-    let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
-    let users: Vec<Value> = detail.get("users").and_then(Value::as_array).cloned().unwrap_or_default();
-    let people = users.iter().filter(|u| u.get("count").and_then(Value::as_i64).unwrap_or(0) > 0).count() as i64;
-    let trend = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
-    let peak = trend.iter().max_by_key(|p| p.get("count").and_then(Value::as_i64).unwrap_or(0));
-    let peak_val = peak.map(|p| fmt_num(p.get("count").and_then(Value::as_i64).unwrap_or(0))).unwrap_or_else(|| "—".into());
-    let peak_label = peak.map(|p| format!("峰值日 {}", p.get("day").and_then(Value::as_str).unwrap_or(""))).unwrap_or_else(|| "峰值日".into());
-    let max_user = users.iter().map(|u| u.get("count").and_then(Value::as_i64).unwrap_or(0)).max().unwrap_or(0);
-    let subs = format!("区间消息总量 {} · 参与 {} 人 · 榜首 {} 条", fmt_num(total), people, fmt_num(max_user));
+    let summary = detail.get("summary").cloned().unwrap_or_else(|| json!({}));
+    let is_board = metric.starts_with("mention_") || metric.starts_with("reply_");
+    let mut items: Vec<Value> = if is_board {
+        detail
+            .get(metric)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        detail
+            .get("users")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    items.retain(|it| val_of(it, metric) > 0);
+    items.sort_by(|a, b| {
+        val_of(b, metric)
+            .cmp(&val_of(a, metric))
+            .then_with(|| display_name(a).cmp(&display_name(b)))
+    });
+    let total = summary_val(&summary, metric);
+    let active_users = summary.get("active_users").and_then(Value::as_i64).unwrap_or(0);
+    let people_metric = summary
+        .get(&format!("{metric}_people"))
+        .and_then(Value::as_i64)
+        .unwrap_or(active_users);
+    let max_val = items.first().map(|i| val_of(i, metric)).unwrap_or(0);
+    let mut rows: Vec<BarRow> = Vec::new();
+    let mut self_in = false;
+    for (i, it) in items.iter().take(top_n).enumerate() {
+        let uid = it.get("user_id").and_then(Value::as_str).unwrap_or("");
+        let v = val_of(it, metric);
+        let is_me = !self_uid.is_empty() && uid == self_uid;
+        self_in |= is_me;
+        let avatar = it
+            .get("avatar")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        rows.push(BarRow {
+            rank: i + 1,
+            name: display_name(it),
+            avatar_url: avatar,
+            value: v as f64,
+            value_text: fmt_num(v),
+            detail: if is_board {
+                format!("{label} {} 次", fmt_num(v))
+            } else {
+                item_detail(it, metric)
+            },
+            share: fmt_pct(v, total),
+            is_me,
+        });
+    }
+    if !self_uid.is_empty()
+        && !self_in
+        && let Some(mine) = mine_entry(&detail, metric, self_uid)
+    {
+        let v = mine.get("metric_value").and_then(Value::as_i64).unwrap_or(0);
+        if v > 0 {
+            let rank = mine.get("rank").and_then(Value::as_i64).unwrap_or(0);
+            let people = mine.get("people").and_then(Value::as_i64).unwrap_or(0);
+            rows.push(BarRow {
+                rank: 0,
+                name: display_name(mine),
+                avatar_url: mine
+                    .get("avatar")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                value: v as f64,
+                value_text: fmt_num(v),
+                detail: format!("榜外 · 第 {rank} / {people} 人 · 占 {}", fmt_pct(v, total)),
+                share: fmt_pct(v, total),
+                is_me: true,
+            });
+        }
+    }
+    let trend = detail.get("trend").and_then(Value::as_array);
+    let peak = trend
+        .and_then(|t| {
+            t.iter()
+                .max_by_key(|p| trend_val(p, metric))
+                .map(|p| {
+                    (
+                        trend_val(p, metric),
+                        p.get("day").and_then(Value::as_str).unwrap_or("").to_string(),
+                    )
+                })
+        })
+        .unwrap_or((0, String::new()));
+    let avg = if active_users > 0 {
+        format!("{:.1}", total as f64 / active_users as f64)
+    } else {
+        "0".into()
+    };
+    let subtitle = format!(
+        "{label}合计 {} · 参与 {} 人 · 榜首 {}",
+        fmt_num(total),
+        people_metric.max(active_users),
+        fmt_num(max_val)
+    );
     let info = ChartInfo {
         title: title.to_string(),
-        subtitle: subs,
+        subtitle,
         kpis: vec![
-            (fmt_num(total), "区间消息".into(), true),
-            (people.to_string(), "发言人数".into(), false),
-            (peak_val, peak_label, false),
-            (if people > 0 { format!("{:.1}", total as f64 / people as f64) } else { "0".into() }, "人均条数".into(), false),
+            (fmt_num(total), format!("{label}合计"), true),
+            (active_users.to_string(), "发言人数".into(), false),
+            (
+                fmt_num(peak.0),
+                if peak.1.is_empty() {
+                    "峰值".into()
+                } else {
+                    format!("峰值 {}", peak.1)
+                },
+                false,
+            ),
+            (avg, "人均".into(), false),
         ],
         notes: Vec::new(),
     };
-    let rows: Vec<BarRow> = users.iter().take(top_n).enumerate().map(|(i, u)| {
-        let name = u.get("user_id").and_then(Value::as_str).unwrap_or("未知").to_string();
-        let count = u.get("count").and_then(Value::as_i64).unwrap_or(0);
-        let chars = u.get("chars").and_then(Value::as_i64).unwrap_or(0);
-        let text_count = u.get("text_count").and_then(Value::as_i64).unwrap_or(0);
-        let emoji = u.get("emoji").and_then(Value::as_i64).unwrap_or(0);
-        let detail = format!("{} 字 · {} 文本 · {} 表情", fmt_num(chars), fmt_num(text_count), fmt_num(emoji));
-        BarRow {
-            rank: i + 1, name, avatar_url: None, value: fmt_num(count), detail,
-            share: fmt_pct(count, total), is_me: false,
-        }
-    }).collect();
+    BoardView { info, rows }
+}
+
+/// 所有群：按群排行。
+pub fn guilds_board_view(
+    title: &str,
+    stats: &Value,
+    metric: &str,
+    label: &str,
+    top_n: usize,
+) -> BoardView {
+    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
+    let summary = detail.get("summary").cloned().unwrap_or_else(|| json!({}));
+    let mut items = detail
+        .get("guilds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    items.retain(|it| val_of(it, metric) > 0);
+    items.sort_by(|a, b| val_of(b, metric).cmp(&val_of(a, metric)));
+    let total = summary_val(&summary, metric).max(items.iter().map(|i| val_of(i, metric)).sum());
+    let rows: Vec<BarRow> = items
+        .iter()
+        .take(top_n)
+        .enumerate()
+        .map(|(i, it)| {
+            let v = val_of(it, metric);
+            BarRow {
+                rank: i + 1,
+                name: display_name(it),
+                avatar_url: it
+                    .get("avatar")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                value: v as f64,
+                value_text: fmt_num(v),
+                detail: format!(
+                    "{} 人 · {} 条发言",
+                    it.get("users").and_then(Value::as_i64).unwrap_or(0),
+                    fmt_num(it.get("count").and_then(Value::as_i64).unwrap_or(0))
+                ),
+                share: fmt_pct(v, total),
+                is_me: false,
+            }
+        })
+        .collect();
+    let top_name = items.first().map(display_name).unwrap_or_else(|| "—".into());
+    let avg = if items.is_empty() {
+        "0".into()
+    } else {
+        format!("{:.1}", total as f64 / items.len() as f64)
+    };
+    let info = ChartInfo {
+        title: title.to_string(),
+        subtitle: format!(
+            "共 {} 个活跃群 · {label}合计 {} · 榜首 {}",
+            items.len(),
+            fmt_num(total),
+            top_name
+        ),
+        kpis: vec![
+            (fmt_num(total), format!("{label}合计"), true),
+            (items.len().to_string(), "活跃群数".into(), false),
+            (
+                items
+                    .first()
+                    .map(|i| fmt_num(val_of(i, metric)))
+                    .unwrap_or_else(|| "—".into()),
+                "榜首群".into(),
+                false,
+            ),
+            (avg, "群均".into(), false),
+        ],
+        notes: Vec::new(),
+    };
+    BoardView { info, rows }
+}
+
+/// 我的跨群参与榜：一行一个群，占比按该群内我的占比显示。
+pub fn mine_guilds_board_view(
+    title: &str,
+    stats: &Value,
+    metric: &str,
+    label: &str,
+    top_n: usize,
+) -> BoardView {
+    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
+    let mine = detail.get("mine").cloned().unwrap_or_else(|| json!({}));
+    let items = mine
+        .get("guilds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let unit = metric_unit(metric);
+    let rows: Vec<BarRow> = items
+        .iter()
+        .filter(|g| val_of(g, "count") > 0)
+        .take(top_n)
+        .enumerate()
+        .map(|(i, g)| {
+            let v = val_of(g, "count");
+            let total = g.get("group_total").and_then(Value::as_i64).unwrap_or(0);
+            let share = g.get("share").and_then(Value::as_f64).unwrap_or(0.0);
+            BarRow {
+                rank: i + 1,
+                name: display_name(g),
+                avatar_url: g
+                    .get("avatar")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                value: v as f64,
+                value_text: fmt_num(v),
+                detail: format!("该群共 {} {unit}", fmt_num(total)),
+                share: format!("{share:.1}%"),
+                is_me: false,
+            }
+        })
+        .collect();
+    let total = mine.get("metric_value").and_then(Value::as_i64).unwrap_or(0);
+    let active = mine.get("active_days").and_then(Value::as_i64).unwrap_or(0);
+    let buckets = mine
+        .get("comparison")
+        .and_then(Value::as_array)
+        .map(|a| a.len() as i64)
+        .unwrap_or(0);
+    let top_name = items.first().map(display_name).unwrap_or_else(|| "—".into());
+    let info = ChartInfo {
+        title: title.to_string(),
+        subtitle: format!(
+            "我的{label} {} {unit} · 活跃 {active} / {buckets} · 参与 {} 个群",
+            fmt_num(total),
+            rows.len()
+        ),
+        kpis: vec![
+            (fmt_num(total), format!("我的{label}"), true),
+            (rows.len().to_string(), "参与群数".into(), false),
+            (top_name, "最活跃群".into(), false),
+            (
+                if rows.is_empty() {
+                    "0".into()
+                } else {
+                    format!("{:.1}", total as f64 / rows.len() as f64)
+                },
+                "群均".into(),
+                false,
+            ),
+        ],
+        notes: Vec::new(),
+    };
+    BoardView { info, rows }
+}
+
+/// 禁言榜（被禁言人 / 管理员；次数 / 实际时长 / 单次最长 / 标称时长）。
+pub fn bans_board_view(
+    title: &str,
+    stats: &Value,
+    metric: &str,
+    label: &str,
+    top_n: usize,
+) -> BoardView {
+    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
+    let bans = detail.get("bans").cloned().unwrap_or_else(|| json!({}));
+    let operator = metric.contains("operator");
+    let field = ban_field(metric);
+    let key = if operator { "by_operator" } else { "by_member" };
+    let duration = field != "times";
+    let mut items = bans.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    items.retain(|r| val_of(r, field) > 0);
+    items.sort_by(|a, b| val_of(b, field).cmp(&val_of(a, field)));
+    let total: i64 = items.iter().map(|i| val_of(i, field)).sum();
+    let max_val = items.first().map(|i| val_of(i, field)).unwrap_or(0);
+    let rows: Vec<BarRow> = items
+        .iter()
+        .take(top_n)
+        .enumerate()
+        .map(|(i, r)| {
+            let v = val_of(r, field);
+            let times = r.get("times").and_then(Value::as_i64).unwrap_or(0);
+            BarRow {
+                rank: i + 1,
+                name: display_name(r),
+                avatar_url: r
+                    .get("avatar")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+                value: v as f64,
+                value_text: if duration {
+                    fmt_duration(v)
+                } else {
+                    fmt_num(v)
+                },
+                detail: match field {
+                    "times" => format!("累计 {} 人", fmt_num(v)),
+                    "longest" => format!("共 {times} 次"),
+                    _ => format!("{times} 次"),
+                },
+                share: fmt_pct(v, total),
+                is_me: false,
+            }
+        })
+        .collect();
+    let notes = ban_notes(&bans, operator, field);
+    let ongoing = bans.get("ongoing").and_then(Value::as_i64).unwrap_or(0);
+    let cut_short = bans.get("cut_short").and_then(Value::as_i64).unwrap_or(0);
+    let info = ChartInfo {
+        title: title.to_string(),
+        subtitle: format!(
+            "{label} · 命中 {} 人 · 提前解除 {} 次 · 进行中 {} 次",
+            items.len(),
+            cut_short,
+            ongoing
+        ),
+        kpis: vec![
+            (items.len().to_string(), "上榜人数".into(), true),
+            (
+                if duration {
+                    fmt_duration(total)
+                } else {
+                    fmt_num(total)
+                },
+                if duration { "合计时长".into() } else { "合计次数".into() },
+                false,
+            ),
+            (
+                if duration {
+                    fmt_duration(max_val)
+                } else {
+                    fmt_num(max_val)
+                },
+                "最高".into(),
+                false,
+            ),
+            (ongoing.to_string(), "仍在禁言".into(), false),
+        ],
+        notes,
+    };
+    BoardView { info, rows }
+}
+
+pub async fn prepare_board_view(ctx: &PluginContext, view: &mut BoardView) {
+    let mut slots: Vec<Option<String>> = view.rows.iter_mut().map(|r| r.avatar_url.take()).collect();
+    avatar::prepare(ctx, &mut slots).await;
+    for (r, slot) in view.rows.iter_mut().zip(slots.into_iter()) {
+        r.avatar_url = slot;
+    }
+}
+
+pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     bar_ranking_html(
-        &theme, &info, &rows, chart_width(cfg),
+        &theme,
+        &view.info,
+        &view.rows,
+        chart_width(cfg),
         cfg_bool(cfg, "chart_grid", true),
         cfg_bool(cfg, "chart_value_follows_bar", true),
         cfg_bool(cfg, "chart_avatars", true),
@@ -82,55 +510,21 @@ pub fn build_rank_card(cfg: &Value, title: &str, stats: &Value, top_n: usize) ->
     )
 }
 
-pub fn build_trend_card(cfg: &Value, title: &str, stats: &Value, hourly: bool) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
-    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
-    let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
-    let width = chart_width(cfg);
-    let height = if hourly { 400 } else { 420 };
-    let (labels, values): (Vec<String>, Vec<f64>) = if hourly {
-        let arr = detail.get("hourly").and_then(Value::as_array).cloned().unwrap_or_default();
-        let labels = arr.iter().map(|p| format!("{}:00", p.get("hour").and_then(Value::as_str).unwrap_or("?"))).collect();
-        let values = arr.iter().map(|p| p.get("count").and_then(Value::as_i64).unwrap_or(0) as f64).collect();
-        (labels, values)
-    } else {
-        let arr = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
-        let labels = arr.iter().map(|p| p.get("day").and_then(Value::as_str).unwrap_or("?").to_string()).collect();
-        let values = arr.iter().map(|p| p.get("count").and_then(Value::as_i64).unwrap_or(0) as f64).collect();
-        (labels, values)
-    };
-    let peak = values.iter().copied().fold(0.0_f64, f64::max) as i64;
-    let sum: i64 = values.iter().map(|v| *v as i64).sum();
-    let info = ChartInfo {
-        title: format!("{title} · 走势"),
-        subtitle: format!("{} 个采样点 · 峰值 {} 条 · 合计 {} 条",
-            labels.len(), fmt_num(peak), fmt_num(sum.max(total))),
-        kpis: vec![
-            (fmt_num(total), "区间消息".into(), true),
-            (fmt_num(peak), (if hourly { "峰值小时" } else { "峰值日" }).into(), false),
-            (format!("{} 点", labels.len()), "采样粒度".into(), false),
-            (if !labels.is_empty() && sum > 0 { format!("{:.1}", sum as f64 / labels.len() as f64) } else { "0".into() }, "均值".into(), false),
-        ],
-        notes: Vec::new(),
-    };
-    let series = vec![Series {
-        name: "消息量".into(), values, color: theme.accent.into(), axis: "left",
-    }];
-    line_chart_html(&theme, &info, &labels, &series, &[], None, width, height, font)
-}
-
-pub fn build_type_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
+pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
     let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
     let types = detail.get("types").cloned().unwrap_or_else(|| json!({}));
     let get = |k: &str| types.get(k).and_then(Value::as_i64).unwrap_or(0);
-    let arr = [
-        ("text", "文本", get("text")), ("image", "图片", get("image")),
-        ("voice", "语音", get("voice")), ("video", "视频", get("video")),
-        ("anim_emoji", "动图", get("anim_emoji")), ("face", "表情", get("face")),
+    let mut arr: Vec<(&str, &str, i64)> = vec![
+        ("text", "文本", get("text")),
+        ("image", "图片", get("image")),
+        ("voice", "语音", get("voice")),
+        ("video", "视频", get("video")),
+        ("anim_emoji", "动画表情", get("anim_emoji")),
+        ("face", "表情", get("face")),
     ];
+    arr.sort_by_key(|t| std::cmp::Reverse(t.2));
     let info = ChartInfo {
         title: format!("{title} · 消息类型"),
         subtitle: "文本 / 图片 / 语音 / 视频 / 动画表情 / 表情 构成".into(),
@@ -140,119 +534,598 @@ pub fn build_type_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32)
     type_cards_html(&theme, &info, &arr, chart_width(cfg), font)
 }
 
-/// V1 personal 报告升级：个人折线（左轴）+ 本群对比（右轴）+ StatCells + 环比说明。
-pub fn build_mine_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
-    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
-    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
-    let mine = detail.get("mine").cloned().unwrap_or_else(|| json!({}));
-    let comparison = mine.get("comparison").and_then(Value::as_array).cloned().unwrap_or_default();
-    let labels: Vec<String> = comparison.iter().map(|p| p.get("day").and_then(Value::as_str).unwrap_or("").to_string()).collect();
-    let mine_vals: Vec<f64> = comparison.iter().map(|p| p.get("mine").and_then(Value::as_i64).unwrap_or(0) as f64).collect();
-    let group_vals: Vec<f64> = comparison.iter().map(|p| p.get("group").and_then(Value::as_i64).unwrap_or(0) as f64).collect();
-    let total = mine.get("count").and_then(Value::as_i64).unwrap_or(0);
-    let active = mine.get("active_days").and_then(Value::as_i64).unwrap_or(0);
-    let peak = mine.get("peak_count").and_then(Value::as_i64).unwrap_or(0);
-    let rank = mine.get("rank").and_then(Value::as_i64).unwrap_or(0);
-    let people = mine.get("people").and_then(Value::as_i64).unwrap_or(0);
-    let share = mine.get("share").and_then(Value::as_f64).unwrap_or(0.0);
-    let prev = mine.get("prev_total").and_then(Value::as_i64).unwrap_or(0);
-    let delta = if prev > 0 {
-        let pct = (total - prev) as f64 * 100.0 / prev as f64;
-        let sign = if pct >= 0.0 { "↑" } else { "↓" };
-        Some(format!("{sign} 较上期 {:.0}%", pct.abs()))
-    } else {
-        Some("上期无记录".into())
-    };
-    let cells = vec![
-        (fmt_num(total), "合计发言".into()),
-        (format!("{active} 天"), "活跃天数".into()),
-        (fmt_num(peak), "单日高峰".into()),
-        (if rank > 0 { format!("第 {rank}/{people}") } else { "—".into() }, "本群排名".into()),
-    ];
-    let info = ChartInfo {
-        title: title.to_string(),
-        subtitle: format!("我的占比 {share:.1}% · 本群总量 {} 条", stats.get("total").and_then(Value::as_i64).unwrap_or(0)),
-        kpis: vec![],
-        notes: vec![],
-    };
-    let series = vec![
-        Series { name: "我".into(), values: mine_vals, color: theme.accent.into(), axis: "left" },
-        Series { name: "本群".into(), values: group_vals, color: theme.mint.into(), axis: "right" },
-    ];
-    line_chart_html(&theme, &info, &labels, &series, &cells, delta.as_deref(), chart_width(cfg), 480, font)
+pub struct MineViewCtx<'a> {
+    pub scope_label: &'a str,
+    pub prev_label: &'a str,
 }
 
-pub fn build_wordcloud_card(cfg: &Value, title: &str, words: &[(String, i64)]) -> Option<(String, u32)> {
+pub struct TrendView {
+    pub info: ChartInfo,
+    pub labels: Vec<String>,
+    pub series: Vec<Series>,
+    pub cells: Vec<(String, String)>,
+    pub delta: Option<String>,
+    pub mine_series: bool,
+}
+
+const SERIES_PALETTE: [&str; 10] = [
+    "#5346C7", "#0EA37A", "#C2557A", "#B07A12", "#2F7FBF", "#7A5AD6", "#3E8E5A", "#C26B2E",
+    "#4A6478", "#9A4B6E",
+];
+
+fn delta_note(prev: i64, total: i64, label: &str) -> Option<String> {
+    if label.is_empty() {
+        return None;
+    }
+    if prev <= 0 {
+        return Some(if total > 0 {
+            format!("{label} 新增")
+        } else {
+            format!("{label} 持平")
+        });
+    }
+    let ratio = total as f64 / prev as f64;
+    if ratio >= 10.0 {
+        Some(format!("{label} ×{ratio:.0}"))
+    } else if (ratio - 1.0).abs() < 0.005 {
+        Some(format!("{label} 持平"))
+    } else {
+        Some(format!("{label} {:+.0}%", (ratio - 1.0) * 100.0))
+    }
+}
+
+pub fn trend_view(
+    title: &str,
+    stats: &Value,
+    metric: &str,
+    metric_label: &str,
+    all_groups: bool,
+    mine: Option<MineViewCtx<'_>>,
+) -> TrendView {
+    let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
+    if let Some(mctx) = mine {
+        let m = detail.get("mine").cloned().unwrap_or_else(|| json!({}));
+        let bucket = m.get("bucket").and_then(Value::as_str).unwrap_or("day");
+        let span_word = match bucket {
+            "hour" => "小时",
+            "month" => "个月",
+            _ => "天",
+        };
+        let comparison = m.get("comparison").and_then(Value::as_array).cloned().unwrap_or_default();
+        let labels: Vec<String> = comparison
+            .iter()
+            .map(|p| p.get("day").and_then(Value::as_str).unwrap_or("").to_string())
+            .collect();
+        let mine_vals: Vec<f64> = comparison
+            .iter()
+            .map(|p| p.get("mine").and_then(Value::as_i64).unwrap_or(0) as f64)
+            .collect();
+        let group_vals: Vec<f64> = comparison
+            .iter()
+            .map(|p| p.get("group").and_then(Value::as_i64).unwrap_or(0) as f64)
+            .collect();
+        let mut series: Vec<Series> = Vec::new();
+        if metric == "types" {
+            let ts = m.get("type_series").and_then(Value::as_array).cloned().unwrap_or_default();
+            for (key, name) in [
+                ("text", "文本"),
+                ("image", "图片"),
+                ("voice", "语音"),
+                ("video", "视频"),
+                ("anim_emoji", "动画表情"),
+                ("face", "表情"),
+            ] {
+                let vals: Vec<f64> = ts
+                    .iter()
+                    .map(|p| p.get(key).and_then(Value::as_i64).unwrap_or(0) as f64)
+                    .collect();
+                if vals.iter().any(|v| *v > 0.0) {
+                    series.push(Series {
+                        name: name.into(),
+                        values: vals,
+                        color: type_color(key),
+                        axis: "left",
+                    });
+                }
+            }
+        } else {
+            let group_compare = mctx.scope_label == "本群我的"
+                && group_vals.iter().any(|v| *v > 0.0);
+            series.push(Series {
+                name: if group_compare { "我".into() } else { metric_label.into() },
+                values: mine_vals.clone(),
+                color: SERIES_PALETTE[0].into(),
+                axis: "left",
+            });
+            if group_compare {
+                series.push(Series {
+                    name: "本群".into(),
+                    values: group_vals.clone(),
+                    color: "#0EA37A".into(),
+                    axis: "right",
+                });
+            }
+        }
+        let unit = metric_unit(if metric == "types" { "count" } else { metric });
+        let value = if metric == "types" {
+            m.get("count").and_then(Value::as_i64).unwrap_or(0)
+        } else {
+            m.get("metric_value")
+                .and_then(Value::as_i64)
+                .unwrap_or_else(|| m.get("count").and_then(Value::as_i64).unwrap_or(0))
+        };
+        let active = m.get("active_days").and_then(Value::as_i64).unwrap_or(0);
+        let peak = m.get("peak_count").and_then(Value::as_i64).unwrap_or(0);
+        let peak_label = m.get("peak_label").and_then(Value::as_str).unwrap_or("");
+        let rank = m.get("rank").and_then(Value::as_i64).unwrap_or(0);
+        let people = m.get("people").and_then(Value::as_i64).unwrap_or(0);
+        let share = m.get("share").and_then(Value::as_f64).unwrap_or(0.0);
+        let prev = m.get("prev_total").and_then(Value::as_i64).unwrap_or(0);
+        let guilds = m.get("guilds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let scope_cell = if mctx.scope_label == "本群我的" {
+            (
+                if rank > 0 {
+                    format!("第 {rank} / {people}")
+                } else {
+                    "—".into()
+                },
+                if rank > 0 {
+                    format!("本群排名 · 占 {share:.1}%")
+                } else {
+                    "本群排名".into()
+                },
+            )
+        } else {
+            let top = guilds.first().map(display_name).unwrap_or_default();
+            (
+                format!("{} 个群", guilds.len()),
+                if top.is_empty() {
+                    "群覆盖".into()
+                } else {
+                    format!("群覆盖 · 最多 {top}")
+                },
+            )
+        };
+        let cells = vec![
+            (
+                format!("{} {unit}", fmt_num(value)),
+                if metric == "types" { "合计发言".into() } else { "合计".into() },
+            ),
+            (
+                format!("{active} / {} {span_word}", labels.len()),
+                "活跃".into(),
+            ),
+            (
+                format!("{} {unit}", fmt_num(peak)),
+                if peak_label.is_empty() {
+                    "高峰".into()
+                } else {
+                    format!("高峰 {peak_label}")
+                },
+            ),
+            scope_cell,
+        ];
+        let delta = delta_note(prev, value, mctx.prev_label);
+        let scope_text = if mctx.scope_label == "本群我的" {
+            "本群".to_string()
+        } else {
+            format!("跨群 · {} 个群", guilds.len())
+        };
+        let group_total: i64 = if metric == "types" {
+            group_vals.iter().map(|v| *v as i64).sum()
+        } else {
+            m.get("total").and_then(Value::as_i64).unwrap_or(0)
+        };
+        let subtitle = if mctx.scope_label == "本群我的" {
+            format!(
+                "我的占比 {share:.1}% · 本群总量 {} {unit}",
+                fmt_num(group_total)
+            )
+        } else {
+            format!(
+                "{scope_text} · 共 {} {span_word} · 合计 {} {unit}",
+                labels.len(),
+                fmt_num(value)
+            )
+        };
+        let _ = title;
+        return TrendView {
+            info: ChartInfo {
+                title: title.to_string(),
+                subtitle,
+                kpis: vec![],
+                notes: vec![],
+            },
+            labels,
+            series,
+            cells,
+            delta,
+            mine_series: metric != "types",
+        };
+    }
+
+    let trend = detail.get("trend").and_then(Value::as_array).cloned().unwrap_or_default();
+    let labels: Vec<String> = trend
+        .iter()
+        .map(|p| p.get("day").and_then(Value::as_str).unwrap_or("").to_string())
+        .collect();
+    let mut series: Vec<Series> = Vec::new();
+    if all_groups && metric == "count" {
+        let guilds = detail.get("guilds").and_then(Value::as_array).cloned().unwrap_or_default();
+        let guild_trend = detail.get("guild_trend").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut by_gid: HashMap<String, HashMap<String, i64>> = HashMap::new();
+        for row in &guild_trend {
+            let gid = row.get("group_id").and_then(Value::as_str).unwrap_or("").to_string();
+            let day = row.get("day").and_then(Value::as_str).unwrap_or("").to_string();
+            let c = row.get("count").and_then(Value::as_i64).unwrap_or(0);
+            by_gid.entry(gid).or_default().insert(day, c);
+        }
+        for (i, g) in guilds.iter().take(10).enumerate() {
+            let gid = g.get("group_id").and_then(Value::as_str).unwrap_or("");
+            let vals: Vec<f64> = labels
+                .iter()
+                .map(|d| by_gid.get(gid).and_then(|m| m.get(d)).copied().unwrap_or(0) as f64)
+                .collect();
+            if vals.iter().any(|v| *v > 0.0) {
+                series.push(Series {
+                    name: display_name(g),
+                    values: vals,
+                    color: SERIES_PALETTE[i % SERIES_PALETTE.len()].into(),
+                    axis: "left",
+                });
+            }
+        }
+    } else if metric == "types" {
+        let tt = detail
+            .get("trend_types")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for (key, name) in [
+            ("text", "文本"),
+            ("image", "图片"),
+            ("voice", "语音"),
+            ("video", "视频"),
+            ("anim_emoji", "动画表情"),
+            ("face", "表情"),
+        ] {
+            let vals: Vec<f64> = tt
+                .iter()
+                .map(|p| p.get(key).and_then(Value::as_i64).unwrap_or(0) as f64)
+                .collect();
+            if vals.iter().any(|v| *v > 0.0) {
+                series.push(Series {
+                    name: name.into(),
+                    values: vals,
+                    color: type_color(key),
+                    axis: "left",
+                });
+            }
+        }
+    } else {
+        let vals: Vec<f64> = trend
+            .iter()
+            .map(|p| trend_val(p, metric) as f64)
+            .collect();
+        series.push(Series {
+            name: if metric == "count" {
+                "消息量".into()
+            } else {
+                metric_label.into()
+            },
+            values: vals,
+            color: SERIES_PALETTE[0].into(),
+            axis: "left",
+        });
+    }
+    let (sum, peak): (i64, i64) = if all_groups || metric == "types" {
+        let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
+        let peak = (0..labels.len())
+            .map(|i| {
+                series
+                    .iter()
+                    .filter(|s| s.axis == "left")
+                    .filter_map(|s| s.values.get(i))
+                    .sum::<f64>() as i64
+            })
+            .max()
+            .unwrap_or(0);
+        (total, peak)
+    } else {
+        let vals: Vec<f64> = series
+            .iter()
+            .flat_map(|s| s.values.iter().copied())
+            .collect();
+        let sum: i64 = vals.iter().map(|v| *v as i64).sum();
+        let sum = if metric == "count" {
+            stats.get("total").and_then(Value::as_i64).unwrap_or(sum)
+        } else {
+            sum
+        };
+        let peak = vals.iter().copied().fold(0.0_f64, f64::max) as i64;
+        (sum, peak)
+    };
+    let avg = if labels.is_empty() {
+        "0".into()
+    } else {
+        format!("{:.1}", sum as f64 / labels.len() as f64)
+    };
+    let subtitle = if all_groups {
+        format!(
+            "{} 个采样点 · Top {} 群 · 峰值 {} 条 · 合计 {}",
+            labels.len(),
+            series.len(),
+            fmt_num(peak),
+            fmt_num(sum)
+        )
+    } else {
+        format!(
+            "{} 个采样点 · 峰值 {} · 合计 {}",
+            labels.len(),
+            fmt_num(peak),
+            fmt_num(sum)
+        )
+    };
+    TrendView {
+        info: ChartInfo {
+            title: title.to_string(),
+            subtitle,
+            kpis: vec![
+                (fmt_num(sum), format!("{metric_label}合计"), true),
+                (fmt_num(peak), "峰值".into(), false),
+                (format!("{} 点", labels.len()), "采样粒度".into(), false),
+                (avg, "均值".into(), false),
+            ],
+            notes: vec![],
+        },
+        labels,
+        series,
+        cells: vec![],
+        delta: None,
+        mine_series: false,
+    }
+}
+
+pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
+    let mut series = view.series.clone();
+    if view.mine_series {
+        if let Some(s) = series.get_mut(0) {
+            s.color = theme.accent.to_string();
+        }
+        if let Some(s) = series.get_mut(1) {
+            s.color = theme.mint.to_string();
+        }
+    }
+    let height = if view.cells.is_empty() { 430 } else { 470 };
+    let note = if view.mine_series || view.cells.len() == 4 && !view.labels.is_empty() && view.delta.is_some() {
+        "北京时间自然日对齐 · 独立刻度双轴"
+    } else {
+        "北京时间自然日聚合 · 独立刻度双轴"
+    };
+    line_chart_html(
+        &theme,
+        &view.info,
+        &view.labels,
+        &series,
+        &view.cells,
+        view.delta.as_deref(),
+        chart_width(cfg),
+        height,
+        font,
+        note,
+    )
+}
+
+pub fn render_wordcloud_card(
+    cfg: &Value,
+    title: &str,
+    words: &[(String, i64)],
+    source_note: &str,
+) -> Option<(String, u32)> {
     if words.is_empty() {
         return None;
     }
     let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
-    Some(wordcloud_html(&theme, &format!("{title} · 热词"), &format!("共 {} 个高频词", words.len()), words, chart_width(cfg), font))
+    let top: Vec<String> = words.iter().take(5).map(|(w, _)| w.clone()).collect();
+    let subtitle = format!(
+        "{} 个热词 · 高频：{}",
+        words.len(),
+        if top.is_empty() { "—".into() } else { top.join("、") }
+    );
+    Some(wordcloud_html(
+        &theme,
+        &format!("{title} · 热词"),
+        &subtitle,
+        words,
+        chart_width(cfg),
+        font,
+        source_note,
+    ))
+}
+
+/// 词云语料：优先调用词云插件的 jieba 分词服务，不可用时回退内置二元词频。
+pub async fn wordcloud_words(
+    ctx: &PluginContext,
+    group_id: Option<&str>,
+    since: i64,
+    until: i64,
+    max_words: usize,
+) -> (Vec<(String, i64)>, String) {
+    let now = crate::now_secs();
+    let until = if until <= 0 { now + 1 } else { until };
+    let service_params = json!({
+        "since": since,
+        "until": until,
+        "limit": 20000,
+        "max_words": max_words.clamp(10, 80),
+        "group_id": group_id,
+    });
+    if let Ok(v) = ctx
+        .service_call_with_timeout("wordcloud.tokens", "extract", service_params.clone(), 15_000)
+        .await
+    {
+        let words: Vec<(String, i64)> = v
+            .get("words")
+            .and_then(Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|w| {
+                        if let Some(pair) = w.as_array() {
+                            let text = pair.first()?.as_str()?.to_string();
+                            let count = pair.get(1)?.as_i64()?;
+                            Some((text, count))
+                        } else {
+                            let text = w.get("word")?.as_str()?.to_string();
+                            let count = w.get("count")?.as_i64()?;
+                            Some((text, count))
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !words.is_empty() {
+            return (words, "jieba 分词 · 停用词过滤".into());
+        }
+    }
+    let mut params = json!({"since": since, "until": until, "limit": 12000});
+    if let Some(g) = group_id.filter(|g| !g.is_empty()) {
+        params["group_id"] = json!(g);
+    }
+    let texts: Vec<String> = match ctx.text_corpus(params).await {
+        Ok(corpus) => corpus
+            .get("texts")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        Err(_) => Vec::new(),
+    };
+    (top_words(&texts, max_words.min(36)), "内置二元词频".into())
 }
 
 async fn send_card(
     ctx: &PluginContext,
     target: &Target,
+    cfg: &Value,
     html: &str,
     height: u32,
     rel: &str,
     op: &str,
 ) -> bool {
-    let shot = ctx.screenshot_html(html, chart_width(&ctx.config()), height, 2.0, rel, 18_000).await;
+    let shot = ctx
+        .screenshot_html(html, chart_width(cfg), height, 2.0, rel, 18_000)
+        .await;
     if shot.as_ref().ok().and_then(|v| v.get("ok")).and_then(Value::as_bool) != Some(true) {
+        let _ = std::fs::remove_file(ctx.data_dir().join(rel));
         return false;
     }
-    let sent = ctx.send_file_explicit(target, rel, "统计报告.png", "image/png", true, None, op).await;
+    let sent = ctx
+        .send_file_explicit(target, rel, "统计报告.png", "image/png", true, None, op)
+        .await;
     let _ = std::fs::remove_file(ctx.data_dir().join(rel));
     sent.is_ok()
 }
 
-/// 返回 true 表示至少发出一张卡片图（按「出图成功不再补等价文本」不额外发文字）。
-pub async fn deliver_push(
+pub async fn send_chart_html(
     ctx: &PluginContext,
-    cfg: &Value,
     target: &Target,
-    text: &str,
-    title: &str,
-    stats: &Value,
-    kind: &str,
-    top_n: usize,
-    include_days: bool,
-    slot_key: &str,
-) -> Result<bool, ProtoError> {
-    if !cfg_bool(cfg, "chart_enabled", true) || cfg_bool(cfg, "push_text_enabled", false) {
-        ctx.send_to_explicit(target, text, None, &format!("stats-text-{}", hash_hex(slot_key))).await?;
+    cfg: &Value,
+    html: &str,
+    height: u32,
+    rel: &str,
+    op: &str,
+) -> bool {
+    send_card(ctx, target, cfg, html, height, rel, op).await
+}
+
+pub struct PushInput<'a> {
+    pub ctx: &'a PluginContext,
+    pub cfg: &'a Value,
+    pub target: &'a Target,
+    pub text: &'a str,
+    pub title: &'a str,
+    pub stats: &'a Value,
+    pub kind: &'a str,
+    pub limit: usize,
+    pub include_days: bool,
+    pub slot_key: &'a str,
+    pub target_group: Option<&'a str>,
+}
+
+fn push_intro(kind: &str, title: &str, total: i64, active: i64) -> String {
+    let body = format!("共 {} 条消息，{} 位群友活跃", fmt_num(total), active);
+    match kind {
+        "morning_recap" => format!("早安，{title}\n{body}"),
+        "noon_brief" => format!("中午好，{title}\n{body}"),
+        "daily_push" => format!("{title}\n今日{body}"),
+        "weekly_recap" => format!("新一周开工，{title}\n{body}"),
+        "monthly_recap" => format!("月度回顾，{title}\n{body}"),
+        _ => format!("{title}\n{body}"),
+    }
+}
+
+/// 返回 true 表示至少发出一张卡片图（出图成功不补等价文字）。
+pub async fn deliver_push(input: PushInput<'_>) -> Result<bool, ProtoError> {
+    let PushInput {
+        ctx,
+        cfg,
+        target,
+        text,
+        title,
+        stats,
+        kind,
+        limit,
+        include_days,
+        slot_key,
+        target_group,
+    } = input;
+    let key = hash_hex(slot_key);
+    if !cfg_bool(cfg, "chart_enabled", true) || cfg_bool(cfg, "push_text_only", false) {
+        ctx.send_to_explicit(target, text, None, &format!("stats-text-{key}"))
+            .await?;
         return Ok(false);
     }
     let mut cards: Vec<(String, u32)> = Vec::new();
-    cards.push(build_rank_card(cfg, title, stats, top_n));
-    let hourly = matches!(kind, "noon_brief" | "daily_push");
+    let mut view = users_board_view(title, stats, "count", "发言", limit, "");
+    prepare_board_view(ctx, &mut view).await;
+    cards.push(render_board_view(cfg, &view));
+    let hourly = matches!(
+        kind,
+        "morning_recap" | "noon_brief" | "daily_push" | "daily_report" | "daily"
+    );
     if cfg_bool(cfg, "push_trend_chart", true) && (include_days || hourly) {
-        cards.push(build_trend_card(cfg, title, stats, hourly));
+        let trend = trend_view(title, stats, "count", "发言", false, None);
+        if !trend.labels.is_empty() {
+            cards.push(render_trend_view(cfg, &trend));
+        }
     }
     if cfg_bool(cfg, "push_type_chart", true) && include_days {
-        cards.push(build_type_card(cfg, title, stats));
+        cards.push(render_types_card(cfg, title, stats));
     }
-    if cfg_bool(cfg, "push_wordcloud", true) && include_days {
+    if cfg_bool(cfg, "push_wordcloud", true) && (include_days || kind == "daily_push") {
         let since = stats.get("since").and_then(Value::as_i64).unwrap_or(0);
-        let before = stats.get("before").and_then(Value::as_i64).unwrap_or(0);
-        if let Ok(corpus) = ctx.text_corpus(json!({"since": since, "until": before, "limit": 8000})).await {
-            let texts: Vec<String> = corpus.get("texts").and_then(Value::as_array)
-                .into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-            if let Some(card) = build_wordcloud_card(cfg, title, &top_words(&texts, 30)) {
-                cards.push(card);
-            }
+        let until = stats.get("before").and_then(Value::as_i64).unwrap_or(0);
+        let (words, source) = wordcloud_words(ctx, target_group, since, until, 42).await;
+        if let Some(card) = render_wordcloud_card(cfg, title, &words, &source) {
+            cards.push(card);
         }
+    }
+    if cfg_bool(cfg, "push_text_enabled", false) {
+        let summary = stats.pointer("/detail/summary").cloned().unwrap_or_else(|| json!({}));
+        let total = stats.get("total").and_then(Value::as_i64).unwrap_or(0);
+        let active = summary.get("active_users").and_then(Value::as_i64).unwrap_or(0);
+        let intro = push_intro(kind, title, total, active);
+        ctx.send_to_explicit(target, &intro, None, &format!("stats-intro-{key}"))
+            .await?;
     }
     let mut sent_any = false;
     for (i, (html, height)) in cards.iter().enumerate() {
-        let rel = format!("cache/push-{}-{}.png", hash_hex(slot_key), i);
-        let op = format!("stats-img-{}-{}", hash_hex(slot_key), i);
-        let tag = format!("{slot_key}-{i}-{}", now_ms_u64());
-        let _ = tag;
-        if send_card(ctx, target, html, *height, &rel, &op).await {
+        let rel = format!("cache/push-{key}-{i}.png");
+        let op = format!("stats-img-{key}-{i}");
+        let _ = now_ms_u64();
+        if send_card(ctx, target, cfg, html, *height, &rel, &op).await {
             sent_any = true;
         } else {
             break;
@@ -261,6 +1134,7 @@ pub async fn deliver_push(
     if sent_any {
         return Ok(true);
     }
-    ctx.send_to_explicit(target, text, None, &format!("stats-text-{}", hash_hex(slot_key))).await?;
+    ctx.send_to_explicit(target, text, None, &format!("stats-text-{key}"))
+        .await?;
     Ok(false)
 }

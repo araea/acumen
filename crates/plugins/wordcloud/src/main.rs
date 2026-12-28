@@ -1,4 +1,4 @@
-use acumen_proto::Manifest;
+use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use araea_wordcloud::{WordCloudBuilder, WordInput};
 use chrono::{Datelike, FixedOffset, TimeZone};
@@ -318,6 +318,29 @@ fn parse_request(ctx: &PluginContext, event: &EventEnvelope) -> Option<(String, 
         scope.unwrap_or_else(|| "本群".into()),
         time.unwrap_or_else(|| "今日".into()),
     ))
+}
+
+
+fn extract_word_counts(texts: &[String]) -> Vec<(String, i64)> {
+    let jieba = Jieba::new();
+    let stops = stop_words();
+    let mut freq: HashMap<String, i64> = HashMap::new();
+    for line in texts {
+        let clean = clean_rich(line);
+        for token in jieba.cut(&clean, false) {
+            let w = token.word.trim();
+            if w.chars().count() <= 1 || stops.contains(w) {
+                continue;
+            }
+            if w.chars().all(|c| c.is_numeric() || c.is_ascii_punctuation()) {
+                continue;
+            }
+            *freq.entry(w.to_string()).or_insert(0) += 1;
+        }
+    }
+    let mut words: Vec<(String, i64)> = freq.into_iter().collect();
+    words.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    words
 }
 
 fn tokenize_texts(texts: &[String], limit: usize) -> Result<(Vec<WordInput>, String), String> {
@@ -656,6 +679,56 @@ impl Plugin for Wordcloud {
             action: EventAction::Consume,
             rewrite_text: None,
         }
+    }
+    async fn on_service(
+        &self,
+        ctx: &PluginContext,
+        service: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ProtoError> {
+        if service != "wordcloud.tokens" {
+            return Err(ProtoError::new("unsupported", "unknown service"));
+        }
+        if method != "extract" {
+            return Err(ProtoError::new("unsupported", "unknown method"));
+        }
+        let since = params.get("since").and_then(Value::as_i64).unwrap_or(0);
+        let until = params
+            .get("until")
+            .and_then(Value::as_i64)
+            .unwrap_or_else(|| beijing().timestamp() + 1);
+        let limit = params.get("limit").and_then(Value::as_u64).unwrap_or(20000).clamp(1, 50000);
+        let max_words = params
+            .get("max_words")
+            .and_then(Value::as_u64)
+            .unwrap_or(60)
+            .clamp(5, 200) as usize;
+        let mut corpus_params = json!({"since": since, "until": until, "limit": limit});
+        if let Some(g) = params.get("group_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            corpus_params["group_id"] = json!(g);
+        }
+        if let Some(u) = params.get("user_id").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            corpus_params["user_id"] = json!(u);
+        }
+        let corpus = ctx.text_corpus(corpus_params).await?;
+        let texts: Vec<String> = corpus
+            .get("texts")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        if texts.is_empty() {
+            return Ok(json!({"words": [], "count": 0}));
+        }
+        let mut words = tokio::task::spawn_blocking(move || extract_word_counts(&texts))
+            .await
+            .map_err(|e| ProtoError::new("io", format!("tokenize task: {e}")))?;
+        words.truncate(max_words);
+        let pairs: Vec<Value> = words
+            .iter()
+            .map(|(w, c)| json!([w, c]))
+            .collect();
+        Ok(json!({"words": pairs, "count": pairs.len()}))
     }
 }
 

@@ -1,3 +1,17 @@
+## 12.1.0
+
+**统计 2.1.0 全面超越 V1、真实昵称/头像卡片、satori-wx 微信头像与 WebUI 头像叠加修复、统计引擎 v3（宿主/控制台 12.1.0；stats 2.1.0、wordcloud 1.1.0；SDK 6.1.0、proto 3.10.0；其余 27 个插件包不变；TUF v56→v57，405 目标）。**
+
+- **统计插件 2.1.0 全面恢复并超越 V1**：`parse/report/chart/push` 重写；严格锚定句式与全部别名、全角数字、近 N 天任意窗口；范围（本群/跨群/所有群/我的/本群我的/跨群我的）与周期（今日/昨日/本周/上周/近 N 天/本月/上月/今年/去年/总）全覆盖，上一期对齐环比；指标覆盖发言/字数/文本/表情/图片/语音/视频/消息类型/艾特他人/被艾特/回复他人/被回复/8 类禁言榜（被禁言人/管理员 × 次数/实际时长/单次最长/标称时长），并新增「被禁言」等自然别名；排行榜/走势/个人双轴报告/分群参与榜/分群多线/小时走势；无法成立的组合给出明确引导拒绝；人数上限 100。
+- **真实昵称与头像卡片**：存储层新增 `stats_user_profiles` / `stats_group_profiles` 与触发器，保留每个用户/群最新非空昵称与头像；插件新增 `avatar.rs`（内存+磁盘 72h 缓存、并发下载、`image` 缩放 44/64px JPEG、失败冷却与首字回退），卡片展示真实头像、奖牌环、OKLCH 同色相四色、★本人标记、参考网格与条末手柄；Lumen 澄明（默认）/暖纸编辑/雾蓝精密三主题；词云优先调用 wordcloud 1.1.0 新增 `wordcloud.tokens` jieba 分词服务，失败回退内置二元词频；出图失败自动回退完整文本。
+- **推送体验**：`push_text_enabled` 恢复 V1「先发文字小结再发卡」语义，新增 `push_text_only` 纯文本模式；日报/周报/月报/早安/午间/当日/上周/上月回顾支持排行榜+走势+类型+词云组合。
+- **satori-wx 微信头像修复**：适配器处理 login-added/updated/removed 生命周期事件，合并而非覆盖连接 profile（保留已有头像/昵称），补充 `headimg`/`headimgurl` 字段，READY 后头像为空时补查 `login.get`；宿主 `/api/avatar` 按当前连接头像 URL 校验缓存（URL 变更立即刷新、上游失败回退旧缓存、ETag/304 保留、支持 `//` 补 https）。生产微信连接头像由空恢复为 URL，`/api/avatar?login_id=wechat:…` 返回 JPEG，WebUI 真实浏览器核验微信头像加载成功。
+- **WebUI 头像叠加修复**：新增统一 `Avatar` 组件，有图片时只渲染 `<img>`、不再叠加首字文字，图片加载失败才回退 `.avatar-mono`；头像地址经 FNV 哈希版本参数即时刷新；首页与设置页统一使用。真实 Chromium 生产巡检：2 个账号头像 `imgs=loaded=2`、`mono=0`、`overlay=0`，微信头像已加载。
+- **物化统计引擎 v3**：新增 `stats_mentions_daily` 艾特日物化表与 INSERT/DELETE 触发器（写 O(1) 去重回填）、`stats_agg_v3` 幂等单事务重建、后台启动回填（不阻塞查询，未就绪走原始表单次扫描回退）、`Db.revision` 精确失效缓存（键含授权身份与去 token 参数）、无 GROUP BY 直读聚合行、`idx_stats_agg_user_day` / `idx_stats_reply_cover` / `idx_mentions_daily_cover` 覆盖索引；生产 315 万消息首次启动回填聚合 177,214 行、艾特日表 6,271 行、资料 20,677 条。
+- **性能**：`scripts/bench_stats_sql.py` 在 3,148,744 条生产库副本 7 天窗口实测：旧 15 条全表聚合 486.05 ms → 新引擎 5.86 ms（**82.9×**），冷缓存 710.58 → 6.32 ms（**112.4×**），精确状态缓存命中 >1000×；分项小时活跃 71.9×、被回复 83.2×、艾特榜 5.8×、艾特走势 12.1×（`docs/performance/stats-2.1.0.json`）。release 宿主在同量级生产数据副本上实测 `!统计 本群 近7天` 宿主查询 13–22 ms、端到端回复约 55–60 ms，所有群走势 171 ms（180,919 条消息）。
+- **验证**：`cargo test --workspace` 全过（storage 5、stats 4、adapter 14、host 27 passed/6 ignored 等）；`tests/stats_v2.py` 17/17、`tests/stats_history.py` 33/33、`tests/v1_restore.py` 65/65、`tests/ui_v12.py` 19/19、`tests/config_truth.py` 17/17；生产只读 `scripts/ui_prod_check.mjs` 36/36（`docs/prod-ui-results-12.1.0.json`）、头像 UI 真实浏览器校验（`docs/avatar-ui-check-12.1.0.json`）、云端核验 `docs/cloud-verify-12.1.0.json`。
+- **发布与生产**：TUF v57（405 目标，新增 stats 2.1.0 / wordcloud 1.1.0），阿里云只读静态镜像原子发布 console/12.1.0（30 文件）、core/12.1.0（11,446,867 B sha256 `6f0d9f22…`）、install/notes/SHA256SUMS/离线包并核验；本机生产 `~/acumen` 升级 12.1.0（PID 6620，双 Satori 在线、微信头像已恢复、config validate 29 插件通过、`update check` 收敛 TUF v57 与 console/core 12.1.0）；回滚备份 `~/dev/backups/acumen-pre-12.1.0-20261228-131632` 与 `~/acumen/backups/architecture-upgrade-20261228T052407Z`。
+
 ## 12.0.2
 
 **统计插件 V1 全功能恢复与超越：物化增量统计引擎、全量榜单与走势、Lumen 三风格数据卡片（宿主/控制台 12.0.2；stats 2.0.0；SDK 6.1.0、proto 3.10.0；其余 28 个插件包不变；TUF v55→v56）。**

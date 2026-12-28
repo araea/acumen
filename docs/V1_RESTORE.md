@@ -1,3 +1,32 @@
+# 知微 12.1.0：统计插件 2.1.0 对照 V1 全功能恢复与超越
+
+12.1.0 将 stats 升至 **2.1.0**、wordcloud 升至 **1.1.0**，逐项对照 V1 stats 能力全部恢复并增强，无逻辑降级；验收以 `tests/stats_v2.py` 17 项、`tests/stats_history.py` 33 项、`tests/v1_restore.py` 65 项、`tests/plugins.py` 306 项与 `cargo test --workspace` 为准。
+
+## stats 2.1.0 对照
+
+| V1 能力 | 2.1.0 实现 | 验收 |
+| --- | --- | --- |
+| 严格锚定自然语言句式与全部别名、全角数字 | `parse.rs`：范围（本群/跨群/所有群/我的/本群我的/跨群我的）+ 周期（今日/昨日/本周/上周/近N天/本月/上月/今年/去年/总）+ 指标 + 排行榜/榜单/排行/榜/走势/趋势，支持中文全角数字；新增「被禁言/被禁言次数/被禁言时长/被禁言单次最长」别名 | 单测 `parse::tests::parses_v1_full_metric_matrix`、`mine_period_alignment_and_prev`；`stats_v2` 全部自然语言请求 |
+| 范围与周期全覆盖、与上一期对齐环比 | 周期解析返回 `since/before/prev_since/prev_before/prev_label` 与对齐桶；「我的」报告把上一期与全群对比线对齐到相同自然日/小时 | 单测 + `stats_v2.mine_trend_card` / `mine_period` + 生产 3.15M 数据副本 |
+| 发言/字数/文本/表情/图片/语音/视频/消息类型指标 | 宿主事实聚合 12 字段（count/chars/text/image/voice/video/anim/face/reply）；类型走势 6 类；插件报告与卡片覆盖全部指标 | `stats_history`、`stats_v2.chars` / `stats_v2.types` |
+| 艾特他人/被艾特与回复他人/被回复（含按日走势） | `message_mentions` + 新增 `stats_mentions_daily` 日物化（触发器 O(1)、按 message_id:from:to 去重）；回复排除自回复，事实层 `reply_cnt` 与 `stats_reply_agg` 双表一致 | storage 单测去重；`stats_v2.mention`、`interaction_trend`；`stats_history` |
+| 禁言 8 类口径（被禁言人/管理员 × 次数/实际时长/单次最长/标称时长）与两本账 | 宿主 `bans_tally` 8 类过滤、提前解除/进行中/未归因/标称说明；插件文本与卡片展示；禁言走势与跨群禁言给出引导拒绝 | `stats_v2.ban_admin` / `ban_member_duration` / `ban_trend_refusal`；`v1_restore` |
+| 本群我的一行位次、人数、占比与跨群参与榜 | 宿主 `mine` 支持任意指标，返回 rank/people/share/total/active_days/peak/prev/type_series/guilds；修复此前按 user 过滤导致永远第 1/100% 的缺陷；「我的…排行榜」逐群统计参与与占比 | `stats_v2.mine_rank_card`、`mine_guild_rank`、`all_groups_guild_rank`、`mine_trend_card` |
+| 所有群/跨群分群排行与分群多线走势 | 宿主 `guilds` 与 `guild_trend`（支持日/月/小时桶）；插件 `all_groups_trend_lines`、分群总览与多线图；拒绝所有群互动/类型/非发言走势并给出替代句式 | `stats_v2.all_groups_trend_reply`、`v2.all_groups_trend_reply` 拒绝引导 |
+| 24 小时活跃、日/月趋势、近 N 天任意窗口 | `stats_hour_agg` + 当前小时实时、边界小时原始表裁剪；月桶自动 >120 天切换；`make_buckets` 细粒度 | `stats_history.by_hour`；`stats_v2` 小时对齐 |
+| 定时日报与早安/午间/当日/上周/上月回顾、多目标随机间隔、冷群过滤 | `due_pushes` 支持 daily/weekly/monthly/morning/noon/recap 与 bucket kind；`push_min_messages`、`push_group_gap_*`；`push_text_enabled` 恢复 V1 先文字小结再发卡 | `stats_history` 定时与去重用例；`tests/plugins.py` |
+| 词云与多图推送、出图失败回退文本 | `wordcloud.tokens.extract`（jieba + 停用词）优先，失败内置二元词频；push 组合排行榜/走势/类型/词云；`push_text_only` 纯文本或 `!chart_enabled`；出图失败回退完整文本 | `stats_v2.rank_card_image`、`mine_trend_card_image`、`chat_charts_toggle` |
+| 真实昵称/头像、卡片视觉升级 | `stats_user_profiles` / `stats_group_profiles` 最新非空资料；`avatar.rs` 下载缩放缓存为 data URI；Lumen/暖纸/雾蓝三主题五列头像横条（奖牌、同色相四色、★本人、网格、手柄）、类型构成条+六卡、双轴折线（峰值避让/图例）、椭圆碰撞词云 | 设计对比 `docs/design-stats-2.1.0-compare.json`、截图 `docs/screenshots/stats-2.1.0/`；`stats_v2` 头像缓存文件断言 |
+| 人数上限与命令兼容 | 排行上限 100（V1 50）；保留 `!统计`/`!排行` 语法、近N天文案、要闻与纯文本输出 | `tests/stats_history.py` 33/33、`tests/plugins.py` 306/306 |
+
+## 宿主/控制台配套修复（12.1.0）
+
+- **物化层**：`stats_mentions_daily` 日物化表 + 触发器、`stats_agg_v3` 幂等单事务重建、启动后台回填（未就绪时单次扫描原始表回退，不阻塞事件）、`Db.revision` 精确缓存失效、覆盖索引与无 GROUP BY 直读。
+- **微信头像（satori-wx）**：登录生命周期事件合并更新 profile、保留非空字段、`headimg`/`headimgurl`、READY 后 `login.get` 补查；`/api/avatar` URL 感知缓存与上游失败回退。生产 `wechat` 连接头像恢复，`/api/avatar` 返回 JPEG。
+- **WebUI 头像**：`Avatar` 组件有图不再叠加文字，失败才回退首字；头像 URL 变化哈希版本刷新；生产真实 Chromium 校验 2/2 图片加载、0 文字叠加，微信头像已加载。
+
+---
+
 # 知微 3.19.0：欢迎 / 潜水 2.0 对照 V1 功能验收
 
 3.19.0 将 welcome 升级到 **2.0.0**、lurker 升级到 **2.0.1**（2.0 重构 + 2.0.1 补齐重启中断续跑），逐项对照 V1（git `17d8ec0^` 的 `welcome.rs` / `lurker.rs`）以下能力全部保留，并在性能、Web 控制台配置、持久化与可解释性上增强。自动验收以 `tests/v1_restore.py` 65 项（`docs/v1-restore-results.json`）、`tests/plugins.py` 303 项、`tests/features.py` 61 项与 `cargo test --workspace` 为准。

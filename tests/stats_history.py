@@ -425,7 +425,7 @@ def test_stats_live(info):
         "ranking_limit": 1,
         "ranking_max_limit": 3,
         "push_min_messages": 0,
-        "push_text_enabled": True,
+        "push_text_only": True,
         "push_group_gap_min_seconds": 0,
         "push_group_gap_max_seconds": 0,
         "morning_recap_enabled": False,
@@ -445,9 +445,9 @@ def test_stats_live(info):
         rank_lines = [ln for ln in (rk or "").splitlines() if re.match(r"^\d+\.\s", ln)]
         ok("live.ranking_max_limit_clamps_manual_arg", bool(rk) and len(rank_lines) == 3 and rank_lines[0].startswith("1. u_h2") and "10" in rank_lines[0], rank_lines)
 
-        # 早安回顾（昨日窗口完整覆盖 u_y1=5, u_y2=3）：push_text_enabled=true 走纯文本，ranking_limit=1 只展示第 1 名
+        # 早安回顾（昨日窗口完整覆盖 u_y1=5, u_y2=3）：push_text_only=true 走完整纯文本报告，ranking_limit=1 只展示第 1 名
         now_min = now_bj().strftime("%H:%M")
-        cfg_up = env.cpost("/api/plugins/stats/config", {"config": {"morning_recap_enabled": True, "morning_recap_time": now_min, "push_text_enabled": True, "ranking_limit": 1}})
+        cfg_up = env.cpost("/api/plugins/stats/config", {"config": {"morning_recap_enabled": True, "morning_recap_time": now_min, "push_text_only": True, "ranking_limit": 1}})
         ok("live.config_hot_update_ok", cfg_up.get("ok") is True, str(cfg_up)[:200])
         time.sleep(0.6)
         before_jobs = len(env.push_jobs())
@@ -463,16 +463,16 @@ def test_stats_live(info):
 
         # push_min_messages 阈值过滤：设极高阈值，午间速览 job 应执行但跳过且不写出已发送 KV
         now_min2 = now_bj().strftime("%H:%M")
-        env.cpost("/api/plugins/stats/config", {"config": {"morning_recap_enabled": False, "noon_brief_enabled": True, "noon_brief_time": now_min2, "push_min_messages": 999999, "push_text_enabled": True}})
+        env.cpost("/api/plugins/stats/config", {"config": {"morning_recap_enabled": False, "noon_brief_enabled": True, "noon_brief_time": now_min2, "push_min_messages": 999999, "push_text_only": True}})
         time.sleep(0.6)
         n0 = len(env.push_jobs())
         env.run_group_tasks()
         skipped = wait_until(lambda: next((r for r in env.push_jobs()[n0:] if r[0] == "done" and r[1].get("skipped_min_messages") is True), None), 15)
         ok("live.push_min_messages_skips_cold_slot", bool(skipped) and not any("午间速览" in t for t in env.texts("g-hist")), skipped)
 
-        # push_text_enabled=false 走卡片图（Chromium 真出图）-> 午间速览补发并落 KV
+        # push_text_only=false 走卡片图（Chromium 真出图）-> 午间速览补发并落 KV
         now_min3 = now_bj().strftime("%H:%M")
-        env.cpost("/api/plugins/stats/config", {"config": {"push_min_messages": 0, "push_text_enabled": False, "noon_brief_time": now_min3}})
+        env.cpost("/api/plugins/stats/config", {"config": {"push_min_messages": 0, "push_text_only": False, "noon_brief_time": now_min3}})
         time.sleep(0.6)
         n1 = len(env.push_jobs())
         env.run_group_tasks()

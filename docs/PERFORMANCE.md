@@ -117,3 +117,11 @@
 - 2000 段配置压力基准（同 `.cfg-group` + 定位链接结构，120 帧 × 3 轮取中位）：常规 **8.669 ms/帧**（work 1,040.3 ms）→ 缓存偏移 + 二分 + 仅变化写 DOM **0.060 ms/帧**（work 7.2 ms），**144.5×**（`docs/performance/console-9.0.0.json`，复现 `node scripts/bench_config_nav.mjs <console-url>`）。
 - 真实控制台 OAI 配置（10 个可见分组 / 7 个定位 chip，390×844）：筛选输入同步处理中位 **0.9 ms**、分区跳转中位 **2.0 ms**、回顶 handler **1.2–2.4 ms**（~32 帧平滑滚动完成）；工具栏吸顶 `top gap = 0px`，定位跳转目标落在工具栏下方 10px。
 - 资源：`console.css` raw 443,546 B、gzip 约 70.6 KB；`app.js` raw 554,353 B、gzip 约 158 KB；删除未使用 `sprout.svg` 与 `.home-lead` 死样式；SW 9.0.0 外壳查询串 `?v=9.0.0` 修复旧 CSS 缓存。
+
+## 13. 12.1.0 统计引擎 v3（3.15M 生产库副本）
+
+- 引擎演进：在 12.0.2 的 `stats_daily_agg` / `stats_hour_agg` / `stats_reply_agg` 基础上新增 `stats_mentions_daily` 艾特日物化表（INSERT/DELETE 触发器 O(1) 维护，回填按 `message_id:from_user:to_user` 去重）、`stats_user_profiles` / `stats_group_profiles` 资料触发器、`stats_agg_v3` 幂等重建与启动后台回填；整日聚合同步改为直读聚合行由 Rust 端汇总（消除 SQL GROUP BY 排序/聚合开销），新增 `idx_stats_agg_user_day`、`idx_stats_reply_cover`、`idx_mentions_daily_cover` 覆盖索引；精确结果缓存键含 `Db.revision`、授权身份与规范化参数（去 token），写操作即时失效。
+- 基准（`python3 scripts/bench_stats_sql.py 7`，3,148,744 条消息 / 177,029 聚合行 / 20,670 资料 / 6,075 艾特日行，5 轮中位，`docs/performance/stats-2.1.0.json`）：
+  - 7 天完整统计 SQL：旧 15 条全表聚合 **486.05 ms** → 新引擎 10 条查询 **5.86 ms**，**82.9×**；冷缓存（`PRAGMA cache_size=1`）710.58 → 6.32 ms，**112.4×**；精确状态缓存命中 >1000×。
+  - 分项提速：小时活跃 71.9×、被回复 83.2×、艾特榜 5.8×、艾特走势 12.1×；新引擎单查询：事实聚合 2.83 ms、艾特榜 0.83/0.98 ms、艾特走势 0.35 ms、被回复 0.56 ms、首见日 0.008 ms、资料 0.05 ms。
+- 生产级 release 实测（生产库副本 3,148,745 消息，release 宿主 + stats 2.1.0）：`!统计 本群 近7天` 宿主查询 13–22 ms、端到端回复约 55–60 ms；自然语言字数/艾特/发言榜约 55–60 ms；所有群近 7 天走势 171 ms（180,919 条消息）；生产 3,151,213 消息首次启动回填完成后聚合 177,214 行、艾特日表 6,271 行、资料 20,677 条。

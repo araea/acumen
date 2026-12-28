@@ -8,6 +8,20 @@ export { Icon };
 
 export function Spinner({ lg }) { return h('span', { class: 'spinner' + (lg ? ' spinner-lg' : ''), role: 'progressbar', 'aria-label': '加载中' }); }
 
+/* 账号头像：有图片时只显示图片，不再叠加首字文本；图片加载失败才回退首字徽章。 */
+export function Avatar({ src, name, cls = '', tone = '' }) {
+  const key = src || '';
+  const [failed, setFailed] = useState('');
+  useEffect(() => { setFailed(''); }, [key]);
+  const showImg = !!src && failed !== src;
+  const initial = Array.from(String(name || '').trim())[0] || '?';
+  return h('span', { class: 'avatar ' + (tone ? 'avatar-' + tone + ' ' : '') + cls },
+    showImg
+      ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async', onError: () => setFailed(src) })
+      : h('span', { class: 'avatar-mono' }, initial)
+  );
+}
+
 export function Btn({ variant = 'tonal', size, icon, iconRight, children, onClick, disabled, busy, title, ariaLabel, cls = '', type = 'button', id, ref, style }) {
   const cl = ['btn', 'btn-' + variant, size === 'sm' ? 'btn-sm' : size === 'lg' ? 'btn-lg' : '', cls].filter(Boolean).join(' ');
   return h('button', { class: cl, type, onClick, disabled: !!disabled || !!busy, title, 'aria-label': ariaLabel, id, ref, style },

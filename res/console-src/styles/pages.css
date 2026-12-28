@@ -71,7 +71,8 @@
 .recent-when { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
 
 .avatar { width: 40px; height: 40px; border-radius: 50%; flex: none; position: relative; display: grid; place-items: center; overflow: hidden; background: var(--surface-3); color: var(--ink-2); font-weight: 700; font-size: var(--fs-sm); box-shadow: inset 0 0 0 1px var(--line); }
-.avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.avatar img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; animation: avatar-in .16s ease-out; }
+@keyframes avatar-in { from { opacity: 0; } to { opacity: 1; } }
 .avatar-qq { background: var(--tone-group-bg); color: var(--tone-group-fg); }
 .avatar-wx { background: var(--ok-soft); color: var(--ok-soft-ink); }
 .avatar-mono { position: relative; z-index: 0; }

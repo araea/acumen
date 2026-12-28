@@ -78,11 +78,17 @@ export function updateEntries(data) {
 }
 
 /* 头像一律走宿主同源代理（/api/avatar），不直连外部或模块地址，避免跨源泄漏与混合内容。 */
+function avatarTag(s) {
+  // 头像地址变化时（含 satori-wx 登录后补发头像）产生新的缓存版本，避免沿用旧图或旧 404。
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h.toString(36) + '-' + s.length;
+}
 export function avatarSrc(c) {
   if (!c || !c.avatar) return '';
   const login = c.login_id || '';
   if (!login) return '';
-  const q = 'login_id=' + encodeURIComponent(login) + '&v=' + encodeURIComponent(String(c.avatar).length + ':' + String(c.connected_at || ''));
+  const q = 'login_id=' + encodeURIComponent(login) + '&v=' + encodeURIComponent(avatarTag(String(c.avatar)));
   const t = authToken();
   return '/api/avatar?' + q + (t ? '&t=' + encodeURIComponent(t) : '');
 }
