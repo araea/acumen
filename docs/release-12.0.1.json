@@ -83,6 +83,6 @@
   "cloud_verify": "docs/cloud-verify-12.0.1.json",
   "production": "docs/production-12.0.1.json",
   "prod_ui_results": "docs/prod-ui-results-12.0.1.json",
-  "github_release": "",
-  "commit": ""
+  "github_release": "https://github.com/araea/acumen/releases/tag/v12.0.1",
+  "commit": "4bb5e4a9d958a813f21a22e02ef4d6a635419797"
 }
