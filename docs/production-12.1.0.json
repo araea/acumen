@@ -272,5 +272,15 @@
   },
   "avatar_ui_check": "docs/avatar-ui-check-12.1.0.json",
   "prod_ui_check": "docs/prod-ui-results-12.1.0.json",
-  "cloud_verify": "docs/cloud-verify-12.1.0.json"
+  "cloud_verify": "docs/cloud-verify-12.1.0.json",
+  "cloud_mirror": {
+    "host": "bot",
+    "caddy": "active",
+    "mode": "read-only static mirror",
+    "console_latest": "12.1.0",
+    "core_latest": "12.1.0",
+    "tuf": "57",
+    "https_verify": "docs/cloud-verify-12.1.0.json",
+    "verified_checks": "44/44"
+  }
 }

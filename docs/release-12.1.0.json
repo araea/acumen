@@ -102,5 +102,17 @@
   "cloud_verify": "docs/cloud-verify-12.1.0.json (44/44)",
   "production": "docs/production-12.1.0.json",
   "backup": "~/dev/backups/acumen-pre-12.1.0-20261228-131632",
-  "rollback_point": "~/acumen/backups/architecture-upgrade-20261228T052407Z"
+  "rollback_point": "~/acumen/backups/architecture-upgrade-20261228T052407Z",
+  "commit": "367041e",
+  "github_release": "https://github.com/araea/acumen/releases/tag/v12.1.0",
+  "github_assets": [
+    "acumen-12.1.0-android-aarch64.gz",
+    "acumen-sdk-6.1.0.tar.gz",
+    "acumen-v3-12.1.0-offline.tar.gz",
+    "acumen-v3-12.1.0-repo.tar.gz",
+    "install.sh",
+    "notes.md",
+    "SHA256SUMS",
+    "SHA256SUMS-12.1.0.txt"
+  ]
 }
