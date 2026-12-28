@@ -108,5 +108,21 @@
     "pid": 19103,
     "host_sha256": "8460e72a19fedd14b656df1321d2743554d9b9baca980420cad0554752580dea",
     "evidence": "docs/production-12.3.0.json"
+  },
+  "commit": "2d79fcd10d8a9320371ec7ee10d8dba04dbd8836",
+  "github_release": {
+    "tag": "v12.3.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v12.3.0",
+    "name": "知微 Acumen 12.3.0",
+    "assets": [
+      "acumen-12.3.0-android-aarch64.gz",
+      "acumen-sdk-6.1.0.tar.gz",
+      "acumen-v3-12.3.0-offline.tar.gz",
+      "acumen-v3-12.3.0-repo.tar.gz",
+      "install.sh",
+      "notes.md",
+      "SHA256SUMS",
+      "SHA256SUMS-12.3.0.txt"
+    ]
   }
 }
