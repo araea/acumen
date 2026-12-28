@@ -1,0 +1,289 @@
+{
+  "recorded_at": 1798419579,
+  "version": "12.0.1",
+  "console_version": "12.0.1",
+  "host_sha256": "4e582d9a4afc610c2680af76bff5d06b971254bb310579385c291213fc2849e0",
+  "pid": 21472,
+  "packages": 29,
+  "enabled": 22,
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "platform": "red",
+      "self_id": "3373167460",
+      "connected": true,
+      "events_live": true,
+      "online": true,
+      "endpoint": "http://127.0.0.1:3001"
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "platform": "wechat",
+      "self_id": "wxid_8zxjsghrk8vz41",
+      "connected": true,
+      "events_live": true,
+      "online": true,
+      "endpoint": "http://127.0.0.1:5601"
+    }
+  ],
+  "worker_errors": [],
+  "workers": [
+    {
+      "alive": true,
+      "calls": 6,
+      "feature": "ai_news",
+      "generation": 15,
+      "inflight": 0,
+      "last_used_ms": 1798419568295,
+      "pid": 12925,
+      "start_reason": "demand",
+      "started_ms": 1798419491127,
+      "version": "1.3.0",
+      "worker_id": 15
+    },
+    {
+      "alive": true,
+      "calls": 320,
+      "feature": "oai",
+      "generation": 6,
+      "inflight": 0,
+      "last_used_ms": 1798419575105,
+      "pid": 21610,
+      "start_reason": "demand",
+      "started_ms": 1798418985489,
+      "version": "2.2.0",
+      "worker_id": 6
+    },
+    {
+      "alive": true,
+      "calls": 14,
+      "feature": "sticker",
+      "generation": 11,
+      "inflight": 0,
+      "last_used_ms": 1798419528199,
+      "pid": 25790,
+      "start_reason": "demand",
+      "started_ms": 1798419099522,
+      "version": "1.0.2",
+      "worker_id": 11
+    },
+    {
+      "alive": true,
+      "calls": 120,
+      "feature": "gles",
+      "generation": 4,
+      "inflight": 0,
+      "last_used_ms": 1798419575475,
+      "pid": 21598,
+      "start_reason": "init",
+      "started_ms": 1798418985434,
+      "version": "2.4.1",
+      "worker_id": 4
+    },
+    {
+      "alive": true,
+      "calls": 43,
+      "feature": "ambient",
+      "generation": 2,
+      "inflight": 0,
+      "last_used_ms": 1798419570466,
+      "pid": 21574,
+      "start_reason": "init",
+      "started_ms": 1798418985386,
+      "version": "1.8.0",
+      "worker_id": 2
+    },
+    {
+      "alive": true,
+      "calls": 103,
+      "feature": "anti_recall",
+      "generation": 3,
+      "inflight": 0,
+      "last_used_ms": 1798419575104,
+      "pid": 21592,
+      "start_reason": "init",
+      "started_ms": 1798418985407,
+      "version": "1.3.0",
+      "worker_id": 3
+    },
+    {
+      "alive": true,
+      "calls": 81,
+      "feature": "repeater",
+      "generation": 7,
+      "inflight": 0,
+      "last_used_ms": 1798419575105,
+      "pid": 21808,
+      "start_reason": "demand",
+      "started_ms": 1798418990435,
+      "version": "1.1.0",
+      "worker_id": 7
+    },
+    {
+      "alive": true,
+      "calls": 3,
+      "feature": "recall",
+      "generation": 14,
+      "inflight": 0,
+      "last_used_ms": 1798419555523,
+      "pid": 12725,
+      "start_reason": "demand",
+      "started_ms": 1798419483851,
+      "version": "1.0.2",
+      "worker_id": 14
+    }
+  ],
+  "receipts_summary": {
+    "failed": 0,
+    "failed_dismissed": 52,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "doctor_keys": [
+    "generation",
+    "ok",
+    "packages",
+    "platform",
+    "tools"
+  ],
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "config_validate_rc": 0,
+  "backups": [
+    "architecture-upgrade-20261226T124528Z",
+    "architecture-upgrade-20261226T141751Z",
+    "architecture-upgrade-20261226T153246Z",
+    "architecture-upgrade-20261226T165008Z",
+    "architecture-upgrade-20261226T171526Z",
+    "architecture-upgrade-20261226T180414Z",
+    "architecture-upgrade-20261226T195731Z",
+    "architecture-upgrade-20261226T195736Z",
+    "architecture-upgrade-20261226T204129Z",
+    "architecture-upgrade-20261226T212634Z",
+    "architecture-upgrade-20261227T091720Z",
+    "architecture-upgrade-20261227T101926Z",
+    "architecture-upgrade-20261227T110420Z",
+    "architecture-upgrade-20261227T131902Z",
+    "architecture-upgrade-20261227T144516Z",
+    "architecture-upgrade-20261227T161203Z",
+    "architecture-upgrade-20261227T184009Z",
+    "architecture-upgrade-20261227T200253Z",
+    "architecture-upgrade-20261227T201429Z",
+    "architecture-upgrade-20261227T202723Z",
+    "architecture-upgrade-20261227T235838Z",
+    "architecture-upgrade-20261227T235950Z",
+    "architecture-upgrade-20261228T004155Z",
+    "architecture-upgrade-20261228T004944Z",
+    "config-history",
+    "history-archive",
+    "pre-3.1.0-20261223-185941",
+    "pre-install-20261224-184444",
+    "pre-install-20261224-184559",
+    "pre-install-20261224-184653",
+    "pre-install-20261228-012648",
+    "pre-install-20261228-012807",
+    "pre-migration2-2de2c39ba39fd7b1"
+  ],
+  "update_plugin": {
+    "version": "1.0.0",
+    "pinned": false,
+    "features": [
+      {
+        "id": "update",
+        "enabled": true,
+        "config": {
+          "accept_major": false,
+          "admins": [],
+          "enabled": true,
+          "managers": "staff",
+          "reply_mode": "summary",
+          "update_console": true,
+          "update_core": true
+        },
+        "config_errors": []
+      }
+    ]
+  },
+  "update_settings": {
+    "auto": true,
+    "channel": "stable",
+    "check_interval_minutes": 360,
+    "jitter_seconds": 900,
+    "repositories": [
+      "https://120.26.241.127/bot-updates/acumen-v3"
+    ],
+    "window_end": "05:00",
+    "window_start": "03:00"
+  },
+  "update_remote": {
+    "checked_at": 1798419528,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/12.0.1",
+      "version": "12.0.1"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-12.0.1-android-aarch64.gz",
+      "notes": "Lumen 澄明精修：Logo 与 PWA/favicon 统一升级、未送达回执操作布局修复、长列表与后台轮询优化",
+      "path": "core/12.0.1",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "17ee34cd8dc1525db594a82df26b4ff700443e9d7eb283e9b8e175f3d01cc835",
+      "size": 11643303,
+      "version": "12.0.1"
+    }
+  },
+  "update_status": {
+    "console_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/12.0.1",
+      "version": "12.0.1"
+    },
+    "core_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-12.0.1-android-aarch64.gz",
+      "notes": "Lumen 澄明精修：Logo 与 PWA/favicon 统一升级、未送达回执操作布局修复、长列表与后台轮询优化",
+      "path": "core/12.0.1",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "17ee34cd8dc1525db594a82df26b4ff700443e9d7eb283e9b8e175f3d01cc835",
+      "size": 11643303,
+      "version": "12.0.1"
+    },
+    "last_check_at": 1798419529
+  },
+  "tuf": {
+    "timestamp_version": 55,
+    "targets_version": 55,
+    "snapshot_version": 55,
+    "history_count": 402,
+    "updated": true
+  },
+  "cloud_verify": "docs/cloud-verify-12.0.1.json"
+}

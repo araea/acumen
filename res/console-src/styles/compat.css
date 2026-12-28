@@ -9,3 +9,22 @@
 [data-cap="legacy"] .hero-glow { display: none; }
 [data-cap="legacy"] .mark,
 [data-cap="legacy"] mark { background: var(--accent-soft); color: var(--accent-soft-ink); }
+
+/* 长列表只在接近视口时参与布局和绘制，消息、任务与回执较多时明显降低
+   首次滚动的主线程压力。保留合理的占位高度，避免滚动条因跳动而失去位置感。 */
+@supports (content-visibility: auto) {
+  .mem-list > *,
+  .job-list > *,
+  .rc-list > *,
+  .ev-list > * {
+    content-visibility: auto;
+    contain-intrinsic-size: 116px;
+  }
+}
+
+/* 触屏设备不需要桌面 hover 的阴影和背景重绘。 */
+@media (hover: none) {
+  .card:hover,
+  .tile:hover,
+  .list-row:hover { transform: none; box-shadow: none; }
+}

@@ -20,37 +20,46 @@ from pathlib import Path
 OUT = Path(__file__).resolve().parents[1] / "res/console"
 VIEWBOX = 'viewBox="0 0 64 64"'
 
-# shadcn/ui Zinc tile + single emerald signal (matches console --primary / --signal).
+# Acumen aperture mark.  The ink tile keeps the mark readable on launcher surfaces,
+# while the emerald aperture and two leaves carry the product's insight/growth cue.
+# The drawing is intentionally shared by the in-app sprite, PWA icons and favicon.
 GRADIENT = (
     '<defs>'
     '<linearGradient id="acumen-bg" x1="0" y1="0" x2="1" y2="1">'
-    '<stop stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/>'
-    '<stop offset="1" stop-color="#09090B"/></linearGradient>'
-    '<radialGradient id="acumen-glow" cx=".78" cy=".12" r=".72">'
-    '<stop stop-color="#34D399" stop-opacity=".28"/>'
-    '<stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>'
+    '<stop stop-color="#273443"/><stop offset=".52" stop-color="#16232d"/>'
+    '<stop offset="1" stop-color="#0a1118"/></linearGradient>'
+    '<radialGradient id="acumen-glow" cx=".79" cy=".12" r=".76">'
+    '<stop stop-color="#5eead4" stop-opacity=".34"/>'
+    '<stop offset=".48" stop-color="#34d399" stop-opacity=".11"/>'
+    '<stop offset="1" stop-color="#34d399" stop-opacity="0"/></radialGradient>'
+    '<radialGradient id="acumen-halo" cx=".5" cy=".57" r=".34">'
+    '<stop stop-color="#6ee7b7" stop-opacity=".24"/><stop offset="1" stop-color="#6ee7b7" stop-opacity="0"/>'
+    '</radialGradient>'
     '<linearGradient id="acumen-seed" x1="0" y1="1" x2="1" y2="0">'
-    '<stop stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient>'
+    '<stop stop-color="#10b981"/><stop offset=".56" stop-color="#34d399"/><stop offset="1" stop-color="#a7f3d0"/></linearGradient>'
     '</defs>'
 )
 EYE = (
-    'M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2'
-    'C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z'
+    'M13.1 33.7C17.7 25.5 24.1 21.2 32 21.2C39.9 21.2 46.3 25.5 50.9 33.7'
+    'C46.3 41.9 39.9 46.1 32 46.1C24.1 46.1 17.7 41.9 13.1 33.7Z'
 )
-# Two leaves sprouting from the upper lid: the first path keeps the M34.2 21
-# origin used by brand checks, the second adds the expressive 初芽 silhouette.
-LEAF = 'M34.2 21C34.5 16.8 37.6 13.9 42.7 13.1C42.1 17.5 39.4 20.6 34.2 21Z'
-LEAF_SMALL = 'M34.8 22C33.8 19 34.2 16.1 36 13.5C37.9 16 38 19.1 34.8 22Z'
-SEED_HI = 'M27.6 31.2C28.8 29.6 30.8 29 32.8 29.4'
+# Two leaves sprouting from the upper lid.  Their shared stem makes the symbol
+# read as one mark at launcher size, while the second leaf adds a small expressive
+# asymmetry at navigation size.
+LEAF = 'M34.4 21.5C34.8 16.9 38.2 13.4 43.4 12.7C42.9 17.6 39.8 21 34.4 21.5Z'
+LEAF_SMALL = 'M34.9 22.2C33.6 18.9 34 15.8 36.1 13.1C38 16 37.8 19.8 34.9 22.2Z'
+SEED_HI = 'M27.4 31.1C29.2 29.4 31 29 32.8 29.6'
+SEED_GLINT = 'M35.9 31.8l.45 1.15 1.15.45-1.15.45-.45 1.15-.45-1.15-1.15-.45 1.15-.45Z'
 
 # Dedicated 16px pixel-grid mark (drawn on a 16-unit grid, scaled 4× into 64).
 PIXEL = (
     '<g transform="scale(4)">'
-    '<path d="M2.25 8Q4.5 4.2 8 4.2Q11.5 4.2 13.75 8Q11.5 11.8 8 11.8Q4.5 11.8 2.25 8Z" '
-    'fill="none" stroke="#FAFAFA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
-    '<circle cx="8" cy="8" r="2.2" fill="#34D399"/>'
-    '<path d="M8.6 5.7Q9 3.6 11.3 2.9Q11 5.1 8.6 5.7Z" fill="#6EE7B7"/>'
-    '<path d="M8.9 5.8Q10.3 4.4 12.1 4.6Q11.1 6 8.9 5.8Z" fill="#34D399"/>'
+    '<path d="M2.25 8Q4.45 4.25 8 4.25Q11.55 4.25 13.75 8Q11.55 11.75 8 11.75Q4.45 11.75 2.25 8Z" '
+    'fill="none" stroke="#f8fafc" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<circle cx="8" cy="8.2" r="2.25" fill="#34d399"/>'
+    '<path d="M8.6 5.75Q9 3.5 11.35 2.8Q11 5.15 8.6 5.75Z" fill="#a7f3d0"/>'
+    '<path d="M8.9 5.85Q10.35 4.35 12.2 4.55Q11.05 6.05 8.9 5.85Z" fill="#34d399"/>'
+    '<path d="m9.55 8.2.45.45m-.45 0 .45-.45" stroke="#ecfdf5" stroke-width=".42" stroke-linecap="round"/>'
     '</g>'
 )
 
@@ -58,10 +67,8 @@ def drawing(purpose="any"):
     mono = purpose == "monochrome"
     radius = 15 if purpose in ("any", "favicon") else 0
     if purpose == "favicon":
-        tile = (
-            f'<rect width="64" height="64" rx="{radius}" fill="#18181B"/>'
-            f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
-        )
+        tile = (f'<rect width="64" height="64" rx="{radius}" fill="#16232d"/>'
+                f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>')
         rim = f'<rect x=".5" y=".5" width="63" height="63" rx="{radius - 0.5}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'
         return GRADIENT + tile + PIXEL + rim
     if mono:
@@ -71,6 +78,7 @@ def drawing(purpose="any"):
             GRADIENT
             + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-bg)"/>'
             + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-glow)"/>'
+            + f'<rect width="64" height="64" rx="{radius}" fill="url(#acumen-halo)"/>'
         )
     ink = "#000" if mono else "#FAFAFA"
     seed = "#000" if mono else "url(#acumen-seed)"
@@ -81,11 +89,13 @@ def drawing(purpose="any"):
     mark = (
         f'<g transform="translate(32 32) scale({scale:.4f}) translate(-32 -32)">'
         f'<path d="{EYE}" fill="none" stroke="{ink}" stroke-width="4.1" stroke-linecap="round" stroke-linejoin="round"/>'
-        f'<circle cx="32" cy="33.8" r="6.2" fill="{seed}"/>'
+        f'<circle cx="32" cy="33.8" r="10.1" fill="url(#acumen-halo)"/>'
+        f'<circle cx="32" cy="33.8" r="6.25" fill="{seed}"/>'
         f'<path d="{LEAF}" fill="{seed}"/>'
         f'<path d="{LEAF_SMALL}" fill="{seed}"/>'
         f'{hi}'
-        '</g>'
+        + ('' if mono else f'<path d="{SEED_GLINT}" fill="#ecfdf5" opacity=".72"/>')
+        + '</g>'
     )
     if not mono:
         mark += f'<rect x=".5" y=".5" width="63" height="63" rx="{max(radius - 0.5, 0)}" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/>'

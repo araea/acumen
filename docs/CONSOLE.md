@@ -1,4 +1,13 @@
-# 知微 Web 控制台（12.0.0 · Lumen 澄明）
+# 知微 Web 控制台（12.0.1 · Lumen 澄明精修）
+
+## 12.0.1 更新：Logo/PWA 资产统一、回执与页头排版、长列表与后台轮询优化
+
+- **统一品牌资产**：`scripts/make-icons.py` 重绘「明眸微芽」标志（深墨蓝渐变底 `#273443→#16232d→#0a1118`、径向翡翠光晕、种子叠加光晕与高光、双层嫩芽、右下微星），同一生成源同步导航内联 `#i-logo`、`icon.svg`、16px 像素网格 favicon、32/192/512 PNG、maskable 192/512 与 SVG、monochrome 512 与 SVG、Apple Touch Icon 及 `manifest.webmanifest` 内容哈希（`make-icons.py --check` 16/16）；`res/console-src/index.html`、`res/console-src/sprite.html` 与宿主兜底页 `FALLBACK_HTML` 同步新标志与配色。
+- **未送达回执与页头排版**：`.rc-actions` 右对齐并以分隔线独立成区，移动端 2 列等宽网格（奇数末项整行），≤759px 判定操作行占满并对齐正文缩进；回执卡按警告/错误类别显示左侧 3px 状态色条；`.page-head` 操作行在 ≤520px 自动换行并右对齐，处理按钮不再偏左。
+- **性能与移动体验**：记忆、任务、回执、事件四类长列表启用 `content-visibility: auto` 与 116px 占位高度，接近视口才参与布局绘制；`@media (hover: none)` 关闭桌面 hover 位移与阴影；`res/console-src/src/core/data.js` 状态轮询由 `setInterval` 改为可暂停的 `setTimeout` 链，页面进入后台停止唤醒，回到前台立即刷新并恢复节奏。
+- **验证**：`tests/ui_v12.py` 19/19、`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过、生产只读巡检 `scripts/ui_prod_check.mjs` 36/36（`docs/prod-ui-results-12.0.1.json`）、`tests/ui_prod_check.py` 通过；包体 `console.css` 105,639 B（gzip 19,709 B）、`app.js` 408,466 B（gzip 120,903 B）、`theme.js` 9,398 B（gzip 4,373 B）。
+
+# 归档：知微 Web 控制台（12.0.0 · Lumen 澄明）
 
 ## 12.0.0 更新：Lumen 澄明设计系统、零依赖运行时与 100× 级交互跃升
 

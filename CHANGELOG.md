@@ -1,3 +1,13 @@
+## 12.0.1
+
+**WebUI 精修：统一新 Logo 与 PWA/favicon 资产、未送达回执操作区重排、页面头窄屏换行、长列表渲染与后台轮询优化（宿主/控制台 12.0.1；SDK 6.1.0、proto 3.10.0；29 个插件包全部不变；TUF 保持 v55 历史目标不变，仅 console/core latest 写 12.0.1）。**
+
+- **品牌资产统一**：`scripts/make-icons.py` 重绘「明眸微芽」标志（深墨蓝渐变底 `#273443→#16232d→#0a1118`、径向翡翠光晕、种子叠加光晕与高光、双层嫩芽、右下微星），一套生成源产出导航内联 `#i-logo`、`icon.svg`、16px 像素网格 favicon、32/192/512 PNG、maskable 192/512 与 SVG、monochrome 512 与 SVG、Apple Touch Icon 及 `manifest.webmanifest` 内容哈希；`res/console-src/sprite.html`、`res/console-src/index.html` 与宿主兜底页 `FALLBACK_HTML` 同步新标志与配色。`make-icons.py --check` 16/16。
+- **未送达回执与页头排版**：回执卡操作区 `.rc-actions` 改为右对齐并以分隔线独立成区，移动端排为 2 列等宽网格（奇数末项整行），≤759px 判定操作行占满并对齐正文缩进；回执卡按警告/错误类别增加左侧 3px 状态色条；`.page-head` 操作行在 ≤520px 自动换行并右对齐，修复处理按钮偏左。
+- **性能与移动体验**：记忆、任务、回执、事件四类长列表启用 `content-visibility: auto` 与 116px 占位高度，接近视口才参与布局绘制；`@media (hover: none)` 关闭桌面 hover 的位移与阴影；`res/console-src/src/core/data.js` 状态轮询从 `setInterval` 改为可暂停的 `setTimeout` 链，页面进入后台停止唤醒，回到前台立即刷新并恢复节奏。
+- **构建与发布**：版本号 12.0.1（`crates/host/Cargo.toml`、`Cargo.lock`、Service Worker 缓存版本、`install.sh` 默认版本、`docs/release-meta.json`）；包体 console.css 105,639 B（gzip 19,709 B）、app.js 408,466 B（gzip 120,903 B）、theme.js 9,398 B（gzip 4,373 B）；宿主 26,925,608 B sha256 `4e582d9a4afc610c2680af76bff5d06b971254bb310579385c291213fc2849e0`。
+- **验证**：`tests/ui_v12.py` 19/19、`make-icons.py --check` 16/16、`make-console-tokens.py --check` 通过、`cargo test -p acumen-host` 27 passed / 6 ignored、生产只读巡检 `scripts/ui_prod_check.mjs` 36/36（`docs/prod-ui-results-12.0.1.json`）且 `tests/ui_prod_check.py` 通过、云端校验 36/36（`docs/cloud-verify-12.0.1.json`）。
+
 ## 12.0.0
 
 **WebUI 彻底重构：「Lumen 澄明」设计系统、自研零依赖运行时与 100× 级交互跃升（宿主/控制台 12.0.0；SDK 6.1.0、proto 3.10.0；29 个插件包全部不变；TUF 保持 v55 历史目标不变，仅 console/core latest 写 12.0.0）。**

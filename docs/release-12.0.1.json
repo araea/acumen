@@ -1,0 +1,88 @@
+{
+  "version": "12.0.1",
+  "recorded_at": 1798419710,
+  "host": "12.0.1",
+  "console": "12.0.1",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {},
+  "plugins_unchanged": 29,
+  "plugins_total": 29,
+  "summary": "Lumen 澄明精修：统一重绘明眸微芽 Logo 与导航/PWA/favicon/Apple Touch/maskable/monochrome 全套品牌资产，未送达回执操作区右对齐与移动端等宽网格、回执状态色条与页头窄屏换行，长列表 content-visibility 懒渲染、触屏 hover 收敛与后台可暂停轮询；console.css gzip 19,709 B、app.js gzip 120,903 B。",
+  "host_binary": {
+    "size": 26925608,
+    "sha256": "4e582d9a4afc610c2680af76bff5d06b971254bb310579385c291213fc2849e0"
+  },
+  "console_bundle": {
+    "version": "12.0.1",
+    "files": 29,
+    "download_files": 30,
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "sha256": "14f60c2a6def67a9fb17589c5cdaff76c69bc2dcf5546e64a776f9f78f5eb056",
+    "console_css_bytes": 105639,
+    "console_css_gzip_bytes": 19709,
+    "app_js_gzip_bytes": 120903,
+    "theme_js_gzip_bytes": 4373
+  },
+  "tuf": {
+    "baseline_timestamp_version": 55,
+    "timestamp_version": 55,
+    "targets_version": 55,
+    "snapshot_version": 55,
+    "timestamp_sha256": "c9e8941f31ba248521b60d2061aff3a36e0d0b2a2361e89e8c3a980367e2b2d5",
+    "targets_sha256": "a101d6c84162f568152e05b9badad3132ed1db635103ba18fac8c9fedfff7ed3",
+    "snapshot_sha256": "75e02c14647dc21ccbc27700d89bcd08152bc9f12607d56278ab3362b1d65d2e",
+    "targets_total": 402,
+    "published_files_release": 34,
+    "skipped_base_files": 1419,
+    "note": "29 个插件包全部不变，TUF 保持 v55（402 历史目标）；仅发布 console/12.0.1、core/12.0.1 与 latest 标记"
+  },
+  "core": {
+    "version": "12.0.1",
+    "filename": "acumen-12.0.1-android-aarch64.gz",
+    "size": 11643303,
+    "sha256": "17ee34cd8dc1525db594a82df26b4ff700443e9d7eb283e9b8e175f3d01cc835",
+    "binary_size": 26925608,
+    "binary_sha256": "4e582d9a4afc610c2680af76bff5d06b971254bb310579385c291213fc2849e0"
+  },
+  "artifacts": {
+    "acumen-12.0.1-android-aarch64.gz": {
+      "size": 11636893,
+      "sha256": "8ba072ba09e15d23345bfe2dffddc99a80900e4cbf73b98cdc2db20d75bbb86d"
+    },
+    "acumen-v3-12.0.1-offline.tar.gz": {
+      "size": 58040791,
+      "sha256": "8d3f1e2d365c440c6a08c1997bec8a306c525f7dc6090a8a5eb2acb6e3f09904"
+    },
+    "acumen-v3-12.0.1-repo.tar.gz": {
+      "size": 45777362,
+      "sha256": "0a6a9f4092fcc05cc35561c51926569000af2ec3cfeefd17072705d5f12670d7"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 31475,
+      "sha256": "74ad2229ea1d1fac40de10037aa8480182ade0a74bcae418060776a43474e702"
+    },
+    "install.sh": {
+      "size": 129663,
+      "sha256": "f4d82ad1c93965033cfddf6c63ea67f08ca31009c477b5732052fbadf5f645c7"
+    },
+    "notes.md": {
+      "size": 1401,
+      "sha256": "c40449526119b0573a6a40bb307bce007a0b9473d396bb80daa0ed7a3be396ba"
+    }
+  },
+  "tests": {
+    "tests/ui_v12.py": "19/19（docs/ui-v12-static.json）",
+    "scripts/make-icons.py --check": "16/16",
+    "scripts/make-console-tokens.py --check": "passed",
+    "cargo test -p acumen-host": "27 passed / 6 ignored",
+    "scripts/ui_prod_check.mjs (production)": "36/36 只读（0 写请求）",
+    "tests/ui_prod_check.py": "passed（合成夹具、写入拦截、异常注入、私有值不泄漏）",
+    "publish_repo.py + cloud verify": "36/36（docs/cloud-verify-12.0.1.json）"
+  },
+  "cloud_verify": "docs/cloud-verify-12.0.1.json",
+  "production": "docs/production-12.0.1.json",
+  "prod_ui_results": "docs/prod-ui-results-12.0.1.json",
+  "github_release": "",
+  "commit": ""
+}

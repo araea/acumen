@@ -554,11 +554,32 @@ mark.mem-hit { background: color-mix(in oklab, var(--accent) 26%, transparent); 
 .verdict-copy { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .verdict-copy b { font-size: var(--fs-h3); font-weight: 720; letter-spacing: -.01em; line-height: 1.35; }
 .verdict-copy span { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.55; }
-.verdict-act { flex: none; display: flex; gap: 6px; align-self: center; }
+.verdict-act { flex: none; display: flex; justify-content: flex-end; gap: 6px; align-self: center; margin-left: auto; }
 .rc-sec { scroll-margin-top: 72px; display: flex; flex-direction: column; gap: 8px; }
 .rc-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding: 0 2px; }
 .rc-list { display: flex; flex-direction: column; gap: 8px; }
-.rc-card { padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; border-radius: 16px; }
+.rc-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-radius: 16px;
+  /* Keep the card's content edge aligned while reserving a quiet status rail. */
+  border-inline-start-width: 3px;
+}
+.rc-card.rc-stabilizing,
+.rc-card.rc-foreignmedia,
+.rc-card.rc-stale,
+.rc-card.rc-throttled,
+.rc-card.rc-offline,
+.rc-card.rc-unconfirmed { border-inline-start-color: var(--warn); }
+.rc-card.rc-media,
+.rc-card.rc-mface,
+.rc-card.rc-code120,
+.rc-card.rc-notingroup,
+.rc-card.rc-rejected,
+.rc-card.rc-server,
+.rc-card.rc-other { border-inline-start-color: var(--err); }
 .rc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rc-feat { font-size: var(--fs-body); font-weight: 700; }
 .rc-target { font-size: var(--fs-xs); color: var(--ink-2); }
@@ -571,12 +592,38 @@ mark.mem-hit { background: color-mix(in oklab, var(--accent) 26%, transparent); 
 .rc-quote p { font-size: var(--fs-sm); color: var(--ink); white-space: pre-wrap; word-break: break-word; line-height: 1.55; max-height: 120px; overflow: auto; }
 .rc-tech summary { cursor: pointer; font-size: var(--fs-xs); font-weight: 650; color: var(--ink-2); padding: 2px 0; }
 .rc-raw { margin-top: 6px; max-height: 200px; }
-.rc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.rc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in oklab, var(--line) 72%, transparent);
+}
+.rc-actions .btn { flex: 0 0 auto; }
 .rc-card.is-dismissed { opacity: .82; }
 .rc-dismissed { padding: 4px 14px; border-radius: 16px; }
 .rc-dismissed > summary { padding: 10px 0; cursor: pointer; font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); }
 .rc-hint { padding: 0 4px; }
+@media (max-width: 759px) {
+  .verdict-act {
+    flex: 1 1 100%;
+    width: 100%;
+    margin-left: 52px;
+  }
+  .verdict-act .btn { flex: 0 1 auto; }
+  .rc-actions { width: 100%; }
+  .rc-actions .btn { flex: 1 1 0; min-width: 0; }
+}
 @media (min-width: 900px) { .rc-task-grid { display: grid; grid-template-columns: 1fr 1fr; align-items: start; } }
+@media (max-width: 520px) {
+  .rc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; }
+  .rc-actions .btn { width: 100%; min-width: 0; }
+  .rc-actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 .diag-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .diag-cell { background: var(--surface-2); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .diag-cell b { font-size: var(--fs-sm); font-weight: 650; }

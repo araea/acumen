@@ -5,6 +5,19 @@ import { newerEntry, safeRead } from './util.js';
 
 let inflight = null;
 let pollTimer = null;
+let pollingStarted = false;
+
+// 用一次性定时器代替 setInterval。页面切到后台时不再唤醒 JS 线程，回到前台
+// 立即刷新一次并恢复节奏，避免移动端长期驻留控制台造成无效网络与电量消耗。
+function schedulePoll(delay = 4000) {
+  if (pollTimer) clearTimeout(pollTimer);
+  if (document.visibilityState !== 'visible') { pollTimer = null; return; }
+  pollTimer = setTimeout(async () => {
+    pollTimer = null;
+    if (document.visibilityState === 'visible') await refreshState();
+    schedulePoll();
+  }, Math.max(0, delay));
+}
 
 export async function refreshState(force = false) {
   if (inflight) return inflight;
@@ -31,12 +44,19 @@ export async function refreshState(force = false) {
 }
 
 export function startPolling() {
-  if (pollTimer) return;
-  pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible' && !document.hidden) refreshState();
-  }, 4000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshState(); });
-  window.addEventListener('online', () => refreshState());
+  if (pollingStarted) return;
+  pollingStarted = true;
+  schedulePoll();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      refreshState();
+      schedulePoll();
+    } else if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+  });
+  window.addEventListener('online', () => { refreshState(); schedulePoll(); });
   window.addEventListener('offline', () => setS({ stateErr: { kind: 'offline', message: '网络已断开，正在等待恢复' } }));
 }
 
