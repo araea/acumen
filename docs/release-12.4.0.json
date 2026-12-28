@@ -103,6 +103,21 @@
     "host_sha256": "d61fe2951937565bdd35109324d00ddb6b6b5a1e9270e9dfaa779cb0f3edd465",
     "evidence": "docs/production-12.4.0.json"
   },
-  "commit": null,
-  "github_release": null
+  "commit": "5b55ec5f993422ada18457613d7c2d6f76a3a907",
+  "github_release": {
+    "tag": "v12.4.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v12.4.0",
+    "name": "知微 Acumen 12.4.0",
+    "assets": [
+      "acumen-12.4.0-android-aarch64.gz",
+      "acumen-sdk-6.1.0.tar.gz",
+      "acumen-v3-12.4.0-offline.tar.gz",
+      "acumen-v3-12.4.0-repo.tar.gz",
+      "install.sh",
+      "notes.md",
+      "SHA256SUMS",
+      "SHA256SUMS-12.4.0.txt"
+    ],
+    "digest_verified": true
+  }
 }
