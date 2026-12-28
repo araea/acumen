@@ -84,5 +84,37 @@
     "scripts/make-console-tokens.py --check": "pass",
     "scripts/ui_prod_check.mjs": "36/36 (docs/prod-ui-results-12.2.0.json)",
     "cloud verify": "53/53 (docs/cloud-verify-12.2.0.json)"
+  },
+  "commit": "af6af82531440275d065d5f74a18d65800b793ab",
+  "github_release": {
+    "tag": "v12.2.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v12.2.0",
+    "name": "知微 Acumen 12.2.0",
+    "assets": [
+      "acumen-12.2.0-android-aarch64.gz",
+      "acumen-sdk-6.1.0.tar.gz",
+      "acumen-v3-12.2.0-offline.tar.gz",
+      "acumen-v3-12.2.0-repo.tar.gz",
+      "install.sh",
+      "notes.md",
+      "SHA256SUMS",
+      "SHA256SUMS-12.2.0.txt"
+    ]
+  },
+  "cloud": {
+    "mirror": "https://120.26.241.127/bot-updates/acumen-v3",
+    "console": "console/12.2.0",
+    "core": "core/12.2.0",
+    "verify": "docs/cloud-verify-12.2.0.json",
+    "checks": "53/53",
+    "tuf": "v57 (unchanged)"
+  },
+  "production": {
+    "instance": "~/acumen",
+    "pid": 9807,
+    "host_sha256": "b54b805442b4e5b5f485f4d7691cb0f3dcbe4fb3bedb5a1a6f0d605a28cbd3ad",
+    "evidence": "docs/production-12.2.0.json",
+    "prod_ui_check": "36/36",
+    "legacy_keys_removed": 84
   }
 }
