@@ -309,7 +309,7 @@ def test_assets():
     base = "http://127.0.0.1:%d" % port
     code, html = fetch_text(base + "/")
     ok("assets.verified_served", code == 200 and "知微" in html and "校验未通过" not in html)
-    code_css, css = fetch_text(base + "/app.css")
+    code_css, css = fetch_text(base + "/console.css")
     ok("assets.css_served", code_css == 200 and len(css) > 5000)
     # live signed resource update without restarting host
     (src / "index.html").write_text((src / "index.html").read_text().replace("<title>知微 · 控制台</title>", "<title>知微 · 3.0 LIVE-ASSET</title>"))

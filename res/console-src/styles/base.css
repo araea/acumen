@@ -1,0 +1,112 @@
+/* Lumen 基础层：重置、排版、滚动条、焦点、可访问性、动效降级。 */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  line-height: 1.62;
+  line-height: var(--zw-reading-line, 1.62);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; }
+button:disabled { cursor: not-allowed; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+img, svg { display: block; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+::selection { background: var(--accent-soft); color: var(--accent-soft-ink); }
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+.icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.ico {
+  width: 20px; height: 20px; flex: none; display: inline-block; vertical-align: middle;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.ico-sm { width: 16px; height: 16px; stroke-width: 2; }
+.ico-lg { width: 24px; height: 24px; }
+.ico-xl { width: 28px; height: 28px; }
+
+.skip-link {
+  position: fixed; left: 12px; top: -60px; z-index: 200; padding: 10px 16px; border-radius: var(--r-btn);
+  background: var(--inverse); color: var(--inverse-ink); font-weight: 600; transition: top var(--dur-2) var(--ease-out);
+}
+.skip-link:focus { top: calc(8px + var(--safe-top)); }
+
+.visually-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.clamp3 { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.row { display: flex; align-items: center; gap: var(--s-2); }
+.wrap { flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.balance { text-wrap: balance; }
+.pretty { text-wrap: pretty; }
+
+/* 细滚动条（桌面） */
+@media (hover: hover) and (pointer: fine) {
+  * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--line-3); }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+
+/* 主题圆形揭示（View Transitions） */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
+/* 顶部忙碌进度条 */
+.top-progress {
+  position: fixed; left: 0; right: 0; top: 0; height: 2px; z-index: 210; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  background-size: 40% 100%; background-repeat: no-repeat;
+  opacity: 0; transition: opacity var(--dur-2) var(--ease-out);
+}
+html[data-busy="1"] .top-progress { opacity: 1; animation: topSlide 1.1s linear infinite; }
+@keyframes topSlide { 0% { background-position: -40% 0; } 100% { background-position: 140% 0; } }
+
+/* 通用关键帧 */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes riseIn { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes popIn { from { opacity: 0; transform: translate3d(0, 12px, 0) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes sheetIn { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes sideIn { from { transform: translate3d(100%, 0, 0); opacity: .6; } to { transform: none; opacity: 1; } }
+@keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulseRing { 0% { transform: scale(.7); opacity: .7; } 70% { transform: scale(1.9); opacity: 0; } 100% { opacity: 0; } }
+@keyframes breathe { 0%, 100% { opacity: .55; transform: scale(1); } 50% { opacity: .95; transform: scale(1.06); } }
+@keyframes toastIn { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* 减少动效：位移动画全部退化为瞬时/淡入 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
+  .top-progress { display: none; }
+}
+
+/* 无脚本 / 启动画面 */
+.boot { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+.boot-mark { width: 52px; height: 52px; display: grid; place-items: center; animation: breathe 1.8s ease-in-out infinite; }
+.boot-bar { width: 96px; height: 3px; border-radius: 999px; background: var(--surface-3); overflow: hidden; position: relative; }
+.boot-bar i { position: absolute; inset: 0; width: 40%; border-radius: inherit; background: var(--accent); animation: bootSlide 1.1s var(--ease-in-out) infinite; }
+@keyframes bootSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+.noscript { padding: 32px; text-align: center; color: var(--ink-2); }

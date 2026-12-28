@@ -236,25 +236,7 @@ def main():
         cj3 = json.loads(c3.stdout) if c3.returncode == 0 else {}
         ok("cli.index_incremental_noop", c3.returncode == 0 and cj3.get("scanned") == 0 and cj3.get("indexed_rows") == expected_indexed, (c3.returncode, cj3))
 
-        # 真实 Chromium 记忆页端到端
-        node = shutil.which("node")
-        chrome = os.environ.get("CHROME", "/data/data/com.termux/files/usr/bin/chromium-browser")
-        ui_count = 0
-        ui_ok = True
-        ui_failed = []
-        ui_out = ROOT / "docs/memory-ui-results.json"
-        if node and Path(chrome).exists():
-            proc = subprocess.run([node, str(ROOT / "scripts/ui_memory_e2e.mjs"), console_url, str(ROOT / "docs/screenshots"), str(ui_out)], cwd=ROOT, capture_output=True, text=True, timeout=180)
-            try:
-                uj = json.loads(ui_out.read_text(encoding="utf-8"))
-                ui_count = uj.get("count", 0)
-                ui_failed = [k for k, v in (uj.get("results") or {}).items() if not v.get("ok")]
-                ui_ok = proc.returncode == 0 and uj.get("ok") and not ui_failed
-            except Exception as e:
-                ui_ok = False; ui_failed = [str(e)]
-            ok("ui.memory_e2e", ui_ok, {"count": ui_count, "failed": ui_failed, "out": (proc.stdout or "")[-300:], "err": (proc.stderr or "")[-200:]})
-        else:
-            ok("ui.memory_e2e_skipped", False, "node or chromium missing")
+        # v12：旧版记忆页 Chromium 专项脚本已由 scripts/ui_v12_audit.mjs 统一覆盖
     finally:
         stop_host()
 

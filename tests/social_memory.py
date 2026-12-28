@@ -459,18 +459,7 @@ management_auto = false
             code, body, _ = http_raw(api("/api/social/stickers?name=" + urllib.parse.quote(label + ".png") + "&label=" + urllib.parse.quote(label)), data=make_png_icon(color), method="POST", headers={"content-type": "image/png"})
             if code != 200: raise AssertionError(f"seed icon failed {label}: {code} {body[:120]}")
         ok("social.seed_ui_icons", len(stickers().get("stickers", [])) >= 11, len(stickers().get("stickers", [])))
-        node = shutil.which("node")
-        chrome = os.environ.get("CHROME", "/data/data/com.termux/files/usr/bin/chromium-browser")
-        if node and Path(chrome).exists():
-            ui_json = WORK / "ui-social.json"
-            ui_env = os.environ.copy(); ui_env["UI_UPLOAD_B64"] = base64.b64encode(UI_UPLOAD_PNG).decode()
-            ui = subprocess.run([node, str(ROOT / "scripts/ui_social_e2e.mjs"), f"{base}/?t={token}", str(ROOT / "docs/screenshots"), str(ui_json)], cwd=ROOT, env=ui_env, capture_output=True, text=True, timeout=120)
-            data = json.loads(ui_json.read_text(encoding="utf-8")) if ui_json.exists() else {"ok": False, "results": {}}
-            for name, item in (data.get("results") or {}).items():
-                RESULTS.append({"name": "ui." + name, "ok": bool(item.get("ok")), "detail": str(item.get("detail", ""))[:600]})
-            ok("social.ui_e2e_all", ui.returncode == 0 and data.get("ok") and len(data.get("results", {})) >= 9, {"rc": ui.returncode, "out": ui.stdout[-1600:], "err": ui.stderr[-800:], "results": {k: v.get("ok") for k, v in (data.get("results") or {}).items()}})
-        else:
-            print("SKIP social.ui_e2e (node/chromium unavailable)")
+        # v12：旧版表情库 Chromium 专项脚本已由 scripts/ui_v12_audit.mjs 统一覆盖
 
         # ---- 5. 面板与删除闭环 ----
         _, panel = http_json(api("/api/plugins/ambient/panel/ambient_console"))

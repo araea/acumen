@@ -1,0 +1,945 @@
+{
+  "generated_at": "2026-12-27T23:56:04Z",
+  "method": "scripts/bench_ui.mjs：同一夹具实例（12.0.0 release 宿主 + mock-satori + 29 包 + 3000 行系统日志 + 1000 条事件），新旧资源背靠背各 3 轮取中位数；*Sync 为输入事件到微任务刷新完成的主线程阻塞时长，其余为到帧稳定耗时。",
+  "device": "aarch64 Android / Termux，Chromium headless，桌面 1280×860、移动 390×844",
+  "baseline": "res/console 11.0.1（.work/v11-baseline/console）",
+  "candidate": "res/console 12.0.0（Lumen 澄明）",
+  "old": {
+    "mobile": {
+      "isNew": false,
+      "coldReadyMs": 394,
+      "warmReadyMs": 150,
+      "tabSwitchMs": 84.8,
+      "themeToggleMs": 31.2,
+      "logsReadyMs": 368,
+      "paletteOpenMs": 38.5,
+      "installedFilterMs": 12.6,
+      "installedFilterSyncMs": 6.3,
+      "batchToggleMs": 0.25,
+      "openSheetMs": 137.6,
+      "cfgFilterMs": 86,
+      "cfgFilterSyncMs": 5.4,
+      "paletteFilterMs": 12.2,
+      "paletteFilterSyncMs": 3.4,
+      "logFilterMs": 101.8,
+      "logFilterSyncMs": 87.1,
+      "eventsReadyMs": 168.4,
+      "eventFilterMs": 55.3,
+      "eventFilterSyncMs": 30.6,
+      "cold": {
+        "dcl": 185,
+        "load": 187,
+        "fcp": 132,
+        "requests": 11,
+        "transferKb": 1114,
+        "encodedKb": 1110,
+        "decodedKb": 1298,
+        "jsKb": 558,
+        "cssKb": 467,
+        "domNodes": 535
+      },
+      "logsDom": {
+        "rows": 800,
+        "nodes": 3638
+      },
+      "eventsDom": {
+        "rows": 200,
+        "nodes": 3449
+      },
+      "sheetFields": 54,
+      "sheetNodes": 2082,
+      "samples": [
+        {
+          "coldReadyMs": 417,
+          "isNew": false,
+          "cold": {
+            "dcl": 185,
+            "load": 187,
+            "fcp": 132,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1110,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 150,
+          "tabSwitchMs": 96.5,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 12.6,
+            "syncMs": 6.3,
+            "visible": 2
+          },
+          "batchToggleMs": 0.253,
+          "openSheetMs": {
+            "ms": 150.5,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 86,
+            "syncMs": 4.5,
+            "visible": 34
+          },
+          "paletteOpenMs": 38.5,
+          "paletteFilterMs": {
+            "ms": 12.2,
+            "syncMs": 3.3,
+            "items": 2
+          },
+          "themeToggleMs": 31.2,
+          "logsReadyMs": 365,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 102,
+            "syncMs": 87.1,
+            "visible": 395
+          },
+          "eventsReadyMs": 168.4,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 60.4,
+            "syncMs": 32.1,
+            "visible": 200
+          }
+        },
+        {
+          "coldReadyMs": 394,
+          "isNew": false,
+          "cold": {
+            "dcl": 174,
+            "load": 176,
+            "fcp": 124,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1111,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 141,
+          "tabSwitchMs": 84.8,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 16.4,
+            "syncMs": 5.8,
+            "visible": 2
+          },
+          "batchToggleMs": 0.563,
+          "openSheetMs": {
+            "ms": 137.6,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 90.6,
+            "syncMs": 5.9,
+            "visible": 34
+          },
+          "paletteOpenMs": 32.8,
+          "paletteFilterMs": {
+            "ms": 11.8,
+            "syncMs": 3.4,
+            "items": 2
+          },
+          "themeToggleMs": 33.6,
+          "logsReadyMs": 387,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 100.9,
+            "syncMs": 86.3,
+            "visible": 395
+          },
+          "eventsReadyMs": 167.4,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 55.3,
+            "syncMs": 30.6,
+            "visible": 200
+          }
+        },
+        {
+          "coldReadyMs": 363,
+          "isNew": false,
+          "cold": {
+            "dcl": 184,
+            "load": 186,
+            "fcp": 140,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1111,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 172,
+          "tabSwitchMs": 81.2,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 12.1,
+            "syncMs": 6.6,
+            "visible": 2
+          },
+          "batchToggleMs": 0.24,
+          "openSheetMs": {
+            "ms": 119,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 82.3,
+            "syncMs": 5.4,
+            "visible": 34
+          },
+          "paletteOpenMs": 44.2,
+          "paletteFilterMs": {
+            "ms": 15.6,
+            "syncMs": 3.5,
+            "items": 2
+          },
+          "themeToggleMs": 29.4,
+          "logsReadyMs": 368,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 101.8,
+            "syncMs": 87.1,
+            "visible": 395
+          },
+          "eventsReadyMs": 187.2,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 54.3,
+            "syncMs": 29.7,
+            "visible": 200
+          }
+        }
+      ]
+    },
+    "desktop": {
+      "isNew": false,
+      "coldReadyMs": 304,
+      "warmReadyMs": 143,
+      "tabSwitchMs": 78.6,
+      "themeToggleMs": 28.1,
+      "logsReadyMs": 446,
+      "paletteOpenMs": 36.4,
+      "installedFilterMs": 14.5,
+      "installedFilterSyncMs": 6,
+      "batchToggleMs": 0.23,
+      "openSheetMs": 115,
+      "cfgFilterMs": 156.4,
+      "cfgFilterSyncMs": 4.4,
+      "paletteFilterMs": 20.7,
+      "paletteFilterSyncMs": 3.3,
+      "logFilterMs": 124.3,
+      "logFilterSyncMs": 102.6,
+      "eventsReadyMs": 172.7,
+      "eventFilterMs": 61.4,
+      "eventFilterSyncMs": 32.1,
+      "cold": {
+        "dcl": 213,
+        "load": 215,
+        "fcp": 164,
+        "requests": 11,
+        "transferKb": 1114,
+        "encodedKb": 1111,
+        "decodedKb": 1298,
+        "jsKb": 558,
+        "cssKb": 467,
+        "domNodes": 535
+      },
+      "logsDom": {
+        "rows": 800,
+        "nodes": 3638
+      },
+      "eventsDom": {
+        "rows": 200,
+        "nodes": 3449
+      },
+      "sheetFields": 54,
+      "sheetNodes": 2082,
+      "samples": [
+        {
+          "coldReadyMs": 351,
+          "isNew": false,
+          "cold": {
+            "dcl": 213,
+            "load": 215,
+            "fcp": 164,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1111,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 126,
+          "tabSwitchMs": 78.6,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 17.2,
+            "syncMs": 6.2,
+            "visible": 2
+          },
+          "batchToggleMs": 0.497,
+          "openSheetMs": {
+            "ms": 124.7,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 157.8,
+            "syncMs": 4.4,
+            "visible": 34
+          },
+          "paletteOpenMs": 38.3,
+          "paletteFilterMs": {
+            "ms": 3.6,
+            "syncMs": 3.3,
+            "items": 2
+          },
+          "themeToggleMs": 25.1,
+          "logsReadyMs": 446,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 124.3,
+            "syncMs": 102.6,
+            "visible": 395
+          },
+          "eventsReadyMs": 167.9,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 67.2,
+            "syncMs": 37.1,
+            "visible": 200
+          }
+        },
+        {
+          "coldReadyMs": 304,
+          "isNew": false,
+          "cold": {
+            "dcl": 221,
+            "load": 223,
+            "fcp": 180,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1111,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 143,
+          "tabSwitchMs": 73.2,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 10.5,
+            "syncMs": 5.3,
+            "visible": 2
+          },
+          "batchToggleMs": 0.227,
+          "openSheetMs": {
+            "ms": 115,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 134.4,
+            "syncMs": 4.3,
+            "visible": 34
+          },
+          "paletteOpenMs": 33.2,
+          "paletteFilterMs": {
+            "ms": 22.6,
+            "syncMs": 3.1,
+            "items": 2
+          },
+          "themeToggleMs": 28.1,
+          "logsReadyMs": 507,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 130.4,
+            "syncMs": 104.7,
+            "visible": 395
+          },
+          "eventsReadyMs": 172.7,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 61.4,
+            "syncMs": 32.1,
+            "visible": 200
+          }
+        },
+        {
+          "coldReadyMs": 291,
+          "isNew": false,
+          "cold": {
+            "dcl": 205,
+            "load": 207,
+            "fcp": 152,
+            "requests": 11,
+            "transferKb": 1114,
+            "encodedKb": 1111,
+            "decodedKb": 1298,
+            "jsKb": 558,
+            "cssKb": 467,
+            "domNodes": 535
+          },
+          "warmReadyMs": 158,
+          "tabSwitchMs": 80,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 14.5,
+            "syncMs": 6,
+            "visible": 2
+          },
+          "batchToggleMs": 0.22,
+          "openSheetMs": {
+            "ms": 110.6,
+            "fields": 54,
+            "nodes": 2082
+          },
+          "cfgFilterMs": {
+            "ms": 156.4,
+            "syncMs": 4.6,
+            "visible": 34
+          },
+          "paletteOpenMs": 36.4,
+          "paletteFilterMs": {
+            "ms": 20.7,
+            "syncMs": 3.9,
+            "items": 2
+          },
+          "themeToggleMs": 28.8,
+          "logsReadyMs": 399,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 3638
+          },
+          "logFilterMs": {
+            "ms": 118.4,
+            "syncMs": 97.1,
+            "visible": 395
+          },
+          "eventsReadyMs": 185.3,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3449
+          },
+          "eventFilterMs": {
+            "ms": 61,
+            "syncMs": 31.7,
+            "visible": 200
+          }
+        }
+      ]
+    }
+  },
+  "new": {
+    "mobile": {
+      "isNew": true,
+      "coldReadyMs": 234,
+      "warmReadyMs": 152,
+      "tabSwitchMs": 77.3,
+      "themeToggleMs": 28.6,
+      "logsReadyMs": 5,
+      "paletteOpenMs": 33.7,
+      "installedFilterMs": 11.2,
+      "installedFilterSyncMs": 4.9,
+      "batchToggleMs": 0.19,
+      "openSheetMs": 90.8,
+      "cfgFilterMs": 67.8,
+      "cfgFilterSyncMs": 3.5,
+      "paletteFilterMs": 3.3,
+      "paletteFilterSyncMs": 1.2,
+      "logFilterMs": 24.6,
+      "logFilterSyncMs": 8.3,
+      "eventsReadyMs": 76,
+      "eventFilterMs": 29.2,
+      "eventFilterSyncMs": 15.8,
+      "cold": {
+        "dcl": 79,
+        "load": 83,
+        "fcp": 68,
+        "requests": 10,
+        "transferKb": 581,
+        "encodedKb": 579,
+        "decodedKb": 766,
+        "jsKb": 399,
+        "cssKb": 102,
+        "domNodes": 551
+      },
+      "logsDom": {
+        "rows": 800,
+        "nodes": 4438
+      },
+      "eventsDom": {
+        "rows": 200,
+        "nodes": 3439
+      },
+      "sheetFields": 54,
+      "sheetNodes": 1760,
+      "samples": [
+        {
+          "coldReadyMs": 223,
+          "isNew": true,
+          "cold": {
+            "dcl": 79,
+            "load": 83,
+            "fcp": 68,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 125,
+          "tabSwitchMs": 77.3,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 10.5,
+            "syncMs": 4.9,
+            "visible": 2
+          },
+          "batchToggleMs": 0.507,
+          "openSheetMs": {
+            "ms": 90.8,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 65.2,
+            "syncMs": 3.5,
+            "visible": 21
+          },
+          "paletteOpenMs": 40,
+          "paletteFilterMs": {
+            "ms": 3.3,
+            "syncMs": 1,
+            "items": 1
+          },
+          "themeToggleMs": 16.8,
+          "logsReadyMs": 4,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 29.7,
+            "syncMs": 10.3,
+            "visible": 160
+          },
+          "eventsReadyMs": 71.1,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 29.2,
+            "syncMs": 15.8,
+            "visible": 36
+          }
+        },
+        {
+          "coldReadyMs": 234,
+          "isNew": true,
+          "cold": {
+            "dcl": 89,
+            "load": 94,
+            "fcp": 76,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 152,
+          "tabSwitchMs": 77.9,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 11.2,
+            "syncMs": 4.5,
+            "visible": 2
+          },
+          "batchToggleMs": 0.187,
+          "openSheetMs": {
+            "ms": 96.6,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 72.7,
+            "syncMs": 3.4,
+            "visible": 21
+          },
+          "paletteOpenMs": 33.7,
+          "paletteFilterMs": {
+            "ms": 2.8,
+            "syncMs": 1.2,
+            "items": 1
+          },
+          "themeToggleMs": 28.6,
+          "logsReadyMs": 5,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 21,
+            "syncMs": 5,
+            "visible": 160
+          },
+          "eventsReadyMs": 76,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 26.9,
+            "syncMs": 13.8,
+            "visible": 36
+          }
+        },
+        {
+          "coldReadyMs": 281,
+          "isNew": true,
+          "cold": {
+            "dcl": 103,
+            "load": 107,
+            "fcp": 88,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 154,
+          "tabSwitchMs": 70,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 12.7,
+            "syncMs": 4.9,
+            "visible": 2
+          },
+          "batchToggleMs": 0.16,
+          "openSheetMs": {
+            "ms": 89.3,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 67.8,
+            "syncMs": 3.6,
+            "visible": 21
+          },
+          "paletteOpenMs": 31.5,
+          "paletteFilterMs": {
+            "ms": 8.9,
+            "syncMs": 1.3,
+            "items": 1
+          },
+          "themeToggleMs": 30.4,
+          "logsReadyMs": 5,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 24.6,
+            "syncMs": 8.3,
+            "visible": 160
+          },
+          "eventsReadyMs": 81.2,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 33.7,
+            "syncMs": 19.1,
+            "visible": 36
+          }
+        }
+      ]
+    },
+    "desktop": {
+      "isNew": true,
+      "coldReadyMs": 229,
+      "warmReadyMs": 117,
+      "tabSwitchMs": 69.6,
+      "themeToggleMs": 26.8,
+      "logsReadyMs": 19,
+      "paletteOpenMs": 29.6,
+      "installedFilterMs": 10,
+      "installedFilterSyncMs": 4.5,
+      "batchToggleMs": 0.16,
+      "openSheetMs": 95.6,
+      "cfgFilterMs": 80.6,
+      "cfgFilterSyncMs": 4.1,
+      "paletteFilterMs": 3.5,
+      "paletteFilterSyncMs": 1.3,
+      "logFilterMs": 21.7,
+      "logFilterSyncMs": 3.6,
+      "eventsReadyMs": 85.6,
+      "eventFilterMs": 31.3,
+      "eventFilterSyncMs": 14.5,
+      "cold": {
+        "dcl": 81,
+        "load": 87,
+        "fcp": 80,
+        "requests": 10,
+        "transferKb": 581,
+        "encodedKb": 579,
+        "decodedKb": 766,
+        "jsKb": 399,
+        "cssKb": 102,
+        "domNodes": 551
+      },
+      "logsDom": {
+        "rows": 800,
+        "nodes": 4438
+      },
+      "eventsDom": {
+        "rows": 200,
+        "nodes": 3439
+      },
+      "sheetFields": 54,
+      "sheetNodes": 1760,
+      "samples": [
+        {
+          "coldReadyMs": 227,
+          "isNew": true,
+          "cold": {
+            "dcl": 81,
+            "load": 87,
+            "fcp": 80,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 112,
+          "tabSwitchMs": 64,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 16.4,
+            "syncMs": 4.5,
+            "visible": 2
+          },
+          "batchToggleMs": 0.153,
+          "openSheetMs": {
+            "ms": 85.6,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 80.6,
+            "syncMs": 3.1,
+            "visible": 21
+          },
+          "paletteOpenMs": 34.8,
+          "paletteFilterMs": {
+            "ms": 3.5,
+            "syncMs": 1.3,
+            "items": 1
+          },
+          "themeToggleMs": 31.2,
+          "logsReadyMs": 2,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 19.1,
+            "syncMs": 3.6,
+            "visible": 160
+          },
+          "eventsReadyMs": 85.6,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 25.5,
+            "syncMs": 13.2,
+            "visible": 36
+          }
+        },
+        {
+          "coldReadyMs": 229,
+          "isNew": true,
+          "cold": {
+            "dcl": 79,
+            "load": 85,
+            "fcp": 72,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 147,
+          "tabSwitchMs": 69.6,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 9,
+            "syncMs": 4.3,
+            "visible": 2
+          },
+          "batchToggleMs": 0.433,
+          "openSheetMs": {
+            "ms": 95.6,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 129.6,
+            "syncMs": 4.9,
+            "visible": 21
+          },
+          "paletteOpenMs": 28.3,
+          "paletteFilterMs": {
+            "ms": 11.6,
+            "syncMs": 1.2,
+            "items": 1
+          },
+          "themeToggleMs": 26.8,
+          "logsReadyMs": 19,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 21.7,
+            "syncMs": 3.5,
+            "visible": 160
+          },
+          "eventsReadyMs": 74.4,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 62.9,
+            "syncMs": 17.5,
+            "visible": 72
+          }
+        },
+        {
+          "coldReadyMs": 262,
+          "isNew": true,
+          "cold": {
+            "dcl": 114,
+            "load": 119,
+            "fcp": 96,
+            "requests": 10,
+            "transferKb": 581,
+            "encodedKb": 579,
+            "decodedKb": 766,
+            "jsKb": 399,
+            "cssKb": 102,
+            "domNodes": 551
+          },
+          "warmReadyMs": 117,
+          "tabSwitchMs": 76.1,
+          "tabCards": 29,
+          "installedFilterMs": {
+            "ms": 10,
+            "syncMs": 5.3,
+            "visible": 2
+          },
+          "batchToggleMs": 0.16,
+          "openSheetMs": {
+            "ms": 98.7,
+            "fields": 54,
+            "nodes": 1760
+          },
+          "cfgFilterMs": {
+            "ms": 78,
+            "syncMs": 4.1,
+            "visible": 21
+          },
+          "paletteOpenMs": 29.6,
+          "paletteFilterMs": {
+            "ms": 3.2,
+            "syncMs": 1.5,
+            "items": 1
+          },
+          "themeToggleMs": 16,
+          "logsReadyMs": 20,
+          "logsDom": {
+            "rows": 800,
+            "nodes": 4438
+          },
+          "logFilterMs": {
+            "ms": 22.6,
+            "syncMs": 5.8,
+            "visible": 160
+          },
+          "eventsReadyMs": 98.3,
+          "eventsDom": {
+            "rows": 200,
+            "nodes": 3439
+          },
+          "eventFilterMs": {
+            "ms": 31.3,
+            "syncMs": 14.5,
+            "visible": 36
+          }
+        }
+      ]
+    }
+  },
+  "transfer": {
+    "old_kb": 1114,
+    "new_kb": 581,
+    "old_requests": 11,
+    "new_requests": 10
+  }
+}

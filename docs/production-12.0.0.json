@@ -1,0 +1,258 @@
+{
+  "recorded_at": 1798416677,
+  "version": "12.0.0",
+  "console_version": "12.0.0",
+  "host_sha256": "a1156f75f28a977a650daba10aad0b95f7278cee0d5550c422fe2356f32fc880",
+  "pid": 28168,
+  "packages": 29,
+  "enabled": 22,
+  "connections": [
+    {
+      "login_id": "red:3373167460",
+      "platform": "red",
+      "self_id": "3373167460",
+      "connected": true,
+      "events_live": true,
+      "online": true,
+      "endpoint": "http://127.0.0.1:3001"
+    },
+    {
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "platform": "wechat",
+      "self_id": "wxid_8zxjsghrk8vz41",
+      "connected": true,
+      "events_live": true,
+      "online": true,
+      "endpoint": "http://127.0.0.1:5601"
+    }
+  ],
+  "worker_errors": [],
+  "workers": [
+    {
+      "alive": true,
+      "calls": 3,
+      "feature": "ai_news",
+      "generation": 12,
+      "inflight": 0,
+      "last_used_ms": 1798416633557,
+      "pid": 25226,
+      "start_reason": "demand",
+      "started_ms": 1798416633549,
+      "version": "1.3.0",
+      "worker_id": 12
+    },
+    {
+      "alive": true,
+      "calls": 76,
+      "feature": "repeater",
+      "generation": 7,
+      "inflight": 0,
+      "last_used_ms": 1798416639908,
+      "pid": 28337,
+      "start_reason": "demand",
+      "started_ms": 1798415994972,
+      "version": "1.1.0",
+      "worker_id": 7
+    },
+    {
+      "alive": true,
+      "calls": 338,
+      "feature": "oai",
+      "generation": 6,
+      "inflight": 0,
+      "last_used_ms": 1798416675241,
+      "pid": 28287,
+      "start_reason": "demand",
+      "started_ms": 1798415993071,
+      "version": "2.2.0",
+      "worker_id": 6
+    },
+    {
+      "alive": true,
+      "calls": 18,
+      "feature": "sticker",
+      "generation": 8,
+      "inflight": 0,
+      "last_used_ms": 1798416580600,
+      "pid": 29381,
+      "start_reason": "demand",
+      "started_ms": 1798416021921,
+      "version": "1.0.2",
+      "worker_id": 8
+    },
+    {
+      "alive": true,
+      "calls": 94,
+      "feature": "anti_recall",
+      "generation": 3,
+      "inflight": 0,
+      "last_used_ms": 1798416639907,
+      "pid": 28222,
+      "start_reason": "init",
+      "started_ms": 1798415991682,
+      "version": "1.3.0",
+      "worker_id": 3
+    },
+    {
+      "alive": true,
+      "calls": 138,
+      "feature": "gles",
+      "generation": 4,
+      "inflight": 0,
+      "last_used_ms": 1798416671241,
+      "pid": 28227,
+      "start_reason": "init",
+      "started_ms": 1798415991707,
+      "version": "2.4.1",
+      "worker_id": 4
+    },
+    {
+      "alive": true,
+      "calls": 52,
+      "feature": "ambient",
+      "generation": 2,
+      "inflight": 0,
+      "last_used_ms": 1798416675235,
+      "pid": 28216,
+      "start_reason": "init",
+      "started_ms": 1798415991664,
+      "version": "1.8.0",
+      "worker_id": 2
+    }
+  ],
+  "receipts_summary": {
+    "failed": 1,
+    "failed_dismissed": 51,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "doctor_keys": [
+    "generation",
+    "ok",
+    "packages",
+    "platform",
+    "tools"
+  ],
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "config_validate_rc": 0,
+  "backups": [
+    "architecture-upgrade-20261226T124528Z",
+    "architecture-upgrade-20261226T141751Z",
+    "architecture-upgrade-20261226T153246Z",
+    "architecture-upgrade-20261226T165008Z",
+    "architecture-upgrade-20261226T171526Z",
+    "architecture-upgrade-20261226T180414Z",
+    "architecture-upgrade-20261226T195731Z",
+    "architecture-upgrade-20261226T195736Z",
+    "architecture-upgrade-20261226T204129Z",
+    "architecture-upgrade-20261226T212634Z",
+    "architecture-upgrade-20261227T091720Z",
+    "architecture-upgrade-20261227T101926Z",
+    "architecture-upgrade-20261227T110420Z",
+    "architecture-upgrade-20261227T131902Z",
+    "architecture-upgrade-20261227T144516Z",
+    "architecture-upgrade-20261227T161203Z",
+    "architecture-upgrade-20261227T184009Z",
+    "architecture-upgrade-20261227T200253Z",
+    "architecture-upgrade-20261227T201429Z",
+    "architecture-upgrade-20261227T202723Z",
+    "architecture-upgrade-20261227T235838Z",
+    "architecture-upgrade-20261227T235950Z",
+    "config-history",
+    "history-archive",
+    "pre-3.1.0-20261223-185941",
+    "pre-install-20261224-184444",
+    "pre-install-20261224-184559",
+    "pre-install-20261224-184653",
+    "pre-install-20261228-012648",
+    "pre-install-20261228-012807",
+    "pre-migration2-2de2c39ba39fd7b1"
+  ],
+  "update_plugin": {
+    "version": "1.0.0",
+    "pinned": false,
+    "features": [
+      {
+        "id": "update",
+        "enabled": true,
+        "config": {
+          "accept_major": false,
+          "admins": [],
+          "enabled": true,
+          "managers": "staff",
+          "reply_mode": "summary",
+          "update_console": true,
+          "update_core": true
+        },
+        "config_errors": []
+      }
+    ]
+  },
+  "update_settings": {
+    "auto": true,
+    "channel": "stable",
+    "check_interval_minutes": 360,
+    "jitter_seconds": 900,
+    "repositories": [
+      "https://120.26.241.127/bot-updates/acumen-v3"
+    ],
+    "window_end": "05:00",
+    "window_start": "03:00"
+  },
+  "update_remote": {
+    "checked_at": 1798416677,
+    "console": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/12.0.0",
+      "version": "12.0.0"
+    },
+    "core": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "core/12.0.0",
+      "version": "12.0.0",
+      "filename": "acumen-12.0.0-android-aarch64.gz",
+      "size": 11643140,
+      "sha256": "0afd3c30c4705b6bad663ec11f9d05aa308254ac546d2f7bd48453aead8ba84c"
+    }
+  },
+  "update_status": {
+    "console_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "path": "console/12.0.0",
+      "version": "12.0.0"
+    },
+    "core_remote": {
+      "base": "https://120.26.241.127/bot-updates/acumen-v3",
+      "filename": "acumen-12.0.0-android-aarch64.gz",
+      "notes": "WebUI 彻底重构：Lumen 澄明设计系统、自研零依赖运行时与 100× 级交互跃升",
+      "path": "core/12.0.0",
+      "platform": {
+        "abi": "termux",
+        "arch": "aarch64",
+        "dynamic_libs": [
+          "libc.so",
+          "libm.so",
+          "libdl.so"
+        ],
+        "min_api": 24,
+        "os": "android",
+        "page_sizes": [
+          4096,
+          16384
+        ]
+      },
+      "sha256": "0afd3c30c4705b6bad663ec11f9d05aa308254ac546d2f7bd48453aead8ba84c",
+      "size": 11643140,
+      "version": "12.0.0"
+    },
+    "last_check_at": 1798416670
+  },
+  "tuf": {
+    "timestamp_version": 55,
+    "targets_version": 55,
+    "snapshot_version": 55,
+    "history_count": 402,
+    "updated": true
+  },
+  "cloud_verify": "docs/cloud-verify-12.0.0.json"
+}

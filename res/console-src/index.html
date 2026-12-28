@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0b0c" media="(prefers-color-scheme: dark)">
+<meta name="description" content="知微本机控制台：连接机器人、管理群聊功能、搜索记忆与查找指令">
+<meta name="application-name" content="知微">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="知微">
+<meta name="format-detection" content="telephone=no">
+<title>知微 · 控制台</title>
+<script>
+  // 首帧之前：能力探测（旧版 Android WebView 回退）+ 本机外观偏好（不闪默认色，不等脚本）。
+  (function () {
+    var root = document.documentElement;
+    try {
+      var css = window.CSS;
+      var ok = css && typeof css.supports === 'function' ? css.supports.bind(css) : function () { return false; };
+      var modern = ok('color', 'color-mix(in oklab, #000 50%, transparent)') && ok('height', '100dvh') && ok('selector(:has(*))') && ok('inset', '0');
+      var st = document.createElement('div').style;
+      var blur = 'backdropFilter' in st || 'webkitBackdropFilter' in st;
+      root.dataset.cap = modern && blur ? 'modern' : 'legacy';
+    } catch (e) { root.dataset.cap = 'legacy'; }
+    try {
+      var raw = JSON.parse(localStorage.getItem('acumen.appearance.v1') || 'null') || {};
+      var p = raw.prefs || {};
+      var q = new URLSearchParams(location.search).get('theme');
+      var legacy = localStorage.getItem('acumen_theme');
+      var mode = p.mode || legacy || 'system';
+      var forced = (q === 'dark' || q === 'light') ? q : null;
+      var dark = forced === 'dark' || (!forced && (mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)));
+      root.dataset.theme = dark ? 'dark' : 'light';
+      if (raw.engine === 6 && raw.css) { var sh = document.createElement('style'); sh.id = 'zw-theme'; sh.textContent = raw.css; document.head.appendChild(sh); }
+      if (p.contrast === 'high' || p.contrast === 'medium') root.dataset.contrast = 'high';
+      if (raw.scale && raw.scale !== 1) root.style.fontSize = (raw.scale * 100) + '%';
+      var rd = raw.reading || {};
+      var lineMap = { compact: 1.5, standard: 1.62, relaxed: 1.8 };
+      var widthMap = { narrow: 980, standard: 1180, wide: 1340 };
+      root.dataset.readingLine = rd.line || 'standard';
+      root.dataset.readingWidth = rd.width || 'standard';
+      root.style.setProperty('--zw-reading-line', String(lineMap[rd.line] || 1.62));
+      root.style.setProperty('--zw-content-max', (widthMap[rd.width] || 1180) + 'px');
+      if (raw.surface && raw.engine === 6) {
+        var meta = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < meta.length; i++) { meta[i].content = dark ? raw.surface.dark : raw.surface.light; meta[i].media = 'all'; }
+      }
+    } catch (e) {}
+  }());
+</script>
+<!-- console.css 由 res/console-src/styles 构建：tokens → base → components → shell → overlay → pages → compat -->
+<link rel="stylesheet" href="console.css?v=__VERSION__">
+<link rel="preload" href="app.js?v=__VERSION__" as="script">
+<link rel="icon" href="icon.svg" type="image/svg+xml" sizes="any">
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+<link rel="icon" href="icon-32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="icon-16.png" type="image/png" sizes="16x16">
+<link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
+<link rel="mask-icon" href="icon-monochrome.svg" color="#18181b">
+<link rel="manifest" href="manifest.webmanifest">
+</head>
+<body data-boot="loading">
+<a class="skip-link" href="#main">跳到正文</a>
+<!--SPRITE-->
+<div id="app">
+  <div class="boot" role="status" aria-label="正在打开知微控制台">
+    <span class="boot-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="52" height="52"><use href="#i-logo"/></svg></span>
+    <span class="boot-bar" aria-hidden="true"><i></i></span>
+  </div>
+</div>
+<div id="layers"></div>
+<noscript><div class="noscript">知微控制台需要启用 JavaScript 才能运行。</div></noscript>
+<script src="app.js?v=__VERSION__"></script>
+<script>setTimeout(function(){if(document.body&&document.body.dataset.boot==='loading')document.body.dataset.boot='ready';},8000);</script>
+</body>
+</html>

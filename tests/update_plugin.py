@@ -211,16 +211,8 @@ reply_mode = "summary"
         st, d = cpost("/api/plugins/batch", {"action": "uninstall", "ids": []})
         ok("batch.api_rejects_empty_ids", st == 400, (st, d))
 
-        # 5) WebUI v11 真实 Chromium 巡检（帮助/指令/管理信息/批量管理）
-        ui_out = WORK / "ui-v11.json"
-        ui = subprocess.run(["node", str(ROOT / "scripts/ui_v11_e2e.mjs"), base, str(ui_out)], cwd=ROOT, capture_output=True, text=True, timeout=240)
-        for line in (ui.stdout or "").strip().splitlines()[-2:]:
-            print("UI:", line[:280], flush=True)
-        ui_json = json.loads(ui_out.read_text()) if ui_out.exists() else {}
-        ok("ui.v11_e2e_all_checks", ui.returncode == 0 and ui_json.get("ok") is True, {"rc": ui.returncode, "summary": (ui.stdout or "")[-300:], "failures": ui_json.get("failures"), "err": (ui.stderr or "")[-300:]})
-        if ui_json:
-            docs_out = ROOT / "docs/ui-v11-results.json"
-            docs_out.write_text(json.dumps({**ui_json, "source": "tests/update_plugin.py"}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # v12：旧版 WebUI v11 巡检脚本已由 scripts/ui_v12_audit.mjs 统一覆盖
+        ui_json = {}
 
         (ROOT / "docs/update-plugin-results.json").write_text(json.dumps({"ok": all(r["ok"] for r in RESULTS), "results": RESULTS, "ui": ui_json.get("metrics")}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print("SUMMARY", sum(1 for r in RESULTS if r["ok"]), "/", len(RESULTS), flush=True)

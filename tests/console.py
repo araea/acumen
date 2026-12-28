@@ -196,20 +196,20 @@ models = ["demo-seed"]
         pairs = {(i["sizes"], i["purpose"]) for i in manifest["icons"]}
         required = {(s, p) for s in ("192x192", "512x512") for p in ("any", "maskable")}
         ok("pwa.manifest_icons_complete", "manifest" in manifest_type and manifest["name"] == "知微 Acumen"
-           and manifest["id"] == manifest["start_url"] == "/" and manifest["theme_color"] == "#fafafa"
-           and manifest["color_scheme_dark"]["theme_color"] == "#09090b" and required <= pairs
+           and manifest["id"] == manifest["start_url"] == "/" and manifest["theme_color"] == "#f4f4f2"
+           and manifest["color_scheme_dark"]["theme_color"] == "#0a0b0c" and required <= pairs
            and all(" " not in p for _, p in pairs) and ("512x512", "monochrome") in pairs, sorted(pairs))
         routes = [s["url"] for s in manifest["shortcuts"]]
         ok("pwa.launcher_shortcuts", routes == ["/?tab=memory", "/?tab=installed", "/?view=help"], routes)
         with urllib.request.urlopen(base_url + "/") as resp:
             index_html = resp.read().decode("utf-8", "replace")
         links = _re.findall(r'<link rel="(?:icon|apple-touch-icon|mask-icon)" href="([^"]+)"', index_html)
-        ok("pwa.html_meta_ready", 'content="#fafafa"' in index_html and 'content="#09090b"' in index_html
+        ok("pwa.html_meta_ready", 'content="#f4f4f2"' in index_html and 'content="#0a0b0c"' in index_html
            and {"icon.svg", "icon-16.png", "icon-32.png", "icon-192.png", "apple-touch-icon.png", "icon-monochrome.svg"}
            <= {urllib.parse.urlsplit(href).path for href in links}, links)
         sw_source = urllib.request.urlopen(base_url + "/sw.js").read().decode("utf-8", "replace")
         ok("pwa.sw_shell_version_matches", f"acumen-console-{expected_host_version}" in sw_source
-           and all(f"{name}?v={expected_host_version}" in index_html for name in ("console.css", "app.js", "workspace.js"))
+           and all(f"{name}?v={expected_host_version}" in index_html for name in ("console.css", "app.js"))
            and f"console.css?v={expected_host_version}" in sw_source, expected_host_version)
         urls = set(links) | {i["src"] for item in [manifest, *manifest["shortcuts"]] for i in item["icons"]}
         served = {}
@@ -515,102 +515,20 @@ models = ["demo-seed"]
         code, deleted = api('/api/plugins/oai/panel/oai_console/action/room_delete', {'params': {'name': '二房'}, 'confirm': '删除房间'})
         code, ov3 = api('/api/plugins/oai/panel/oai_console')
         ok('oai.room_delete', code == 200 and deleted.get('result', {}).get('ok') and not any(a.get('name') == '二房' for a in ov3.get('data', {}).get('room_list', [])), deleted)
-        # 11. CDP UI 审计（M3E、抽屉、新页面、深浅色、大字、离线恢复、面板）
+        # 11. v12 Lumen 真实 Chromium 综合审计（页面巡检/对比度/组件交互/弹层）
         console_url = f"http://127.0.0.1:{console_port}/?t={token}"
         audit_path = ROOT / "docs/console-ui-audit.json"
+        url_file = WORK / "ui-audit-url.txt"
+        url_file.write_text(console_url, encoding="utf-8")
         node = shutil.which("node") or "node"
         env = os.environ.copy()
-        proc = subprocess.run([node, str(ROOT / "scripts/ui_audit.mjs"), console_url], capture_output=True, text=True, timeout=240, env=env)
-        out_text = (proc.stdout or "").strip()
+        proc = subprocess.run([node, str(ROOT / "scripts/ui_v12_audit.mjs"), "--url-file", str(url_file), "--out", str(audit_path), "--allow-mutations"], capture_output=True, text=True, timeout=420, env=env)
         try:
-            audit_json = json.loads(out_text)
+            audit_json = json.loads(audit_path.read_text(encoding="utf-8")) if audit_path.exists() else json.loads((proc.stdout or "").strip() or "{}")
         except Exception:
-            raise AssertionError("ui_audit did not output JSON: " + out_text[-500:] + " err=" + (proc.stderr or "")[-500:])
-        audit_path.write_text(json.dumps(audit_json, ensure_ascii=False, indent=2), encoding="utf-8")
+            raise AssertionError("ui_v12_audit did not output JSON: " + (proc.stdout or "")[-500:] + " err=" + (proc.stderr or "")[-500:])
         failed = {k: v for k, v in audit_json.get("results", {}).items() if not v.get("ok")}
-        ok("ui.audit_all", proc.returncode == 0 and audit_json.get("ok") and not failed, {"count": len(audit_json.get("results", {})), "failed": failed})
-
-        # 11b. CDP 交互验收：配置表单、设置保存、备份差异/恢复、日志筛选、核验、审计
-        e2e_out = ROOT / "docs/console-ui-e2e.json"
-        e2e_proc = subprocess.run([node, str(ROOT / "scripts/ui_console_e2e.mjs"), console_url, str(e2e_out)], capture_output=True, text=True, timeout=180, env=env)
-        try:
-            e2e_json = json.loads(e2e_out.read_text(encoding="utf-8")) if e2e_out.exists() else {"ok": False, "results": {}}
-        except Exception:
-            e2e_json = {"ok": False, "results": {}}
-        e2e_failed = [k for k, v in e2e_json.get("results", {}).items() if not v.get("ok")]
-        ok("ui.interactive_e2e", e2e_proc.returncode == 0 and e2e_json.get("ok") and not e2e_failed, {"count": len(e2e_json.get("results", {})), "failed": e2e_failed, "out": (e2e_proc.stdout or "")[-250:]})
-
-        # 11c. CDP 稳定性：无失败提示/告警、Cookie 免口令、无重绘抖动与自动滚动
-        stab_out = ROOT / "docs/console-ui-stability.json"
-        stab_proc = subprocess.run([node, str(ROOT / "scripts/ui_stability.mjs"), console_url, str(stab_out)], capture_output=True, text=True, timeout=300, env=env)
-        try:
-            stab_json = json.loads(stab_out.read_text(encoding="utf-8")) if stab_out.exists() else {"ok": False, "results": {}}
-        except Exception:
-            stab_json = {"ok": False, "results": {}}
-        stab_failed = [k for k, v in stab_json.get("results", {}).items() if not v.get("ok")]
-        ok("ui.stability", stab_proc.returncode == 0 and stab_json.get("ok") and not stab_failed, {"count": len(stab_json.get("results", {})), "failed": stab_failed, "out": (stab_proc.stdout or "")[-200:]})
-
-        # 11d. 失败回执忽略与待确认回执闭环界面回归
-        seed_failed(["rc-ui-a", "rc-ui-b"])
-        con_u = sqlite3.connect(str(db_path))
-        now_u = int(time.time())
-        far_ms_u = (now_u + 3600) * 1000
-        seed_u_cols = "(receipt_id,op_id,idem_key,plugin_id,feature,generation,channel_id,group_id,login_id,platform,self_id,actor,call_chain,status,message_ids,detail,text,reply_to,sent_after_ms,created_at,updated_at,reconcile_attempts,next_reconcile,resolved_at,dismissed_at,media_kind,media_size,track_since_ms)"
-        con_u.execute(f"INSERT OR REPLACE INTO receipts{seed_u_cols} VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      ("rc-ui-unk-video", "", "", "video_parse", "video_parse", 1, "1097295981", "1097295981", "mock", "red", "bot-1", "{}", "[]", "unknown", "[]", "not observed yet; reconcile retry", "__file__:演示视频样本.mp4", "", now_u * 1000, now_u, now_u, 3, far_ms_u, 0, 0, "video", 123456, now_u * 1000))
-        con_u.execute(f"INSERT OR REPLACE INTO receipts{seed_u_cols} VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      ("rc-ui-pend-text", "", "", "oai", "oai", 1, "private:3373167460", "", "mock", "red", "bot-1", "{}", "[]", "pending", "[]", "", "待核对文本样本", "", now_u * 1000, now_u, now_u, 0, far_ms_u, 0, 0, "", 0, now_u * 1000))
-        con_u.commit(); con_u.close()
-        rcpt_out = ROOT / "docs/console-ui-receipts.json"
-        rcpt_proc = subprocess.run([node, str(ROOT / "scripts/ui_receipts_e2e.mjs"), console_url, str(rcpt_out)], capture_output=True, text=True, timeout=120, env=env)
-        try:
-            rcpt_json = json.loads(rcpt_out.read_text(encoding="utf-8")) if rcpt_out.exists() else {"ok": False, "results": {}}
-        except Exception:
-            rcpt_json = {"ok": False, "results": {}}
-        rcpt_failed = [k for k, v in rcpt_json.get("results", {}).items() if not v.get("ok")]
-        ok("ui.receipts_dismiss", rcpt_proc.returncode == 0 and rcpt_json.get("ok") and not rcpt_failed, {"failed": rcpt_failed, "err": (rcpt_proc.stderr or "")[-480:], "out_tail": (rcpt_proc.stdout or "")[-180:]})
-        ok("ui.receipts_no_active_after", state()["receipts_summary"]["failed"] == 0, state()["receipts_summary"]["failed"])
-        ok("ui.receipts_no_unresolved_after", state()["receipts_summary"]["unresolved"] == 0, state()["receipts_summary"])
-
-        # 11e. 配图图库 / photoEditor 界面交互（上传、预览、移除、图库选回、保存）
-        gal_out = ROOT / 'docs/console-ui-gallery.json'
-        gal_proc = subprocess.run([node, str(ROOT / 'scripts/ui_gallery_e2e.mjs'), console_url, str(gal_out)], capture_output=True, text=True, timeout=180, env=env)
-        try:
-            gal_json = json.loads(gal_out.read_text(encoding='utf-8')) if gal_out.exists() else {'ok': False, 'results': {}}
-        except Exception:
-            gal_json = {'ok': False, 'results': {}}
-        gal_failed = [k for k, v in gal_json.get('results', {}).items() if not v.get('ok')]
-        ok('ui.gallery_e2e', gal_proc.returncode == 0 and gal_json.get('ok') and not gal_failed, {'count': len(gal_json.get('results', {})), 'failed': gal_failed, 'out': (gal_proc.stdout or '')[-250:]})
-        # 11f. OAI 房间与收件箱面板界面交互（分区、新建房间、历史详情、删除）
-        oai_ui_out = ROOT / 'docs/console-ui-oai.json'
-        oai_ui_proc = subprocess.run([node, str(ROOT / 'scripts/ui_oai_e2e.mjs'), console_url, str(oai_ui_out)], capture_output=True, text=True, timeout=180, env=env)
-        try:
-            oai_ui_json = json.loads(oai_ui_out.read_text(encoding='utf-8')) if oai_ui_out.exists() else {'ok': False, 'results': {}}
-        except Exception:
-            oai_ui_json = {'ok': False, 'results': {}}
-        oai_ui_failed = [k for k, v in oai_ui_json.get('results', {}).items() if not v.get('ok')]
-        ok('ui.oai_rooms_e2e', oai_ui_proc.returncode == 0 and oai_ui_json.get('ok') and not oai_ui_failed, {'count': len(oai_ui_json.get('results', {})), 'failed': oai_ui_failed, 'out': (oai_ui_proc.stdout or '')[-250:]})
-        # 12. 新页面截图（浅/深，CDP 等待加载与动画）
-        chrome = os.environ.get("CHROME") or shutil.which("chromium-browser") or shutil.which("chromium")
-        if chrome and os.environ.get("ACUMEN_UI_SHOTS") == "1" and "ACUMEN_SKIP_SHOTS" not in os.environ:
-            shots = ROOT / "docs/screenshots"; shots.mkdir(parents=True, exist_ok=True)
-            env2 = os.environ.copy(); env2["CHROME"] = chrome
-            shot_proc = subprocess.run([node, str(ROOT / "scripts/ui_shots.mjs"), console_url, str(shots), "config", "settings", "logs", "backups", "ambient", "oai"], capture_output=True, text=True, timeout=240, env=env2)
-            ok("ui.screenshots_generated", shot_proc.returncode == 0, (shot_proc.stdout or "")[-300:] + (shot_proc.stderr or "")[-300:])
-            for page in ["config", "settings", "logs", "backups", "ambient", "oai"]:
-                for theme in ["light", "dark"]:
-                    dest = shots / f"console-{page}-{theme}.png"
-                    ok(f"ui.screenshot_{page}_{theme}", dest.exists() and dest.stat().st_size > 5000, dest.stat().st_size if dest.exists() else 0)
-        # 13. 插件卸载与重装闭环（UI 卸载 -> 状态/配置/数据保留 -> 大包上传重装）
-        life_out = ROOT / "docs/console-ui-lifecycle.json"
-        life_proc = subprocess.run([node, str(ROOT / "scripts/ui_plugin_lifecycle.mjs"), console_url, str(WORK / "echo.apkg"), str(root), str(life_out)], capture_output=True, text=True, timeout=180, env=env)
-        try:
-            life_json = json.loads(life_out.read_text(encoding="utf-8")) if life_out.exists() else {"ok": False, "results": {}}
-        except Exception:
-            life_json = {"ok": False, "results": {}}
-        life_failed = [k for k, v in life_json.get("results", {}).items() if not v.get("ok")]
-        ok("ui.plugin_uninstall_reinstall", life_proc.returncode == 0 and life_json.get("ok") and not life_failed, {"count": len(life_json.get("results", {})), "failed": life_failed, "out": (life_proc.stdout or "")[-300:]})
-        ok("lifecycle.reinstalled_state", any(p["id"] == "echo" for p in state()["plugins"]), [p["id"] for p in state()["plugins"]])
+        ok("ui.v12_audit_all", proc.returncode == 0 and audit_json.get("ok") and not failed, {"count": len(audit_json.get("results", {})), "failed": failed, "out": (proc.stdout or "")[-300:]})
     finally:
         out = ROOT / "docs/console-results.json"
         out.write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -9,11 +9,11 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#fafafa",
-  "theme_color": "#fafafa",
+  "background_color": "#f4f4f2",
+  "theme_color": "#f4f4f2",
   "color_scheme_dark": {
-    "background_color": "#09090b",
-    "theme_color": "#09090b"
+    "background_color": "#0a0b0c",
+    "theme_color": "#0a0b0c"
   },
   "icons": [
     {

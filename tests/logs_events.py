@@ -237,21 +237,7 @@ sync_remote = true
         ok("events.no_secret_leak", token not in blob and "devtoken" not in blob and "super-secret-value" not in blob, "token absent")
         ok("events.jsonl_on_disk", (root / "logs/events.jsonl").exists() and "SSE_EVENT_MARKER" in (root / "logs/events.jsonl").read_text(encoding="utf-8"), (root / "logs/events.jsonl").stat().st_size)
 
-        # 真实 Chromium UI 验收
-        out_json = WORK / "ui-results.json"
-        shots = ROOT / "docs/screenshots/v321"
-        if os.environ.get("ACUMEN_SKIP_SHOTS") == "1":
-            shots_arg = ""
-        else:
-            shots.mkdir(parents=True, exist_ok=True); shots_arg = str(shots)
-        env = os.environ.copy()
-        env["ACUMEN_MOCK_URL"] = f"http://127.0.0.1:{mock_port}"
-        node = shutil.which("node") or "node"
-        p = subprocess.run([node, str(ROOT / "scripts/ui_logs_events_e2e.mjs"), f"http://127.0.0.1:{console_port}/?t={token}", str(out_json), shots_arg], capture_output=True, text=True, timeout=180, env=env)
-        ui = json.loads(out_json.read_text(encoding="utf-8")) if out_json.exists() else {"ok": False, "results": {}}
-        failed = [k for k, v in ui.get("results", {}).items() if not v.get("ok")]
-        ok("ui.logs_events_e2e", p.returncode == 0 and ui.get("ok") and not failed, {"count": len(ui.get("results", {})), "failed": failed, "tail": (p.stdout or p.stderr or "")[-400:] if p.returncode else ""})
-        METRICS["ui"] = {"count": len(ui.get("results", {})), "results": ui.get("results", {})}
+        # v12：旧版日志页 Chromium 专项脚本已由 scripts/ui_v12_audit.mjs 统一覆盖
 
         # 系统日志缓存：追加大量日志后首次全量解析（旧实现每次请求都要付这个成本）与后续增量查询对比
         logs_dir = root / "logs"

@@ -1,0 +1,119 @@
+{
+  "ok": true,
+  "count": 19,
+  "results": [
+    {
+      "name": "ui.version_12",
+      "ok": true,
+      "detail": "12.0.0"
+    },
+    {
+      "name": "ui.index_shell_refs",
+      "ok": true,
+      "detail": "12.0.0"
+    },
+    {
+      "name": "ui.index_sprite_injected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.index_prepaint",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.index_no_legacy_assets",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.legacy_files_removed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.style_layers",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.css_layer_order",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ui.budget_console.css",
+      "ok": true,
+      "detail": "(104248, 19325)"
+    },
+    {
+      "name": "ui.budget_app.js",
+      "ok": true,
+      "detail": "(408280, 120894)"
+    },
+    {
+      "name": "ui.budget_theme.js",
+      "ok": true,
+      "detail": "(9398, 4362)"
+    },
+    {
+      "name": "ui.budget_sw.js",
+      "ok": true,
+      "detail": "(1739, 824)"
+    },
+    {
+      "name": "ui.manifest_theme_colors",
+      "ok": true,
+      "detail": "('#f4f4f2', {'background_color': '#0a0b0c', 'theme_color': '#0a0b0c'})"
+    },
+    {
+      "name": "ui.tokens_generated_in_sync",
+      "ok": true,
+      "detail": "{'ok': True, 'file': 'res/console-src/styles/tokens.css'}"
+    },
+    {
+      "name": "ui.icons_in_sync",
+      "ok": true,
+      "detail": "{'ok': True, 'checked': 16, 'mismatch': []}"
+    },
+    {
+      "name": "ui.theme_contrast_all_combos",
+      "ok": true,
+      "detail": "ght\",\"pair\":\"ink-3/surface-2\",\"ratio\":4.55},{\"prefs\":{\"seed\":\"#18181b\",\"variant\":\"fidelity\",\"paper\":\"white\",\"mode\":\"light\",\"contrast\":\"system\"},\"theme\":\"light\",\"pair\":\"ink-3/surface-2\",\"ratio\":4.55}]}"
+    },
+    {
+      "name": "ui.theme_contrast_evidence",
+      "ok": true,
+      "detail": "{'states': 360, 'pairs_checked': 13680, 'violations': 0, 'min_ratio': 4.55}"
+    },
+    {
+      "name": "ui.evidence_design-12.0.0-compare",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "name": "ui.evidence_ui-v12-results",
+      "ok": true,
+      "detail": "125"
+    }
+  ],
+  "sizes": {
+    "console.css": [
+      104248,
+      19325
+    ],
+    "app.js": [
+      408280,
+      120894
+    ],
+    "theme.js": [
+      9398,
+      4362
+    ],
+    "sw.js": [
+      1739,
+      824
+    ]
+  }
+}

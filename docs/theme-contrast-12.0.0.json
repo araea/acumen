@@ -1,0 +1,80 @@
+{
+  "generated_at": "2026-12-27T23:29:00.744Z",
+  "engine": 6,
+  "combinations": {
+    "papers": 3,
+    "variants": 3,
+    "seeds": 10,
+    "contrasts": 2,
+    "mode": "light/dark 同包"
+  },
+  "states": 360,
+  "pairs": 38,
+  "pairs_checked": 13680,
+  "violations": 0,
+  "min_ratio": 4.55,
+  "worst": [
+    {
+      "prefs": {
+        "seed": "#10b981",
+        "variant": "fidelity",
+        "paper": "white",
+        "mode": "light",
+        "contrast": "system"
+      },
+      "theme": "light",
+      "pair": "ink-3/surface-2",
+      "ratio": 4.55
+    },
+    {
+      "prefs": {
+        "seed": "#18181b",
+        "variant": "fidelity",
+        "paper": "white",
+        "mode": "light",
+        "contrast": "system"
+      },
+      "theme": "light",
+      "pair": "ink-3/surface-2",
+      "ratio": 4.55
+    },
+    {
+      "prefs": {
+        "seed": "#2f6fed",
+        "variant": "fidelity",
+        "paper": "white",
+        "mode": "light",
+        "contrast": "system"
+      },
+      "theme": "light",
+      "pair": "ink-3/surface-2",
+      "ratio": 4.55
+    },
+    {
+      "prefs": {
+        "seed": "#7c5cfc",
+        "variant": "fidelity",
+        "paper": "white",
+        "mode": "light",
+        "contrast": "system"
+      },
+      "theme": "light",
+      "pair": "ink-3/surface-2",
+      "ratio": 4.55
+    },
+    {
+      "prefs": {
+        "seed": "#e5484d",
+        "variant": "fidelity",
+        "paper": "white",
+        "mode": "light",
+        "contrast": "system"
+      },
+      "theme": "light",
+      "pair": "ink-3/surface-2",
+      "ratio": 4.55
+    }
+  ],
+  "bad": [],
+  "ok": true
+}

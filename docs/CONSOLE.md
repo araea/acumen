@@ -1,4 +1,17 @@
-# 知微 Web 控制台（11.0.1）
+# 知微 Web 控制台（12.0.0 · Lumen 澄明）
+
+## 12.0.0 更新：Lumen 澄明设计系统、零依赖运行时与 100× 级交互跃升
+
+- **Lumen 澄明设计系统**（`res/console-src/theme.js` v6 + `styles/tokens.css` 生成段）：OKLCH 语义令牌引擎输出 3 张纸面（晨白/暖纸/雾蓝）× 3 档强调风格（鲜明/平衡/克制）× 6 枚预设种子（翡翠/玄墨/湛蓝/鸢尾/绯红/琥珀）+ 自选/图片取色 × 明暗 × 对比度（跟随系统/增强）。引擎内置多轮 `ensureContrast` 约束，360 个令牌组合 × 38 组前景背景配对（13,680 次断言）全部 ≥ 4.5:1（最低 4.55:1，`docs/theme-contrast-12.0.0.json`）；真实 Chromium 47 个页面/弹层状态、13,460 个文本节点 0 违规。排版令牌（UI/Display/Mono 字体栈、9 级字阶、4px 间隔、同心圆角 6→28px、四级层深、弹簧/缓出曲线）、字号三档、行距（1.5/1.62/1.8）、版心（980/1180/1340px）与 `?theme=light|dark` 临时预览（不污染持久化偏好）。首帧前内联脚本贴回缓存配色，切换主题走 View Transition 圆形揭示（减少动效直切）。
+- **外壳与信息架构**：桌面 ≥1000px 248px 侧栏（导航 + 工具 + 版本页脚），760–999px 76px 图标轨，<760px 底部悬浮胶囊 Dock（5 项、跟手横滑预览与切换）；顶栏桌面把命令面板入口左置、页面标题只由各页 `PageHead` 承担（去除重复标题），移动端保留品牌与 44px 工具键；二级页统一返回键与 `Alt+←/→`、主页面横滑手势；`?tab= &plugin= &panel= &view=help &catalog= &sticker=` 全量深链，弹层入栈与返回键闭环，未保存草稿离开前拦截并给出变更摘要。
+- **前端架构重写（零依赖）**：删除旧 15 层 CSS 与 739KB 单文件 `app.js`，改为 `res/console-src/src/` 模块化源码（core/runtime/store/router/api/appearance/data、domain/schema/events/actions/receipts、ui/primitives/overlays/palette/cmd/icons、pages/* 共 15 页与弹层）与 7 层 CSS（tokens/base/components/shell/overlay/pages/compat 合并为单文件 `console.css`）。自研极简运行时（约 480 行：`h`/Fragment/keyed diff/事件委托到元素级 store/hooks 全套/微任务批处理/memo/ref 对象支持/受控输入 lateProps）；`useStore` 切片订阅；命令面板、帮助、插件配置、目录、面板、选择器、确认/提示/灯箱均为统一弹层体系并带焦点陷阱。
+- **页面与交互**：首页 Hero 在岗卡 + 待办提醒 + 2×2/4 列快捷入口 + 最近与常用 + 机器人账号（头像走宿主同源代理 `/api/avatar`，不直连外源）+ 实时动态；功能库 memo 行 + 预计算检索词 + 批量悬浮栏；插件配置工作台（schema 领域逻辑、全部专用控件、吸顶工具栏、分区索引、未保存/差异对比/放弃/保存撤销）；实时日志系统日志 800 行零重建筛选（DOM `hidden` 切换）+ 事件流人话化（分段式渐进渲染 36 行/帧、逐词高亮走 DOM 级改写不重建行）；记忆搜索、任务/恢复（回执解释与分组）、设置四分区与目录选择器、外观实时预览、OAI 专页、群聊搭话、更新与版本、审计、备份差异、帮助与指令速查、命令面板。全部列表筛选预缓存 NFKC WeakMap 检索串。
+- **视觉与可访问性**：24px 卡片 / 12px 控件 / 胶囊 chip、无衬线字阶与等宽读数、发丝分隔线替代嵌套卡片；所有文本对比度经渲染态审计（47 状态 0 违规）；44px 触控目标、`:focus-visible` 可见环、`aria-current/selected/expanded/live`、焦点陷阱与焦点归还、`prefers-reduced-motion` 全局降级、跳过正文链接与语义地标（`header/nav/main/aside`）。
+- **性能**：`console.css` 478,308→104,248 B（gzip 75,927→19,341 B，−74.5%）；`app.js` 550,928→408,291 B（gzip 157,328→120,862 B）+ 删除 `workspace.js`，`theme.js` 按需懒加载 9,398 B；冷传输 1,114→581 KB、请求 11→10；生产/夹具基准见 `docs/performance/console-12.0.0.json` 与 `docs/design-12.0.0.md`。
+- **构建与清理**：`scripts/build_console.mjs` 重写（读 `crates/host/Cargo.toml` 版本 → esbuild IIFE ES2017 压缩、`--define:__VERSION__`、CSS 按层合并、样式/脚本注入版本、图标与 manifest 内容哈希、sprite 注入、SW 版本同步；`ACUMEN_CONSOLE_DEBUG=1` 可出未压缩剖析构建）；`scripts/make-console-tokens.py` 从 `theme.js` 生成 `styles/tokens.css`；`scripts/make-icons.py --check` 16/16；删除 17 个旧源文件与 29 个旧版 UI 测试脚本，新增 `scripts/ui_v12_audit.mjs`、`ui_v12_compare.mjs`、`ui_v12_shots.mjs`、`theme_contrast_v12.mjs`、`bench_ui.mjs`，重写 `ui_prod_check.mjs`（36 项只读巡检，私有管道 CDP、拦截非只读/跨源请求、仅输出布尔）。
+- **验证**：`scripts/ui_v12_audit.mjs` **125/125**（60 个页面×端×主题组合零溢出/零异常、47 个对比度状态 13,460 文本节点 0 违规、17 项真实交互）；`scripts/ui_prod_check.mjs` 夹具 **36/36** 且 `tests/ui_prod_check.py`（合成夹具、写入拦截、异常脱敏、输出不泄漏私有值）通过；三方向实测对比 `docs/design-12.0.0-compare.json` 与 `docs/screenshots/v1200/`；详细设计与对比见 `docs/design-12.0.0.md`。
+
+# 归档：知微 Web 控制台（11.0.1）
 
 ## 11.0.1 更新：指令速查/帮助重排、管理与高级信息、批量管理
 

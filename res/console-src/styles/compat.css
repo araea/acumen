@@ -1,0 +1,11 @@
+/* 旧版 Android WebView（Chromium 80–96）兜底：不支持 color-mix / backdrop-filter 时用不透明纸面。 */
+[data-cap="legacy"] .appbar,
+[data-cap="legacy"] .palette,
+[data-cap="legacy"] .dock,
+[data-cap="legacy"] .sheet-foot { background: var(--glass); -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-cap="legacy"] .appbar { border-bottom: 1px solid var(--line); }
+[data-cap="legacy"] .list-row:hover,
+[data-cap="legacy"] .metric:hover { background: var(--surface-2); }
+[data-cap="legacy"] .hero-glow { display: none; }
+[data-cap="legacy"] .mark,
+[data-cap="legacy"] mark { background: var(--accent-soft); color: var(--accent-soft-ink); }
