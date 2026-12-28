@@ -1585,7 +1585,7 @@ pub fn help_notice(
         "AI ROOMS",
     )
     .with_command(&format!("{p}oai"))
-    .with_hint("支持 ! 与 / 前缀");
+    .with_hint("符号指令须带 / 或 ! 前缀（/#、/%）；单个 # 或 % 不触发");
     n.file_label = "AI房间速查".into();
     n.stats = vec![
         Stat::new("房间", format!("{} 间", stored.agents.len()), false),
@@ -1608,7 +1608,7 @@ pub fn help_notice(
         items: vec![
             CommandItem::new("<房间> <内容>", "进房对话；`&` 私聊 `~` 临时"),
             CommandItem::new("<房间>~", "重生；`<房间>!` 停止"),
-            CommandItem::new(format!("{p}#"), "房间列表与状态一览"),
+            CommandItem::new("/#", "房间列表与状态一览（!# 同效）"),
             CommandItem::new("##名称 (描述)", "建房 · `-#名称` 删房"),
             CommandItem::new("<房间>~#新名", "复制 · `~=` 改名 · `:` 描述"),
             CommandItem::new(format!("{p}oai 用 <模型>"), "查看或切换全局默认模型"),
@@ -1623,7 +1623,7 @@ pub fn help_notice(
             CommandItem::new("<房间>%模型 [名称]", "换房间模型 · `默认` 跟随全局"),
             CommandItem::new("<房间>%思考 [档位]", "7 档：off 到 max（含 minimal/xhigh）"),
             CommandItem::new("<房间>? [off|web|full]", "无工具 / 联网 / 全量三档"),
-            CommandItem::new(format!("{p}%"), "拉取可用模型列表"),
+            CommandItem::new("/%", "拉取可用模型列表（!% 同效）"),
         ],
     });
     n.blocks.push(Block::Commands {
@@ -1686,7 +1686,7 @@ pub fn rooms_notice(agents: &[crate::state::Agent], default_model: &str, prefix:
     let tools_on = items.iter().filter(|r| r.tools != "off").count();
     let (_, default_short) = model_short_parts(default_model);
     let mut n = Notice::base("AI 房间", "发对应房间名即可对话 · 名前加 & 私聊", "ROOMS")
-        .with_command(&format!("{prefix}#"))
+        .with_command("/#")
         .with_hint(&format!("##名称 建房 · {prefix}oai 速查"));
     n.file_label = "房间列表".into();
     n.stats = vec![
@@ -1715,7 +1715,7 @@ pub fn models_notice(
     } else {
         format!("{ok_count} 个接口可用 · {failed} 个拉取失败（可重发重试）")
     };
-    let mut n = Notice::base("可用模型", &subtitle, "MODELS").with_command(&format!("{prefix}%"));
+    let mut n = Notice::base("可用模型", &subtitle, "MODELS").with_command("/%");
     n.file_label = "可用模型".into();
     n.hint = format!("{prefix}oai 用 <模型> 换全局默认");
     n.blocks.push(Block::Models {
@@ -1897,6 +1897,8 @@ mod tests {
         stored.agents.push(a);
         let h = help_notice(&cfg, &stored, "deepseek/deepseek-flash", "!");
         let html = notice_html(&h, false, false);
+        assert!(html.contains("/#"));
+        assert!(html.contains("/%"));
         assert!(html.contains("!oai &lt;供应商&gt; 清除"));
         assert!(!html.contains("清除密钥"));
         assert!(html.contains("oai 用"));

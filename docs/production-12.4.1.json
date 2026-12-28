@@ -1,0 +1,61 @@
+{
+  "version": "12.4.1",
+  "plugin": "oai 2.2.1",
+  "recorded_at": 1798477020,
+  "host": "12.4.0",
+  "console": "12.4.0",
+  "instance": "/data/data/com.termux/files/home/acumen",
+  "host_pid": 20056,
+  "host_sha256": "d61fe2951937565bdd35109324d00ddb6b6b5a1e9270e9dfaa779cb0f3edd465",
+  "upgraded_from_oai": "2.2.0",
+  "generation": 273,
+  "worker_generation": 15,
+  "worker_pid": 13964,
+  "backup": "/data/data/com.termux/files/home/dev/backups/acumen-pre-oai-2.2.1-20261229-005623",
+  "install": "~/acumen/bin/acumen install dist/build-oai-2.2.1/packages/oai.apkg --root ~/acumen (hot swap worker, host PID unchanged)",
+  "hot_swap_log": [
+    "started worker 15 pid=13964 version=2.2.1 generation=15 reason=reload in 30 ms",
+    "swapped 2.2.0 -> 2.2.1 (worker 15)"
+  ],
+  "binary_sha256": "81276fec5196f06678cd477f91f82dd79764e5c9f2f270f0b184bac97f03239d",
+  "binary_matches_release": true,
+  "packages": 29,
+  "enabled": 22,
+  "workers_alive": 11,
+  "satori": [
+    {
+      "login": "red:3373167460",
+      "adapter": "satori-qq",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    },
+    {
+      "login": "wechat:wxid_8zxjsghrk8vz41",
+      "adapter": "satori-wx",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    }
+  ],
+  "worker_errors": [],
+  "doctor": "ok",
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "receipts": {
+    "failed": 2,
+    "failed_dismissed": 53,
+    "unresolved": 0
+  },
+  "update": {
+    "auto": true,
+    "channel": "stable",
+    "targets_version": 59,
+    "snapshot_version": 59,
+    "timestamp_version": 59,
+    "history_count": 408,
+    "console_remote": "12.4.0",
+    "core_remote": "12.4.0"
+  },
+  "recent_warn_error_logs": 0,
+  "note": "未向生产群发送真实测试消息；功能证明来自隔离端到端回归（单符号不触发、/# 与 !# 房间列表、/% 与 !% 模型列表、卡片文案）及生产热替换/健康核验。"
+}

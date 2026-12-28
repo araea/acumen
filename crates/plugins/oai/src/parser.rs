@@ -146,19 +146,21 @@ fn is_name(t: &str) -> bool {
 
 pub fn parse_global(raw: &str) -> Option<Global> {
     let norm = normalize(raw.trim());
-    // 命令前缀兼容：线上前缀是 !，历史文档/习惯用 /，这里统一剥掉开头的 ! 或 /。
-    let head = norm.trim_start_matches(['!', '/']).trim();
-    if head == "#" {
-        return Some(Global::List);
-    }
-    if head == "%" {
-        return Some(Global::ListModels);
-    }
-    if head == "-*" {
-        return Some(Global::ClearAllPublic);
-    }
-    if head == "-*!" {
-        return Some(Global::ClearEverything);
+    let trimmed = norm.trim();
+    // 显式前缀兼容 ! 与 /，但只剥一层且必须真实写出：
+    // 单个 #、% 或 -* 在聊天里很容易误触，不再作为全局指令；房间列表是 /#（或 !#），模型列表是 /%（或 !%）。
+    let (prefixed, head) = match trimmed.strip_prefix(['!', '/']) {
+        Some(rest) => (true, rest.trim()),
+        None => (false, trimmed),
+    };
+    if prefixed {
+        match head {
+            "#" => return Some(Global::List),
+            "%" => return Some(Global::ListModels),
+            "-*" => return Some(Global::ClearAllPublic),
+            "-*!" => return Some(Global::ClearEverything),
+            _ => {}
+        }
     }
     if head.starts_with("##:") {
         return Some(Global::AutoFill);
@@ -620,7 +622,16 @@ mod tests {
         );
         assert_eq!(parse_global("!#"), Some(Global::List));
         assert_eq!(parse_global("/#"), Some(Global::List));
-        assert_eq!(parse_global("＃"), Some(Global::List));
+        assert_eq!(parse_global("！＃"), Some(Global::List));
+        // 单个 # / % 以及不带前缀的 -* 一律不触发指令，避免误触
+        assert_eq!(parse_global("#"), None);
+        assert_eq!(parse_global("＃"), None);
+        assert_eq!(parse_global("# 标题"), None);
+        assert_eq!(parse_global("%"), None);
+        assert_eq!(parse_global("％"), None);
+        assert_eq!(parse_global("!/#"), None);
+        assert_eq!(parse_global("-*"), None);
+        assert_eq!(parse_global("-*!"), None);
         assert_eq!(parse_global("!%"), Some(Global::ListModels));
         assert_eq!(parse_global("/%"), Some(Global::ListModels));
         assert_eq!(parse_global("!-*"), Some(Global::ClearAllPublic));

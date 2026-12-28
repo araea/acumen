@@ -1,0 +1,98 @@
+{
+  "version": "12.4.1",
+  "recorded_at": 1798476973,
+  "passed": 18,
+  "total": 18,
+  "checks": [
+    {
+      "name": "timestamp_version_59",
+      "ok": true,
+      "detail": "59"
+    },
+    {
+      "name": "timestamp_hash_matches_local",
+      "ok": true,
+      "detail": "4105cc9df757e2dd3bb79d7b70fa75293f6ab0b59de61e3ebd46d1908871c6a0"
+    },
+    {
+      "name": "timestamp_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "snapshot_59_hash",
+      "ok": true,
+      "detail": "59"
+    },
+    {
+      "name": "targets_59_hash",
+      "ok": true,
+      "detail": "408"
+    },
+    {
+      "name": "targets_count_408",
+      "ok": true,
+      "detail": "408"
+    },
+    {
+      "name": "oai_2.2.1_in_tuf",
+      "ok": true,
+      "detail": "oai-2.2.1-e1-android-aarch64-termux.apkg"
+    },
+    {
+      "name": "oai_2.2.1_apkg_hash",
+      "ok": true,
+      "detail": "(200, 'deeaa9d4c87ed176bbe5db89a07a90bc9949b0912be570859d790c8b93c24bb4', 7339833)"
+    },
+    {
+      "name": "oai_2.2.1_apkg_immutable",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "history_oai_2.2.0_target",
+      "ok": true,
+      "detail": "52de06e2de872ed3ea7db0cbb2378bda4270ce13e9fa220788eba0a53a779d4b"
+    },
+    {
+      "name": "history_metadata_58.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_metadata_58.snapshot.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_metadata_57.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "console_latest_unchanged_12.4.0",
+      "ok": true,
+      "detail": "{'path': 'console/12.4.0', 'version': '12.4.0'}"
+    },
+    {
+      "name": "console_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "core_latest_unchanged_12.4.0",
+      "ok": true,
+      "detail": "{'path': 'core/12.4.0', 'version': '12.4.0'}"
+    },
+    {
+      "name": "core_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "console_12.4.0_bundle_served",
+      "ok": true,
+      "detail": 200
+    }
+  ]
+}

@@ -323,7 +323,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
     let mut lines = vec![
         "知微 AI 房间".to_string(),
         format!("默认模型：{default_model}"),
-        format!("房间 {} 间；房间列表 {p}#；模型列表 {p}%（也兼容 # / % / /# / /%）", stored.agents.len()),
+        format!("房间 {} 间；房间列表 {p}#（/# 或 !#）；模型列表 {p}%（/% 或 !%）", stored.agents.len()),
         format!("房间对话：<房间名> <内容>（也可 {p}房间名 <内容>）；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史"),
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         format!("接入：{p}oai <地址> <密钥>（默认接口）；{p}oai <供应商> <密钥>；{p}oai <供应商> <地址> <密钥>；{p}oai <供应商> 清除；{p}oai 用 <模型>"),

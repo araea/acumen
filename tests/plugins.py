@@ -1363,6 +1363,12 @@ def main():
         base.send_event(mock_port, "g-oai", "/#", user="u1", message_id="oai-list-1")
         room_cards = base.wait_until(lambda: oai_card_msgs("g-oai", "房间列表.png", since_rooms) or None, 25)
         base.ok("oai.room_list", bool(room_cards), base.outbox_texts(mock_port, "g-oai")[-2:])
+        since_single = len(base.outbox_items(mock_port, "g-oai"))
+        for idx, sym in enumerate(("#", "＃", "%", "％")):
+            base.send_event(mock_port, "g-oai", sym, user="u1", message_id=f"oai-single-sym-{idx}")
+        time.sleep(1.0)
+        single_msgs = base.outbox_items(mock_port, "g-oai")[since_single:]
+        base.ok("oai.single_symbol_not_triggered", not single_msgs, single_msgs)
         base.send_event(mock_port, "g-oai", "##测试 默认 你是测试助手", user="u1", message_id="oai-create-1")
         base.ok("oai.create_room", bool(wait_outbox(mock_port, "g-oai", lambda ts: any("已创建房间 测试" in t for t in ts))), base.outbox_texts(mock_port, "g-oai")[-2:])
         base.send_event(mock_port, "g-oai", "测试 你好世界", user="u1", message_id="oai-chat-1")

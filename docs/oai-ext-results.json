@@ -8,7 +8,7 @@
     {
       "name": "oai_ext.attachment_visible_in_panel",
       "ok": true,
-      "detail": "[{'mtime': 1798371408, 'name': 'sample.png', 'size': 77}, {'mtime': 1798371408, 'name': 'note.txt', 'size': 17}]"
+      "detail": "[{'mtime': 1798476801, 'name': 'sample.png', 'size': 77}, {'mtime': 1798476801, 'name': 'note.txt', 'size': 17}]"
     },
     {
       "name": "oai_ext.vision_image_block_sent",
@@ -48,7 +48,7 @@
     {
       "name": "oai_ext.image_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798371411198-0.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798476803786-0.png\"/>'])"
     },
     {
       "name": "oai_ext.music_generation_sent",
@@ -63,7 +63,7 @@
     {
       "name": "oai_ext.midjourney_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798371412518.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798371412518.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798476805193.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798476805193.png\"/>'])"
     },
     {
       "name": "oai_ext.help_notice_card_no_dup_text",
@@ -73,7 +73,7 @@
     {
       "name": "oai_ext.notice_card_cache_hit_skips_render",
       "ok": true,
-      "detail": "{'miss_s': 1.381, 'hit_s': 0.059, 'speedup_x': 23.29, 'cache_reused': True}"
+      "detail": "{'miss_s': 1.791, 'hit_s': 0.059, 'speedup_x': 30.54, 'cache_reused': True}"
     },
     {
       "name": "oai_ext.room_list_card",
@@ -98,7 +98,7 @@
     {
       "name": "oai_ext.notice_text_fallback_when_disabled",
       "ok": true,
-      "detail": "('知微 AI 房间\\n默认模型：local/tool-model\\n房间 7 间；房间列表 !#；模型列表 !%（也兼容 # / % / /# / /%）\\n房间对话：&lt;房间名&gt; &lt;内容&gt;（也可 !房间名 &lt;内容&gt;）；&lt;房间名&gt;~ 重生；&lt;房间名&gt;%模型 换模型；&lt;房间名&gt;%思考 &lt;off|low|medium|high|max&gt;；&lt;房间名&gt;? [off|web|full]；&lt;房间名&gt;$ [提示词]；&lt;房间名&gt;/* 看历史；&lt;房间名&gt;_* 导出历史；&lt;房间名&gt;-* 清空历史\\n建房：##名称 (描述) [模型] [提示词]；删房：-#名称\\n接入：!oai &lt;地址&gt; &lt;密钥&gt;（默认接口）；!oai &lt;供应商&gt; &lt;密钥&gt;；!oai &lt;供应商&gt; &lt;地址&gt; &lt;密钥&gt;；!oai &lt;供应商&gt; 清除；!oai 用 &lt;模型&gt;\\n清空：!-* 清空公共历史；!-*! 清空全部历史\\n说明：off 无工具；web 联网搜索与网页读取；full 全量智能体：联网 + 完整 Satori/QQ 平台能力（satori_api 支持全部已声明标准方法与平台"
+      "detail": "('知微 AI 房间\\n默认模型：local/tool-model\\n房间 7 间；房间列表 !#（/# 或 !#）；模型列表 !%（/% 或 !%）\\n房间对话：&lt;房间名&gt; &lt;内容&gt;（也可 !房间名 &lt;内容&gt;）；&lt;房间名&gt;~ 重生；&lt;房间名&gt;%模型 换模型；&lt;房间名&gt;%思考 &lt;off|low|medium|high|max&gt;；&lt;房间名&gt;? [off|web|full]；&lt;房间名&gt;$ [提示词]；&lt;房间名&gt;/* 看历史；&lt;房间名&gt;_* 导出历史；&lt;房间名&gt;-* 清空历史\\n建房：##名称 (描述) [模型] [提示词]；删房：-#名称\\n接入：!oai &lt;地址&gt; &lt;密钥&gt;（默认接口）；!oai &lt;供应商&gt; &lt;密钥&gt;；!oai &lt;供应商&gt; &lt;地址&gt; &lt;密钥&gt;；!oai &lt;供应商&gt; 清除；!oai 用 &lt;模型&gt;\\n清空：!-* 清空公共历史；!-*! 清空全部历史\\n说明：off 无工具；web 联网搜索与网页读取；full 全量智能体：联网 + 完整 Satori/QQ 平台能力（satori_api 支持全部已声明标准方法与平台专有动"
     },
     {
       "name": "oai_ext.sensitive_cards_not_persisted_and_cleaned",
@@ -113,7 +113,7 @@
     {
       "name": "oai_ext.connect_replies_never_card_even_when_threshold_zero",
       "ok": true,
-      "detail": "['✅ 已接上供应商 deepseek（http://127.0.0.1:41747/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。']"
+      "detail": "['✅ 已接上供应商 deepseek（http://127.0.0.1:44203/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。']"
     }
   ]
 }

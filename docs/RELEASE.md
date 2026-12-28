@@ -1,4 +1,15 @@
-# 发布与 TUF 分发（12.4.0）
+# 发布与 TUF 分发（12.4.1）
+
+## 12.4.1（2026-12-29，仅 oai 2.2.1 插件热更新）
+
+- 版本：oai 2.2.1（epoch 1）；宿主/控制台保持 12.4.0，proto 3.10.0、sdk 6.1.0，其余 28 个插件包不变。修复 OAI 输入单个 `#` 误触发房间列表（以及单个 `%` 误触发模型列表）的问题：全局符号指令必须显式带 `/` 或 `!` 前缀且只剥一层——房间列表 `/#`（或 `!#`），模型列表 `/%`（或 `!%`），清空 `/-*`、`/-*!`（或 `!-*`、`!-*!`）；单个 `#`、`＃`、`%`、`％` 与 `-*` 不再触发，重复前缀（`!/#` 等）不再误判；帮助/房间/模型卡片统一以 `/#`、`/%` 展示并注明单符号不触发。
+- 构建：`source scripts/cargo-env.sh && cargo build --locked --offline --release -p acumen-oai` → 7,316,616 B sha256 `81276fec5196f06678cd477f91f82dd79764e5c9f2f270f0b184bac97f03239d`；`python3 scripts/build_matrix.py --profile release --no-build --only oai --out dist/build-oai-2.2.1 --version 12.4.0` → `oai.apkg` 7,339,833 B（sha256 `deeaa9d4c87ed176bbe5db89a07a90bc9949b0912be570859d790c8b93c24bb4`）。
+- TUF v59：以本地与线上一致的 v58 `dist/publish-12.4.0/repo` 为基线复制到 `dist/publish-12.4.1/repo`，`host-12.4.0 repo publish` 仅加入 `oai-2.2.1-e1-android-aarch64-termux.apkg`（408 目标，targets `c519d439…`、snapshot `f1c79ad1…`、timestamp `4105cc9d…`）；`publish_repo.py bot … --skip-identical dist/publish-12.4.0/repo --allow-missing-targets` 上传 4 文件、跳过 142 相同基线；HTTPS 云端核验 **18/18**（`docs/cloud-verify-12.4.1.json`：v59 metadata/目标包哈希一致且 immutable、oai 2.2.0 历史目标与 v58/v57 metadata 保留、console/core latest 仍为 12.4.0 no-cache），沿用 Debian 13 x86_64 + Caddy 只读静态镜像，`ssh bot` 仅作原子发布与校验通道。
+- 生产（`~/acumen`）：备份 `~/dev/backups/acumen-pre-oai-2.2.1-20261229-005623`（182 MB：packages/oai、state、config.toml）后直接 `~/acumen/bin/acumen install dist/build-oai-2.2.1/packages/oai.apkg --root ~/acumen` 热替换 worker（宿主 PID 20056 不变，2.2.0→2.2.1，generation 273，worker 15 pid 13964）；doctor ok、`config validate` 29 插件通过、双 Satori online+events_live+connected、`worker_errors=[]`、回执 failed 2/dismissed 53/unresolved 0、`update check` 收敛 TUF v59（408 目标）、生产二进制 sha256 与 release 一致。证据 `docs/production-12.4.1.json`、`docs/release-12.4.1.json`。
+- 验证：`cargo test --locked --offline -p acumen-oai` 22/22；`tests/plugins.py` debug 309/309 与 release 二进制 309/309（新增 `oai.single_symbol_not_triggered`：`#`、`＃`、`%`、`％` 均无回复无卡片，`/#`/`!#` 房间列表与 `/%`/`!%` 模型列表正常）；`tests/oai_ext.py` 23/23（新帮助/房间/模型卡片渲染）；`tests/config_truth.py` 17/17；`cargo fmt -p acumen-oai -- --check` 通过。
+- GitHub Release v12.4.1（https://github.com/araea/acumen/releases/tag/v12.4.1）：资产 `oai-2.2.1-e1-android-aarch64-termux.apkg`、`notes.md`、`SHA256SUMS-12.4.1.txt`。
+- 回退：`~/acumen/bin/acumen rollback oai --root ~/acumen` 或恢复备份目录内 `packages/oai`、`state`、`config.toml`；云端保留 v59/v58 历史 metadata 与 oai 2.2.0 目标，无需撤销。
+
 
 ## 12.4.0（2026-12-28，系统设置折叠分组居中、移动 Dock 同心对齐、配置工作台细化与插件检查/构建链路加速）
 
