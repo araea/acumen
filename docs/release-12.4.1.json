@@ -85,6 +85,21 @@
       "oai-2.2.1-e1-android-aarch64-termux.apkg",
       "notes.md",
       "SHA256SUMS-12.4.1.txt"
-    ]
+    ],
+    "commit": "cfe6aec37fb00650c3d83d6c2a406df119b636e6",
+    "verified_asset_digests": {
+      "oai-2.2.1-e1-android-aarch64-termux.apkg": {
+        "size": 7339833,
+        "sha256": "deeaa9d4c87ed176bbe5db89a07a90bc9949b0912be570859d790c8b93c24bb4"
+      },
+      "notes.md": {
+        "size": 1585,
+        "sha256": "1927509ef4a9fa829dd9bd76616bf573114658c15f849a6d41505c8c8cbcabf7"
+      },
+      "SHA256SUMS-12.4.1.txt": {
+        "size": 127,
+        "sha256": "28a95c98bfd7a9b6f1626744747b29de35b0b9f8c0d337caaf66ddb6aeee1d95"
+      }
+    }
   }
 }
