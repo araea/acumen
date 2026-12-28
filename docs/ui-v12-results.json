@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-12-27T23:57:58.450Z",
+  "generated_at": "2026-12-28T16:15:08.923Z",
   "ok": true,
   "summary": {
-    "checks": 125,
-    "passed": 125,
+    "checks": 124,
+    "passed": 124,
     "failed": 0,
     "failed_keys": [],
     "pages": 60,
     "page_failures": [],
     "contrast": {
       "states": 47,
-      "checked": 13460,
+      "checked": 4171,
       "violations": 0
     },
     "js_errors": 0
@@ -199,22 +199,22 @@
     "contrast.home.light": {
       "ok": true,
       "detail": {
-        "checked": 71,
+        "checked": 69,
         "min": 4.72
       }
     },
     "contrast.installed.light": {
       "ok": true,
       "detail": {
-        "checked": 145,
+        "checked": 148,
         "min": 4.72
       }
     },
     "contrast.settings.light": {
       "ok": true,
       "detail": {
-        "checked": 57,
-        "min": 4.72
+        "checked": 66,
+        "min": 4.55
       }
     },
     "contrast.appearance.light": {
@@ -227,7 +227,7 @@
     "contrast.logs.light": {
       "ok": true,
       "detail": {
-        "checked": 3229,
+        "checked": 152,
         "min": 4.72
       }
     },
@@ -241,7 +241,7 @@
     "contrast.jobs.light": {
       "ok": true,
       "detail": {
-        "checked": 48,
+        "checked": 36,
         "min": 4.72
       }
     },
@@ -269,14 +269,14 @@
     "contrast.available.light": {
       "ok": true,
       "detail": {
-        "checked": 33,
+        "checked": 27,
         "min": 4.72
       }
     },
     "contrast.config.light": {
       "ok": true,
       "detail": {
-        "checked": 80,
+        "checked": 78,
         "min": 4.72
       }
     },
@@ -304,92 +304,92 @@
     "contrast.plugin-config.light": {
       "ok": true,
       "detail": {
-        "checked": 386,
+        "checked": 389,
         "min": 4.55
       }
     },
     "contrast.plugin-commands.light": {
       "ok": true,
       "detail": {
-        "checked": 164,
+        "checked": 167,
         "min": 4.72
       }
     },
     "contrast.catalog-sheet.light": {
       "ok": true,
       "detail": {
-        "checked": 33,
+        "checked": 27,
         "min": 4.72
       }
     },
     "contrast.help.light": {
       "ok": true,
       "detail": {
-        "checked": 195,
+        "checked": 196,
         "min": 4.72
       }
     },
     "contrast.palette.light": {
       "ok": true,
       "detail": {
-        "checked": 99,
+        "checked": 97,
         "min": 4.72
       }
     },
     "contrast.events.light": {
       "ok": true,
       "detail": {
-        "checked": 1642,
+        "checked": 48,
         "min": 4.55
       }
     },
     "contrast.scopes.light": {
       "ok": true,
       "detail": {
-        "checked": 135,
+        "checked": 133,
         "min": 4.55
       }
     },
     "contrast.home.m.light": {
       "ok": true,
       "detail": {
-        "checked": 54,
+        "checked": 52,
         "min": 5.14
       }
     },
     "contrast.installed.m.light": {
       "ok": true,
       "detail": {
-        "checked": 128,
+        "checked": 131,
         "min": 4.72
       }
     },
     "contrast.settings.m.light": {
       "ok": true,
       "detail": {
-        "checked": 40,
-        "min": 5.2
+        "checked": 47,
+        "min": 4.55
       }
     },
     "contrast.home.dark": {
       "ok": true,
       "detail": {
-        "checked": 71,
+        "checked": 69,
         "min": 5.06
       }
     },
     "contrast.installed.dark": {
       "ok": true,
       "detail": {
-        "checked": 145,
+        "checked": 148,
         "min": 5.06
       }
     },
     "contrast.settings.dark": {
       "ok": true,
       "detail": {
-        "checked": 57,
-        "min": 5.06
+        "checked": 66,
+        "min": 4.68
       }
     },
     "contrast.appearance.dark": {
@@ -402,7 +402,7 @@
     "contrast.logs.dark": {
       "ok": true,
       "detail": {
-        "checked": 3229,
+        "checked": 152,
         "min": 5.06
       }
     },
@@ -416,15 +416,15 @@
     "contrast.jobs.dark": {
       "ok": true,
       "detail": {
-        "checked": 48,
+        "checked": 36,
         "min": 5.06
       }
     },
     "contrast.recovery.dark": {
       "ok": true,
       "detail": {
-        "checked": 27,
-        "min": 5.06
+        "checked": 98,
+        "min": 4.68
       }
     },
     "contrast.oai.dark": {
@@ -444,14 +444,14 @@
     "contrast.available.dark": {
       "ok": true,
       "detail": {
-        "checked": 33,
+        "checked": 27,
         "min": 5.06
       }
     },
     "contrast.config.dark": {
       "ok": true,
       "detail": {
-        "checked": 80,
+        "checked": 78,
         "min": 5.06
       }
     },
@@ -479,58 +479,58 @@
     "contrast.plugin-config.dark": {
       "ok": true,
       "detail": {
-        "checked": 386,
+        "checked": 389,
         "min": 4.68
       }
     },
     "contrast.plugin-commands.dark": {
       "ok": true,
       "detail": {
-        "checked": 164,
+        "checked": 167,
         "min": 5.06
       }
     },
     "contrast.catalog-sheet.dark": {
       "ok": true,
       "detail": {
-        "checked": 33,
+        "checked": 27,
         "min": 5.06
       }
     },
     "contrast.help.dark": {
       "ok": true,
       "detail": {
-        "checked": 195,
+        "checked": 196,
         "min": 5.06
       }
     },
     "contrast.palette.dark": {
       "ok": true,
       "detail": {
-        "checked": 99,
+        "checked": 97,
         "min": 5.06
       }
     },
     "contrast.events.dark": {
       "ok": true,
       "detail": {
-        "checked": 1642,
+        "checked": 48,
         "min": 4.68
       }
     },
     "contrast.scopes.dark": {
       "ok": true,
       "detail": {
-        "checked": 135,
+        "checked": 133,
         "min": 4.68
       }
     },
     "interact.theme_toggle": {
       "ok": true,
       "detail": {
-        "before": "dark",
-        "mid": "light",
-        "after": "dark"
+        "before": "light",
+        "mid": "dark",
+        "after": "light"
       }
     },
     "interact.palette_open_filter_close": {
@@ -552,7 +552,7 @@
     "interact.help_open_search_close": {
       "ok": true,
       "detail": {
-        "g0": 25,
+        "g0": 26,
         "n0": 4,
         "n1": 2,
         "closed": true
@@ -561,9 +561,9 @@
     "interact.library_filter_clear": {
       "ok": true,
       "detail": {
-        "n0": 29,
+        "n0": 28,
         "n1": 0,
-        "n2": 29
+        "n2": 28
       }
     },
     "interact.library_batch": {
@@ -596,33 +596,33 @@
     "interact.logs_system_filter": {
       "ok": true,
       "detail": {
-        "n0": 800,
+        "n0": 31,
         "n1": 0,
-        "n2": 800,
+        "n2": 31,
         "empty": true
       }
     },
     "interact.logs_events_filter": {
       "ok": true,
       "detail": {
-        "rows0": 200,
+        "rows0": 1,
         "rows1": 0,
-        "rows2": 200,
+        "rows2": 1,
         "empty": true
       }
     },
     "interact.memory_search_submit": {
       "ok": true,
       "detail": {
-        "out": 70,
-        "empty": false,
+        "out": 0,
+        "empty": true,
         "loading": false
       }
     },
     "interact.settings_scopes_picker": {
       "ok": true,
       "detail": {
-        "items": 12,
+        "items": 8,
         "tabs": 3,
         "closed": true
       }
@@ -655,14 +655,6 @@
       "detail": {
         "backupsButtons": 22,
         "recoveryLink": false
-      }
-    },
-    "interact.appearance_paper_reset": {
-      "ok": true,
-      "detail": {
-        "p1": "cream",
-        "p2": "white",
-        "theme": "light"
       }
     },
     "interact.error_free": {

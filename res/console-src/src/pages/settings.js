@@ -150,9 +150,38 @@ function PrefixEditor({ list }) {
 }
 
 /* ---------- 日常 ---------- */
+function SettingsFold({ icon, title, description, meta, status, children }) {
+  return h('details', { class: 'card card-pad cfg-adv-details' },
+    h('summary', { class: 'cfg-summary' },
+      h('span', { class: 'cfg-summary-leading' },
+        h('span', { class: 'cfg-summary-icon', 'aria-hidden': 'true' }, h(Icon, { name: icon })),
+        h('span', { class: 'cfg-summary-copy' },
+          h('span', { class: 'cfg-summary-title' }, title),
+          h('span', { class: 'cfg-summary-desc' }, description)
+        )
+      ),
+      h('span', { class: 'cfg-summary-trailing' },
+        meta ? h('span', { class: 'cfg-summary-meta' }, meta) : null,
+        status || null,
+        h(Icon, { name: 'chevron-down', cls: 'cfg-summary-chevron' })
+      )
+    ),
+    h('div', { class: 'cfg-settings-body stack-sm' }, children)
+  );
+}
+
 function GeneralTab({ form }) {
   const storePrefs = useStore((s) => s.appearance.prefs);
   const summary = storePrefs ? appearance.summary() : '主题、强调色与阅读习惯';
+  const update = form.update || {};
+  const consoleConfig = form.console || {};
+  const repoCount = (update.repositories || []).length;
+  const updateStatus = update.auto
+    ? h(Chip, { tone: 'ok', dot: true }, '自动更新')
+    : h(Chip, { tone: 'warn', dot: true }, '手动更新');
+  const consoleStatus = consoleConfig.enabled
+    ? h(Chip, { tone: 'ok', dot: true }, '已启用')
+    : h(Chip, { tone: 'warn', dot: true }, '已关闭');
   return h('div', { class: 'stack' },
     h('div', { class: 'card card-pad stack' },
       h('div', { class: 'card-title' }, '指令前缀'),
@@ -163,37 +192,50 @@ function GeneralTab({ form }) {
       h('span', { class: 'row-main' }, h('b', { class: 'row-title' }, '外观与主题'), h('span', { class: 'row-sub' }, summary)),
       h('span', { class: 'sec-link' }, '自定义', h(Icon, { name: 'chevron-right' }))
     ),
-    h('div', { class: 'card card-pad stack-sm' },
-      h('div', { class: 'field-row' },
+    h('div', { class: 'card card-pad stack-sm cfg-auto-card' },
+      h('div', { class: 'field-row cfg-auto-row' },
         h('div', { class: 'field-copy' }, h('span', { class: 'cf-label' }, '自动更新'), h('span', { class: 'cf-desc' }, '在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。')),
-        h(Switch, { checked: form.update.auto, label: '自动更新', onChange: (v) => patchForm((f) => { f.update.auto = v; }) })
+        h('span', { class: 'cfg-auto-actions' }, h(Chip, { tone: update.auto ? 'ok' : '', dot: true }, update.auto ? '已开启' : '已关闭'), h(Switch, { checked: update.auto, label: '自动更新', onChange: (v) => patchForm((f) => { f.update.auto = v; }) }))
       ),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'sec-link', onClick: () => go('updates') }, '查看更新与版本', h(Icon, { name: 'chevron-right' })))
+      h('div', { class: 'cfg-auto-foot' }, h('button', { type: 'button', class: 'sec-link', onClick: () => go('updates') }, '查看更新与版本', h(Icon, { name: 'chevron-right' })))
     ),
-    h('details', { class: 'card card-pad cfg-adv-details' },
-      h('summary', { class: 'cf-label', style: { cursor: 'pointer' } }, '更新源与维护时段'),
-      h('div', { class: 'stack', style: { marginTop: '10px' } },
-        h(Field, { label: 'TUF 更新源', desc: '每行一个仓库地址；留空时「可获取」与自动更新没有来源', hint: '修改后点击下方「保存设置」生效' },
-          h('textarea', { class: 'textarea mono', rows: 3, value: (form.update.repositories || []).join('\n'), placeholder: 'https://example.com/bot-updates/acumen-v3', 'aria-label': 'TUF 更新源', onInput: (e) => patchForm((f) => { f.update.repositories = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); }) })),
-        h('div', { class: 'form-grid' },
-          h(Field, { label: '更新通道' }, h('select', { class: 'select', value: form.update.channel, onChange: (e) => patchForm((f) => { f.update.channel = e.target.value; }) }, SORT_CHANNELS.map((c) => h('option', { key: c, value: c }, c === 'stable' ? 'stable · 稳定版' : 'beta · 测试版')))),
-          h(Field, { label: '维护时段开始' }, h('input', { class: 'input', type: 'time', value: form.update.window_start, onInput: (e) => patchForm((f) => { f.update.window_start = e.target.value; }) })),
-          h(Field, { label: '维护时段结束' }, h('input', { class: 'input', type: 'time', value: form.update.window_end, onInput: (e) => patchForm((f) => { f.update.window_end = e.target.value; }) })),
-          h(Field, { label: '检查间隔（分钟）' }, h('input', { class: 'input', type: 'number', min: 5, step: 1, value: String(form.update.check_interval_minutes), onInput: (e) => patchForm((f) => { f.update.check_interval_minutes = Number(e.target.value || 0); }) })),
-          h(Field, { label: '随机抖动（秒）', desc: '避免多个实例同时请求更新源' }, h('input', { class: 'input', type: 'number', min: 0, step: 1, value: String(form.update.jitter_seconds), onInput: (e) => patchForm((f) => { f.update.jitter_seconds = Number(e.target.value || 0); }) }))
+    h(SettingsFold, {
+      icon: 'update',
+      title: '更新源与维护时段',
+      description: '仓库、版本通道和自动检查时间统一在这里配置',
+      meta: repoCount + ' 个源 · ' + (update.window_start || '03:00') + '–' + (update.window_end || '05:00'),
+      status: updateStatus,
+      children: [
+        h(Field, { label: 'TUF 更新源', desc: '每行一个仓库地址；留空时「可获取」与自动更新没有来源', hint: '修改后点击下方「保存设置」生效', htmlFor: 'settings-update-repositories' },
+          h('textarea', { id: 'settings-update-repositories', class: 'textarea mono', rows: 3, value: (update.repositories || []).join('\n'), placeholder: 'https://example.com/bot-updates/acumen-v3', 'aria-label': 'TUF 更新源', onInput: (e) => patchForm((f) => { f.update.repositories = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); }) })),
+        h('div', { class: 'cfg-subsection' },
+          h('div', { class: 'cfg-subsection-head' }, h('span', { class: 'cfg-subsection-title' }, '维护时段'), h('span', { class: 'cfg-subsection-desc' }, '仅在这段时间执行自动更新')),
+          h('div', { class: 'form-grid' },
+            h(Field, { label: '开始时间', htmlFor: 'settings-update-start' }, h('input', { id: 'settings-update-start', class: 'input', type: 'time', value: update.window_start, onInput: (e) => patchForm((f) => { f.update.window_start = e.target.value; }) })),
+            h(Field, { label: '结束时间', htmlFor: 'settings-update-end' }, h('input', { id: 'settings-update-end', class: 'input', type: 'time', value: update.window_end, onInput: (e) => patchForm((f) => { f.update.window_end = e.target.value; }) }))
+          )
+        ),
+        h('div', { class: 'form-grid cfg-options-grid' },
+          h(Field, { label: '更新通道', htmlFor: 'settings-update-channel' }, h('select', { id: 'settings-update-channel', class: 'select', value: update.channel, onChange: (e) => patchForm((f) => { f.update.channel = e.target.value; }) }, SORT_CHANNELS.map((c) => h('option', { key: c, value: c }, c === 'stable' ? 'stable · 稳定版' : 'beta · 测试版')))),
+          h(Field, { label: '检查间隔（分钟）', htmlFor: 'settings-update-interval' }, h('input', { id: 'settings-update-interval', class: 'input', type: 'number', min: 5, step: 1, value: String(update.check_interval_minutes), onInput: (e) => patchForm((f) => { f.update.check_interval_minutes = Number(e.target.value || 0); }) })),
+          h(Field, { label: '随机抖动（秒）', desc: '避免多个实例同时请求更新源', htmlFor: 'settings-update-jitter' }, h('input', { id: 'settings-update-jitter', class: 'input', type: 'number', min: 0, step: 1, value: String(update.jitter_seconds), onInput: (e) => patchForm((f) => { f.update.jitter_seconds = Number(e.target.value || 0); }) }))
         )
-      )
-    ),
-    h('details', { class: 'card card-pad cfg-adv-details' },
-      h('summary', { class: 'cf-label', style: { cursor: 'pointer' } }, '控制台监听'),
-      h('div', { class: 'stack', style: { marginTop: '10px' } },
-        h('div', { class: 'field-row' }, h('div', { class: 'field-copy' }, h('span', { class: 'cf-label' }, '启用本机控制台'), h('span', { class: 'cf-desc' }, '控制台只监听本机回环地址；关闭后将无法通过浏览器管理知微。')), h(Switch, { checked: form.console.enabled, label: '启用本机控制台', onChange: (v) => patchForm((f) => { f.console.enabled = v; }) })),
+      ]
+    }),
+    h(SettingsFold, {
+      icon: 'terminal',
+      title: '控制台监听',
+      description: '控制台只接受本机回环连接，关闭后将无法通过浏览器管理知微',
+      meta: (consoleConfig.bind || '127.0.0.1') + ':' + (consoleConfig.port || 7802),
+      status: consoleStatus,
+      children: [
+        h('div', { class: 'field-row cfg-console-toggle' }, h('div', { class: 'field-copy' }, h('span', { class: 'cf-label' }, '启用本机控制台'), h('span', { class: 'cf-desc' }, '只允许 127.x、localhost 或 ::1 访问，修改监听配置后需要重启宿主。')), h(Switch, { checked: consoleConfig.enabled, label: '启用本机控制台', onChange: (v) => patchForm((f) => { f.console.enabled = v; }) })),
         h('div', { class: 'form-grid' },
-          h(Field, { label: '监听地址', desc: '仅允许 127.x / localhost / ::1' }, h('input', { class: 'input mono', type: 'text', value: form.console.bind, onInput: (e) => patchForm((f) => { f.console.bind = e.target.value.trim(); }) })),
-          h(Field, { label: '端口', desc: '1024–65535，修改后需重启宿主' }, h('input', { class: 'input mono', type: 'number', min: 1024, max: 65535, value: String(form.console.port), onInput: (e) => patchForm((f) => { f.console.port = Number(e.target.value || 0); }) }))
+          h(Field, { label: '监听地址', desc: '仅允许 127.x / localhost / ::1', htmlFor: 'settings-console-bind' }, h('input', { id: 'settings-console-bind', class: 'input mono', type: 'text', value: consoleConfig.bind, onInput: (e) => patchForm((f) => { f.console.bind = e.target.value.trim(); }) })),
+          h(Field, { label: '端口', desc: '1024–65535，修改后需重启宿主', htmlFor: 'settings-console-port' }, h('input', { id: 'settings-console-port', class: 'input mono', type: 'number', min: 1024, max: 65535, value: String(consoleConfig.port), onInput: (e) => patchForm((f) => { f.console.port = Number(e.target.value || 0); }) }))
         )
-      )
-    )
+      ]
+    })
   );
 }
 

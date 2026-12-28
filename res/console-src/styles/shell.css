@@ -85,9 +85,10 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
 
 /* ---------- 底部 Dock（<760px） ---------- */
 .dock {
+  --dock-pad: 6px; --dock-slot: 58px; --dock-ind-inset: 3px; --dock-ind-size: 52px;
   position: fixed; z-index: var(--z-dock); left: 50%; bottom: calc(10px + var(--safe-bottom));
   transform: translateX(-50%);
-  display: flex; align-items: center; gap: 0; height: var(--dock-h); padding: 6px;
+  display: flex; align-items: center; gap: 0; height: var(--dock-h); padding: var(--dock-pad);
   border-radius: 32px; background: color-mix(in oklab, var(--glass) 84%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7);
   border: 1px solid var(--glass-line); box-shadow: var(--shadow-dock);
@@ -96,20 +97,22 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
 }
 .dock.hidden-down { transform: translate3d(-50%, calc(100% + 30px), 0); opacity: 0; pointer-events: none; }
 .dock-ind {
-  position: absolute; z-index: 0; top: 6px; left: 0; height: 52px; width: 56px; border-radius: 26px;
+  position: absolute; z-index: 0; top: calc(var(--dock-pad) - 1px); left: calc(var(--dock-pad) + var(--dock-ind-inset));
+  height: var(--dock-ind-size); width: var(--dock-ind-size); border-radius: 26px;
   background: var(--accent); box-shadow: var(--shadow-accent);
-  transition: transform 440ms var(--ease-spring), width 440ms var(--ease-spring);
-  will-change: transform, width;
+  transform: translateX(var(--dock-offset, 0px));
+  transition: transform 440ms var(--ease-spring);
+  will-change: transform;
 }
 .dock-item {
-  position: relative; z-index: 1; width: 58px; height: 52px; border-radius: 26px; flex: none;
+  position: relative; z-index: 1; width: var(--dock-slot); height: 52px; border-radius: 26px; flex: none;
   display: grid; place-items: center; color: var(--ink-2);
   transition: color var(--dur-3) var(--ease-out), transform var(--dur-1) var(--ease-spring);
 }
 .dock-item .ico { width: 24px; height: 24px; stroke-width: 1.9; transition: transform var(--dur-4) var(--ease-spring); }
 .dock-item:hover { color: var(--ink); }
 .dock-item.on { color: var(--accent-ink); }
-.dock-item.on .ico { transform: translateY(-1px) scale(1.06); }
+.dock-item.on .ico { transform: none; }
 .dock-item:active .ico { transform: scale(.86); }
 .dock-item .nav-badge { top: 6px; right: 10px; box-shadow: 0 0 0 2px var(--glass); }
 .dock-peek {

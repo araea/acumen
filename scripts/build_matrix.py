@@ -102,14 +102,16 @@ def main():
         raise SystemExit(f"unknown --only plugin(s): {', '.join(unknown)}")
     if not args.no_build:
         cargo_cmd = ["cargo", "build", "--locked", *cargo_flags]
-        if only:
-            # A partial release is used by the fast plugin publish path.  Do
-            # not rebuild unrelated binaries when only a few packages changed.
-            package_names = ["acumen-host", *(row[2] for row in selected)]
-            for package in dict.fromkeys(package_names):
-                cargo_cmd.extend(["-p", package])
-        else:
-            cargo_cmd.append("--workspace")
+        # The matrix only consumes the host and the binaries listed in
+        # ``PLUGINS``.  Building the complete workspace also compiles helper
+        # crates (mock/probe and developer-only packages) that are never
+        # copied into this release.  Keep the full matrix build on the same
+        # single Cargo invocation, while limiting its package graph to the
+        # artifacts that are actually packed.  ``--only`` is then just a
+        # smaller version of this same path.
+        package_names = ["acumen-host", *(row[2] for row in selected)]
+        for package in dict.fromkeys(package_names):
+            cargo_cmd.extend(["-p", package])
         run(cargo_cmd)
     bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
     version = args.version or json.loads((ROOT / "docs/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/release-meta.json").exists() else "3.0.0"

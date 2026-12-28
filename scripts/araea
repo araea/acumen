@@ -37,28 +37,47 @@ plugin_manifests() {
     fi
 }
 
+plugin_package_name() {
+    local manifest="$1"
+    sed -n 's/^name = "\(.*\)"/\1/p' "$manifest" | head -n 1
+}
+
 check_plugins() {
     local manifest
     local -a manifests=()
+    local -a packages=()
     while IFS= read -r manifest; do manifests+=("$manifest"); done < <(plugin_manifests "${1:-}")
     ((${#manifests[@]})) || { echo "no plugin manifests found" >&2; return 1; }
     for manifest in "${manifests[@]}"; do
         [[ -f "$manifest" ]] || { echo "missing plugin manifest: $manifest" >&2; return 1; }
         echo "== check $(basename "$(dirname "$manifest")") =="
-        cargo check --locked --offline --manifest-path "$manifest"
+        local package
+        package=$(plugin_package_name "$manifest")
+        [[ -n "$package" ]] || { echo "missing package name: $manifest" >&2; return 1; }
+        packages+=("-p" "$package")
     done
+    # Resolve and check all selected plugins in one Cargo invocation so shared
+    # dependencies are compiled once and Cargo's workspace metadata is loaded
+    # once.  This matters on Termux where invoking Cargo once per plugin adds a
+    # noticeable amount of process and filesystem overhead.
+    cargo check --locked --offline "${packages[@]}"
 }
 
 build_plugins() {
     local manifest
     local -a manifests=()
+    local -a packages=()
     while IFS= read -r manifest; do manifests+=("$manifest"); done < <(plugin_manifests "${1:-}")
     ((${#manifests[@]})) || { echo "no plugin manifests found" >&2; return 1; }
     for manifest in "${manifests[@]}"; do
         [[ -f "$manifest" ]] || { echo "missing plugin manifest: $manifest" >&2; return 1; }
         echo "== build $(basename "$(dirname "$manifest")") =="
-        cargo build --locked --offline --manifest-path "$manifest"
+        local package
+        package=$(plugin_package_name "$manifest")
+        [[ -n "$package" ]] || { echo "missing package name: $manifest" >&2; return 1; }
+        packages+=("-p" "$package")
     done
+    cargo build --locked --offline "${packages[@]}"
 }
 
 test_smoke() {

@@ -162,8 +162,8 @@ function Dock() {
   };
   const cancel = () => { drag.current = null; setPeek(null); };
   return h(Fragment, null,
-    h('nav', { class: 'dock', 'aria-label': '主导航', onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancel },
-      h('span', { class: 'dock-ind', 'aria-hidden': 'true', style: { transform: 'translateX(' + (9 + idx * 58) + 'px)' } }),
+    h('nav', { class: 'dock', 'aria-label': '主导航', style: { '--dock-offset': (idx * 58) + 'px' }, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancel },
+      h('span', { class: 'dock-ind', 'aria-hidden': 'true' }),
       NAV.map((it, i) => h('button', {
         key: it.tab, class: 'dock-item' + (i === idx ? ' on' : ''), type: 'button', 'aria-label': it.label, title: it.label,
         'aria-current': i === idx ? 'page' : undefined, onClick: () => go(it.tab),

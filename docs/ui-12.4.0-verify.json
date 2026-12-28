@@ -1,0 +1,504 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "name": "fold_layout.mobile.closed",
+      "ok": true,
+      "detail": [
+        {
+          "title": "更新源与维护时段",
+          "summary": {
+            "x": 17,
+            "y": 768.78,
+            "w": 356,
+            "h": 72.33,
+            "cx": 195,
+            "cy": 804.95
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0.01,
+          "chevronCenterDeltaY": 0.01,
+          "chipCenterDeltaY": 0.01,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72.33,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 12,
+          "padR": 12,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        },
+        {
+          "title": "控制台监听",
+          "summary": {
+            "x": 17,
+            "y": 857.11,
+            "w": 356,
+            "h": 72.33,
+            "cx": 195,
+            "cy": 893.27
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0,
+          "chevronCenterDeltaY": 0,
+          "chipCenterDeltaY": 0,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72.33,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 12,
+          "padR": 12,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        }
+      ]
+    },
+    {
+      "name": "fold_layout.mobile.open",
+      "ok": true,
+      "detail": [
+        {
+          "title": "更新源与维护时段",
+          "summary": {
+            "x": 17,
+            "y": 768.78,
+            "w": 356,
+            "h": 72.33,
+            "cx": 195,
+            "cy": 804.95
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0.01,
+          "chevronCenterDeltaY": 0.01,
+          "chipCenterDeltaY": 0.01,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72.33,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 12,
+          "padR": 12,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        },
+        {
+          "title": "控制台监听",
+          "summary": {
+            "x": 17,
+            "y": 1563.77,
+            "w": 356,
+            "h": 72.33,
+            "cx": 195,
+            "cy": 1599.93
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0.01,
+          "chevronCenterDeltaY": 0.01,
+          "chipCenterDeltaY": 0.01,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72.33,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 12,
+          "padR": 12,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        }
+      ]
+    },
+    {
+      "name": "fold_fields.mobile",
+      "ok": true,
+      "detail": {
+        "controls": 8,
+        "linked": 8,
+        "overflow": 0,
+        "docOverflow": 0
+      }
+    },
+    {
+      "name": "dock_geometry.mobile",
+      "ok": true,
+      "detail": [
+        {
+          "idx": 0,
+          "label": "首页",
+          "itemIdx": 0,
+          "onCount": 1,
+          "item": {
+            "x": 50,
+            "y": 776,
+            "w": 58,
+            "h": 52,
+            "cx": 79,
+            "cy": 802
+          },
+          "ind": {
+            "x": 53,
+            "y": 776,
+            "w": 52,
+            "h": 52,
+            "cx": 79,
+            "cy": 802
+          },
+          "icon": {
+            "x": 67,
+            "y": 790,
+            "w": 24,
+            "h": 24,
+            "cx": 79,
+            "cy": 802
+          },
+          "dock": {
+            "x": 43,
+            "y": 770,
+            "w": 304,
+            "h": 64,
+            "cx": 195,
+            "cy": 802
+          },
+          "iconVsIndDx": 0,
+          "iconVsIndDy": 0,
+          "itemVsIndDx": 0,
+          "itemVsIndDy": 0,
+          "iconTransform": "none",
+          "indW": 52,
+          "indH": 52,
+          "itemW": 58,
+          "itemH": 52,
+          "indInsideDock": true
+        },
+        {
+          "idx": 1,
+          "label": "功能",
+          "itemIdx": 1,
+          "onCount": 1,
+          "item": {
+            "x": 108,
+            "y": 776,
+            "w": 58,
+            "h": 52,
+            "cx": 137,
+            "cy": 802
+          },
+          "ind": {
+            "x": 111,
+            "y": 776,
+            "w": 52,
+            "h": 52,
+            "cx": 137,
+            "cy": 802
+          },
+          "icon": {
+            "x": 125,
+            "y": 790,
+            "w": 24,
+            "h": 24,
+            "cx": 137,
+            "cy": 802
+          },
+          "dock": {
+            "x": 43,
+            "y": 770,
+            "w": 304,
+            "h": 64,
+            "cx": 195,
+            "cy": 802
+          },
+          "iconVsIndDx": 0,
+          "iconVsIndDy": 0,
+          "itemVsIndDx": 0,
+          "itemVsIndDy": 0,
+          "iconTransform": "none",
+          "indW": 52,
+          "indH": 52,
+          "itemW": 58,
+          "itemH": 52,
+          "indInsideDock": true
+        },
+        {
+          "idx": 2,
+          "label": "记忆",
+          "itemIdx": 2,
+          "onCount": 1,
+          "item": {
+            "x": 166,
+            "y": 776,
+            "w": 58,
+            "h": 52,
+            "cx": 195,
+            "cy": 802
+          },
+          "ind": {
+            "x": 169,
+            "y": 776,
+            "w": 52,
+            "h": 52,
+            "cx": 195,
+            "cy": 802
+          },
+          "icon": {
+            "x": 183,
+            "y": 790,
+            "w": 24,
+            "h": 24,
+            "cx": 195,
+            "cy": 802
+          },
+          "dock": {
+            "x": 43,
+            "y": 770,
+            "w": 304,
+            "h": 64,
+            "cx": 195,
+            "cy": 802
+          },
+          "iconVsIndDx": 0,
+          "iconVsIndDy": 0,
+          "itemVsIndDx": 0,
+          "itemVsIndDy": 0,
+          "iconTransform": "none",
+          "indW": 52,
+          "indH": 52,
+          "itemW": 58,
+          "itemH": 52,
+          "indInsideDock": true
+        },
+        {
+          "idx": 3,
+          "label": "任务",
+          "itemIdx": 3,
+          "onCount": 1,
+          "item": {
+            "x": 224,
+            "y": 776,
+            "w": 58,
+            "h": 52,
+            "cx": 253,
+            "cy": 802
+          },
+          "ind": {
+            "x": 227,
+            "y": 776,
+            "w": 52,
+            "h": 52,
+            "cx": 253,
+            "cy": 802
+          },
+          "icon": {
+            "x": 241,
+            "y": 790,
+            "w": 24,
+            "h": 24,
+            "cx": 253,
+            "cy": 802
+          },
+          "dock": {
+            "x": 43,
+            "y": 770,
+            "w": 304,
+            "h": 64,
+            "cx": 195,
+            "cy": 802
+          },
+          "iconVsIndDx": 0,
+          "iconVsIndDy": 0,
+          "itemVsIndDx": 0,
+          "itemVsIndDy": 0,
+          "iconTransform": "none",
+          "indW": 52,
+          "indH": 52,
+          "itemW": 58,
+          "itemH": 52,
+          "indInsideDock": true
+        },
+        {
+          "idx": 4,
+          "label": "设置",
+          "itemIdx": 4,
+          "onCount": 1,
+          "item": {
+            "x": 282,
+            "y": 776,
+            "w": 58,
+            "h": 52,
+            "cx": 311,
+            "cy": 802
+          },
+          "ind": {
+            "x": 285,
+            "y": 776,
+            "w": 52,
+            "h": 52,
+            "cx": 311,
+            "cy": 802
+          },
+          "icon": {
+            "x": 299,
+            "y": 790,
+            "w": 24,
+            "h": 24,
+            "cx": 311,
+            "cy": 802
+          },
+          "dock": {
+            "x": 43,
+            "y": 770,
+            "w": 304,
+            "h": 64,
+            "cx": 195,
+            "cy": 802
+          },
+          "iconVsIndDx": 0,
+          "iconVsIndDy": 0,
+          "itemVsIndDx": 0,
+          "itemVsIndDy": 0,
+          "iconTransform": "none",
+          "indW": 52,
+          "indH": 52,
+          "itemW": 58,
+          "itemH": 52,
+          "indInsideDock": true
+        }
+      ]
+    },
+    {
+      "name": "fold_layout.desktop.closed",
+      "ok": true,
+      "detail": [
+        {
+          "title": "更新源与维护时段",
+          "summary": {
+            "x": 285,
+            "y": 697,
+            "w": 958,
+            "h": 72,
+            "cx": 764,
+            "cy": 733
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0,
+          "chevronCenterDeltaY": 0,
+          "chipCenterDeltaY": 0,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 16,
+          "padR": 16,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        },
+        {
+          "title": "控制台监听",
+          "summary": {
+            "x": 285,
+            "y": 785,
+            "w": 958,
+            "h": 72,
+            "cx": 764,
+            "cy": 821
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0,
+          "chevronCenterDeltaY": 0,
+          "chipCenterDeltaY": 0,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 16,
+          "padR": 16,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        }
+      ]
+    },
+    {
+      "name": "fold_layout.desktop.open",
+      "ok": true,
+      "detail": [
+        {
+          "title": "更新源与维护时段",
+          "summary": {
+            "x": 285,
+            "y": 697,
+            "w": 958,
+            "h": 72,
+            "cx": 764,
+            "cy": 733
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0,
+          "chevronCenterDeltaY": 0,
+          "chipCenterDeltaY": 0,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 16,
+          "padR": 16,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        },
+        {
+          "title": "控制台监听",
+          "summary": {
+            "x": 285,
+            "y": 1303.97,
+            "w": 958,
+            "h": 72,
+            "cx": 764,
+            "cy": 1339.97
+          },
+          "leadingCenterDeltaY": 0,
+          "trailingCenterDeltaY": 0,
+          "chevronCenterDeltaY": 0,
+          "chipCenterDeltaY": 0,
+          "copyInside": true,
+          "leadingInside": true,
+          "trailingInside": true,
+          "chevronInside": true,
+          "summaryHeight": 72,
+          "listStyleType": "none",
+          "display": "flex",
+          "padL": 16,
+          "padR": 16,
+          "overflowX": 0,
+          "summaryOverflowX": 0
+        }
+      ]
+    },
+    {
+      "name": "fold_fields.desktop",
+      "ok": true,
+      "detail": {
+        "controls": 8,
+        "linked": 8,
+        "overflow": 0,
+        "docOverflow": 0
+      }
+    }
+  ],
+  "errors": 0
+}

@@ -1,0 +1,108 @@
+{
+  "version": "12.4.0",
+  "recorded_at": 1798475868,
+  "host": "12.4.0",
+  "console": "12.4.0",
+  "proto": "3.10.0",
+  "sdk": "6.1.0",
+  "plugins_changed": {},
+  "plugins_unchanged": 29,
+  "plugins_total": 29,
+  "summary": "系统设置折叠分组（更新源与维护时段、控制台监听）文本居中与状态摘要、移动 Dock 选中图标与绿色指示器同心对齐、配置工作台移动端工具栏与触控高度细化、插件检查/构建合并单次 Cargo 调用（热态 92×）与矩阵构建精简打包包集合。",
+  "host_binary": {
+    "size": 27370936,
+    "sha256": "d61fe2951937565bdd35109324d00ddb6b6b5a1e9270e9dfaa779cb0f3edd465"
+  },
+  "console_bundle": {
+    "files": 29,
+    "sha256": "cffad936dacf8032fdc56b9e460db65ec70713bf969490d622e8d9e93276e708",
+    "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+    "console_css": 110873,
+    "app_js": 409648,
+    "theme_js": 9398,
+    "sw_js": 1739,
+    "index_html": 16459
+  },
+  "core": {
+    "version": "12.4.0",
+    "filename": "acumen-12.4.0-android-aarch64.gz",
+    "size": 11802457,
+    "sha256": "e284c8000c0a8829ec81e33226d07823c3801ff2f4005deceafbf6af489b850f"
+  },
+  "release": {
+    "SHA256SUMS": {
+      "size": 382,
+      "sha256": "3357b9d4708d432bcfdb26fe451141a0b659aab8fcae31727ac1de827c8245f9"
+    },
+    "SHA256SUMS-12.4.0.txt": {
+      "size": 382,
+      "sha256": "3357b9d4708d432bcfdb26fe451141a0b659aab8fcae31727ac1de827c8245f9"
+    },
+    "acumen-12.4.0-android-aarch64.gz": {
+      "size": 11795054,
+      "sha256": "4f8133022e6316c52b72adc79111a47279db83dce5ae3e264066f014337d11e3"
+    },
+    "acumen-sdk-6.1.0.tar.gz": {
+      "size": 33013,
+      "sha256": "f7bcefd1f84cbc5627147cf3152cde7022e7f1c4e1798565d4218a471f1f5041"
+    },
+    "acumen-v3-12.4.0-offline.tar.gz": {
+      "size": 58514623,
+      "sha256": "bc5b7cd90e9091b1279b249f83471b5fe142c26889fa939e4593d2ccfc940590"
+    },
+    "acumen-v3-12.4.0-repo.tar.gz": {
+      "size": 62904797,
+      "sha256": "0827793963084e172b20cf88c7017538868bcf8c39855a09bfbe3beda7eba3b5"
+    },
+    "install.sh": {
+      "size": 129663,
+      "sha256": "aec92c426be5a9071c3f391a22255eaea0c106d94bef90ce936ab4b74c148e77"
+    },
+    "notes.md": {
+      "size": 2112,
+      "sha256": "b791461f8ac22ddf5efabc97b5e2acadfd35eee0cca0fd4aa412e9eaaf6385cb"
+    }
+  },
+  "tuf": {
+    "baseline_timestamp_version": 58,
+    "timestamp_version": 58,
+    "targets_version": 58,
+    "snapshot_version": 58,
+    "targets_total": 407,
+    "timestamp_sha256": "5e29e4015d35657ff4459e5f44809c157c2f7dd49d865cbd5bb2cb6aeebc2243",
+    "targets_sha256": "65e51ed5b34f39d14fe5f70994e59d215cf734aeaeacef929e8eb4b130b9808d",
+    "snapshot_sha256": "479d1269e3119dc3cc6f9543d67a53ed1613175fb855a913062e0caddf89f6a6"
+  },
+  "fixes": {
+    "settings_cards": "系统设置「更新源与维护时段」「控制台监听」改为统一 SettingsFold 可折叠摘要（图标/标题/说明/状态芯片/元信息/箭头），摘要 flex 垂直居中并在边框内完整排布；展开后字段分层为 TUF 更新源、维护时段子分组、响应式双列表单，所有控件通过 htmlFor+id 关联 label。",
+    "dock": "底部 Dock 指示器与导航槽位共享几何变量（--dock-pad 6px / --dock-slot 58px / --dock-ind-inset 3px / --dock-ind-size 52px，transform 用 --dock-offset），移除选中图标 translateY(-1px) scale(1.06)，五个导航项图标中心与选中圆中心偏差 ≤0.6px。",
+    "config_workbench": "插件配置工作台移动端工具栏两层排布（搜索框整行、操作按钮均分），分组标题与高级设置/图集摘要统一 44px 触控高度。",
+    "build": "scripts/araea check plugin / build plugin 将逐插件 cargo 调用合并为单次 cargo --locked --offline -p … 调用；插件检查热态 91.8s → 0.99s（约 92×）。scripts/build_matrix.py 全量矩阵构建只编译宿主与 29 个打包插件，不再 --workspace 构建未打包辅助包。"
+  },
+  "tests": {
+    "cargo_host": "29 passed / 0 failed / 6 ignored",
+    "araea_smoke": "contract + proto/contract/sdk/adapter/host passed (8.5s)",
+    "plugins_check_combined": "passed (warm 0.99s vs legacy 91.8s)",
+    "ui_v12_py": "19/19",
+    "ui_prod_check_py": "ok",
+    "ui_v12_audit": "124/124 (60 page combos, 47 contrast states, 4171 nodes, 0 violations, 0 js errors)",
+    "ui_12_4_verify": "7/7",
+    "cloud_verify": "56/56"
+  },
+  "cloud": {
+    "mirror": "https://120.26.241.127/bot-updates/acumen-v3",
+    "console": "console/12.4.0",
+    "core": "core/12.4.0",
+    "verify": "docs/cloud-verify-12.4.0.json",
+    "checks": "56/56",
+    "tuf": "v58 (unchanged)"
+  },
+  "production": {
+    "instance": "~/acumen",
+    "pid": 20056,
+    "host_sha256": "d61fe2951937565bdd35109324d00ddb6b6b5a1e9270e9dfaa779cb0f3edd465",
+    "evidence": "docs/production-12.4.0.json"
+  },
+  "commit": null,
+  "github_release": null
+}

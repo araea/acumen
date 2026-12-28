@@ -1,0 +1,36 @@
+{
+  "version": "12.4.0",
+  "recorded_at": 1798476000,
+  "env": {
+    "device": "aarch64 Android 17 Termux",
+    "cargo_target_dir": "~/.cache/araea/acumen-target",
+    "sccache": true
+  },
+  "benchmarks": {
+    "check_plugins_warm": {
+      "legacy_per_manifest_seconds": 91.76,
+      "combined_single_cargo_seconds": 0.99,
+      "speedup": 92.7,
+      "command_legacy": "for m in crates/plugins/*/Cargo.toml; do cargo check --locked --offline --manifest-path \"$m\"; done",
+      "command_new": "scripts/araea check plugin (one cargo check --locked --offline -p <29 plugins>)",
+      "note": "legacy 每个 --manifest-path 落在 workspace 根，29 次重复检查 host 与共享依赖；新实现一次解析元数据、共享依赖只编译一次。"
+    },
+    "check_plugins_cold_after_cache_gap_seconds": 19.44,
+    "smoke_suite_seconds": 8.48,
+    "pack_release_seconds": 19.68,
+    "release_host_build_seconds": 148.37,
+    "matrix_full_build_seconds": 591.73,
+    "matrix_full_note": "全量矩阵构建（宿主+29 插件 + 打包 + repo init/publish + assets pack），新脚本只构建打包集合（不再 --workspace 构建 mock/probe/contract 等辅助包）。"
+  },
+  "ui": {
+    "audit_checks": "124/124",
+    "audit_pages": 60,
+    "audit_contrast_states": 47,
+    "audit_contrast_nodes": 4171,
+    "audit_contrast_violations": 0,
+    "audit_js_errors": 0,
+    "directed_verify_checks": "7/7",
+    "dock_icon_indicator_max_delta_px": 0.6,
+    "fold_summary_center_max_delta_px": 0.6
+  }
+}

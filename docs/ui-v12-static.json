@@ -5,12 +5,12 @@
     {
       "name": "ui.version_12",
       "ok": true,
-      "detail": "12.3.0"
+      "detail": "12.4.0"
     },
     {
       "name": "ui.index_shell_refs",
       "ok": true,
-      "detail": "12.3.0"
+      "detail": "12.4.0"
     },
     {
       "name": "ui.index_sprite_injected",
@@ -45,12 +45,12 @@
     {
       "name": "ui.budget_console.css",
       "ok": true,
-      "detail": "(107970, 20081)"
+      "detail": "(110873, 20602)"
     },
     {
       "name": "ui.budget_app.js",
       "ok": true,
-      "detail": "(407687, 120980)"
+      "detail": "(409648, 121543)"
     },
     {
       "name": "ui.budget_theme.js",
@@ -95,17 +95,17 @@
     {
       "name": "ui.evidence_ui-v12-results",
       "ok": true,
-      "detail": "125"
+      "detail": "124"
     }
   ],
   "sizes": {
     "console.css": [
-      107970,
-      20081
+      110873,
+      20602
     ],
     "app.js": [
-      407687,
-      120980
+      409648,
+      121543
     ],
     "theme.js": [
       9398,
