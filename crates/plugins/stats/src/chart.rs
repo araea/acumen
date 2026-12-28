@@ -27,49 +27,35 @@ pub fn fmt_num(n: i64) -> String {
     out.chars().rev().collect()
 }
 
+/// V1 `format_percent`：四舍五入到整数，非零不足半点写 `<1%`，零或总量为零写 `0%`。
 pub fn fmt_pct(part: i64, total: i64) -> String {
-    if total <= 0 {
-        return "—".into();
+    if total <= 0 || part <= 0 {
+        return "0%".into();
     }
-    let p = part as f64 * 100.0 / total as f64;
-    if p > 0.0 && p < 0.1 {
-        "<0.1%".into()
+    let rounded = (part as f64 * 100.0 / total as f64).round() as i64;
+    if rounded == 0 {
+        "<1%".into()
     } else {
-        format!("{p:.1}%")
+        format!("{rounded}%")
     }
 }
 
+/// V1 `format_duration`：只写最大的两级，整的那一级不拖尾巴。
 pub fn fmt_duration(secs: i64) -> String {
     let v = secs.max(0);
-    if v >= 86400 {
-        let d = v / 86400;
-        let h = (v % 86400) / 3600;
-        let m = (v % 3600) / 60;
-        if h > 0 {
-            format!("{d}天{h}小时")
-        } else if m > 0 {
-            format!("{d}天{m}分钟")
+    let (d, h, m) = (v / 86400, v % 86400 / 3600, v % 3600 / 60);
+    let tail = |n: i64, unit: &str| {
+        if n == 0 {
+            String::new()
         } else {
-            format!("{d}天")
+            format!("{n}{unit}")
         }
-    } else if v >= 3600 {
-        let h = v / 3600;
-        let m = (v % 3600) / 60;
-        if m > 0 {
-            format!("{h}小时{m}分钟")
-        } else {
-            format!("{h}小时")
-        }
-    } else if v >= 60 {
-        let m = v / 60;
-        let s = v % 60;
-        if s > 0 {
-            format!("{m}分{s}秒")
-        } else {
-            format!("{m}分钟")
-        }
-    } else {
-        format!("{v}秒")
+    };
+    match v {
+        0..60 => format!("{v}秒"),
+        60..3_600 => format!("{m}分钟"),
+        3_600..86_400 => format!("{h}小时{}", tail(m, "分钟")),
+        _ => format!("{d}天{}", tail(h, "小时")),
     }
 }
 
@@ -87,12 +73,28 @@ pub struct Theme {
     pub silver: &'static str,
     pub bronze: &'static str,
     pub track: &'static str,
-    pub row_pitch: u32,
     pub avatar_ring: &'static str,
     pub title_font: &'static str,
 }
 
-pub const THEMES: [Theme; 3] = [
+pub const THEMES: [Theme; 4] = [
+    // V1 v1.167.0 原版暖白纸墨与横条榜几何，默认风格。
+    Theme {
+        name: "v167",
+        paper: "#FCF9F5",
+        surface: "#F0EDE8",
+        ink: "#32302D",
+        sub: "#605E5A",
+        line: "#B3B0AC",
+        accent: "#24389C",
+        mint: "#006951",
+        gold: "#8A640A",
+        silver: "#687076",
+        bronze: "#8C5834",
+        track: "#EBE8E2",
+        avatar_ring: "#B3B0AC",
+        title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
+    },
     Theme {
         name: "lumen",
         paper: "#F7F8FC",
@@ -106,7 +108,6 @@ pub const THEMES: [Theme; 3] = [
         silver: "#667083",
         bronze: "#9A5932",
         track: "#EDF0F8",
-        row_pitch: 62,
         avatar_ring: "#DCE1F0",
         title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
     },
@@ -123,7 +124,6 @@ pub const THEMES: [Theme; 3] = [
         silver: "#687076",
         bronze: "#8C5834",
         track: "#EFECE5",
-        row_pitch: 58,
         avatar_ring: "#DEE5DF",
         title_font: "'Noto Serif CJK SC','Noto Sans CJK SC','Source Han Serif SC',serif",
     },
@@ -140,7 +140,6 @@ pub const THEMES: [Theme; 3] = [
         silver: "#5E7182",
         bronze: "#8E5533",
         track: "#E8EFF6",
-        row_pitch: 54,
         avatar_ring: "#D5E2EE",
         title_font: "'Noto Sans CJK SC','Noto Sans SC',sans-serif",
     },
@@ -163,65 +162,177 @@ fn theme_css(theme: &Theme, css: &str) -> String {
         .replace("}}", "}")
 }
 
-/// OKLCH → sRGB 十六进制（V1 亮度归一色族在当代色域下的实现）。
-pub fn oklch(l: f64, c: f64, h_deg: f64) -> String {
-    let h = h_deg.to_radians();
-    let a = c * h.cos();
-    let b = c * h.sin();
-    let l_ = l + 0.3963377774 * a + 0.2158037573 * b;
-    let m_ = l - 0.1055613458 * a - 0.0638541728 * b;
-    let s_ = l - 0.0894841775 * a - 1.2914855480 * b;
-    let l3 = l_ * l_ * l_;
-    let m3 = m_ * m_ * m_;
-    let s3 = s_ * s_ * s_;
-    let r = 4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3;
-    let g = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
-    let bl = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3;
-    let enc = |x: f64| -> u8 {
-        let x = x.clamp(0.0, 1.0);
-        let v = if x <= 0.0031308 {
-            12.92 * x
-        } else {
-            1.055 * x.powf(1.0 / 2.4) - 0.055
-        };
-        (v * 255.0).round().clamp(0.0, 255.0) as u8
-    };
-    format!("#{:02x}{:02x}{:02x}", enc(r), enc(g), enc(bl))
+fn hex_to_rgb(hex: &str) -> [u8; 3] {
+    let h = hex.trim_start_matches('#');
+    if h.len() == 6
+        && let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&h[0..2], 16),
+            u8::from_str_radix(&h[2..4], 16),
+            u8::from_str_radix(&h[4..6], 16),
+        )
+    {
+        return [r, g, b];
+    }
+    [36, 56, 156]
 }
 
-/// 每行同色相四色：块 L=0.56、轨道 L=0.945、手柄 L=0.38、徽章 L=0.88，
-/// 彩度按序号微变，保证相邻行可分辨且文字对比度稳定。
-pub fn row_palette(idx: usize) -> (String, String, String, String) {
-    let hue = (idx as f64 * 47.5 + 205.0) % 360.0;
-    let c = 0.115 + ((idx % 4) as f64) * 0.016;
+fn rgb_to_hex(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+fn to_hsl(rgb: [u8; 3]) -> (f64, f64, f64) {
+    let (r, g, b) = (
+        rgb[0] as f64 / 255.0,
+        rgb[1] as f64 / 255.0,
+        rgb[2] as f64 / 255.0,
+    );
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d.abs() < f64::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if max == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    ((h + 360.0) % 360.0, s, l)
+}
+
+fn from_hsl(h: f64, s: f64, l: f64) -> [u8; 3] {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = (h % 360.0) / 60.0;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let enc = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    [enc(r), enc(g), enc(b)]
+}
+
+fn relative_luminance(rgb: [u8; 3]) -> f64 {
+    let lin = |v: u8| {
+        let s = v as f64 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
+}
+
+fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let (x, y) = (relative_luminance(a), relative_luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+fn ensure_contrast(fg: [u8; 3], bg: [u8; 3], min: f64) -> [u8; 3] {
+    if contrast_ratio(fg, bg) >= min {
+        return fg;
+    }
+    let dark = fg.map(|c| (c as f64 * 0.18).round() as u8);
+    let light = fg.map(|c| (c as f64 * 0.35 + 165.0).round() as u8);
+    if contrast_ratio(dark, bg) >= contrast_ratio(light, bg) {
+        dark
+    } else {
+        light
+    }
+}
+
+fn tone_luminance(tone: f64) -> f64 {
+    let f = (tone + 16.0) / 116.0;
+    if tone > 8.0 {
+        f * f * f
+    } else {
+        tone / 903.3
+    }
+}
+
+fn at_luminance(h: f64, s: f64, target: f64) -> [u8; 3] {
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if relative_luminance(from_hsl(h, s, mid)) < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    from_hsl(h, s, (lo + hi) / 2.0)
+}
+
+fn at_tone(rgb: [u8; 3], tone: f64) -> [u8; 3] {
+    let (h, s, _) = to_hsl(rgb);
+    at_luminance(h, s, tone_luminance(tone))
+}
+
+/// V1 v1.167.0 同一支色相的五个调子：轨道 T94 / 条 T84 / 把手 T40 / 墨 T30 / 徽章 T84。
+/// 色相与饱和度来自头像的彩度加权均色；灰白头像退回主色相 #24389C。
+/// 返回 `(bar, track, handle, name_ink, badge)`。
+pub fn row_palette(idx: usize, avatar_rgb: Option<[u8; 3]>) -> (String, String, String, String, String) {
+    const FALLBACK_HUE: [u8; 3] = [36, 56, 156];
+    let bar = match avatar_rgb {
+        Some(base) => {
+            let chroma = (base[0].max(base[1]).max(base[2])
+                - base[0].min(base[1]).min(base[2])) as f64
+                / 255.0;
+            if chroma < 0.02 {
+                at_luminance(to_hsl(FALLBACK_HUE).0, 0.18, tone_luminance(84.0))
+            } else {
+                let (h, s, _) = to_hsl(base);
+                at_luminance(h, s.clamp(0.36, 0.62), tone_luminance(84.0))
+            }
+        }
+        None => {
+            // 无头像时按行号给一支稳定的色相，仍走同一套 tone 归一，避免整榜灰成一片。
+            let h = (to_hsl(FALLBACK_HUE).0 + idx as f64 * 47.5) % 360.0;
+            at_luminance(h, 0.46, tone_luminance(84.0))
+        }
+    };
+    let track = at_tone(bar, 94.0);
+    let handle = at_tone(bar, 40.0);
+    let ink = ensure_contrast(at_tone(bar, 30.0), bar, 4.5);
+    let badge = at_tone(bar, 84.0);
     (
-        oklch(0.56, c, hue),
-        oklch(0.945, c * 0.36, hue),
-        oklch(0.38, c * 0.92, hue),
-        oklch(0.88, c * 0.55, hue),
+        rgb_to_hex(bar),
+        rgb_to_hex(track),
+        rgb_to_hex(handle),
+        rgb_to_hex(ink),
+        rgb_to_hex(badge),
     )
 }
 
-/// 消息类型语义色：同一种类型在排行榜与走势图中使用同一色相。
-fn type_hue(key: &str) -> f64 {
-    match key {
-        "text" => 250.0,
-        "image" => 265.0,
-        "voice" => 172.0,
-        "video" => 32.0,
-        "anim_emoji" => 328.0,
-        "face" => 112.0,
-        _ => 205.0,
-    }
-}
+/// V1 语义色：文本 / 图片 / 语音 / 视频 / 动画表情 / 表情。
 pub fn type_color(key: &str) -> String {
-    match key {
-        "text" => oklch(0.5, 0.06, 250.0),
-        _ => oklch(0.55, 0.13, type_hue(key)),
-    }
+    let c = match key {
+        "text" => [69, 70, 82],
+        "image" => [36, 56, 156],
+        "voice" => [86, 92, 132],
+        "video" => [108, 52, 0],
+        "anim_emoji" => [0, 105, 81],
+        "face" => [132, 80, 0],
+        _ => [36, 56, 156],
+    };
+    rgb_to_hex(c)
 }
 pub fn type_track(key: &str) -> String {
-    oklch(0.945, 0.03, type_hue(key))
+    let c = hex_to_rgb(&type_color(key));
+    rgb_to_hex(at_tone(c, 94.0))
 }
 
 fn doc_open(width: u32, _height: u32, theme: &Theme, font_override: &str) -> String {
@@ -270,6 +381,8 @@ pub struct BarRow {
     pub rank: usize,
     pub name: String,
     pub avatar_url: Option<String>,
+    /// 头像彩度加权均色（V1 `avatar_theme_color`），用于生成同色相五行调子。
+    pub theme_color: Option<[u8; 3]>,
     pub value: f64,
     pub value_text: String,
     pub detail: String,
@@ -285,28 +398,41 @@ pub struct ChartInfo {
     pub notes: Vec<String>,
 }
 
-fn medal_svg(rank: usize, color: &str, sub: &str) -> String {
-    if rank == 0 {
-        return "<span class='rk star'>★</span>".to_string();
+/// V1 名次墨色：前三名固定奖牌色，其余弱化前景色。
+fn rank_color(rank: usize, theme: &Theme) -> &'static str {
+    match rank {
+        1 => theme.gold,
+        2 => theme.silver,
+        3 => theme.bronze,
+        _ => theme.sub,
     }
-    if rank > 3 {
-        return format!("<span class='rk' style='color:{sub}'>{rank}</span>");
+}
+
+/// V1 前三名头像外的奖牌圈与小皇冠（叠在头像之上）。
+fn avatar_medal(rank: usize, theme: &Theme) -> String {
+    if rank == 0 || rank > 3 {
+        return String::new();
     }
+    let color = rank_color(rank, theme);
     let crown = if rank == 1 {
-        "<path d='M9 9 L11 5 L14 7.6 L16 4 L18 9 Z' fill='#fff' opacity='.94'/>"
+        "<path d='M6 4 L8 1.4 L10 3.2 L12 0.8 L14 4 Z' fill='#fff' opacity='.95'/>"
     } else {
         ""
     };
     format!(
-        "<span class='medal' style='--mc:{color}'><svg width='34' height='34' viewBox='0 0 34 34'>\
-         <circle cx='17' cy='17' r='15' fill='{color}' opacity='.14'/>\
-         <circle cx='17' cy='17' r='14' fill='none' stroke='{color}' stroke-width='1.8'/>\
-         {crown}<text x='17' y='21.5' text-anchor='middle' font-size='14' font-weight='800' fill='{color}'>{rank}</text>\
-         </svg></span>"
+        "<svg class='mdal' viewBox='0 0 32 32' aria-hidden='true'>\
+         <circle cx='16' cy='16' r='14.5' fill='none' stroke='{color}' stroke-width='1.5'/>\
+         <circle cx='16' cy='16' r='13' fill='none' stroke='{color}' stroke-width='2' opacity='.35'/>\
+         {crown}</svg>"
     )
 }
 
-/// 五列头像横条榜：名次 → 头像 → 横条 → 数值 → 占比。
+/// V1 v1.167.0 横条排行榜：名次 → 头像 → 横条 → 数值 → 占比，姓名写在实色条内。
+///
+/// 几何与配色照搬 `v1.167.0:src/plugins/stats/chart/renderer.rs::draw_bar_chart`
+/// 与 `utils.rs`（CSS 像素 = V1 源码像素 / 2，配合 2× Chromium 出图）：
+/// 行高 50、行距 10、头像 25、头像缝 3、条最短 75、轨道 425、圆角 5、
+/// 把手 2×53（两侧纸缝 1.5）、7 道 1px 构图线、字号 15/11/10/16/9。
 pub fn bar_ranking_html(
     theme: &Theme,
     info: &ChartInfo,
@@ -317,127 +443,261 @@ pub fn bar_ranking_html(
     avatars: bool,
     font_override: &str,
 ) -> (String, u32) {
-    let row_h: u32 = theme.row_pitch - 8;
-    let kpi_h: u32 = if info.kpis.is_empty() { 0 } else { 90 };
-    let notes_h: u32 = if info.notes.is_empty() {
+    let pad = 24u32;
+    let row_h = 50u32;
+    let row_gap = 10u32;
+    let pitch = row_h + row_gap;
+    let avatar = 25u32;
+    let avatar_gap = 3u32;
+    let rank_gap = 6u32;
+    let bar_min = 75.0f64;
+    let bar_radius = 5u32;
+    let handle_w = 2.0f64;
+    let handle_gap = 1.5f64;
+    let handle_overhang = 1.5f64;
+    let text_inset = 5.0f64;
+    let pct_gap = 4.0f64;
+
+    let text_w = |s: &str, size: f64| -> f64 {
+        s.chars()
+            .map(|c| {
+                if c.is_ascii() {
+                    size * 0.56
+                } else {
+                    size
+                }
+            })
+            .sum()
+    };
+    let digits = rows.len().to_string().len().max(1);
+    let rank_col_w = (11.0 * 0.6 * digits as f64).ceil() as u32;
+    let max_val_w = rows
+        .iter()
+        .map(|r| text_w(&r.value_text, 15.0))
+        .fold(0.0f64, f64::max)
+        .max(24.0);
+    let max_pct_w = rows
+        .iter()
+        .map(|r| text_w(&r.share, 10.0))
+        .fold(0.0f64, f64::max)
+        .max(18.0);
+    let max_detail_w = rows
+        .iter()
+        .map(|r| text_w(&r.detail, 9.0).min(110.0))
+        .fold(0.0f64, f64::max);
+    let numbers_w = if value_follows_bar {
+        (handle_gap + text_inset + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w)
+            .ceil() as u32
+    } else {
+        (7.0 + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil() as u32
+    };
+    let fixed = pad * 2 + rank_col_w + rank_gap + avatar + avatar_gap + numbers_w + 8;
+    let track_w = (width as i64 - fixed as i64).max(200) as u32;
+    let scale_w = (track_w as f64 - bar_min).max(1.0);
+    let max_val = rows.iter().map(|r| r.value).fold(0.0f64, f64::max).max(1.0);
+
+    let kpi_h = if info.kpis.is_empty() { 0 } else { 50 };
+    let notes_text_len: usize = info.notes.iter().map(|n| n.chars().count()).sum::<usize>()
+        + info.notes.len().saturating_sub(1) * 3;
+    let notes_lines = if info.notes.is_empty() {
         0
     } else {
-        20 + (info.notes.len() as u32) * 18
+        ((notes_text_len * 9) / 640).max(1) as u32
     };
-    let height = 26 + 36 + 22 + kpi_h + 34
-        + (rows.len().max(1) as u32) * theme.row_pitch
-        + notes_h
-        + 46
-        + 18;
-    let mut css = format!(
-        ".rows{{margin-top:10px}}\
-        .row{{display:flex;align-items:center;height:{row_h}px;margin-bottom:8px;position:relative}}\
-        .rk{{width:44px;text-align:center;font-size:21px;font-weight:750;flex:none}}\
-        .rk.star{{color:{accent};font-size:22px}}\
-        .medal{{width:44px;display:flex;justify-content:center;flex:none}}\
-        .av{{width:42px;height:42px;border-radius:50%;margin-right:10px;flex:none;overflow:hidden;\
-        display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:750;color:#fff;\
-        border:2px solid {ring};background:{accent}}}\
+    let notes_h = if notes_lines == 0 {
+        0
+    } else {
+        8 + notes_lines * 14
+    };
+    let rows_h = if rows.is_empty() {
+        96
+    } else {
+        12 + (rows.len() as u32) * pitch - row_gap
+    };
+    let head_h = 24 + 20 + 6 + 12 + 12 + kpi_h;
+    let height = head_h + notes_h + rows_h + 20 + 24;
+
+    let css = format!(
+        ".wrap{{padding:24px}}\
+        .head{{display:block;text-align:center}}\
+        .title{{font-family:{title_font};font-size:16px;font-weight:760;line-height:20px;color:{ink}}}\
+        .sub{{margin-top:6px;font-size:9px;line-height:12px;color:{sub};text-align:center}}\
+        .cells{{display:grid;grid-template-columns:repeat(4,1fr);background:{surface};border-radius:6px;\
+        margin-top:12px;overflow:hidden}}\
+        .cell{{padding:8px 10px;border-right:1px solid {line}}}\
+        .cell:last-child{{border-right:none}}\
+        .cv{{font-size:15px;line-height:20px;font-weight:760;color:{ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
+        .cl{{font-size:9px;line-height:12px;color:{sub};margin-top:2px}}\
+        .cn{{font-size:8px;color:{sub};margin-top:1px}}\
+        .rows{{margin-top:12px}}\
+        .row{{display:flex;align-items:center;height:{row_h}px;margin-bottom:{row_gap}px;position:relative}}\
+        .row:last-child{{margin-bottom:0}}\
+        .rk{{width:{rank_col_w}px;text-align:right;font-size:11px;font-weight:700;flex:none;line-height:1}}\
+        .avw{{width:{avatar}px;height:{avatar}px;margin-left:{rank_gap}px;margin-right:{avatar_gap}px;\
+        position:relative;flex:none}}\
+        .av{{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;\
+        justify-content:center;font-size:12px;font-weight:750;color:#fff;border:1px solid {ring}}}\
+        .mdal{{position:absolute;left:-4px;top:-4px;width:33px;height:33px;pointer-events:none}}\
         .av img{{width:100%;height:100%;object-fit:cover;display:block}}\
-        .body{{flex:1;min-width:0;margin-right:12px}}\
-        .name{{font-size:14.5px;font-weight:680;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .detail{{font-size:10.5px;color:{sub};margin-top:1px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .track{{position:relative;height:12px;border-radius:6px;margin-top:4px;overflow:visible}}\
-        .bar{{position:absolute;left:0;top:0;height:12px;border-radius:6px}}\
-        .handle{{position:absolute;top:1px;width:5px;height:10px;border-radius:3px}}\
-        .grid{{position:absolute;left:0;top:0;bottom:0;width:1px;background:{line};opacity:.72}}\
-        .val{{min-width:94px;text-align:right;font-size:20px;font-weight:760;color:{ink};white-space:nowrap}}\
-        .pct{{min-width:60px;text-align:right;font-size:13px;font-weight:620;color:{sub};white-space:nowrap}}\
-        .me{{display:inline-block;margin-left:5px;font-size:11px;color:{accent};font-weight:750}}\
-        .notes{{margin-top:8px;font-size:11.5px;color:{sub};line-height:1.65}}\
-        .legend-dot{{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}}",
-        row_h = row_h,
-        sub = theme.sub,
-        ring = theme.avatar_ring,
-        accent = theme.accent,
-        line = theme.line,
+        .track{{position:relative;height:{row_h}px;border-radius:{bar_radius}px;overflow:visible;width:{track_w}px;flex:none}}\
+        .bar{{position:absolute;left:0;top:0;height:{row_h}px;border-radius:{bar_radius}px 0 0 {bar_radius}px}}\
+        .nm{{position:absolute;left:{text_inset}px;top:0;height:{row_h}px;display:flex;align-items:center;\
+        font-size:15px;font-weight:680;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
+        .grid{{position:absolute;top:0;height:{row_h}px;width:1px;background:rgba(0,0,0,.05);z-index:0}}\
+        .grid.over{{z-index:3}}\
+        .gap{{position:absolute;top:0;height:{row_h}px;background:{paper};z-index:4}}\
+        .handle{{position:absolute;top:-{handle_overhang}px;height:{row_h_plus}px;\
+        width:{handle_w}px;border-radius:1px;z-index:5}}\
+        .nums{{position:absolute;top:0;height:{row_h}px;display:flex;align-items:center;gap:{pct_gap}px;\
+        white-space:nowrap;z-index:6}}\
+        .val{{font-size:15px;font-weight:740;white-space:nowrap}}\
+        .pct{{font-size:10px;font-weight:600;white-space:nowrap}}\
+        .det{{font-size:9px;color:{sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}}\
+        .colnums{{width:{numbers_w}px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:{pct_gap}px}}\
+        .notes{{margin-top:8px;font-size:9px;color:{sub};line-height:14px;text-align:center}}\
+        .foot{{margin-top:8px;font-size:9px;line-height:12px;color:{sub};display:flex;justify-content:space-between;gap:12px}}",
+        title_font = theme.title_font,
         ink = theme.ink,
+        sub = theme.sub,
+        surface = theme.surface,
+        line = theme.line,
+        ring = theme.avatar_ring,
+        paper = theme.paper,
+        row_h = row_h,
+        row_gap = row_gap,
+        rank_col_w = rank_col_w,
+        avatar = avatar,
+        rank_gap = rank_gap,
+        avatar_gap = avatar_gap,
+        bar_radius = bar_radius,
+        track_w = track_w,
+        text_inset = text_inset,
+        handle_w = handle_w,
+        handle_overhang = handle_overhang,
+        row_h_plus = row_h as f64 + handle_overhang * 2.0,
+        numbers_w = numbers_w,
+        pct_gap = pct_gap,
     );
-    let max_val = rows.iter().map(|r| r.value).fold(0.0_f64, f64::max).max(1.0);
+    let paper_rgb = hex_to_rgb(theme.paper);
     let mut body_rows = String::new();
     for (i, r) in rows.iter().enumerate() {
-        let (solid, track, handle, badge) = row_palette(i);
-        let ratio = (r.value / max_val).clamp(0.0, 1.0);
-        let bar_pct = (ratio * 100.0).max(2.0);
-        let handle_css = if grid && value_follows_bar {
-            format!(
-                "<span class='handle' style='left:calc({bar_pct:.2}% - 3px);background:{handle}'></span>"
-            )
+        let (bar, track, handle, name_ink, badge) = row_palette(i, r.theme_color);
+        let ground = if value_follows_bar {
+            hex_to_rgb(&track)
         } else {
-            String::new()
+            paper_rgb
         };
+        let value_ink = ensure_contrast(hex_to_rgb(&name_ink), ground, 4.5);
+        let mut mixed = [0u8; 3];
+        for c in 0..3 {
+            mixed[c] = (value_ink[c] as f64 * 0.38 + ground[c] as f64 * 0.62).round() as u8;
+        }
+        let pct_ink = ensure_contrast(mixed, ground, 4.5);
+        let ratio = (r.value / max_val).clamp(0.0, 1.0);
+        let bar_end = (bar_min + scale_w * ratio).min(track_w as f64 - handle_w - handle_gap);
+        let fill_end = bar_end - handle_w - handle_gap;
+        let handle_left = bar_end - handle_w;
         let grid_lines = if grid {
             let mut g = String::new();
-            for k in 1..7 {
+            for k in 0..7 {
+                let x = bar_min + scale_w * k as f64 / 7.0;
                 g.push_str(&format!(
-                    "<span class='grid' style='left:{:.2}%'></span>",
-                    k as f64 * 100.0 / 7.0
+                    "<span class='grid over' style='left:{x:.1}px'></span>"
                 ));
             }
             g
         } else {
             String::new()
         };
-        let av = if avatars {
-            let initial = r.name.chars().next().unwrap_or('?');
-            if let Some(src) = r.avatar_url.as_deref().filter(|s| !s.is_empty()) {
-                if src.starts_with("data:") {
-                    format!("<div class='av' style='background:{badge}'><img src='{src}' alt=''/></div>")
-                } else {
-                    format!(
-                        "<div class='av' style='background:{badge}'><img src='{}' alt=''/></div>",
-                        esc(src)
-                    )
-                }
-            } else {
-                format!(
-                    "<div class='av' style='background:{badge};color:{handle}'>{}</div>",
-                    esc(&initial.to_string())
-                )
-            }
+        let h = if bar_end > 0.0 {
+            format!(
+                "<span class='gap' style='left:{:.1}px;width:{:.1}px'></span>\
+                 <span class='handle' style='left:{:.1}px;background:{handle}'></span>",
+                handle_left - handle_gap,
+                handle_w + handle_gap * 2.0,
+                handle_left,
+            )
         } else {
             String::new()
         };
-        let name_color = if r.is_me { theme.accent } else { theme.ink };
-        body_rows.push_str(&format!(
-            "<div class='row'>{rk}{av}<div class='body'><div class='name' style='color:{nc}'>{nm}{me}</div>\
-             <div class='detail'>{det}</div><div class='track' style='background:{track}'>{grid_lines}\
-             <div class='bar' style='width:{bar_pct:.2}%;background:{solid}'></div>{handle_css}</div></div>\
-             <div class='val'>{val}</div><div class='pct'>{pct}</div></div>",
-            rk = medal_svg(
-                r.rank,
-                if r.rank == 1 {
-                    theme.gold
-                } else if r.rank == 2 {
-                    theme.silver
+        let av = if avatars {
+            let initial = r.name.chars().next().unwrap_or('?');
+            let inner = if let Some(src) = r.avatar_url.as_deref().filter(|s| !s.is_empty()) {
+                if src.starts_with("data:") {
+                    format!("<img src='{src}' alt=''/>")
                 } else {
-                    theme.bronze
-                },
-                theme.sub
-            ),
+                    format!("<img src='{}' alt=''/>", esc(src))
+                }
+            } else {
+                format!(
+                    "<span style='background:{badge};color:{handle}'>{}</span>",
+                    esc(&initial.to_string())
+                )
+            };
+            format!(
+                "<div class='avw'><div class='av'>{inner}</div>{}</div>",
+                avatar_medal(r.rank, theme)
+            )
+        } else {
+            String::new()
+        };
+        let rk = if r.rank == 0 {
+            format!("<span class='rk' style='color:{}'>★</span>", theme.accent)
+        } else {
+            format!(
+                "<span class='rk' style='color:{}'>{}</span>",
+                rank_color(r.rank, theme),
+                r.rank
+            )
+        };
+        let name_max = (fill_end - text_inset * 2.0 - handle_gap).max(24.0);
+        let nm = format!(
+            "<span class='nm' style='color:{name_ink};max-width:{name_max:.1}px'>{}{}</span>",
+            esc(&r.name),
+            if r.is_me { " ★" } else { "" }
+        );
+        let detail_span = if r.detail.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<span class='det'>{}</span>",
+                esc(&r.detail.chars().take(28).collect::<String>())
+            )
+        };
+        let numbers = format!(
+            "<span class='val' style='color:{}'>{}</span><span class='pct' style='color:{}'>{}</span>{detail_span}",
+            rgb_to_hex(value_ink),
+            esc(&r.value_text),
+            rgb_to_hex(pct_ink),
+            esc(&r.share)
+        );
+        let nums = if value_follows_bar {
+            format!(
+                "<span class='nums' style='left:{:.1}px'>{numbers}</span>",
+                bar_end + handle_gap + 2.0
+            )
+        } else {
+            String::new()
+        };
+        let colnums = if value_follows_bar {
+            String::new()
+        } else {
+            format!("<span class='colnums'>{numbers}</span>")
+        };
+        body_rows.push_str(&format!(
+            "<div class='row'>{rk}{av}<div class='track' style='background:{track}'>\
+             {grid_lines}<div class='bar' style='width:{fill_end:.1}px;background:{bar}'></div>{h}{nm}{nums}\
+             </div>{colnums}</div>",
+            rk = rk,
             av = av,
-            nc = name_color,
-            nm = esc(&r.name),
-            me = if r.is_me { "<span class='me'>本人</span>" } else { "" },
-            det = esc(&r.detail),
             track = track,
             grid_lines = grid_lines,
-            bar_pct = bar_pct,
-            solid = solid,
-            handle_css = handle_css,
-            val = esc(&r.value_text),
-            pct = esc(&r.share),
-        ));
-        css.push_str(&format!(
-            ".row:nth-child({}) .grid{{z-index:0}}.row:nth-child({}) .bar{{z-index:1}}.row:nth-child({}) .handle{{z-index:2}}",
-            i + 1,
-            i + 1,
-            i + 1
+            fill_end = fill_end,
+            bar = bar,
+            h = h,
+            nm = nm,
+            nums = nums,
+            colnums = colnums,
         ));
     }
     let kpis = if info.kpis.is_empty() {
@@ -446,16 +706,11 @@ pub fn bar_ranking_html(
         let cells: String = info
             .kpis
             .iter()
-            .map(|(v, l, hi)| {
-                format!(
-                    "<div class='kpi'><div class='kpi-v{}'>{}</div><div class='kpi-l'>{}</div></div>",
-                    if *hi { " accent" } else { "" },
-                    esc(v),
-                    esc(l)
-                )
+            .map(|(v, l, _)| {
+                format!("<div class='cell'><div class='cv'>{}</div><div class='cl'>{}</div></div>", esc(v), esc(l))
             })
             .collect();
-        format!("<div class='kpis'>{cells}</div>")
+        format!("<div class='cells'>{cells}</div>")
     };
     let notes = if info.notes.is_empty() {
         String::new()
@@ -475,18 +730,17 @@ pub fn bar_ranking_html(
         String::new()
     };
     let html = format!(
-        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='brand'>知微 · 统计</div></div>\
-         <div class='sub'>{}</div>{}{}<div class='rows'>{}</div>{}{}\
+        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='sub'>{}</div></div>\
+         {}{}<div class='rows'>{}</div>{}\
          <div class='foot'><span>北京时间自然日口径 · 排除机器人自身</span><span>{}</span></div>{}",
         doc_open(width, height, theme, font_override),
         css,
         esc(&info.title),
         esc(&info.subtitle),
         kpis,
-        if rows.is_empty() { "" } else { "<div class='section'>排行明细</div>" },
+        notes,
         body_rows,
         empty,
-        notes,
         esc(theme.name),
         doc_close(),
     );
@@ -501,11 +755,12 @@ pub fn type_cards_html(
     width: u32,
     font_override: &str,
 ) -> (String, u32) {
-    let height = 340u32;
+    let height = 240u32;
     let total: i64 = types.iter().map(|(_, _, v)| *v).sum();
+    let max_val = types.iter().map(|(_, _, v)| *v).max().unwrap_or(1).max(1);
     let mut strip = String::new();
     let mut cards = String::new();
-    for (key, label, val) in types {
+    for (rank, (key, label, val)) in types.iter().enumerate() {
         let solid = type_color(key);
         let track = type_track(key);
         let pct = if total > 0 {
@@ -513,6 +768,7 @@ pub fn type_cards_html(
         } else {
             0.0
         };
+        let rel = *val as f64 / max_val as f64 * 100.0;
         if pct > 0.0 && *val > 0 {
             strip.push_str(&format!(
                 "<div style='width:{:.2}%;background:{}'></div>",
@@ -521,31 +777,44 @@ pub fn type_cards_html(
         }
         let icon = label.chars().next().unwrap_or('·');
         cards.push_str(&format!(
-            "<div class='tc' style='border-color:{line}'><div class='ico' style='background:{track};color:{solid}'>{icon}</div>\
-             <div class='tl'>{label}</div><div class='tv'>{val}</div><div class='tp'>{pct}</div></div>",
-            line = theme.line,
+            "<div class='tc'><div class='top'><span class='rk'>{}</span>\
+             <span class='ico' style='background:{track};color:{solid}'>{icon}</span>\
+             <span class='tl'>{label}</span></div>\
+             <div class='mid'><span class='tv'>{val}</span><span class='tp'>{pct}</span></div>\
+             <div class='bar' style='background:{track}'><span style='width:{rel:.1}%;background:{solid}'></span></div></div>",
+            rank + 1,
             track = track,
             solid = solid,
             icon = esc(&icon.to_string()),
             label = esc(label),
             val = fmt_num(*val),
             pct = fmt_pct(*val, total),
+            rel = rel,
         ));
     }
     let css = theme_css(
         theme,
         "\
-        .strip{{display:flex;height:26px;border-radius:13px;overflow:hidden;background:{track};margin-top:18px}}\
-        .cards{{display:grid;grid-template-columns:repeat(6,1fr);gap:9px;margin-top:16px}}\
-        .tc{{background:{surface};border:1px solid {line};border-radius:16px;padding:14px 8px;text-align:center}}\
-        .ico{{width:40px;height:40px;border-radius:13px;margin:0 auto 9px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:750}}\
-        .tl{{font-size:12px;color:{sub};font-weight:620;white-space:nowrap}}\
-        .tv{{font-size:21px;font-weight:760;margin-top:4px;color:{ink}}}\
-        .tp{{font-size:11px;color:{sub};margin-top:2px}}",
+        .head{{display:block;text-align:center}}\
+        .title{{font-family:{title_font};font-size:16px;font-weight:760;line-height:20px;color:{ink}}}\
+        .sub{{margin-top:6px;font-size:9px;line-height:12px;color:{sub};text-align:center}}\
+        .strip{{display:flex;height:4px;border-radius:2px;overflow:hidden;background:{track};margin-top:18px}}\
+        .cards{{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}}\
+        .tc{{background:{surface};border:1px solid {line};border-radius:8px;padding:10px 9px}}\
+        .top{{display:flex;align-items:center;gap:5px}}\
+        .rk{{font-size:9px;color:{sub};font-weight:700}}\
+        .ico{{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:750}}\
+        .tl{{font-size:10px;color:{sub};font-weight:640;white-space:nowrap}}\
+        .mid{{display:flex;align-items:baseline;justify-content:space-between;margin-top:16px}}\
+        .tv{{font-size:17px;font-weight:760;color:{ink}}}\
+        .tp{{font-size:9px;color:{sub}}}\
+        .bar{{height:4px;border-radius:2px;margin-top:8px;overflow:hidden}}\
+        .bar span{{display:block;height:100%}}\
+        .foot{{margin-top:12px;font-size:9px;color:{sub};display:flex;justify-content:space-between;gap:12px}}",
     );
     let html = format!(
-        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='brand'>知微 · 统计</div></div>\
-         <div class='sub'>{}</div><div class='strip'>{}</div><div class='cards'>{}</div>\
+        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='sub'>{}</div></div>\
+         <div class='strip'>{}</div><div class='cards'>{}</div>\
          <div class='foot'><span>类别可重叠：图文同发同时计入文本与图片</span><span>{}</span></div>{}",
         doc_open(width, height, theme, font_override),
         css,
@@ -654,13 +923,7 @@ pub fn line_chart_html(
         0.0
     };
     let n = labels.len().max(1);
-    let x_at = |i: usize| -> f64 {
-        pad_l + if n <= 1 {
-            chart_w / 2.0
-        } else {
-            i as f64 * chart_w / (n - 1) as f64
-        }
-    };
+    let x_at = |i: usize| -> f64 { pad_l + (i as f64 + 0.5) * chart_w / n as f64 };
     let y_at = |v: f64, top: f64| -> f64 {
         pad_t + chart_h - (v / top.max(1e-9)).clamp(0.0, 1.0) * chart_h
     };
@@ -668,13 +931,15 @@ pub fn line_chart_html(
     const STEPS: usize = 4;
     for k in 0..=STEPS {
         let y = pad_t + k as f64 * chart_h / STEPS as f64;
+        let zero = k == STEPS;
         svg.push_str(&format!(
-            "<line x1='{:.1}' y1='{:.1}' x2='{:.1}' y2='{:.1}' stroke='{}' stroke-width='1'/>",
+            "<line x1='{:.1}' y1='{:.1}' x2='{:.1}' y2='{:.1}' stroke='{}' stroke-width='{}'/>",
             pad_l,
             y,
             pad_l + chart_w,
             y,
-            theme.line
+            theme.line,
+            if zero { 1.3 } else { 0.8 }
         ));
         let lv = l_top * (1.0 - k as f64 / STEPS as f64);
         svg.push_str(&format!(
@@ -695,8 +960,8 @@ pub fn line_chart_html(
             ));
         }
     }
-    let max_ticks = 7usize;
-    let every = (n + max_ticks - 1) / max_ticks;
+    let max_ticks = 10usize;
+    let every = n.div_ceil(max_ticks);
     let every = every.max(1);
     for (i, lb) in labels.iter().enumerate() {
         if i % every == 0 || i + 1 == n {
@@ -928,20 +1193,13 @@ pub fn wordcloud_html(
     let inner_y = 8.0;
     let inner_w = (svg_w - inner_x * 2.0).max(80.0);
     let inner_h = (svg_h - inner_y * 2.0).max(80.0);
-    let colors = [
-        theme.accent.to_string(),
-        theme.mint.to_string(),
-        oklch(0.5, 0.14, 25.0),
-        oklch(0.46, 0.12, 275.0),
-        oklch(0.46, 0.11, 150.0),
-        oklch(0.52, 0.13, 55.0),
-        oklch(0.5, 0.13, 330.0),
-    ];
+    // V1 v1.167.0 tokens::WORD_COLORS
+    let colors = ["#24389c", "#565c84", "#6c3400", "#006951", "#845000"];
     let mut list: Vec<(&str, i64)> = words
         .iter()
         .filter(|(w, c)| !w.trim().is_empty() && *c > 0)
         .map(|(w, c)| (w.as_str(), *c))
-        .take(46)
+        .take(50)
         .collect();
     list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     let max_w = list.iter().map(|(_, c)| *c).max().unwrap_or(1).max(1) as f64;
@@ -958,7 +1216,7 @@ pub fn wordcloud_html(
         let norm = ((*weight as f64).ln() - min_w.ln())
             / ((max_w.ln() - min_w.ln()).max(0.001));
         let base_size = 13.5 + norm.clamp(0.0, 1.0) * 27.0;
-        let vertical = word.chars().count() >= 2 && idx % 5 == 3;
+        let vertical = word.chars().count() >= 2 && idx % 3 == 2;
         let mut done = false;
         for scale in [1.0_f64, 0.84, 0.7, 0.58] {
             let size = (base_size * scale).max(11.0);
@@ -997,16 +1255,16 @@ pub fn wordcloud_html(
                 step += 1;
             }
             if let Some((px, py)) = placed_pos {
-                let color = &colors[idx % colors.len()];
+                let color = colors[idx % colors.len()];
                 let weight_css = if idx < 3 { 780 } else if idx < 10 { 680 } else { 600 };
                 let opacity = if idx < 20 { 1.0 } else { 0.86 };
-                let transform = if vertical {
-                    format!("translate({px:.1},{py:.1}) rotate(-90)")
+                let style = if vertical {
+                    "writing-mode:vertical-rl;text-orientation:upright;"
                 } else {
-                    format!("translate({px:.1},{py:.1})")
+                    ""
                 };
                 items.push_str(&format!(
-                    "<text transform='{transform}' text-anchor='middle' dominant-baseline='central' \
+                    "<text transform='translate({px:.1},{py:.1})' style='{style}' text-anchor='middle' dominant-baseline='central' \
                      font-size='{size:.1}' font-weight='{weight_css}' fill='{color}' opacity='{opacity}'>{}</text>",
                     esc(word)
                 ));
@@ -1075,6 +1333,7 @@ mod tests {
             rank: 1,
             name: "u1".into(),
             avatar_url: None,
+            theme_color: None,
             value: 1234.0,
             value_text: "1,234".into(),
             detail: "100 字".into(),
@@ -1083,9 +1342,10 @@ mod tests {
         }];
         for theme in THEMES {
             let (html, h) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
-            assert!(h >= 250, "height {h}");
+            assert!(h >= 150, "height {h}");
             assert!(html.contains("1,234"), "missing value");
-            assert!(html.contains("本人"), "missing self marker");
+            assert!(html.contains("★"), "missing self marker");
+            assert!(html.contains("class='track'"), "missing V1 bar track");
             assert!(html.contains(theme.paper), "missing paper {}", theme.paper);
         }
         let words = vec![("聊天".to_string(), 30), ("摸鱼".to_string(), 21), ("表情包".to_string(), 12)];
@@ -1138,6 +1398,7 @@ mod design_dump {
             rank: i + 1,
             name: (*n).into(),
             avatar_url: Some(avatar_uri(&n.chars().next().unwrap().to_string(), bg, fg)),
+            theme_color: None,
             value: *c as f64,
             value_text: fmt_num(*c),
             detail: format!("{} 字 · {} 文本 · {} 表情", fmt_num(c * 7), fmt_num(c * 5), fmt_num(c / 4)),

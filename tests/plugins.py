@@ -875,14 +875,26 @@ def main():
         base.ok("wordcloud.group_today_image", bool(ok), base.outbox_items(mock_port, "g-wc")[-1:])
         png_files = list((root / "data/plugins/wordcloud/out").glob("*/wordcloud.png"))
         base.ok("wordcloud.png_valid", bool(png_files) and png_files[0].read_bytes()[:8] == bytes([137,80,78,71,13,10,26,10]) and png_files[0].stat().st_size > 500, [(f.stat().st_size if f.exists() else 0) for f in png_files])
-        before_wc = len(base.outbox_texts(mock_port, "g-wc"))
-        base.send_event(mock_port, "g-wc", "今日词云", user="u1", message_id="wc-legacy-1")
+        try:
+            from PIL import Image as _PILImage
+            _im = _PILImage.open(png_files[0]).convert("RGB")
+            _bg = _im.getpixel((0, 0))
+            _ink = sum(1 for px in _im.get_flattened_data() if px != _bg)
+            base.ok("wordcloud.png_has_ink", _ink > 1000, f"bg={_bg} ink={_ink} size={_im.size}")
+        except ImportError:
+            pass
+        before_wc = len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")])
+        base.send_event(mock_port, "g-wc", "今日词云", user="u1", message_id="wc-unprefixed-1")
+        time.sleep(1.0)
+        base.ok("wordcloud.unprefixed_blocked_by_global_prefix",
+                len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) == before_wc)
+        base.send_event(mock_port, "g-wc", "!今日词云", user="u1", message_id="wc-legacy-1")
         ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 2, 20)
-        base.ok("wordcloud.legacy_phrase_unprefixed", bool(ok))
-        base.send_event(mock_port, "g-wc", "我的近7天词云", user="u2", message_id="wc-mine-1")
+        base.ok("wordcloud.legacy_phrase_prefixed", bool(ok))
+        base.send_event(mock_port, "g-wc", "!我的近7天词云", user="u2", message_id="wc-mine-1")
         ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 3, 20)
         base.ok("wordcloud.mine_cross_group", bool(ok))
-        base.send_event(mock_port, "g-wc", "跨群总词云", user="u1", message_id="wc-all-1")
+        base.send_event(mock_port, "g-wc", "!跨群总词云", user="u1", message_id="wc-all-1")
         ok = base.wait_until(lambda: len([m for m in base.outbox_items(mock_port, "g-wc") if "wordcloud.png" in m.get("content", "")]) >= 4, 20)
         base.ok("wordcloud.cross_group", bool(ok))
         base.send_event(mock_port, "g-wc-empty", "!词云 本群 昨日", user="u1", message_id="wc-empty-1")

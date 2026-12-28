@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""stats 2.1.0 端到端验收：昵称/头像资料、本群/跨群/所有群/我的、位次与占比、互动/禁言、走势与卡片。"""
+"""stats 2.2.0 端到端验收：昵称/头像资料、本群/跨群/所有群/我的、位次与占比、互动/禁言、走势与卡片。"""
 import base64, http.client as http_client, json, os, shutil, socket, subprocess, sys, threading, time, urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -113,7 +113,7 @@ push_group_gap_min_seconds = 0
 push_group_gap_max_seconds = 0
 '''
     (root / "config.toml").write_text(cfg, encoding="utf-8")
-    # 打包并安装 stats 2.1.0
+    # 打包并安装 stats 2.2.0
     manifest = json.loads((ROOT / "crates/plugins/stats/manifest.json").read_text(encoding="utf-8"))
     manifest["platform"] = host_platform()
     mp = WORK / "stats-manifest.json"
@@ -151,9 +151,12 @@ push_group_gap_max_seconds = 0
 
     old_ts = int((datetime.now(BJ).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=30)).timestamp() * 1000)
 
-    def query(group, text, user="u_cmd"):
+    def query(group, text, user="u_cmd", prefixed=True):
         # 查询指令本身也是消息：放在 30 天前，避免污染今日统计口径。
+        # 自然语言统计现已纳入全局 command_prefix 管理，默认带 "!" 前缀。
         uname = {"u_cmd": "指令员", "u1": "甲甲", "u2": "乙乙"}.get(user, user)
+        if prefixed and not text.startswith(("!", "！", "/")):
+            text = "!" + text
         send(group, text, user=user, uname=uname, ts=old_ts)
 
     try:
@@ -193,6 +196,11 @@ push_group_gap_max_seconds = 0
                     "_type": "satori-qq/mute", "_data": {"duration": 600000}})
         time.sleep(0.8)
 
+        # 0) 全局前缀管理：无前缀自然语言不触发
+        before = len(outbox("g1"))
+        query("g1", "本群今日发言排行榜", prefixed=False)
+        time.sleep(0.8)
+        ok("v2.natural_prefix_required", len(outbox("g1")) == before, outbox("g1")[before:])
         # 1) 本群今日发言排行榜（文本）
         query("g1", "本群今日发言排行榜")
         m = wait_out("g1", lambda x: "本群 今日 发言 排行榜" in x)

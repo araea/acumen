@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "wordcloud",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "词云",
   "summary": "按群、时间和关键词范围生成词云图",
   "tagline": "把群聊话题长成一张词云",
@@ -23,7 +23,7 @@
       "prefix": true
     }
   ],
-  "help_text": "发「今日词云」「本群本周词云」「我的近7天词云」「跨群总词云」等可直接出图；也可用「词云 我的 近7天」。默认本群，跨群与我的需要插件声明历史读取与广播权限。文本先清洗富文本占位，用 jieba 分词并按停用词与字数过滤，字体优先配置的 font_path，其次 font_family，再回退系统 CJK 字体。",
+  "help_text": "在全局指令前缀后发「今日词云」「本群本周词云」「我的近7天词云」「跨群总词云」等可直接出图；也可用「词云 我的 近7天」。前缀为空时可不加前缀。默认本群，跨群与我的需要插件声明历史读取与广播权限。文本先清洗富文本占位，用 jieba 分词并按停用词与字数过滤；默认使用内置 TrueType 中文字体（修复系统 CFF/TTC 字体导致空白词云的问题），也可在 font_path / font_family 指定兼容的 .ttf 字体。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -105,14 +105,14 @@
       "label": "字体文件路径",
       "kind": "string",
       "default": "",
-      "description": "为空则依次尝试 font_family 与系统 CJK 字体"
+      "description": "仅支持 TrueType（.ttf）字体；留空使用内置 HarmonyOS Sans SC 中文字体"
     },
     {
       "key": "font_family",
       "label": "字体族名",
       "kind": "string",
       "default": "",
-      "description": "交给 fontdb 查找"
+      "description": "留空使用内置字体；填写后在本机兼容的 TrueType 中文字体里按族名匹配"
     },
     {
       "key": "max_msg",
@@ -144,7 +144,8 @@
       "filter": {
         "keywords_any": [
           "词云"
-        ]
+        ],
+        "prefix_required": true
       }
     }
   ],
@@ -153,6 +154,6 @@
   "entry": "bin/acumen-wordcloud",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.1.0：新增 wordcloud.tokens.extract 服务（jieba 分词 + 停用词过滤），供统计卡片生成高质量热词词云；保留 1.x 全部范围/时间解析与 M3E 词云出图能力",
+  "release_notes": "1.2.0：修复系统 CFF/TTC 字体无法栅格化导致词云只出纯色背景的问题（默认改用内置 TrueType 中文字体，并升级 araea-wordcloud 0.1.15 直出字形位图，约 100× 加速）；自然语言词云指令纳入全局 command_prefix 管理。",
   "version_epoch": 1
 }

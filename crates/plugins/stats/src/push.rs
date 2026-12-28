@@ -142,7 +142,7 @@ pub fn users_board_view(
     let total = summary_val(&summary, metric);
     let active_users = summary.get("active_users").and_then(Value::as_i64).unwrap_or(0);
     let people_metric = summary
-        .get(&format!("{metric}_people"))
+        .get(format!("{metric}_people"))
         .and_then(Value::as_i64)
         .unwrap_or(active_users);
     let max_val = items.first().map(|i| val_of(i, metric)).unwrap_or(0);
@@ -163,6 +163,7 @@ pub fn users_board_view(
             rank: i + 1,
             name: display_name(it),
             avatar_url: avatar,
+            theme_color: None,
             value: v as f64,
             value_text: fmt_num(v),
             detail: if is_board {
@@ -191,6 +192,7 @@ pub fn users_board_view(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string),
+                theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
                 detail: format!("榜外 · 第 {rank} / {people} 人 · 占 {}", fmt_pct(v, total)),
@@ -261,7 +263,7 @@ pub fn guilds_board_view(
         .cloned()
         .unwrap_or_default();
     items.retain(|it| val_of(it, metric) > 0);
-    items.sort_by(|a, b| val_of(b, metric).cmp(&val_of(a, metric)));
+    items.sort_by_key(|a| std::cmp::Reverse(val_of(a, metric)));
     let total = summary_val(&summary, metric).max(items.iter().map(|i| val_of(i, metric)).sum());
     let rows: Vec<BarRow> = items
         .iter()
@@ -278,6 +280,7 @@ pub fn guilds_board_view(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string),
+                theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
                 detail: format!(
@@ -356,6 +359,7 @@ pub fn mine_guilds_board_view(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string),
+                theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
                 detail: format!("该群共 {} {unit}", fmt_num(total)),
@@ -414,7 +418,7 @@ pub fn bans_board_view(
     let duration = field != "times";
     let mut items = bans.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     items.retain(|r| val_of(r, field) > 0);
-    items.sort_by(|a, b| val_of(b, field).cmp(&val_of(a, field)));
+    items.sort_by_key(|a| std::cmp::Reverse(val_of(a, field)));
     let total: i64 = items.iter().map(|i| val_of(i, field)).sum();
     let max_val = items.first().map(|i| val_of(i, field)).unwrap_or(0);
     let rows: Vec<BarRow> = items
@@ -433,6 +437,7 @@ pub fn bans_board_view(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string),
+                theme_color: None,
                 value: v as f64,
                 value_text: if duration {
                     fmt_duration(v)
@@ -490,13 +495,14 @@ pub fn bans_board_view(
 pub async fn prepare_board_view(ctx: &PluginContext, view: &mut BoardView) {
     let mut slots: Vec<Option<String>> = view.rows.iter_mut().map(|r| r.avatar_url.take()).collect();
     avatar::prepare(ctx, &mut slots).await;
-    for (r, slot) in view.rows.iter_mut().zip(slots.into_iter()) {
+    for (r, slot) in view.rows.iter_mut().zip(slots) {
+        r.theme_color = slot.as_deref().and_then(avatar::theme_color);
         r.avatar_url = slot;
     }
 }
 
 pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     bar_ranking_html(
         &theme,
@@ -511,7 +517,7 @@ pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
 }
 
 pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
     let types = detail.get("types").cloned().unwrap_or_else(|| json!({}));
@@ -548,9 +554,10 @@ pub struct TrendView {
     pub mine_series: bool,
 }
 
+/// V1 v1.167.0 的 HUES 语义色，走势多线与类型卡片共用。
 const SERIES_PALETTE: [&str; 10] = [
-    "#5346C7", "#0EA37A", "#C2557A", "#B07A12", "#2F7FBF", "#7A5AD6", "#3E8E5A", "#C26B2E",
-    "#4A6478", "#9A4B6E",
+    "#24389C", "#565C84", "#6C3400", "#006951", "#845000",
+    "#BA1A1A", "#3F51B5", "#2E8B6E", "#757684", "#8C5834",
 ];
 
 fn delta_note(prev: i64, total: i64, label: &str) -> Option<String> {
@@ -641,7 +648,7 @@ pub fn trend_view(
                 series.push(Series {
                     name: "本群".into(),
                     values: group_vals.clone(),
-                    color: "#0EA37A".into(),
+                    color: "#757684".into(),
                     axis: "right",
                 });
             }
@@ -887,7 +894,7 @@ pub fn trend_view(
 }
 
 pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     let mut series = view.series.clone();
     if view.mine_series {
@@ -927,7 +934,7 @@ pub fn render_wordcloud_card(
     if words.is_empty() {
         return None;
     }
-    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("lumen"));
+    let theme = theme_of(cfg.get("chart_style").and_then(Value::as_str).unwrap_or("v167"));
     let font = cfg.get("chart_font_family").and_then(Value::as_str).unwrap_or("");
     let top: Vec<String> = words.iter().take(5).map(|(w, _)| w.clone()).collect();
     let subtitle = format!(

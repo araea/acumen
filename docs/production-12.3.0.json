@@ -1,0 +1,53 @@
+{
+  "version": "12.3.0",
+  "console_version": "12.3.0",
+  "recorded_at": 1798457850,
+  "instance": "/data/data/com.termux/files/home/acumen",
+  "pid": 19103,
+  "host_sha256": "8460e72a19fedd14b656df1321d2743554d9b9baca980420cad0554752580dea",
+  "packages": 29,
+  "enabled": 22,
+  "packages_changed": {
+    "stats": "2.2.0",
+    "wordcloud": "1.2.0"
+  },
+  "connections": [
+    {
+      "adapter": "satori-qq",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    },
+    {
+      "adapter": "satori-wx",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    }
+  ],
+  "satori_accounts": 2,
+  "worker_errors": [],
+  "workers_alive": 10,
+  "receipts_summary": {
+    "failed": 1,
+    "failed_dismissed": 52,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "stats_config": {
+    "chat_charts": true,
+    "chart_style": "v167"
+  },
+  "update_status": {
+    "console_remote": "12.3.0",
+    "core_remote": "12.3.0",
+    "tuf": "v58"
+  },
+  "backups": {
+    "full": "~/dev/backups/acumen-pre-12.3.0-20261228-193114",
+    "rollback": "~/acumen/backups/architecture-upgrade-20261228T113120Z"
+  },
+  "cloud_verify": "docs/cloud-verify-12.3.0.json",
+  "cloud_checks": "54/54"
+}

@@ -243,6 +243,7 @@ enabled = true
 top_n = 10
 ranking_limit = 20
 daily_report = false
+chat_charts = false
 
 [plugins.group_title]
 enabled = true
@@ -345,21 +346,21 @@ notice_seconds = 0
         send("g-stat", "", user="u2", message_id="m-s5", content="<face id=\"76\"/>")
         send("g-stat", "", user="u1", message_id="m-s6", content="<img src=\"http://127.0.0.1:1/x.png\"/>")
         time.sleep(0.6)
-        send("g-stat", "本群今日发言排行榜 10", user="u1")
+        send("g-stat", "!本群今日发言排行榜 10", user="u1")
         ok("stats.natural_rank", bool(host.wait_outbox("g-stat", lambda m: "本群 今日 发言 排行榜" in m and "u1" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日被艾特排行榜", user="u1")
+        send("g-stat", "!本群今日被艾特排行榜", user="u1")
         ok("stats.mention_received", bool(host.wait_outbox("g-stat", lambda m: "被艾特排行榜" in m and "u2" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日艾特他人排行榜", user="u1")
+        send("g-stat", "!本群今日艾特他人排行榜", user="u1")
         ok("stats.mention_given", bool(host.wait_outbox("g-stat", lambda m: "艾特他人排行榜" in m and "u1" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日被回复排行榜", user="u1")
+        send("g-stat", "!本群今日被回复排行榜", user="u1")
         ok("stats.reply_received", bool(host.wait_outbox("g-stat", lambda m: "被回复排行榜" in m and "u1" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日回复他人排行榜", user="u1")
+        send("g-stat", "!本群今日回复他人排行榜", user="u1")
         ok("stats.reply_given", bool(host.wait_outbox("g-stat", lambda m: "回复他人排行榜" in m and "u2" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日消息类型排行榜", user="u1")
+        send("g-stat", "!本群今日消息类型排行榜", user="u1")
         ok("stats.message_types", bool(host.wait_outbox("g-stat", lambda m: "消息类型分布" in m and "图片" in m and "表情" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日发言字数排行榜", user="u1")
+        send("g-stat", "!本群今日发言字数排行榜", user="u1")
         ok("stats.chars_rank", bool(host.wait_outbox("g-stat", lambda m: "发言字数排行榜" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日发言走势", user="u1")
+        send("g-stat", "!本群今日发言走势", user="u1")
         ok("stats.trend", bool(host.wait_outbox("g-stat", lambda m: "按日走势" in m, 10)), host.outbox("g-stat")[-5:])
         now_s = int(time.time())
         bj_tz = datetime.timezone(datetime.timedelta(hours=8))
@@ -367,13 +368,13 @@ notice_seconds = 0
         now_ms = int(min(now_s, max(now_s - 1200, day_start + 1)) * 1000)
         send("g-stat", etype="guild-member-updated", user="u-bad", operator_id="u-admin", extra={"_type": "satori-qq/mute", "_data": {"duration": 600000}}, timestamp=now_ms)
         time.sleep(0.5)
-        send("g-stat", "本群今日管理员禁言时长排行榜", user="u1")
+        send("g-stat", "!本群今日管理员禁言时长排行榜", user="u1")
         ok("stats.ban_operator", bool(host.wait_outbox("g-stat", lambda m: "管理员禁言榜" in m and "u-admin" in m and "10分钟" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "本群今日禁言排行榜", user="u1")
+        send("g-stat", "!本群今日禁言排行榜", user="u1")
         ok("stats.ban_member", bool(host.wait_outbox("g-stat", lambda m: "被禁言榜" in m and "u-bad" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "所有群今日发言排行榜", user="u1")
+        send("g-stat", "!所有群今日发言排行榜", user="u1")
         ok("stats.all_groups", bool(host.wait_outbox("g-stat", lambda m: "所有群 今日 发言 排行榜" in m, 10)), host.outbox("g-stat")[-5:])
-        send("g-stat", "我的今日发言排行榜", user="u1")
+        send("g-stat", "!我的今日发言排行榜", user="u1")
         ok("stats.mine", bool(host.wait_outbox("g-stat", lambda m: "我的 今日 发言 排行榜" in m, 10)), host.outbox("g-stat")[-5:])
 
         # ---------- 4. 欢迎审批与验证留档复核 ----------

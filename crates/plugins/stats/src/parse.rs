@@ -417,11 +417,9 @@ pub fn metric_unit(metric: &str) -> &'static str {
 
 /// 按 V1 锚定句式解析：范围 + 时间 + 指标 + 图型 [+ 人数]。
 /// 不认识的句子返回 None，交给其它插件；认识但组合不成立时返回带引导的 refusal。
+/// `raw_text` 应由调用方先按全局 `command_prefix` 剥掉前缀。
 pub fn parse_natural_request(raw_text: &str, now: i64) -> Option<NaturalReq> {
-    let trimmed = raw_text
-        .trim()
-        .trim_start_matches(['/', '!', '！', '／'])
-        .trim();
+    let trimmed = raw_text.trim();
     if trimmed.is_empty() {
         return None;
     }

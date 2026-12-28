@@ -9,6 +9,97 @@ pub use host::{HostClient, PluginContext};
 pub use runtime::run;
 pub use types::*;
 
+/// 从 `ctx.instance_info()["prefixes"]` 读取全局指令前缀，并剥掉命中的那一个。
+///
+/// 与宿主 `Index::parse_command_once` 同口径：半角前缀同时接受同形全角写法，
+/// 也会越过消息开头的 `@机器人` 显示名。返回剥掉前缀并去掉前导空白后的
+/// 剩余文本，未命中返回 `None`。
+pub fn strip_command_prefix<'a>(text: &'a str, prefixes: &[String]) -> Option<&'a str> {
+    let trimmed = strip_leading_mentions(text);
+    for prefix in prefixes {
+        let Some(matched_len) = prefix_match_len(trimmed, prefix) else {
+            continue;
+        };
+        return Some(trimmed[matched_len..].trim_start());
+    }
+    None
+}
+
+/// 跳过平台消息中由 @ 提及机器人生成的显示名。
+///
+/// Satori 适配器会把这段显示名放进文本前面，而命令前缀仍然是正文的一部分。
+/// 只处理有限段连续提及，避免把普通的 `@name` 聊天文本误当成命令正文。
+fn strip_leading_mentions(text: &str) -> &str {
+    let trimmed = text.trim_start();
+    if !trimmed.starts_with('@') {
+        return trimmed;
+    }
+    let mut tail = trimmed.trim_start_matches('@').trim_start();
+    for _ in 0..6 {
+        if tail.is_empty() {
+            return trimmed;
+        }
+        match tail.split_once(char::is_whitespace) {
+            Some((_, next)) => tail = next.trim_start(),
+            None => return trimmed,
+        }
+        if !tail.starts_with('@') {
+            return tail;
+        }
+        tail = tail.trim_start_matches('@').trim_start();
+    }
+    trimmed
+}
+
+/// 返回文本命中前缀的字节长度，同时接受 ASCII 前缀对应的全角写法。
+///
+/// 直接比较命中时不分配临时字符串。只有全角变体逐字符匹配成功才返回其
+/// 实际字节长度，因此调用方可以安全地切片原始 UTF-8 文本。
+fn prefix_match_len(text: &str, prefix: &str) -> Option<usize> {
+    if prefix.is_empty() {
+        return None;
+    }
+    if text.starts_with(prefix) {
+        return Some(prefix.len());
+    }
+    let mut chars = text.char_indices();
+    let mut end = 0;
+    for expected in prefix.chars() {
+        let (start, actual) = chars.next()?;
+        let expected = if ('!'..='~').contains(&expected) {
+            char::from_u32(expected as u32 + 0xFEE0).unwrap_or(expected)
+        } else {
+            expected
+        };
+        if actual != expected {
+            return None;
+        }
+        end = start + actual.len_utf8();
+    }
+    Some(end)
+}
+
+/// 消息是否命中任一全局指令前缀（含同形全角写法）。
+pub fn has_command_prefix(text: &str, prefixes: &[String]) -> bool {
+    strip_command_prefix(text, prefixes).is_some()
+}
+
+/// 从插件上下文的 instance_info 读取全局指令前缀列表。
+pub fn configured_prefixes(ctx: &PluginContext) -> Vec<String> {
+    ctx.instance_info()
+        .get("prefixes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[async_trait::async_trait]
 pub trait Plugin: Send + Sync + 'static {
     fn manifest(&self) -> Manifest;
@@ -65,5 +156,24 @@ pub trait Plugin: Send + Sync + 'static {
             "unsupported",
             format!("service {service}.{method} not supported"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod prefix_tests {
+    use super::*;
+
+    #[test]
+    fn strip_command_prefix_handles_multiple_and_fullwidth() {
+        let prefixes = vec!["!".to_string(), "#".to_string()];
+        assert_eq!(strip_command_prefix("!本群今日发言排行榜", &prefixes), Some("本群今日发言排行榜"));
+        assert_eq!(strip_command_prefix("！今日词云", &prefixes), Some("今日词云"));
+        assert_eq!(strip_command_prefix("# 本群近7天发言走势", &prefixes), Some("本群近7天发言走势"));
+        assert_eq!(strip_command_prefix("@知微 !今日词云", &prefixes), Some("今日词云"));
+        assert_eq!(strip_command_prefix("@知微 @小助手 ！今日词云", &prefixes), Some("今日词云"));
+        assert_eq!(strip_command_prefix("本群今日发言排行榜", &prefixes), None);
+        assert_eq!(strip_command_prefix("今日词云", &[]), None);
+        assert!(has_command_prefix("  !词云", &prefixes));
+        assert!(has_command_prefix("@知微 !词云", &prefixes));
     }
 }

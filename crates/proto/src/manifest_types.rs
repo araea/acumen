@@ -55,6 +55,10 @@ pub struct SubscriptionFilter {
     pub logins: Vec<String>,
     /// 从本功能配置里读取群列表键名（如 "groups"），群消息只在该列表或 "*" 命中时投递。
     pub config_groups_key: Option<String>,
+    /// 消息必须以全局 command_prefix 之一开头才投递；command_prefix 为空时不限。
+    /// 用于自然语言指令纳入全局前缀管理（避免普通聊天误触发）。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub prefix_required: bool,
 }
 
 fn is_false(value: &bool) -> bool {

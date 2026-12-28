@@ -9,6 +9,7 @@ mod report;
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{
     EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext, Target,
+    configured_prefixes, strip_command_prefix,
 };
 use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use parse::{
@@ -297,20 +298,21 @@ async fn reply_with_card_or_text(
     text: &str,
     card: Option<(String, u32)>,
 ) -> Result<(), ProtoError> {
+    // 图像是排行榜交互的默认输出。manifest 负责给新安装配置写入 true，
+    // 这里也使用同样的默认值，避免旧配置没有该字段时悄悄降级成纯文本。
     if let Some((html, height)) = card
-        && cfg_bool(cfg, "chat_charts", false)
+        && cfg_bool(cfg, "chat_charts", true)
         && cfg_bool(cfg, "chart_enabled", true)
+        && let Some(t) = chat_target(event)
     {
-        if let Some(t) = chat_target(event) {
-            let slot = format!(
-                "chat-{}",
-                hash_hex(&format!("{}:{}", event.message_id, now_ms_u64()))
-            );
-            let rel = format!("cache/{slot}.png");
-            let op = format!("stats-{slot}");
-            if send_chart_html(ctx, &t, cfg, &html, height, &rel, &op).await {
-                return Ok(());
-            }
+        let slot = format!(
+            "chat-{}",
+            hash_hex(&format!("{}:{}", event.message_id, now_ms_u64()))
+        );
+        let rel = format!("cache/{slot}.png");
+        let op = format!("stats-{slot}");
+        if send_chart_html(ctx, &t, cfg, &html, height, &rel, &op).await {
+            return Ok(());
         }
     }
     send_reply(ctx, event, text).await?;
@@ -518,7 +520,7 @@ async fn build_natural_reply(
         include_days: false,
     };
     let text = build_text_report(&rctx, &stats, &[]);
-    let card: Option<(String, u32)> = if cfg_bool(cfg, "chat_charts", false)
+    let card: Option<(String, u32)> = if cfg_bool(cfg, "chat_charts", true)
         && cfg_bool(cfg, "chart_enabled", true)
     {
         if req.chart == "trend" {
@@ -850,7 +852,13 @@ impl Plugin for Stats {
             }
             return EventResult::default();
         }
-        if let Some(req) = parse_natural_request(&event.text, now_secs()) {
+        let prefixes = configured_prefixes(ctx);
+        let nl_text = if prefixes.is_empty() {
+            Some(event.text.trim_start())
+        } else {
+            strip_command_prefix(&event.text, &prefixes)
+        };
+        if let Some(req) = nl_text.and_then(|text| parse_natural_request(text, now_secs())) {
             if let Err(e) = build_natural_reply(ctx, &cfg, &event, &req).await {
                 ctx.log("error", &format!("stats natural reply failed: {e}"));
             }

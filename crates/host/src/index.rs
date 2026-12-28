@@ -40,6 +40,7 @@ pub struct CommandMatch {
 #[derive(Debug, Clone)]
 pub struct EventFacts {
     pub chars: usize,
+    pub has_prefix: bool,
     pub has_link: bool,
     pub reply: bool,
     pub mentions_self: bool,
@@ -131,8 +132,14 @@ impl EventFacts {
         } else {
             None
         };
+        let trimmed = strip_leading_mentions(event.text.trim_start());
+        let has_prefix = index
+            .prefixes
+            .iter()
+            .any(|p| prefix_match_len(trimmed, p).is_some());
         Self {
             chars,
+            has_prefix,
             has_link,
             reply: event.reply_to.as_deref().is_some_and(|s| !s.is_empty()),
             mentions_self,
@@ -158,6 +165,7 @@ struct Conditions {
     groups_only: bool,
     direct_only: bool,
     text_prefix_command: bool,
+    prefix_required: bool,
     min_chars: Option<usize>,
     links_only: bool,
     reply_only: bool,
@@ -264,6 +272,50 @@ fn topic_prefix(pattern: &str) -> Option<String> {
         return Some(prefix.to_string());
     }
     None
+}
+
+/// 越过微信/QQ 里 @ 机器人显示名与引用回复自带的前缀，返回真正的消息正文起点。
+fn strip_leading_mentions(trimmed: &str) -> &str {
+    if !trimmed.starts_with('@') {
+        return trimmed;
+    }
+    let mut tail = trimmed.trim_start_matches('@').trim_start();
+    for _ in 0..6 {
+        if tail.is_empty() {
+            return trimmed;
+        }
+        match tail.split_once(char::is_whitespace) {
+            Some((_, next)) => tail = next.trim_start(),
+            None => return trimmed,
+        }
+        if !tail.starts_with('@') {
+            return tail;
+        }
+        tail = tail.trim_start_matches('@').trim_start();
+    }
+    trimmed
+}
+
+/// 返回文本命中全局指令前缀的字节长度；半角前缀同时接受同形全角写法。
+fn prefix_match_len(text: &str, prefix: &str) -> Option<usize> {
+    if prefix.is_empty() {
+        return None;
+    }
+    if text.starts_with(prefix) {
+        return Some(prefix.len());
+    }
+    // 中文输入法常把半角感叹号打成全角；命令行前缀也接受同形的全角写法。
+    let wide: String = prefix
+        .chars()
+        .map(|c| {
+            if ('!'..='~').contains(&c) {
+                char::from_u32(c as u32 + 0xFEE0).unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect();
+    (wide != prefix && text.starts_with(wide.as_str())).then_some(wide.len())
 }
 
 impl Index {
@@ -418,28 +470,8 @@ impl Index {
 
     fn parse_command_once(&self, trimmed: &str) -> Option<CommandMatch> {
         for prefix in &self.prefixes {
-            if prefix.is_empty() {
+            let Some(matched_len) = prefix_match_len(trimmed, prefix) else {
                 continue;
-            }
-            let matched_len = if trimmed.starts_with(prefix.as_str()) {
-                prefix.len()
-            } else {
-                // 中文输入法常把半角感叹号打成全角；命令行前缀也接受同形的全角写法。
-                let wide: String = prefix
-                    .chars()
-                    .map(|c| {
-                        if ('!'..='~').contains(&c) {
-                            char::from_u32(c as u32 + 0xFEE0).unwrap_or(c)
-                        } else {
-                            c
-                        }
-                    })
-                    .collect();
-                if wide != *prefix && trimmed.starts_with(wide.as_str()) {
-                    wide.len()
-                } else {
-                    continue;
-                }
             };
             let rest = trimmed[matched_len..].trim_start();
             if rest.len() == trimmed.len() {
@@ -488,20 +520,9 @@ impl Index {
             return Some(found);
         }
         // 微信里 @ 机器人后接指令（或引用回复自带的「@昵称 」）：逐段越过 @ 开头的显示名再试。
-        if trimmed.starts_with('@') {
-            let mut tail = trimmed.trim_start_matches('@').trim_start();
-            for _ in 0..6 {
-                if tail.is_empty() {
-                    break;
-                }
-                if let Some(found) = self.parse_command_once(tail) {
-                    return Some(found);
-                }
-                match tail.split_once(char::is_whitespace) {
-                    Some((_, next)) => tail = next.trim_start(),
-                    None => break,
-                }
-            }
+        let stripped = strip_leading_mentions(trimmed);
+        if stripped != trimmed {
+            return self.parse_command_once(stripped);
         }
         None
     }
@@ -521,6 +542,12 @@ impl Index {
             return false;
         }
         if cond.text_prefix_command && command.is_none() {
+            return false;
+        }
+        // An empty command_prefix intentionally disables prefix gating. The
+        // normal config validator keeps one prefix, but embedded instances and
+        // transient config still follow the manifest contract here.
+        if cond.prefix_required && !self.prefixes.is_empty() && !facts.has_prefix {
             return false;
         }
         if let Some(min) = cond.min_chars
@@ -826,6 +853,7 @@ fn compile_route(
             groups_only: f.groups_only,
             direct_only: f.direct_only,
             text_prefix_command: f.text_prefix_command,
+            prefix_required: f.prefix_required,
             min_chars: f.min_chars,
             links_only: f.links_only,
             reply_only: f.reply_only,
@@ -882,5 +910,85 @@ mod tests {
         assert!(!segment_card_has_link(
             &json!({"type":"at","data":{"id":"123"}})
         ));
+    }
+
+    #[test]
+    fn prefix_required_gates_natural_language_routes_by_global_prefix() {
+        let prefixes = vec!["!".to_string(), "#".to_string()];
+        let make_index = |prefixes: Vec<String>| Index {
+            generation: 0,
+            prefixes,
+            features: BTreeMap::new(),
+            commands: HashMap::new(),
+            non_prefixed: Vec::new(),
+            non_prefixed_by_first: HashMap::new(),
+            hooks: HashMap::new(),
+            init_features: Vec::new(),
+            needs_keywords: true,
+            command_conflicts: Vec::new(),
+            channels: HashMap::new(),
+        };
+        let index = make_index(prefixes.clone());
+        let route = CompiledRoute {
+            feature: "stats".into(),
+            order: 0,
+            priority: 50,
+            rank: 40,
+            observe: false,
+            command_only: false,
+            cond: Conditions {
+                prefix_required: true,
+                keywords_any: vec!["排行榜".into()],
+                ..Default::default()
+            },
+        };
+        let facts_for = |index: &Index, text: &str| {
+            let event = InboundEvent {
+                topic: "message.created".into(),
+                event_id: "e1".into(),
+                platform: "red".into(),
+                adapter: "satori_qq".into(),
+                login_id: String::new(),
+                self_id: "1".into(),
+                channel_id: "g1".into(),
+                group_id: Some("g1".into()),
+                user_id: "u1".into(),
+                message_id: "m1".into(),
+                text: text.into(),
+                reply_to: None,
+                segments: Value::Null,
+                raw: json!({}),
+                timestamp: 0,
+                received_at: 0,
+                is_self: false,
+                manual_self: false,
+                actor: None,
+                call_chain: Vec::new(),
+                skip_features: Vec::new(),
+                session_id: String::new(),
+                session_epoch: 0,
+                sequence: 0,
+                echo_of: None,
+                late_session: false,
+                user_official: false,
+            };
+            EventFacts::from_event(&event, index)
+        };
+        let matches = |text: &str| {
+            let facts = facts_for(&index, text);
+            index.route_matches(&route, &facts, None, None)
+        };
+        assert!(!matches("本群今日发言排行榜"), "无前缀自然语言不应唤醒");
+        assert!(matches("!本群今日发言排行榜"), "全局前缀应放行");
+        assert!(matches("！本群今日发言排行榜"), "全角同形前缀应放行");
+        assert!(matches("#本群今日发言排行榜"), "第二个全局前缀应放行");
+        assert!(matches("@知微 !本群今日发言排行榜"), "@ 机器人后的前缀应放行");
+        assert!(!matches("!今天天气不错"), "关键词不匹配不应唤醒");
+        assert_eq!(prefix_match_len("!词云", "!"), Some(1));
+        assert_eq!(prefix_match_len("  ！词云", "!"), None);
+
+        let no_prefix = make_index(Vec::new());
+        let facts = facts_for(&no_prefix, "本群今日发言排行榜");
+        assert!(no_prefix.route_matches(&route, &facts, None, None));
     }
 }

@@ -79,16 +79,39 @@ def main():
     ap.add_argument("--bindir", default="", help="使用已有二进制目录（如 CI 下载的 ci-binaries）")
     ap.add_argument("--only", default="", help="只打包指定功能，逗号分隔，如 oai,ambient,video_parse")
     args = ap.parse_args()
+    # Keep all build state in the shared cache.  Release builds are commonly
+    # repeated for a single plugin while iterating on a fix, so prefer
+    # sccache's content-addressed cache when it is available and fall back to
+    # Cargo's incremental release compilation otherwise.
     os.environ.setdefault("CARGO_TARGET_DIR", str(CACHE_ROOT / "acumen-target"))
+    if "RUSTC_WRAPPER" not in os.environ and shutil.which("sccache"):
+        os.environ["RUSTC_WRAPPER"] = "sccache"
+        os.environ.setdefault("SCCACHE_DIR", str(CACHE_ROOT / "sccache"))
+        os.environ.setdefault("CARGO_INCREMENTAL", "0")
+    else:
+        os.environ.setdefault("CARGO_INCREMENTAL", "1")
     host_os, host_arch, host_abi = detect_target(args)
     platform_label = f"{host_os}-{host_arch}"
     out = Path(args.out) if args.out else ROOT / "dist" / f"acumen-v3-{platform_label}"
     profile_dir = "debug" if args.profile == "debug" else "release"
     cargo_flags = [] if args.profile == "debug" else ["--release"]
-    if not args.no_build:
-        run(["cargo", "build", "--locked", *cargo_flags, "--workspace"])
-    bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
     only = {x.strip() for x in args.only.split(",") if x.strip()}
+    selected = [row for row in PLUGINS if not only or row[0] in only]
+    unknown = sorted(only.difference({row[0] for row in PLUGINS}))
+    if unknown:
+        raise SystemExit(f"unknown --only plugin(s): {', '.join(unknown)}")
+    if not args.no_build:
+        cargo_cmd = ["cargo", "build", "--locked", *cargo_flags]
+        if only:
+            # A partial release is used by the fast plugin publish path.  Do
+            # not rebuild unrelated binaries when only a few packages changed.
+            package_names = ["acumen-host", *(row[2] for row in selected)]
+            for package in dict.fromkeys(package_names):
+                cargo_cmd.extend(["-p", package])
+        else:
+            cargo_cmd.append("--workspace")
+        run(cargo_cmd)
+    bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
     version = args.version or json.loads((ROOT / "docs/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/release-meta.json").exists() else "3.0.0"
     host_bin = bindir / ("acumen.exe" if host_os == "windows" else "acumen")
     if not host_bin.exists():
@@ -104,7 +127,7 @@ def main():
     min_api = 24 if host_os == "android" else 0
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []
-    for feature, manifest_rel, binary_name in PLUGINS:
+    for feature, manifest_rel, binary_name in selected:
         if only and feature not in only:
             continue
         manifest = json.loads((ROOT / manifest_rel).read_text(encoding="utf-8"))

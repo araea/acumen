@@ -103,7 +103,7 @@ url = "2.5"
 quick-xml = "0.42"
 regex = "1.13"
 jieba-rs = "0.11"
-araea-wordcloud = "0.1.14"
+araea-wordcloud = "0.1.15"
 fontdb = "0.24"
 rxing = { version = "0.9", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
 qrcode = { version = "0.14", default-features = false }

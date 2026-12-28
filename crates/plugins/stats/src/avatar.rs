@@ -11,7 +11,7 @@ use base64::Engine as _;
 use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -25,6 +25,8 @@ struct MemEntry {
     uri: String,
     at: Instant,
 }
+
+type FetchResult = (String, PathBuf, Option<String>, Option<Result<Vec<u8>, String>>);
 
 fn mem() -> &'static Mutex<HashMap<String, MemEntry>> {
     static MEM: OnceLock<Mutex<HashMap<String, MemEntry>>> = OnceLock::new();
@@ -50,7 +52,7 @@ fn hash_url(url: &str) -> String {
     format!("{h:016x}_{}", url.len())
 }
 
-fn cache_path(dir: &PathBuf, url: &str) -> PathBuf {
+fn cache_path(dir: &Path, url: &str) -> PathBuf {
     dir.join(format!("h_{}.jpg", hash_url(url)))
 }
 
@@ -192,7 +194,7 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
 
     if !pending.is_empty() {
         let skip_fetch = network_down();
-        let results: Vec<(String, PathBuf, Option<String>, Option<Result<Vec<u8>, String>>)> =
+        let results: Vec<FetchResult> =
             stream::iter(pending.into_iter().map(|(url, path, stale)| {
                 let ctx = ctx.clone();
                 let skip = skip_fetch || is_cooling(&hash_url(&url));
@@ -255,4 +257,94 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
             *slot = hit.clone();
         }
     }
+}
+
+/// V1 `avatar_theme_color`：按彩度加权取头像均色，明度收进窄带。
+/// 输入是 `data:image/jpeg;base64,...` 的缩略图。
+pub fn theme_color(uri: &str) -> Option<[u8; 3]> {
+    let b64 = uri.strip_prefix("data:image/")?.split_once(";base64,")?.1;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
+    let (mut r, mut g, mut b, mut w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut pr, mut pg, mut pb, mut count) = (0u32, 0u32, 0u32, 0u32);
+    for p in img.pixels() {
+        if p[3] == 0 {
+            continue;
+        }
+        let chroma = (p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])) as f64 / 255.0;
+        let weight = (p[3] as f64 / 255.0) * (chroma + 0.04);
+        r += p[0] as f64 * weight;
+        g += p[1] as f64 * weight;
+        b += p[2] as f64 * weight;
+        w += weight;
+        pr += p[0] as u32;
+        pg += p[1] as u32;
+        pb += p[2] as u32;
+        count += 1;
+    }
+    if w <= 0.0 || count == 0 {
+        return None;
+    }
+    let tinted = [
+        (r / w).round() as u8,
+        (g / w).round() as u8,
+        (b / w).round() as u8,
+    ];
+    // 明度收进 V1 的 0.36..0.50 窄带，避免白底头像的色相被 HSL 压扁。
+    let plain = [
+        (pr / count) as u8,
+        (pg / count) as u8,
+        (pb / count) as u8,
+    ];
+    let l = hsl_lightness(plain).clamp(0.36, 0.50);
+    let (h, s, _) = hsl(tinted);
+    Some(from_hsl(h, s, l))
+}
+
+fn hsl(rgb: [u8; 3]) -> (f64, f64, f64) {
+    let (r, g, b) = (
+        rgb[0] as f64 / 255.0,
+        rgb[1] as f64 / 255.0,
+        rgb[2] as f64 / 255.0,
+    );
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d.abs() < f64::EPSILON {
+        return (0.0, 0.0, l);
+    }
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if max == r {
+        60.0 * (((g - b) / d) % 6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    ((h + 360.0) % 360.0, s, l)
+}
+
+fn hsl_lightness(rgb: [u8; 3]) -> f64 {
+    hsl(rgb).2
+}
+
+fn from_hsl(h: f64, s: f64, l: f64) -> [u8; 3] {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = (h % 360.0) / 60.0;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let enc = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    [enc(r), enc(g), enc(b)]
 }

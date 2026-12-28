@@ -5,12 +5,12 @@
     {
       "name": "ui.version_12",
       "ok": true,
-      "detail": "12.2.0"
+      "detail": "12.3.0"
     },
     {
       "name": "ui.index_shell_refs",
       "ok": true,
-      "detail": "12.2.0"
+      "detail": "12.3.0"
     },
     {
       "name": "ui.index_sprite_injected",

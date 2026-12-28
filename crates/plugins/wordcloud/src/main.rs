@@ -1,5 +1,8 @@
 use acumen_proto::{Manifest, ProtoError};
-use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
+use acumen_sdk::{
+    EventAction, EventEnvelope, EventResult, Plugin, PluginContext, configured_prefixes,
+    strip_command_prefix,
+};
 use araea_wordcloud::{WordCloudBuilder, WordInput};
 use chrono::{Datelike, FixedOffset, TimeZone};
 use jieba_rs::Jieba;
@@ -160,6 +163,62 @@ fn clean_rich(rich: &str) -> String {
     clean
 }
 
+fn jieba() -> &'static Jieba {
+    static JIEBA: OnceLock<Jieba> = OnceLock::new();
+    JIEBA.get_or_init(Jieba::new)
+}
+
+fn is_cjk_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{20000}'..='\u{2FA1F}'
+    )
+}
+
+/// Jieba intentionally returns single-character tokens for text with no dictionary match.
+/// Those tokens used to be filtered out completely, leaving a valid corpus with no drawable
+/// words. Build two-character CJK fallback tokens (and ASCII runs) only when the normal pass
+/// produced nothing, preserving Jieba's higher-quality segmentation whenever it is available.
+fn fallback_tokens(clean: &str, stops: &HashSet<&'static str>) -> Vec<String> {
+    let chars: Vec<char> = clean.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if is_cjk_char(chars[i]) {
+            let start = i;
+            while i < chars.len() && is_cjk_char(chars[i]) {
+                i += 1;
+            }
+            let run = &chars[start..i];
+            if run.len() >= 2 {
+                for pair in run.windows(2) {
+                    let word: String = pair.iter().collect();
+                    if !stops.contains(word.as_str()) {
+                        out.push(word);
+                    }
+                }
+            }
+            continue;
+        }
+        if chars[i].is_ascii_alphanumeric() {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if word.len() >= 2 && !stops.contains(word.as_str()) {
+                out.push(word);
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
 fn beijing() -> chrono::DateTime<FixedOffset> {
     chrono::Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
 }
@@ -248,19 +307,13 @@ fn parse_request(ctx: &PluginContext, event: &EventEnvelope) -> Option<(String, 
         }
         cmd.args.trim().to_string()
     } else {
-        let mut text = event.text.trim().to_string();
-        let prefixes = ctx
-            .instance_info()
-            .get("prefixes")
-            .and_then(Value::as_array);
-        if let Some(prefixes) = prefixes {
-            for p in prefixes.iter().filter_map(Value::as_str) {
-                if !p.is_empty() && text.starts_with(p) {
-                    text = text[p.len()..].trim_start().to_string();
-                    break;
-                }
-            }
-        }
+        let prefixes = configured_prefixes(ctx);
+        let rest = if prefixes.is_empty() {
+            event.text.trim_start()
+        } else {
+            strip_command_prefix(&event.text, &prefixes)?
+        };
+        let text = rest.trim().to_string();
         if !text.ends_with("词云") {
             return None;
         }
@@ -321,8 +374,8 @@ fn parse_request(ctx: &PluginContext, event: &EventEnvelope) -> Option<(String, 
 }
 
 
-fn extract_word_counts(texts: &[String]) -> Vec<(String, i64)> {
-    let jieba = Jieba::new();
+fn collect_word_counts(texts: &[String]) -> HashMap<String, i64> {
+    let jieba = jieba();
     let stops = stop_words();
     let mut freq: HashMap<String, i64> = HashMap::new();
     for line in texts {
@@ -338,34 +391,31 @@ fn extract_word_counts(texts: &[String]) -> Vec<(String, i64)> {
             *freq.entry(w.to_string()).or_insert(0) += 1;
         }
     }
-    let mut words: Vec<(String, i64)> = freq.into_iter().collect();
+    if freq.is_empty() {
+        for line in texts {
+            for word in fallback_tokens(&clean_rich(line), stops) {
+                *freq.entry(word).or_insert(0) += 1;
+            }
+        }
+    }
+    freq
+}
+
+fn extract_word_counts(texts: &[String]) -> Vec<(String, i64)> {
+    let mut words: Vec<(String, i64)> = collect_word_counts(texts).into_iter().collect();
     words.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     words
 }
 
 fn tokenize_texts(texts: &[String], limit: usize) -> Result<(Vec<WordInput>, String), String> {
-    let jieba = Jieba::new();
-    let stops = stop_words();
-    let mut freq: HashMap<String, f64> = HashMap::new();
-    for line in texts {
-        let clean = clean_rich(line);
-        for token in jieba.cut(&clean, false) {
-            let w = token.word.trim();
-            if w.chars().count() <= 1 || stops.contains(w) {
-                continue;
-            }
-            if w.chars()
-                .all(|c| c.is_numeric() || c.is_ascii_punctuation())
-            {
-                continue;
-            }
-            *freq.entry(w.to_string()).or_insert(0.0) += 1.0;
-        }
-    }
+    let freq = collect_word_counts(texts);
     if freq.is_empty() {
         return Err("有效词汇为空（可能被过滤）".into());
     }
-    let mut words: Vec<(String, f64)> = freq.into_iter().collect();
+    let mut words: Vec<(String, f64)> = freq
+        .into_iter()
+        .map(|(word, count)| (word, count as f64))
+        .collect();
     words.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     words.truncate(limit.clamp(1, 200));
     let list: Vec<WordInput> = words
@@ -376,73 +426,54 @@ fn tokenize_texts(texts: &[String], limit: usize) -> Result<(Vec<WordInput>, Str
     Ok((list, top.join("、")))
 }
 
-fn font_db() -> &'static fontdb::Database {
-    static DB: OnceLock<fontdb::Database> = OnceLock::new();
-    DB.get_or_init(|| {
-        let mut db = fontdb::Database::new();
-        db.load_system_fonts();
-        for dir in [
-            "/system/fonts",
-            "/system/font",
-            "/data/fonts",
-            "/product/fonts",
-            "/system/product/fonts",
-        ] {
-            if std::path::Path::new(dir).is_dir() {
-                db.load_fonts_dir(dir);
-            }
+/// 返回 None 表示使用词云库内置的 HarmonyOS Sans SC Bold TrueType 字体。
+///
+/// 系统 `NotoSansCJK-Regular.ttc` 是 CFF/OTC 集合，无法按 TrueType glyf 轮廓栅格化，
+/// 曾导致词云字形全空、只出纯色背景；因此默认不再查询系统字体，只在用户显式指定
+/// `font_path` / `font_family` 时加载兼容的 TrueType 字体。
+fn load_font(path: &str, family: &str) -> Result<Option<Vec<u8>>, String> {
+    let path = path.trim();
+    if !path.is_empty() {
+        let data =
+            std::fs::read(path).map_err(|e| format!("加载字体文件失败：{path}（{e}）"))?;
+        if &data[..data.len().min(4)] == b"ttcf" || &data[..data.len().min(4)] == b"OTTO" {
+            return Err(format!(
+                "字体 {path} 是 TTC/OTC 或 CFF 轮廓，词云只支持 TrueType（.ttf）字体"
+            ));
         }
-        if let Ok(prefix) = std::env::var("PREFIX") {
-            db.load_fonts_dir(std::path::Path::new(&prefix).join("share/fonts"));
-        }
-        db
-    })
-}
-
-fn load_font(path: &str, family: &str) -> Result<Vec<u8>, String> {
-    if !path.trim().is_empty() {
-        return std::fs::read(path.trim()).map_err(|e| format!("加载字体文件失败：{path}（{e}）"));
+        return Ok(Some(data));
     }
-    let db = font_db();
-    let families: Vec<fontdb::Family> = if family.trim().is_empty() {
-        vec![
-            fontdb::Family::Name("Noto Sans CJK SC"),
-            fontdb::Family::Name("Noto Sans SC"),
-            fontdb::Family::SansSerif,
-        ]
-    } else {
-        vec![
-            fontdb::Family::Name(family.trim()),
-            fontdb::Family::SansSerif,
-        ]
-    };
-    let query = fontdb::Query {
-        families: &families,
-        weight: fontdb::Weight::NORMAL,
-        ..Default::default()
-    };
-    if let Some(id) = db.query(&query)
-        && let Some(data) = db.with_face_data(id, |data, _| data.to_vec())
-    {
-        return Ok(data);
+    let family = family.trim();
+    if family.is_empty() {
+        return Ok(None);
     }
-    for file in [
-        "/system/fonts/NotoSansCJK-Regular.ttc",
-        "/system/fonts/DroidSansFallbackFull.ttf",
-        "/system/fonts/DroidSansFallback.ttf",
-    ] {
-        if std::path::Path::new(file).is_file()
-            && let Ok(data) = std::fs::read(file)
-        {
-            return Ok(data);
+    // 仅在用户指定字体族时，从已知 TrueType glyf CJK 字体里匹配。
+    let candidates = [
+        "/system/fonts/SysFont-Hans-Regular.ttf",
+        "/system/fonts/SysSans-Hans-Regular.ttf",
+        "/data/data/com.termux/files/usr/share/fonts/TTF/MiSans/MiSans-Bold.ttf",
+    ];
+    for file in candidates {
+        let Ok(data) = std::fs::read(file) else { continue };
+        let mut face_db = fontdb::Database::new();
+        face_db.load_font_source(fontdb::Source::Binary(std::sync::Arc::new(data.clone())));
+        let matched = face_db.faces().any(|f| {
+            f.families
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case(family))
+        });
+        if matched {
+            return Ok(Some(data));
         }
     }
-    Err("找不到可用 CJK 字体，请在配置里填写 font_path".into())
+    Err(format!(
+        "找不到名为「{family}」的 TrueType 中文字体；留空使用内置字体，或在 font_path 指定 .ttf 文件"
+    ))
 }
 
 fn build_cloud(
     words: Vec<WordInput>,
-    font: Vec<u8>,
+    font: Option<Vec<u8>>,
     width: u32,
     height: u32,
     vertical: bool,
@@ -459,7 +490,7 @@ fn build_cloud(
     } else {
         vec![0.0]
     };
-    let builder = WordCloudBuilder::new()
+    let mut builder = WordCloudBuilder::new()
         .size(width, height)
         .seed(seed)
         .background(SURFACE)
@@ -467,7 +498,10 @@ fn build_cloud(
         .padding(4)
         .trim(true)
         .trim_margin(8)
-        .font(font);
+        .font_size_range(18.0, 96.0);
+    if let Some(font) = font {
+        builder = builder.font(font);
+    }
     let cloud = builder
         .angles(angles)
         .vertical_writing(vertical)

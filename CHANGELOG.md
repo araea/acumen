@@ -1,3 +1,14 @@
+## 12.3.0
+
+**词云纯背景修复、统计 V1 v1.167 原版卡片出图与自然语言全局前缀管理（宿主/控制台 12.3.0；stats 2.2.0、wordcloud 1.2.0；araea-wordcloud 0.1.15；SDK 6.1.0、proto 3.10.0；其余 27 个插件包不变；TUF v57→v58，407 目标）。**
+
+- **词云空白根治（araea-wordcloud 0.1.15 + wordcloud 1.2.0）**：根因是系统默认 CJK 字体命中 TTC/OTC 或 CFF 轮廓，旧栅格器拿不到字形，库又允许零词布局静默输出纯背景图。词云库改用 `ttf-parser` + `tiny-skia` 直接栅格化 TrueType `glyf` 字形，按 `(字符, 字号)` 缓存、位并行碰撞加速，加载时拒绝 TTC/OTC 与 CFF/CFF2 并返回 `Error::Font`，零词布局返回 `Error::Render`；实测 50 词基准 build 1012.55ms→10.20ms（**99.3×**）、PNG 40.56→4.87ms、总耗时 1053.11→15.07ms（**69.9×**），50/50 落位（`docs/performance/wordcloud-0.1.15.json`）。插件默认使用内置 HarmonyOS Sans SC Bold 中文字体（不再查询系统字体），`font_path`/`font_family` 显式指定 `.ttf`，jieba 实例全局复用且词典无命中时二元回退，修复可绘制词汇为空与纯色背景。
+- **统计 2.2.0 默认出图与 V1 v1.167 视觉对齐**：`chat_charts` 默认 `true`、`chart_style` 默认 `v167`；新增 V1 v1.167.0 暖白纸墨主题与卡片几何——名次→头像→横条→数值→占比、头像彩度加权均色五行调子（轨道 T94/条 T84/把手 T40/墨 T30/徽章 T84）、奖牌圈与小皇冠、7 道参考线、条末手柄与纸缝、居中标题与四格 KPI、`<1%` 占比与只写最大两级时长口径；修正与基础 `.head` 样式冲突导致的副标题错位与卡片高度裁剪。保留 Lumen 澄明/暖纸编辑/雾蓝精密。生产配置同步 `chat_charts=true`、`chart_style=v167`。
+- **自然语言指令纳入全局前缀管理**：proto `SubscriptionFilter` 新增可选 `prefix_required`（向后兼容）；宿主 `EventFacts` 计算全局 `command_prefix` 命中（半角/全角同形、越过 `@机器人` 显示名），`Index::route_matches` 在前缀非空时拦截无前缀自然语言路由；stats/wordcloud 自然语言订阅声明 `prefix_required`；SDK 新增 `strip_command_prefix` / `has_command_prefix` / `configured_prefixes` 并在两插件统一剥离；`command_prefix` 为空时保持免前缀语义。
+- **构建与发布加速**：`scripts/cargo-env.sh` 与 `scripts/build_matrix.py` 检测到 `sccache` 时启用内容寻址缓存并关闭 rustc 增量；`build_matrix.py --only` 仅编译打包指定插件与宿主，避免为修一个插件重编全工作区；本次 release 宿主构建 2m25s、stats 18.7s、wordcloud 1m15s。
+- **验证**：`cargo test -p acumen-host` 29 passed / 6 ignored、`-p acumen-sdk` 4 passed、`-p acumen-stats` 4 passed、`araea-wordcloud` 17 passed；`tests/plugins.py` 308/308（新增词云 PNG 墨迹校验与无前缀拦截）、`tests/stats_v2.py` 18/18（新增自然语言前缀拦截）、`tests/v1_restore.py` 全过、`tests/config_truth.py` 17/17、`tests/versions.py` 14/14、`tests/ui_v12.py` 19/19；云端核验 `docs/cloud-verify-12.3.0.json` 54/54；设计样张 `docs/screenshots/stats-2.2.0/`。
+- **发布与生产**：宿主 12.3.0 release 27,375,056 B sha256 `8460e72a…`；stats 2.2.0 apkg 3,346,753 B `bc0d4cd6…`、wordcloud 1.2.0 apkg 11,869,874 B `a8eb6efe…`；console-assets 30 文件（bundle 29 项 `6366f161…`）；TUF v58（407 目标，新增 stats 2.2.0/wordcloud 1.2.0）；阿里云静态镜像发布 console/12.3.0、core/12.3.0（11,799,215 B `f6ef4f40…`）、install/notes/SHA256SUMS/offline 并核验 54/54；本机 `~/acumen` 原子升级（PID 19103，双 Satori 在线，`worker_errors=[]`，doctor/config validate 通过，`update check` 收敛 v58）；GitHub Release v12.3.0。
+
 ## 12.2.0
 
 **WebUI 零闪烁与全平铺筛选、配置保留键清理、翡翠明眸 Logo 重设计（宿主/控制台 12.2.0；SDK 6.1.0、proto 3.10.0；29 个插件包全部不变；TUF 保持线上 v57，仅 console/latest 与 core/latest 指向 12.2.0）。**
