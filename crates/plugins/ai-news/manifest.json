@@ -310,7 +310,7 @@
       "label": "实时轮询间隔",
       "kind": "int",
       "default": 60,
-      "description": "AIHOT 实时检查间隔（秒），最小 30 秒；建议 60 秒或以上（与站点缓存周期一致）。未单独设置时沿用 realtime_interval_seconds。",
+      "description": "AIHOT 实时检查间隔（秒），最小 30 秒；建议 60 秒或以上（与站点缓存周期一致）。",
       "min": 30,
       "max": 3600,
       "section": "实时精选速报",
@@ -321,7 +321,7 @@
       "label": "实时内容池",
       "kind": "enum",
       "default": "selected",
-      "description": "实时快报默认读取「精选」（selected）还是「全部动态」（all）。未单独设置时沿用 realtime_mode。",
+      "description": "实时快报默认读取「精选」（selected）还是「全部动态」（all）。",
       "choices": [
         "selected",
         "all"
@@ -426,7 +426,7 @@
       "label": "静默开始时间",
       "kind": "string",
       "default": "",
-      "description": "北京时间 HH:MM（可带 :SS），留空表示不开启全局静默。静默期内暂停实时、定时档与重置提醒；实时条目未过保鲜期会在结束后补推，重置提醒顺延补发。未单独设置时沿用 realtime_quiet_start。",
+      "description": "北京时间 HH:MM（可带 :SS），留空表示不开启全局静默。静默期内暂停实时、定时档与重置提醒；实时条目未过保鲜期会在结束后补推，重置提醒顺延补发。",
       "section": "实时精选速报",
       "placeholder": "23:00"
     },
@@ -435,7 +435,7 @@
       "label": "静默结束时间",
       "kind": "string",
       "default": "",
-      "description": "北京时间 HH:MM，与静默开始时间配对使用（支持跨夜，如 23:00 到 07:30）。未单独设置时沿用 realtime_quiet_end。",
+      "description": "北京时间 HH:MM，与静默开始时间配对使用（支持跨夜，如 23:00 到 07:30）。",
       "section": "实时精选速报",
       "placeholder": "07:30"
     },
@@ -624,7 +624,7 @@
       "label": "卡片图推送",
       "kind": "bool",
       "default": true,
-      "description": "开启时资讯、日报周报月报、热点榜、模型榜、价格榜与额度重置优先发 M3E 卡片图，出图成功不再补发长文；关闭或出图失败时退回要点分段或合并转发。未单独设置时沿用 image_enabled。",
+      "description": "开启时资讯、日报周报月报、热点榜、模型榜、价格榜与额度重置优先发 M3E 卡片图，出图成功不再补发长文；关闭或出图失败时退回要点分段或合并转发。",
       "section": "卡片与版式"
     },
     {
@@ -632,7 +632,7 @@
       "label": "卡片每页条数",
       "kind": "int",
       "default": 6,
-      "description": "每张资讯/速递卡片及报告分页卡最多展示的条目数（1-20）。更多条目自动分成多页连续编号展示，不丢弃。未单独设置时沿用 image_max_items。",
+      "description": "每张资讯/速递卡片及报告分页卡最多展示的条目数（1-20）。更多条目自动分成多页连续编号展示，不丢弃。",
       "min": 1,
       "max": 20,
       "section": "卡片与版式",
@@ -665,7 +665,7 @@
       "label": "卡片清晰度倍率",
       "kind": "float",
       "default": 3.0,
-      "description": "卡片截图渲染倍率（1.0-3.0），倍率越高越清晰、图片文件也越大。未单独设置时可沿用 image_scale。",
+      "description": "卡片截图渲染倍率（1.0-3.0），倍率越高越清晰、图片文件也越大。",
       "min": 1.0,
       "max": 3.0,
       "section": "卡片与版式",
