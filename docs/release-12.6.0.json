@@ -138,5 +138,94 @@
     "release_fast.py 逐包隔离构建缓存/release-fast 增量/并行确定性打包/TUF 增量/zstd 侧车/一步发布",
     "card_audit.mjs 卡片巡检脚本；verify_cloud_release.py 云端通用核验脚本",
     "docs/DESIGN_CHARTER_2027.md 跨体系设计纲领与 docs/research 四份分层研究"
-  ]
+  ],
+  "github_release": {
+    "tag": "v12.6.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v12.6.0",
+    "name": "知微 Acumen 12.6.0",
+    "assets": [
+      "SHA256SUMS",
+      "SHA256SUMS-12.6.0.txt",
+      "acumen-12.6.0-android-aarch64.gz",
+      "acumen-sdk-6.2.0.tar.gz",
+      "acumen-v3-12.6.0-offline.tar.gz",
+      "acumen-v3-12.6.0-repo.tar.gz",
+      "install.sh",
+      "notes.md"
+    ],
+    "commit": "17778f1280afd8f83d7263ec6b840c765e9c4193",
+    "verified_asset_digests": {
+      "acumen-12.6.0-android-aarch64.gz": {
+        "size": 11528992,
+        "sha256": "d8eaeb9fe463cde57e42f3aa0dce7c586d753cfce38fd33e2de8de1e11f7889e"
+      },
+      "acumen-sdk-6.2.0.tar.gz": {
+        "size": 33346,
+        "sha256": "3e3e7cdfac91584b3a37be5ad510560610e386ea08b9f99ea628fcae7d4812cf"
+      },
+      "acumen-v3-12.6.0-offline.tar.gz": {
+        "size": 57832952,
+        "sha256": "1d9760eca3e10c958a6cf94fab3e64cea7e0eb6cf959c1efb95ee3139bcd2f5f"
+      },
+      "acumen-v3-12.6.0-repo.tar.gz": {
+        "size": 46282164,
+        "sha256": "311136de9894db776f1afcd9a7d87d51f1ccce421ac55e12bc459ee47b408c78"
+      },
+      "install.sh": {
+        "size": 129663,
+        "sha256": "e65c8888b931ae2e69973bf8013c629e9f3075e4bee55feb53e304782c638ca8"
+      },
+      "notes.md": {
+        "size": 2561,
+        "sha256": "e74d4ef4bdaf228c7ee160e742dee7684610ea475cdeea9513eaf49a68ba8d5a"
+      },
+      "SHA256SUMS": {
+        "size": 382,
+        "sha256": "3290d41b1d4b88dc239f4845aae2734adf945f38f4cd3c165055c6bc09eb07f1"
+      },
+      "SHA256SUMS-12.6.0.txt": {
+        "size": 382,
+        "sha256": "3290d41b1d4b88dc239f4845aae2734adf945f38f4cd3c165055c6bc09eb07f1"
+      }
+    }
+  },
+  "production": {
+    "instance": "/data/data/com.termux/files/home/acumen",
+    "host_pid": 1673,
+    "host_version": "12.6.0",
+    "host_sha256": "9a1581c55220044c362345b62310f35d231abc13e2db6f6aa814f5885fce2ec2",
+    "packages": 29,
+    "enabled": 22,
+    "oai": "2.4.1",
+    "oai_worker_pid": 1917,
+    "oai_worker_generation": 7,
+    "stats": "2.3.1",
+    "stats_worker_pid": 1857,
+    "stats_worker_generation": 5,
+    "help": "1.2.1",
+    "satori": [
+      "red:3373167460 online/events_live",
+      "wechat:wxid_8zxjsghrk8vz41 online/events_live"
+    ],
+    "worker_errors": [],
+    "receipts_failed": 0,
+    "receipts_dismissed": 56,
+    "receipts_unresolved": 0,
+    "doctor_ok": true,
+    "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+    "update_status": {
+      "console_remote": "12.6.0",
+      "core_remote": "12.6.0",
+      "timestamp_version": 61,
+      "targets_version": 61,
+      "snapshot_version": 61,
+      "history_targets": 412
+    },
+    "prod_ui_readonly": "37/37 (docs/prod-ui-results-12.6.0.json)",
+    "backups": {
+      "snapshot": "~/dev/backups/acumen-pre-12.6.0-20261230-025348",
+      "rollback": "/data/data/com.termux/files/home/acumen/backups/architecture-upgrade-20261229T190625Z"
+    },
+    "evidence": "docs/production-12.6.0.json"
+  }
 }
