@@ -212,6 +212,51 @@
   },
   "github": {
     "tag": "v12.7.0",
-    "pending": true
-  }
+    "url": "https://github.com/araea/acumen/releases/tag/v12.7.0",
+    "name": "知微 Acumen 12.7.0",
+    "published_at": "2026-12-29T23:15:02Z",
+    "assets": {
+      "acumen-12.7.0-android-aarch64.gz": {
+        "size": 11539197,
+        "sha256": "296b8dd8901fee3d1e86468468a826d092c90d0c08c41440513cd91d1c3ae425",
+        "digest": "sha256:296b8dd8901fee3d1e86468468a826d092c90d0c08c41440513cd91d1c3ae425"
+      },
+      "acumen-sdk-6.2.0.tar.gz": {
+        "size": 33222,
+        "sha256": "b4959e6d538977a80fd98e20d01c4268d5072647d54ade7eddcc0de3b3b9e114",
+        "digest": "sha256:b4959e6d538977a80fd98e20d01c4268d5072647d54ade7eddcc0de3b3b9e114"
+      },
+      "acumen-v3-12.7.0-offline.tar.gz": {
+        "size": 57895382,
+        "sha256": "5f34deda5c1193f467e8284084b9de639cf11dd57cc0caf7c7af480503939a76",
+        "digest": "sha256:5f34deda5c1193f467e8284084b9de639cf11dd57cc0caf7c7af480503939a76"
+      },
+      "acumen-v3-12.7.0-repo.tar.gz": {
+        "size": 45920548,
+        "sha256": "0aa66531d76b2ed6653f4ea00a1413de8f3323290c4599c898d20eaee5ed20d0",
+        "digest": "sha256:0aa66531d76b2ed6653f4ea00a1413de8f3323290c4599c898d20eaee5ed20d0"
+      },
+      "install.sh": {
+        "size": 129831,
+        "sha256": "3b8c6f702fa9bfc877790f45d21756952b423f03ca231500c30e745f5c847475",
+        "digest": "sha256:3b8c6f702fa9bfc877790f45d21756952b423f03ca231500c30e745f5c847475"
+      },
+      "notes.md": {
+        "size": 1815,
+        "sha256": "29c85a67f6f474e6b9eb78a551e77580db4fa0e83b6c0a6e4dd422134b38fc39",
+        "digest": "sha256:29c85a67f6f474e6b9eb78a551e77580db4fa0e83b6c0a6e4dd422134b38fc39"
+      },
+      "SHA256SUMS": {
+        "size": 382,
+        "sha256": "3fa552e9e65e56a9968c8b33af174cdc489542e5b1b274dcde84d3b6f875bc16",
+        "digest": "sha256:3fa552e9e65e56a9968c8b33af174cdc489542e5b1b274dcde84d3b6f875bc16"
+      },
+      "SHA256SUMS-12.7.0.txt": {
+        "size": 382,
+        "sha256": "3fa552e9e65e56a9968c8b33af174cdc489542e5b1b274dcde84d3b6f875bc16",
+        "digest": "sha256:3fa552e9e65e56a9968c8b33af174cdc489542e5b1b274dcde84d3b6f875bc16"
+      }
+    }
+  },
+  "code_commit": "9c3577747c0bb6236613bed60d07f9cef161bbf0"
 }
