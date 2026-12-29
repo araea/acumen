@@ -1,8 +1,1 @@
-# Optional plugin layer
-
-Plugins are business features. They receive normalized events and call host services through the
-SDK. A plugin must not import an adapter, open an adapter socket, inspect `platform_extension`, or
-reimplement delivery retries, media transport, permissions, scheduling, or storage transactions.
-
-The root workspace keeps these packages available for packaging, while the default build only
-contains `acumen-host`. Use `scripts/araea check plugin` when a plugin changed.
+插件仅承载业务功能，通过 SDK 调宿主服务；禁止依赖 adapter、axum、tokio-tungstenite、libsqlite3-sys，禁止读取 platform_extension。根工作区默认只构建宿主。

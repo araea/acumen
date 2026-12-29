@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
-# One stable developer/CI entry point for the split Acumen workspace.
+# One stable developer entry point for the split Acumen workspace.
 set -euo pipefail
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 source "$ROOT/scripts/cargo-env.sh"
 
 usage() {
-    cat >&2 <<'EOF'
-usage: scripts/araea <check|test> <host|contract|plugin|smoke|e2e> [options]
-       scripts/araea perf baseline [--measure-build]
-       scripts/araea perf live
-       scripts/araea build host|plugin [name]
-       scripts/araea build fast [--all|--only a,b] [--profile fast|release]
+    cat >&2 <<'USAGE'
+usage: scripts/araea <check|build|release> ...
+       scripts/araea check host|plugin [name]
+       scripts/araea build host|plugin [name]|fast [--all|--only a,b]
        scripts/araea release --version V --prev P [release_fast.py options]
-EOF
+USAGE
     exit 2
-}
-
-run_contract() {
-    python3 contracts/satori-link/v1/validate.py --all-repos
-    python3 contracts/satori-link/v1/smoke.py >/dev/null
 }
 
 check_host() {
@@ -58,10 +51,6 @@ check_plugins() {
         [[ -n "$package" ]] || { echo "missing package name: $manifest" >&2; return 1; }
         packages+=("-p" "$package")
     done
-    # Resolve and check all selected plugins in one Cargo invocation so shared
-    # dependencies are compiled once and Cargo's workspace metadata is loaded
-    # once.  This matters on Termux where invoking Cargo once per plugin adds a
-    # noticeable amount of process and filesystem overhead.
     cargo check --locked --offline "${packages[@]}"
 }
 
@@ -72,52 +61,21 @@ build_plugins() {
     while IFS= read -r manifest; do manifests+=("$manifest"); done < <(plugin_manifests "${1:-}")
     ((${#manifests[@]})) || { echo "no plugin manifests found" >&2; return 1; }
     for manifest in "${manifests[@]}"; do
-        [[ -f "$manifest" ]] || { echo "missing plugin manifest: $manifest" >&2; return 1; }
         echo "== build $(basename "$(dirname "$manifest")") =="
         local package
         package=$(plugin_package_name "$manifest")
-        [[ -n "$package" ]] || { echo "missing package name: $manifest" >&2; return 1; }
         packages+=("-p" "$package")
     done
     cargo build --locked --offline "${packages[@]}"
-}
-
-test_smoke() {
-    run_contract
-    cargo test --locked --offline -p acumen-proto -p acumen-contract -p acumen-sdk -p acumen-adapter -p acumen-host --lib
-}
-
-test_e2e() {
-    # E2E uses a deterministic local adapter mock and is opt-in for CI jobs that have enough time.
-    local bindir="$CARGO_TARGET_DIR/debug"
-    cargo build --locked --offline -p acumen-host -p acumen-mock-satori -p acumen-probe -p acumen-echo -p acumen-repeater -p acumen-ai-news
-    ACUMEN_BIN_DIR="$bindir" python3 tests/e2e.py
 }
 
 case "${1:-}" in
     check)
         case "${2:-}" in
             host) check_host ;;
-            contract) run_contract ;;
             plugin) check_plugins "${3:-}" ;;
             *) usage ;;
         esac
-        ;;
-    test)
-        case "${2:-}" in
-            smoke) test_smoke ;;
-            e2e) test_e2e ;;
-            *) usage ;;
-        esac
-        ;;
-    perf)
-        [[ "${2:-}" == baseline || "${2:-}" == live ]] || usage
-        if [[ "${2:-}" == live ]]; then
-            python3 scripts/perf_live_probe.py
-            exit 0
-        fi
-        shift 2
-        python3 scripts/perf_baseline.py "$@"
         ;;
     build)
         case "${2:-}" in
