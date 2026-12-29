@@ -1,0 +1,1046 @@
+{
+  "ok": true,
+  "count": 89,
+  "failed": [],
+  "results": {
+    "dialog.360-light.trigger_ready": {
+      "ok": true,
+      "detail": {
+        "ov": 0
+      }
+    },
+    "dialog.360-light.opened": {
+      "ok": true,
+      "detail": {
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "dialog.360-light.semantics": {
+      "ok": true,
+      "detail": {
+        "role": "alertdialog",
+        "modal": "true",
+        "title": "忽略全部 2 条未送达记录？",
+        "body": "只是收起提醒，不会重发、不会删除已有回执；之后会收进「已忽略的历史失败」。",
+        "btns": [
+          "取消",
+          "全部忽略"
+        ],
+        "scrim": true
+      }
+    },
+    "dialog.360-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "mid": {
+          "l": 25.84,
+          "t": 248.02,
+          "r": 334.16,
+          "b": 415.97,
+          "w": 308.32,
+          "h": 167.95,
+          "cx": 180,
+          "cy": 331.99,
+          "vw": 360,
+          "vh": 640,
+          "tf": "matrix(0.94, 0, 0, 0.94, 0, 12)",
+          "anim": "popIn",
+          "railW": 0,
+          "ov": 0
+        },
+        "fin": {
+          "l": 16,
+          "t": 230.66,
+          "r": 344,
+          "b": 409.33,
+          "w": 328,
+          "h": 178.67,
+          "cx": 180,
+          "cy": 319.99,
+          "vw": 360,
+          "vh": 640,
+          "tf": "none",
+          "anim": "popIn",
+          "railW": 0,
+          "ov": 0
+        }
+      }
+    },
+    "dialog.360-light.centered_x_mid_and_settled": {
+      "ok": true,
+      "detail": {
+        "midCx": 180,
+        "finCx": 180,
+        "vw": 360
+      }
+    },
+    "dialog.360-light.centered_y": {
+      "ok": true,
+      "detail": {
+        "finCy": 319.99,
+        "vh": 640
+      }
+    },
+    "dialog.360-light.animation_active_mid_and_rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "midTf": "matrix(0.94, 0, 0, 0.94, 0, 12)",
+        "finTf": "none"
+      }
+    },
+    "dialog.360-light.focus_initial_on_cancel": {
+      "ok": true,
+      "detail": {
+        "isCancel": true,
+        "text": "取消"
+      }
+    },
+    "dialog.360-light.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "dialog.360-light.focus_trap": {
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "afterTab": true,
+        "afterShiftTab": true
+      }
+    },
+    "dialog.360-light.escape_closes_and_restores_focus": {
+      "ok": true,
+      "detail": {
+        "gone": true,
+        "active": "忽略全部"
+      }
+    },
+    "dialog.360-light.scrim_and_cancel_close_without_mutation": {
+      "ok": true,
+      "detail": {
+        "reopen1": true,
+        "scrimClosed": true,
+        "reopen2": true,
+        "cancelClosed": true
+      }
+    },
+    "dialog.390-dark.trigger_ready": {
+      "ok": true,
+      "detail": {
+        "ov": 0
+      }
+    },
+    "dialog.390-dark.opened": {
+      "ok": true,
+      "detail": {
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "dialog.390-dark.semantics": {
+      "ok": true,
+      "detail": {
+        "role": "alertdialog",
+        "modal": "true",
+        "title": "忽略全部 2 条未送达记录？",
+        "body": "只是收起提醒，不会重发、不会删除已有回执；之后会收进「已忽略的历史失败」。",
+        "btns": [
+          "取消",
+          "全部忽略"
+        ],
+        "scrim": true
+      }
+    },
+    "dialog.390-dark.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "mid": {
+          "l": 22.87,
+          "t": 343.75,
+          "r": 367.13,
+          "b": 515.57,
+          "w": 344.27,
+          "h": 171.82,
+          "cx": 195,
+          "cy": 429.66,
+          "vw": 390,
+          "vh": 844,
+          "tf": "matrix(0.961646, 0, 0, 0.961646, 0, 7.67087)",
+          "anim": "popIn",
+          "railW": 0,
+          "ov": 0
+        },
+        "fin": {
+          "l": 16,
+          "t": 332.66,
+          "r": 374,
+          "b": 511.33,
+          "w": 358,
+          "h": 178.67,
+          "cx": 195,
+          "cy": 421.99,
+          "vw": 390,
+          "vh": 844,
+          "tf": "none",
+          "anim": "popIn",
+          "railW": 0,
+          "ov": 0
+        }
+      }
+    },
+    "dialog.390-dark.centered_x_mid_and_settled": {
+      "ok": true,
+      "detail": {
+        "midCx": 195,
+        "finCx": 195,
+        "vw": 390
+      }
+    },
+    "dialog.390-dark.centered_y": {
+      "ok": true,
+      "detail": {
+        "finCy": 421.99,
+        "vh": 844
+      }
+    },
+    "dialog.390-dark.animation_active_mid_and_rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "midTf": "matrix(0.961646, 0, 0, 0.961646, 0, 7.67087)",
+        "finTf": "none"
+      }
+    },
+    "dialog.390-dark.focus_initial_on_cancel": {
+      "ok": true,
+      "detail": {
+        "isCancel": true,
+        "text": "取消"
+      }
+    },
+    "dialog.390-dark.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "dialog.390-dark.focus_trap": {
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "afterTab": true,
+        "afterShiftTab": true
+      }
+    },
+    "dialog.390-dark.escape_closes_and_restores_focus": {
+      "ok": true,
+      "detail": {
+        "gone": true,
+        "active": "忽略全部"
+      }
+    },
+    "dialog.390-dark.scrim_and_cancel_close_without_mutation": {
+      "ok": true,
+      "detail": {
+        "reopen1": true,
+        "scrimClosed": true,
+        "reopen2": true,
+        "cancelClosed": true
+      }
+    },
+    "dialog.1280-light.trigger_ready": {
+      "ok": true,
+      "detail": {
+        "ov": 0
+      }
+    },
+    "dialog.1280-light.opened": {
+      "ok": true,
+      "detail": {
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "dialog.1280-light.semantics": {
+      "ok": true,
+      "detail": {
+        "role": "alertdialog",
+        "modal": "true",
+        "title": "忽略全部 2 条未送达记录？",
+        "body": "只是收起提醒，不会重发、不会删除已有回执；之后会收进「已忽略的历史失败」。",
+        "btns": [
+          "取消",
+          "全部忽略"
+        ],
+        "scrim": true
+      }
+    },
+    "dialog.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "mid": {
+          "l": 433.25,
+          "t": 353.68,
+          "r": 846.75,
+          "b": 521.65,
+          "w": 413.51,
+          "h": 167.97,
+          "cx": 640,
+          "cy": 437.66,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "matrix(0.961647, 0, 0, 0.961647, 0, 7.67053)",
+          "anim": "popIn",
+          "railW": 248,
+          "ov": 0
+        },
+        "fin": {
+          "l": 425,
+          "t": 342.66,
+          "r": 855,
+          "b": 517.33,
+          "w": 430,
+          "h": 174.67,
+          "cx": 640,
+          "cy": 429.99,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "none",
+          "anim": "popIn",
+          "railW": 248,
+          "ov": 0
+        }
+      }
+    },
+    "dialog.1280-light.centered_x_mid_and_settled": {
+      "ok": true,
+      "detail": {
+        "midCx": 640,
+        "finCx": 640,
+        "vw": 1280
+      }
+    },
+    "dialog.1280-light.centered_y": {
+      "ok": true,
+      "detail": {
+        "finCy": 429.99,
+        "vh": 860
+      }
+    },
+    "dialog.1280-light.animation_active_mid_and_rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "midTf": "matrix(0.961647, 0, 0, 0.961647, 0, 7.67053)",
+        "finTf": "none"
+      }
+    },
+    "dialog.1280-light.focus_initial_on_cancel": {
+      "ok": true,
+      "detail": {
+        "isCancel": true,
+        "text": "取消"
+      }
+    },
+    "dialog.1280-light.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "dialog.1280-light.focus_trap": {
+      "ok": true,
+      "detail": {
+        "ok": true,
+        "afterTab": true,
+        "afterShiftTab": true
+      }
+    },
+    "dialog.1280-light.escape_closes_and_restores_focus": {
+      "ok": true,
+      "detail": {
+        "gone": true,
+        "active": "忽略全部"
+      }
+    },
+    "dialog.1280-light.scrim_and_cancel_close_without_mutation": {
+      "ok": true,
+      "detail": {
+        "reopen1": true,
+        "scrimClosed": true,
+        "reopen2": true,
+        "cancelClosed": true
+      }
+    },
+    "dismiss_all.e2e": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "okClicked": true,
+        "toastUp": true,
+        "toastText": "已忽略 2 条失败记录",
+        "gone": true
+      }
+    },
+    "dismiss_all.toast_centered": {
+      "ok": true,
+      "detail": {
+        "l": 104.22,
+        "t": 711.81,
+        "r": 285.77,
+        "b": 754,
+        "w": 181.55,
+        "h": 42.19,
+        "cx": 194.99,
+        "cy": 732.91,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "toastIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "picker.360-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "tabClicked": true,
+        "btnFound": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "picker.360-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 12,
+        "t": 51.2,
+        "r": 348,
+        "b": 588.8,
+        "w": 336,
+        "h": 537.59,
+        "cx": 180,
+        "cy": 320,
+        "vw": 360,
+        "vh": 640,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "picker.360-light.centered": {
+      "ok": true,
+      "detail": {
+        "l": 12,
+        "t": 51.2,
+        "r": 348,
+        "b": 588.8,
+        "w": 336,
+        "h": 537.59,
+        "cx": 180,
+        "cy": 320,
+        "vw": 360,
+        "vh": 640,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "picker.360-light.rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "tf": "none",
+        "anim": "popIn"
+      }
+    },
+    "picker.360-light.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "picker.360-light.escape_closes": {
+      "ok": true
+    },
+    "picker.390-dark.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "tabClicked": true,
+        "btnFound": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "picker.390-dark.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 12,
+        "t": 67.52,
+        "r": 378,
+        "b": 776.47,
+        "w": 366,
+        "h": 708.95,
+        "cx": 195,
+        "cy": 421.99,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "picker.390-dark.centered": {
+      "ok": true,
+      "detail": {
+        "l": 12,
+        "t": 67.52,
+        "r": 378,
+        "b": 776.47,
+        "w": 366,
+        "h": 708.95,
+        "cx": 195,
+        "cy": 421.99,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "picker.390-dark.rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "tf": "none",
+        "anim": "popIn"
+      }
+    },
+    "picker.390-dark.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "picker.390-dark.escape_closes": {
+      "ok": true
+    },
+    "picker.1280-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "tabClicked": true,
+        "btnFound": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "picker.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 350,
+        "t": 70,
+        "r": 930,
+        "b": 790,
+        "w": 580,
+        "h": 720,
+        "cx": 640,
+        "cy": 430,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "picker.1280-light.centered": {
+      "ok": true,
+      "detail": {
+        "l": 350,
+        "t": 70,
+        "r": 930,
+        "b": 790,
+        "w": 580,
+        "h": 720,
+        "cx": 640,
+        "cy": 430,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "picker.1280-light.rest_transform_none": {
+      "ok": true,
+      "detail": {
+        "tf": "none",
+        "anim": "popIn"
+      }
+    },
+    "picker.1280-light.no_overflow": {
+      "ok": true,
+      "detail": 0
+    },
+    "picker.1280-light.escape_closes": {
+      "ok": true
+    },
+    "palette.390-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "palette.390-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 0,
+        "t": 248.25,
+        "r": 390,
+        "b": 844,
+        "w": 390,
+        "h": 595.75,
+        "cx": 195,
+        "cy": 546.13,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "sheetIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "palette.390-light.centered_x": {
+      "ok": true,
+      "detail": {
+        "l": 0,
+        "t": 248.25,
+        "r": 390,
+        "b": 844,
+        "w": 390,
+        "h": 595.75,
+        "cx": 195,
+        "cy": 546.13,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "sheetIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "palette.390-light.sheet_full_width": {
+      "ok": true,
+      "detail": {
+        "l": 0,
+        "t": 248.25,
+        "r": 390,
+        "b": 844,
+        "w": 390,
+        "h": 595.75,
+        "cx": 195,
+        "cy": 546.13,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "sheetIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "palette.390-light.escape_closes": {
+      "ok": true
+    },
+    "palette.1280-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "palette.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 320,
+        "t": 94.59,
+        "r": 960,
+        "b": 713.78,
+        "w": 640,
+        "h": 619.19,
+        "cx": 640,
+        "cy": 404.19,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "palette.1280-light.centered_x": {
+      "ok": true,
+      "detail": {
+        "l": 320,
+        "t": 94.59,
+        "r": 960,
+        "b": 713.78,
+        "w": 640,
+        "h": 619.19,
+        "cx": 640,
+        "cy": 404.19,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "palette.1280-light.top_11vh": {
+      "ok": true,
+      "detail": {
+        "l": 320,
+        "t": 94.59,
+        "r": 960,
+        "b": 713.78,
+        "w": 640,
+        "h": 619.19,
+        "cx": 640,
+        "cy": 404.19,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "popIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "palette.1280-light.escape_closes": {
+      "ok": true
+    },
+    "toast.390-light.appears": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "appeared": true
+      }
+    },
+    "toast.390-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "mid": {
+          "l": 121.54,
+          "t": 726.66,
+          "r": 268.44,
+          "b": 767.16,
+          "w": 146.9,
+          "h": 40.5,
+          "cx": 194.99,
+          "cy": 746.91,
+          "vw": 390,
+          "vh": 844,
+          "tf": "matrix(0.96, 0, 0, 0.96, 0, 14)",
+          "anim": "toastIn",
+          "railW": 0,
+          "ov": 0
+        },
+        "fin": {
+          "l": 118.48,
+          "t": 711.81,
+          "r": 271.5,
+          "b": 754,
+          "w": 153.02,
+          "h": 42.19,
+          "cx": 194.99,
+          "cy": 732.91,
+          "vw": 390,
+          "vh": 844,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 0,
+          "ov": 0
+        }
+      }
+    },
+    "toast.390-light.centered_mid_and_settled": {
+      "ok": true,
+      "detail": {
+        "expectCx": 195,
+        "midCx": 194.99,
+        "finCx": 194.99,
+        "railW": 0
+      }
+    },
+    "toast.390-light.rest_transform_none": {
+      "ok": true,
+      "detail": "none"
+    },
+    "toast.1280-light.appears": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "appeared": true
+      }
+    },
+    "toast.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "mid": {
+          "l": 689.11,
+          "t": 799.68,
+          "r": 838.88,
+          "b": 840.97,
+          "w": 149.77,
+          "h": 41.29,
+          "cx": 763.99,
+          "cy": 820.32,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "matrix(0.978807, 0, 0, 0.978807, 0, 7.41752)",
+          "anim": "toastIn",
+          "railW": 248,
+          "ov": 0
+        },
+        "fin": {
+          "l": 687.48,
+          "t": 791.81,
+          "r": 840.5,
+          "b": 834,
+          "w": 153.02,
+          "h": 42.19,
+          "cx": 763.99,
+          "cy": 812.91,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 248,
+          "ov": 0
+        }
+      }
+    },
+    "toast.1280-light.centered_mid_and_settled": {
+      "ok": true,
+      "detail": {
+        "expectCx": 764,
+        "midCx": 763.99,
+        "finCx": 763.99,
+        "railW": 248
+      }
+    },
+    "toast.1280-light.rest_transform_none": {
+      "ok": true,
+      "detail": "none"
+    },
+    "batch.390-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "batch.390-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 12,
+        "t": 702,
+        "r": 378,
+        "b": 756,
+        "w": 366,
+        "h": 54,
+        "cx": 195,
+        "cy": 729,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "toastIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "batch.390-light.centered": {
+      "ok": true,
+      "detail": {
+        "expectCx": 195,
+        "fin": {
+          "l": 12,
+          "t": 702,
+          "r": 378,
+          "b": 756,
+          "w": 366,
+          "h": 54,
+          "cx": 195,
+          "cy": 729,
+          "vw": 390,
+          "vh": 844,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 0,
+          "ov": 0
+        }
+      }
+    },
+    "batch.1280-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "clicked": true,
+        "opened": true
+      }
+    },
+    "batch.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 484,
+        "t": 784,
+        "r": 1044,
+        "b": 834,
+        "w": 560,
+        "h": 50,
+        "cx": 764,
+        "cy": 809,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "toastIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "batch.1280-light.centered": {
+      "ok": true,
+      "detail": {
+        "expectCx": 764,
+        "fin": {
+          "l": 484,
+          "t": 784,
+          "r": 1044,
+          "b": 834,
+          "w": 560,
+          "h": 50,
+          "cx": 764,
+          "cy": 809,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 248,
+          "ov": 0
+        }
+      }
+    },
+    "logjump.390-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "scrolled": true,
+        "opened": true
+      }
+    },
+    "logjump.390-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 136.98,
+        "t": 714,
+        "r": 253,
+        "b": 756,
+        "w": 116.02,
+        "h": 42,
+        "cx": 194.99,
+        "cy": 735,
+        "vw": 390,
+        "vh": 844,
+        "tf": "none",
+        "anim": "toastIn",
+        "railW": 0,
+        "ov": 0
+      }
+    },
+    "logjump.390-light.centered": {
+      "ok": true,
+      "detail": {
+        "expectCx": 195,
+        "fin": {
+          "l": 136.98,
+          "t": 714,
+          "r": 253,
+          "b": 756,
+          "w": 116.02,
+          "h": 42,
+          "cx": 194.99,
+          "cy": 735,
+          "vw": 390,
+          "vh": 844,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 0,
+          "ov": 0
+        }
+      }
+    },
+    "logjump.390-light.label_once": {
+      "ok": true,
+      "detail": "回到最新"
+    },
+    "logjump.1280-light.opens": {
+      "ok": true,
+      "detail": {
+        "ready": true,
+        "scrolled": true,
+        "opened": true
+      }
+    },
+    "logjump.1280-light.inside_viewport": {
+      "ok": true,
+      "detail": {
+        "l": 705.98,
+        "t": 792,
+        "r": 822,
+        "b": 834,
+        "w": 116.02,
+        "h": 42,
+        "cx": 763.99,
+        "cy": 813,
+        "vw": 1280,
+        "vh": 860,
+        "tf": "none",
+        "anim": "toastIn",
+        "railW": 248,
+        "ov": 0
+      }
+    },
+    "logjump.1280-light.centered": {
+      "ok": true,
+      "detail": {
+        "expectCx": 764,
+        "fin": {
+          "l": 705.98,
+          "t": 792,
+          "r": 822,
+          "b": 834,
+          "w": 116.02,
+          "h": 42,
+          "cx": 763.99,
+          "cy": 813,
+          "vw": 1280,
+          "vh": 860,
+          "tf": "none",
+          "anim": "toastIn",
+          "railW": 248,
+          "ov": 0
+        }
+      }
+    },
+    "logjump.1280-light.label_once": {
+      "ok": true,
+      "detail": "回到最新"
+    },
+    "no_js_exceptions": {
+      "ok": true,
+      "detail": 0
+    }
+  }
+}

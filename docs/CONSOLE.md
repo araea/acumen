@@ -1,4 +1,11 @@
-# 知微 Web 控制台（12.2.0 · Lumen 澄明）
+# 知微 Web 控制台（12.4.2 · Lumen 澄明）
+
+## 12.4.2 更新：浮层布局居中、动效零残留、运行时清理回收
+
+- **「忽略全部」确认弹窗居中**：修复 `.dialog` 以 `transform: translate(-50%,-50%)` 居中、却被 `popIn ... both` 结束帧 `transform:none` 永久覆盖导致偏右并被手机右缘裁切的问题（390px 中心误差 179.4px / 右侧裁切 163.8px → 0px）。确认框、选择器、命令面板（桌面）统一为四边约束 + `margin:auto` + `height:fit-content` 的布局居中，宽高考虑安全区与 `dvh` 回退，弹窗可滚动且 `overscroll-behavior: contain`。
+- **同源浮层**：Toast（`.toast`）、批量操作栏（`.batch-bar`）、回到最新（`.log-jump`）改为布局居中，桌面按侧栏宽度 76/248px 在内容区居中；所有入场动画移除 `fill-mode: both`，`.page` 不再以 identity matrix 劫持 fixed 子元素；日志页无新行时不再重复显示「回到最新」。
+- **运行时与焦点**：`runtime.js` 修复 `useEffect` 清理函数保存键（`job.hook.cleanup`），使所有清理函数真正执行；确认框首次焦点落在「取消」，Tab 循环，Esc/遮罩/取消关闭后焦点归还触发按钮，`aria-describedby` 仅在存在正文时输出；命令面板关闭恢复 `#app` 的 `inert`。
+- **验证**：`scripts/ui_overlay_e2e.mjs` **89/89**（真实 Chromium：弹窗三端入场中/静止几何、语义、焦点、焦点陷阱、三种关闭与焦点归还、端到端全部忽略及 Toast；选择器/命令面板/Toast/批量栏/回到最新居中）；`tests/console.py` 全过（浮层 89/89 + 综合审计 125/125）；生产只读巡检 **37/37**（新增 `dialog_centered_mobile`）与生产弹窗几何实测（`docs/prod-dialog-geometry-12.4.2.json`，360×640 与 390×844 中心误差 ≤0.01px、左右边距 16px、`transform:none`）。设计记录 `docs/design-12.4.2.md`、三方案对比 `docs/design-12.4.2-compare.json`、截图 `docs/screenshots/v1242/`。
 
 ## 12.2.0 更新：零闪烁指令复制、全平铺筛选器、保留键清理与翡翠明眸 Logo
 

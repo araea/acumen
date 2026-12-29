@@ -498,7 +498,13 @@ await interact('settings_scopes_picker', async () => {
     const tab = [...document.querySelectorAll('.seg-item')].find((x) => /范围/.test(x.textContent || ''));
     if (!tab) return { ok: false, why: 'no-tab' };
     tab.click(); await new Promise((r) => setTimeout(r, 300));
-    const btn = [...document.querySelectorAll('.page button, .stack button')].find((x) => /选择会话|挑选/.test(x.textContent || ''));
+    let btn = [...document.querySelectorAll('.page button, .stack button')].find((x) => /选择会话|挑选/.test(x.textContent || ''));
+    if (!btn) {
+      // 全局黑白名单关闭时，展开首个功能范围行即可看到选择会话入口。
+      const head = document.querySelector('.scope-head');
+      if (head) { head.click(); await new Promise((r) => setTimeout(r, 220)); }
+      btn = [...document.querySelectorAll('.page button, .stack button')].find((x) => /选择会话|挑选/.test(x.textContent || ''));
+    }
     if (!btn) return { ok: false, why: 'no-picker-btn' };
     btn.click();
     for (let i = 0; i < 80; i++) { if (document.querySelector('.picker')) break; await new Promise((r) => setTimeout(r, 40)); }

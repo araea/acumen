@@ -78,7 +78,7 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   padding: 8px 16px calc(var(--dock-h) + 42px + var(--safe-bottom)) calc(16px + var(--safe-left));
   outline: none;
 }
-.page { animation: pageIn var(--dur-3) var(--ease-out) both; }
+.page { animation: pageIn var(--dur-3) var(--ease-out); }
 .page-enter-back { animation-name: pageInBack; }
 @keyframes pageIn { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: none; } }
 @keyframes pageInBack { from { opacity: 0; transform: translate3d(-10px, 0, 0); } to { opacity: 1; transform: none; } }
@@ -137,8 +137,11 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
 
 /* ---------- Toast ---------- */
 .toast {
-  position: fixed; z-index: var(--z-toast); left: 50%; bottom: calc(var(--dock-h) + 26px + var(--safe-bottom));
-  transform: translateX(-50%); max-width: min(92vw, 480px); display: flex; align-items: center; gap: 12px;
+  position: fixed; z-index: var(--z-toast); left: 0; right: 0; margin-inline: auto;
+  bottom: calc(var(--dock-h) + 26px + var(--safe-bottom));
+  width: fit-content; max-width: min(92vw, 480px);
+  max-width: min(calc(100vw - 24px - var(--safe-left) - var(--safe-right)), 480px);
+  display: flex; align-items: center; gap: 12px;
   padding: 12px 16px; border-radius: 16px; background: var(--inverse); color: var(--inverse-ink);
   box-shadow: var(--shadow-3); font-size: var(--fs-sm); font-weight: 560; line-height: 1.4; animation: toastIn var(--dur-3) var(--ease-spring-soft);
   overflow: hidden;
@@ -158,7 +161,7 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   .main { padding: 16px 28px 56px; }
   .appbar { padding: var(--safe-top) 20px 0 24px; min-height: calc(60px + var(--safe-top)); background: color-mix(in oklab, var(--bg) 78%, transparent); }
   .ab-search { display: inline-flex; }
-  .toast { bottom: 26px; left: calc(50% + var(--rail-w-compact) / 2); }
+  .toast { bottom: 26px; left: var(--rail-w-compact); right: 0; }
 }
 @media (min-width: 1000px) {
   .rail { width: var(--rail-w); padding: calc(16px + var(--safe-top)) 14px 16px 14px; gap: 8px; }
@@ -171,7 +174,7 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   .rail-version { display: flex; }
   .main { padding: 20px 36px 64px; }
   .appbar { padding: var(--safe-top) 28px 0 36px; min-height: calc(64px + var(--safe-top)); }
-  .toast { left: calc(50% + var(--rail-w) / 2); }
+  .toast { left: var(--rail-w); }
 }
 @media (max-width: 759px) {
   body[data-dock-scrolled="1"] .dock { transform: translate3d(-50%, 18px, 0) scale(.94); opacity: .92; }

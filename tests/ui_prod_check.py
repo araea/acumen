@@ -125,7 +125,7 @@ def main():
                 'script_completed', 'home_mobile', 'brand_status_dot_visible', 'icons', 'contrast_home', 'palette_opens', 'help_opens',
                 'nav_installed', 'installed_layout', 'installed_filter', 'theme_param', 'nav_jobs', 'jobs_loaded', 'failures_explained',
                 'failed_section_layout', 'tasks_section', 'recovery_layout', 'nav_memory', 'memory_ready', 'memory_search', 'memory_context',
-                'nav_settings', 'settings_ready', 'settings_scopes_picker', 'shortcut_help', 'shortcut_memory', 'shortcut_installed',
+                'nav_settings', 'settings_ready', 'dialog_centered_mobile', 'settings_scopes_picker', 'shortcut_help', 'shortcut_memory', 'shortcut_installed',
                 'logs_split_tabs', 'logs_loaded', 'events_timeline', 'available_compact', 'home_desktop', 'installed_desktop',
                 'plugin_sheet_config', 'read_only', 'no_js_exceptions'))
             assert set(DATA).issubset(httpd.reads) and '/api/receipts' in httpd.reads

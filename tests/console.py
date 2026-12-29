@@ -515,13 +515,33 @@ models = ["demo-seed"]
         code, deleted = api('/api/plugins/oai/panel/oai_console/action/room_delete', {'params': {'name': '二房'}, 'confirm': '删除房间'})
         code, ov3 = api('/api/plugins/oai/panel/oai_console')
         ok('oai.room_delete', code == 200 and deleted.get('result', {}).get('ok') and not any(a.get('name') == '二房' for a in ov3.get('data', {}).get('room_list', [])), deleted)
-        # 11. v12 Lumen 真实 Chromium 综合审计（页面巡检/对比度/组件交互/弹层）
+        # 11. 浮层几何与「忽略全部」端到端回归（真实 Chromium）：确认框/选择器/面板/Toast/批量栏/回到最新
         console_url = f"http://127.0.0.1:{console_port}/?t={token}"
+        # 为事件时间线 UI（日志页筛选交互）提供确定性数据。
+        http(f"http://127.0.0.1:{mock_port}/mock/event", {"group_id": "10001", "group_name": "测试群", "user_id": "u-ui", "user_name": "小明", "text": "界面回归测试消息", "message_id": "ui-m1"})
+        ok("ui.events_seeded", bool(wait_until(lambda: any("界面回归测试消息" in json.dumps(e, ensure_ascii=False) for e in api("/api/events?limit=50")[1].get("events", [])), 8)), "event recorded")
+        seed_failed(["rc-ui-a", "rc-ui-b"])
+        overlay_path = ROOT / "docs/ui-overlay-results.json"
+        overlay_url_file = WORK / "ui-overlay-url.txt"
+        overlay_url_file.write_text(console_url, encoding="utf-8")
+        node = shutil.which("node") or "node"
+        env = os.environ.copy()
+        overlay_cmd = [node, str(ROOT / "scripts/ui_overlay_e2e.mjs"), "--url-file", str(overlay_url_file), "--out", str(overlay_path), "--confirm-dismiss-all"]
+        if os.environ.get("ACUMEN_UI_SHOTS") == "1" and os.environ.get("ACUMEN_SKIP_SHOTS") != "1":
+            overlay_cmd += ["--shots", str(ROOT / "docs/screenshots/v1242")]
+        proc = subprocess.run(overlay_cmd, capture_output=True, text=True, timeout=300, env=env)
+        try:
+            overlay_json = json.loads(overlay_path.read_text(encoding="utf-8")) if overlay_path.exists() else json.loads((proc.stdout or "").strip() or "{}")
+        except Exception:
+            raise AssertionError("ui_overlay_e2e did not output JSON: " + (proc.stdout or "")[-500:] + " err=" + (proc.stderr or "")[-500:])
+        overlay_failed = {k: v for k, v in overlay_json.get("results", {}).items() if not v.get("ok")}
+        ok("ui.overlay_e2e_all", proc.returncode == 0 and overlay_json.get("ok") and not overlay_failed,
+           {"count": overlay_json.get("count"), "failed": overlay_failed, "out": (proc.stdout or "")[-300:]})
+
+        # 12. v12 Lumen 真实 Chromium 综合审计（页面巡检/对比度/组件交互/弹层）
         audit_path = ROOT / "docs/console-ui-audit.json"
         url_file = WORK / "ui-audit-url.txt"
         url_file.write_text(console_url, encoding="utf-8")
-        node = shutil.which("node") or "node"
-        env = os.environ.copy()
         proc = subprocess.run([node, str(ROOT / "scripts/ui_v12_audit.mjs"), "--url-file", str(url_file), "--out", str(audit_path), "--allow-mutations"], capture_output=True, text=True, timeout=420, env=env)
         try:
             audit_json = json.loads(audit_path.read_text(encoding="utf-8")) if audit_path.exists() else json.loads((proc.stdout or "").strip() or "{}")

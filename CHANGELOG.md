@@ -1,3 +1,13 @@
+## 12.4.2
+
+**Web 控制台浮层居中修复与运行时清理回收（宿主/控制台 12.4.2；29 个插件包与 12.4.1 一致；TUF v59 408 目标不变，仅 console/core latest 指向 12.4.2）。**
+
+- **「忽略全部」确认弹窗偏右根治**：根因是 `.dialog` 基态用 `transform: translate(-50%,-50%)` 居中，而入场动画 `popIn` 以 `fill-mode: both` 结束在 `transform: none`，动画结束后永久覆盖居中位移——手机上弹窗上半从视口中心开始、右半被屏幕裁切（390px 下右侧裁切 163.8px、中心误差 179.4px），桌面端同样偏右下 215px。现改为布局居中（四边约束 + `margin:auto` + `height:fit-content`，含安全区与 `dvh` 回退）；360/390/1280 三端最终中心误差 ≤0.01px、左右最小边距 16px、静止 `transform:none`，三方案实测对比见 `docs/design-12.4.2-compare.json`。
+- **同源浮层全站修复**：`.picker`、`.palette`（桌面）、`.toast`（入场期间横跳）、`.batch-bar` 与 `.log-jump`（被 `.page` 的 `pageIn ... both` identity matrix 包含块带到视口外）统一改为布局居中；所有入场动画（`fadeIn/popIn/sheetIn/sideIn/toastIn/pageIn`）移除 `both` 填充，结束不残留包含块；`ahead()` 修复「回到最新」文案重复两次。
+- **运行时清理回收**：`res/console-src/src/core/runtime.js` 的 `runEffects()` 将清理函数写到 `job.hook[1]` 而 `useEffect` 读取 `prev.cleanup`，导致全部 effect 清理永不执行；修复为 `job.hook.cleanup = job.cleanup`。确认框 Esc/取消/遮罩关闭后焦点归还触发按钮，命令面板关闭恢复 `#app` 的 `inert`，页面监听/定时器/SSE 流正常回收。
+- **验证**：新增 `scripts/ui_overlay_e2e.mjs`（真实 Chromium，89 项）并接入 `tests/console.py`：`tests/console.py` 全过（浮层 89/89 + 综合审计 125/125，60 页面组合零溢出、47 状态 3,533 文本节点 0 对比度违规、0 JS 异常）；`tests/ui_v12.py` 19/19；`tests/ui_prod_check.py` 通过（新增 `dialog_centered_mobile`）；`tests/receipts.py` 29/29；`cargo test -p acumen-host` 29 passed / 0 failed / 6 ignored；生产只读巡检 **37/37**（`docs/prod-ui-results-12.4.2.json`）与生产只读几何实测（`docs/prod-dialog-geometry-12.4.2.json`）。
+- **发布与生产**：宿主 12.4.2 release 27,370,768 B sha256 `22a55a8f…`；console-assets 30 文件（bundle 29 项 `58cb0887…`，`console.css` 111,295 B / gz 20,699 B、`app.js` 409,785 B / gz 121,540 B）；阿里云静态镜像发布 `console/12.4.2`、`core/12.4.2`（gz 11,796,197 B `4769a4f0…`）、`install.sh`（默认 12.4.2）、`notes.md`、`SHA256SUMS`、offline 包，云端核验 **42/42**（`docs/cloud-verify-12.4.2.json`）；本机 `~/acumen` 原子升级 READY（宿主/控制台 12.4.2，PID 2959，29 包/22 启用，7 workers，双 Satori 在线，`worker_errors=[]`，doctor/config validate 通过，`update check` 收敛 v59 且远端 console/core 12.4.2）；GitHub Release v12.4.2。
+
 ## 12.4.1
 
 **OAI 2.2.1：单符号误触修复（宿主/控制台保持 12.4.0；仅 oai 插件升级，其余 28 个插件包不变；TUF v58→v59，408 目标）。**

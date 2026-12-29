@@ -112,7 +112,7 @@ function runEffects() {
     if (typeof job.cleanup === 'function') { try { job.cleanup(); } catch (e) { report(e); } }
     job.cleanup = null;
     try { const c = job.fn(); if (typeof c === 'function') job.cleanup = c; } catch (e) { report(e); }
-    job.hook[1] = job.cleanup;
+    job.hook.cleanup = job.cleanup;
   }
 }
 function report(e) { if (typeof console !== 'undefined') console.error(e); }

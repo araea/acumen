@@ -1,0 +1,240 @@
+{
+  "generated_at": "2026-12-29T13:05:13.371Z",
+  "viewports": [
+    [
+      360,
+      640
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      1280,
+      860
+    ]
+  ],
+  "schemes": {
+    "O0_legacy_transform": {
+      "css": ".dialog{top:50%;bottom:auto;left:50%;right:auto;margin:0;height:auto;width:min(92vw,430px);max-height:86dvh;transform:translate(-50%,-50%);animation:popIn 300ms var(--ease-spring-soft) both;}",
+      "measurements": {
+        "360x640": {
+          "vw": 360,
+          "vh": 640,
+          "mid": {
+            "cx": 165.59,
+            "rightCut": 141.25,
+            "transform": "matrix(0.94, 0, 0, 0.94, 0, 12)"
+          },
+          "settled": {
+            "left": 180,
+            "right": 511.19,
+            "width": 331.19,
+            "height": 174.67,
+            "cxError": 165.59,
+            "cyError": 87.34,
+            "rightCut": 151.19,
+            "leftMargin": 180,
+            "rightMargin": -151.19,
+            "transform": "matrix(1, 0, 0, 1, 0, 0)",
+            "animation": "popIn"
+          }
+        },
+        "390x844": {
+          "vw": 390,
+          "vh": 844,
+          "mid": {
+            "cx": 179.4,
+            "rightCut": 155.09,
+            "transform": "matrix(0.951457, 0, 0, 0.951457, 0, 9.70866)"
+          },
+          "settled": {
+            "left": 195,
+            "right": 553.8,
+            "width": 358.8,
+            "height": 174.67,
+            "cxError": 179.4,
+            "cyError": 87.34,
+            "rightCut": 163.8,
+            "leftMargin": 195,
+            "rightMargin": -163.8,
+            "transform": "matrix(1, 0, 0, 1, 0, 0)",
+            "animation": "popIn"
+          }
+        },
+        "1280x860": {
+          "vw": 1280,
+          "vh": 860,
+          "mid": {
+            "cx": 215,
+            "rightCut": 0,
+            "transform": "matrix(0.951435, 0, 0, 0.951435, 0, 9.71308)"
+          },
+          "settled": {
+            "left": 640,
+            "right": 1070,
+            "width": 430,
+            "height": 174.67,
+            "cxError": 215,
+            "cyError": 87.34,
+            "rightCut": 0,
+            "leftMargin": 640,
+            "rightMargin": 210,
+            "transform": "matrix(1, 0, 0, 1, 0, 0)",
+            "animation": "popIn"
+          }
+        }
+      }
+    },
+    "O1_centered_keyframes": {
+      "css": "@keyframes dialogIn{from{opacity:0;transform:translate(-50%,calc(-50% + 12px)) scale(.94);}to{opacity:1;transform:translate(-50%,-50%);}}.dialog{top:50%;bottom:auto;left:50%;right:auto;margin:0;height:auto;width:min(92vw,430px);max-height:86dvh;transform:translate(-50%,-50%);animation:dialogIn 300ms var(--ease-spring-soft) both;}",
+      "measurements": {
+        "360x640": {
+          "vw": 360,
+          "vh": 640,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.951424, 0, 0, 0.951424, -165.594, -77.6208)"
+          },
+          "settled": {
+            "left": 14.41,
+            "right": 345.59,
+            "width": 331.19,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": 0,
+            "rightCut": 0,
+            "leftMargin": 14.41,
+            "rightMargin": 14.41,
+            "transform": "matrix(1, 0, 0, 1, -165.594, -87.3359)",
+            "animation": "dialogIn"
+          }
+        },
+        "390x844": {
+          "vw": 390,
+          "vh": 844,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.951398, 0, 0, 0.951398, -179.398, -77.6156)"
+          },
+          "settled": {
+            "left": 15.6,
+            "right": 374.4,
+            "width": 358.8,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": 0,
+            "rightCut": 0,
+            "leftMargin": 15.6,
+            "rightMargin": 15.6,
+            "transform": "matrix(1, 0, 0, 1, -179.398, -87.3359)",
+            "animation": "dialogIn"
+          }
+        },
+        "1280x860": {
+          "vw": 1280,
+          "vh": 860,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.951459, 0, 0, 0.951459, -215, -77.6278)"
+          },
+          "settled": {
+            "left": 425,
+            "right": 855,
+            "width": 430,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": 0,
+            "rightCut": 0,
+            "leftMargin": 425,
+            "rightMargin": 425,
+            "transform": "matrix(1, 0, 0, 1, -215, -87.3359)",
+            "animation": "dialogIn"
+          }
+        }
+      }
+    },
+    "O2_layout_margin_auto": {
+      "css": "(built-in res/console/console.css)",
+      "measurements": {
+        "360x640": {
+          "vw": 360,
+          "vh": 640,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.951434, 0, 0, 0.951434, 0, 9.71321)"
+          },
+          "settled": {
+            "left": 16,
+            "right": 344,
+            "width": 328,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": -0.01,
+            "rightCut": 0,
+            "leftMargin": 16,
+            "rightMargin": 16,
+            "transform": "none",
+            "animation": "popIn"
+          }
+        },
+        "390x844": {
+          "vw": 390,
+          "vh": 844,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.961638, 0, 0, 0.961638, 0, 7.67247)"
+          },
+          "settled": {
+            "left": 16,
+            "right": 374,
+            "width": 358,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": -0.01,
+            "rightCut": 0,
+            "leftMargin": 16,
+            "rightMargin": 16,
+            "transform": "none",
+            "animation": "popIn"
+          }
+        },
+        "1280x860": {
+          "vw": 1280,
+          "vh": 860,
+          "mid": {
+            "cx": 0,
+            "rightCut": 0,
+            "transform": "matrix(0.951448, 0, 0, 0.951448, 0, 9.71035)"
+          },
+          "settled": {
+            "left": 425,
+            "right": 855,
+            "width": 430,
+            "height": 174.67,
+            "cxError": 0,
+            "cyError": -0.01,
+            "rightCut": 0,
+            "leftMargin": 425,
+            "rightMargin": 425,
+            "transform": "none",
+            "animation": "popIn"
+          }
+        }
+      }
+    }
+  },
+  "verdict": {
+    "adopted": "O2_layout_margin_auto",
+    "reasons": [
+      "O0（旧实现）：popIn 结束帧 transform:none + fill-mode both 覆盖基态 translate(-50%,-50%)，360/390px 视口右半被裁切，桌面同样偏右下，实测中心误差为正的一半宽度。",
+      "O1（居中写入关键帧）：几何可居中，但每类浮层都要维护专属关键帧，基态 transform 长期占用（创建包含块、无法再叠加按压/拖拽变形），并被 3 处以上入口复制，工程代价高。",
+      "O2（布局居中 + 入场动画不保留填充）：四边约束 + margin:auto 与 height:fit-content 精确居中，基态 transform 为 none，入场动画只负责 opacity/scale/translateY，动效结束不残留包含块；同一约定覆盖确认框、选择器、命令面板、Toast、批量栏与回到最新。"
+    ]
+  }
+}

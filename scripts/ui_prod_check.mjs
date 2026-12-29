@@ -358,6 +358,28 @@ async function probe({ send }, entry) {
   await sleep(350);
   await inspect('nav_settings', () => !!document.querySelector('.page-title') && document.querySelectorAll('.seg-item').length >= 4 && document.querySelectorAll('input, select, textarea, .switch').length >= 2);
   check('settings_ready', setReady);
+  const dialogCentered = await tf(async () => {
+    const tab = [...document.querySelectorAll('.seg-item')].find((x) => /账号/.test(x.textContent || ''));
+    if (!tab) return false;
+    tab.click();
+    for (let i = 0; i < 60; i++) { if (document.querySelector('button[aria-label^="移除账号"]')) break; await new Promise((r) => setTimeout(r, 50)); }
+    const btn = document.querySelector('button[aria-label^="移除账号"]');
+    if (!btn) return false;
+    btn.click();
+    for (let i = 0; i < 60; i++) { if (document.querySelector('.dialog')) break; await new Promise((r) => setTimeout(r, 30)); }
+    const d = document.querySelector('.dialog'); if (!d) return false;
+    await new Promise((r) => setTimeout(r, 360));
+    const r = d.getBoundingClientRect(); const cs = getComputedStyle(d);
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ok = Math.abs(cx - innerWidth / 2) <= 0.6 && Math.abs(cy - innerHeight / 2) <= 0.6 &&
+      r.left >= 15.5 && r.right <= innerWidth - 15.5 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5 &&
+      cs.transform === 'none' && cs.animationName === 'popIn' && d.getAttribute('role') === 'alertdialog' &&
+      document.documentElement.scrollWidth <= innerWidth + 1;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await new Promise((r2) => setTimeout(r2, 160));
+    return ok && !document.querySelector('.dialog');
+  });
+  check('dialog_centered_mobile', dialogCentered);
   const scopesOk = await tf(async () => {
     const tab = [...document.querySelectorAll('.seg-item')].find((x) => /范围/.test(x.textContent || ''));
     if (!tab) return false;
@@ -369,12 +391,16 @@ async function probe({ send }, entry) {
     for (let i = 0; i < 100; i++) { if (document.querySelector('.picker')) break; await new Promise((r) => setTimeout(r, 50)); }
     const pk = document.querySelector('.picker'); if (!pk) return false;
     for (let i = 0; i < 80; i++) { if (pk.querySelectorAll('.pick-row').length >= 1 || pk.querySelector('.empty')) break; await new Promise((r) => setTimeout(r, 50)); }
+    await new Promise((r) => setTimeout(r, 360));
     const hasRows = pk.querySelectorAll('.pick-row').length >= 1 || !!pk.querySelector('.empty');
     const hasTabs = pk.querySelectorAll('.seg-item').length >= 2;
+    const pg = pk.getBoundingClientRect(); const pcs = getComputedStyle(pk);
+    const pcentered = Math.abs((pg.left + pg.width / 2) - innerWidth / 2) <= 0.6 && Math.abs((pg.top + pg.height / 2) - innerHeight / 2) <= 0.6 &&
+      pg.left >= -0.5 && pg.right <= innerWidth + 0.5 && pg.top >= -0.5 && pg.bottom <= innerHeight + 0.5 && pcs.transform === 'none';
     const close = pk.querySelector('.picker-head .icon-btn, [aria-label="关闭"]');
     if (close) close.click(); else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await new Promise((r) => setTimeout(r, 200));
-    return hasRows && hasTabs && !document.querySelector('.picker');
+    return hasRows && hasTabs && pcentered && !document.querySelector('.picker');
   });
   check('settings_scopes_picker', scopesOk);
 

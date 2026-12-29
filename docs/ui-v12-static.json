@@ -5,12 +5,12 @@
     {
       "name": "ui.version_12",
       "ok": true,
-      "detail": "12.4.0"
+      "detail": "12.4.2"
     },
     {
       "name": "ui.index_shell_refs",
       "ok": true,
-      "detail": "12.4.0"
+      "detail": "12.4.2"
     },
     {
       "name": "ui.index_sprite_injected",
@@ -45,12 +45,12 @@
     {
       "name": "ui.budget_console.css",
       "ok": true,
-      "detail": "(110873, 20602)"
+      "detail": "(111295, 20684)"
     },
     {
       "name": "ui.budget_app.js",
       "ok": true,
-      "detail": "(409648, 121543)"
+      "detail": "(409785, 121587)"
     },
     {
       "name": "ui.budget_theme.js",
@@ -100,12 +100,12 @@
   ],
   "sizes": {
     "console.css": [
-      110873,
-      20602
+      111295,
+      20684
     ],
     "app.js": [
-      409648,
-      121543
+      409785,
+      121587
     ],
     "theme.js": [
       9398,

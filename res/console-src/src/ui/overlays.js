@@ -21,6 +21,7 @@ export function ConfirmHost() {
   const cancelRef = useRef(null);
   useEffect(() => {
     if (!c) return;
+    const returnFocus = document.activeElement;
     const t = setTimeout(() => {
       const target = (c.danger ? cancelRef.current : okRef.current) || okRef.current;
       if (target) try { target.focus(); } catch (e) {}
@@ -30,13 +31,19 @@ export function ConfirmHost() {
       else if (e.key === 'Tab') trapFocus(boxRef.current, e);
     };
     document.addEventListener('keydown', onKey, true);
-    return () => { clearTimeout(t); document.removeEventListener('keydown', onKey, true); };
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('keydown', onKey, true);
+      if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') {
+        try { returnFocus.focus({ preventScroll: true }); } catch (e) { try { returnFocus.focus(); } catch (e2) {} }
+      }
+    };
   }, [!!c]);
   if (!c) return null;
   const confirmValue = c.extraLabel ? 'extra' : true;
   return h('div', null,
     h('div', { class: 'scrim modal-scrim', onClick: () => settleConfirm(false) }),
-    h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'confirm-title', 'aria-describedby': 'confirm-body', ref: boxRef },
+    h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'confirm-title', 'aria-describedby': c.body ? 'confirm-body' : undefined, ref: boxRef },
       h('h2', { class: 'dialog-title', id: 'confirm-title' }, c.title),
       c.body ? h('p', { class: 'dialog-body', id: 'confirm-body' }, c.body) : null,
       c.summary ? h('div', { class: 'confirm-summary' }, c.summary) : null,

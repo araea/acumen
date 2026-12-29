@@ -1,0 +1,36 @@
+{
+  "360x640": {
+    "clicked": true,
+    "l": 16,
+    "t": 230.66,
+    "r": 344,
+    "b": 409.33,
+    "w": 328,
+    "h": 178.67,
+    "cx": 180,
+    "cy": 319.99,
+    "vw": 360,
+    "vh": 640,
+    "tf": "none",
+    "anim": "popIn",
+    "role": "alertdialog",
+    "overflow": 0
+  },
+  "390x844": {
+    "clicked": true,
+    "l": 16,
+    "t": 332.66,
+    "r": 374,
+    "b": 511.33,
+    "w": 358,
+    "h": 178.67,
+    "cx": 195,
+    "cy": 421.99,
+    "vw": 390,
+    "vh": 844,
+    "tf": "none",
+    "anim": "popIn",
+    "role": "alertdialog",
+    "overflow": 0
+  }
+}

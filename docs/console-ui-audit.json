@@ -1,285 +1,675 @@
 {
+  "generated_at": "2026-12-29T13:09:48.883Z",
   "ok": true,
+  "summary": {
+    "checks": 125,
+    "passed": 125,
+    "failed": 0,
+    "failed_keys": [],
+    "pages": 60,
+    "page_failures": [],
+    "contrast": {
+      "states": 47,
+      "checked": 3533,
+      "violations": 0
+    },
+    "js_errors": 0
+  },
   "results": {
-    "narrow_no_overflow": {
-      "ok": true,
-      "detail": 0
+    "page.home.d.light": {
+      "ok": true
     },
-    "narrow_cards_loaded": {
+    "page.installed.d.light": {
+      "ok": true
+    },
+    "page.available.d.light": {
+      "ok": true
+    },
+    "page.config.d.light": {
+      "ok": true
+    },
+    "page.memory.d.light": {
+      "ok": true
+    },
+    "page.jobs.d.light": {
+      "ok": true
+    },
+    "page.recovery.d.light": {
+      "ok": true
+    },
+    "page.settings.d.light": {
+      "ok": true
+    },
+    "page.updates.d.light": {
+      "ok": true
+    },
+    "page.appearance.d.light": {
+      "ok": true
+    },
+    "page.logs.d.light": {
+      "ok": true
+    },
+    "page.audit.d.light": {
+      "ok": true
+    },
+    "page.backups.d.light": {
+      "ok": true
+    },
+    "page.oai.d.light": {
+      "ok": true
+    },
+    "page.ambient.d.light": {
+      "ok": true
+    },
+    "page.home.m.light": {
+      "ok": true
+    },
+    "page.installed.m.light": {
+      "ok": true
+    },
+    "page.available.m.light": {
+      "ok": true
+    },
+    "page.config.m.light": {
+      "ok": true
+    },
+    "page.memory.m.light": {
+      "ok": true
+    },
+    "page.jobs.m.light": {
+      "ok": true
+    },
+    "page.recovery.m.light": {
+      "ok": true
+    },
+    "page.settings.m.light": {
+      "ok": true
+    },
+    "page.updates.m.light": {
+      "ok": true
+    },
+    "page.appearance.m.light": {
+      "ok": true
+    },
+    "page.logs.m.light": {
+      "ok": true
+    },
+    "page.audit.m.light": {
+      "ok": true
+    },
+    "page.backups.m.light": {
+      "ok": true
+    },
+    "page.oai.m.light": {
+      "ok": true
+    },
+    "page.ambient.m.light": {
+      "ok": true
+    },
+    "page.home.d.dark": {
+      "ok": true
+    },
+    "page.installed.d.dark": {
+      "ok": true
+    },
+    "page.available.d.dark": {
+      "ok": true
+    },
+    "page.config.d.dark": {
+      "ok": true
+    },
+    "page.memory.d.dark": {
+      "ok": true
+    },
+    "page.jobs.d.dark": {
+      "ok": true
+    },
+    "page.recovery.d.dark": {
+      "ok": true
+    },
+    "page.settings.d.dark": {
+      "ok": true
+    },
+    "page.updates.d.dark": {
+      "ok": true
+    },
+    "page.appearance.d.dark": {
+      "ok": true
+    },
+    "page.logs.d.dark": {
+      "ok": true
+    },
+    "page.audit.d.dark": {
+      "ok": true
+    },
+    "page.backups.d.dark": {
+      "ok": true
+    },
+    "page.oai.d.dark": {
+      "ok": true
+    },
+    "page.ambient.d.dark": {
+      "ok": true
+    },
+    "page.home.m.dark": {
+      "ok": true
+    },
+    "page.installed.m.dark": {
+      "ok": true
+    },
+    "page.available.m.dark": {
+      "ok": true
+    },
+    "page.config.m.dark": {
+      "ok": true
+    },
+    "page.memory.m.dark": {
+      "ok": true
+    },
+    "page.jobs.m.dark": {
+      "ok": true
+    },
+    "page.recovery.m.dark": {
+      "ok": true
+    },
+    "page.settings.m.dark": {
+      "ok": true
+    },
+    "page.updates.m.dark": {
+      "ok": true
+    },
+    "page.appearance.m.dark": {
+      "ok": true
+    },
+    "page.logs.m.dark": {
+      "ok": true
+    },
+    "page.audit.m.dark": {
+      "ok": true
+    },
+    "page.backups.m.dark": {
+      "ok": true
+    },
+    "page.oai.m.dark": {
+      "ok": true
+    },
+    "page.ambient.m.dark": {
+      "ok": true
+    },
+    "contrast.home.light": {
       "ok": true,
       "detail": {
-        "home": true,
-        "rows": 4,
-        "status": "1 个账号在线"
+        "checked": 65,
+        "min": 4.72
       }
     },
-    "nav_five_tabs": {
-      "ok": true,
-      "detail": 5
-    },
-    "touch_targets_44": {
-      "ok": true,
-      "detail": []
-    },
-    "svg_icons_unified": {
+    "contrast.installed.light": {
       "ok": true,
       "detail": {
-        "sprite": true,
-        "svgNav": 5,
-        "nav": 5,
-        "topIcons": 2
+        "checked": 71,
+        "min": 4.72
       }
     },
-    "search_input_16px": {
-      "ok": true,
-      "detail": 16
-    },
-    "theme_shadcn_neutral_surface": {
+    "contrast.settings.light": {
       "ok": true,
       "detail": {
-        "bg": "rgb(250, 250, 250)",
-        "bgImage": "none",
-        "primary": "#171717"
+        "checked": 66,
+        "min": 4.55
       }
     },
-    "installed_filters_present": {
+    "contrast.appearance.light": {
       "ok": true,
       "detail": {
-        "filterChips": 5,
-        "quickChips": 5,
-        "sortSelect": true,
-        "pluginCards": 5,
-        "folded": true
+        "checked": 74,
+        "min": 4.72
       }
     },
-    "dark_theme_applied": {
-      "ok": true,
-      "detail": "rgb(9, 9, 11)"
-    },
-    "shell_without_drawer_clean": {
+    "contrast.logs.light": {
       "ok": true,
       "detail": {
-        "topActions": 3,
-        "hasTheme": true,
-        "menu": false,
-        "drawer": false
+        "checked": 168,
+        "min": 4.72
       }
     },
-    "updates_page": {
-      "ok": true,
-      "detail": "跳到正文\n知微\n更新与版本\n更新与版本\n\n更新前都会校验签名；已装版本在失败时保持不变，可放心检查。\n\n当前 v11.0"
-    },
-    "updates_hero_is_quiet_graphite": {
+    "contrast.memory.light": {
       "ok": true,
       "detail": {
-        "heroBg": "none",
-        "heroColor": "rgb(250, 250, 250)"
+        "checked": 37,
+        "min": 4.72
       }
     },
-    "dark_no_overflow": {
-      "ok": true,
-      "detail": 0
-    },
-    "available_page": {
+    "contrast.jobs.light": {
       "ok": true,
       "detail": {
-        "filterChips": 0,
-        "quickChips": 0,
-        "overflow": 0
+        "checked": 36,
+        "min": 4.72
       }
     },
-    "available_compact_layout": {
+    "contrast.recovery.light": {
       "ok": true,
       "detail": {
-        "rows": 0,
-        "groups": 0,
-        "rowH": 0
+        "checked": 27,
+        "min": 4.72
       }
     },
-    "jobs_page": {
+    "contrast.oai.light": {
       "ok": true,
       "detail": {
-        "filters": 6,
-        "tiles": 6,
-        "active": true
+        "checked": 39,
+        "min": 4.72
       }
     },
-    "jobs_no_overflow": {
-      "ok": true,
-      "detail": 0
-    },
-    "search_filters": {
-      "ok": true,
-      "detail": 1
-    },
-    "installed_filter_flow": {
+    "contrast.ambient.light": {
       "ok": true,
       "detail": {
-        "ok": true,
-        "all": 5,
-        "sectionCards": 1,
-        "label": "AI 智能",
-        "sectionLabels": [
-          "AI 智能"
-        ],
-        "restored": 5,
-        "panelCards": 3
+        "checked": 41,
+        "min": 4.72
       }
     },
-    "recovery_page": {
-      "ok": true,
-      "detail": [
-        "发送失败与处理",
-        "回执对账",
-        "定时任务",
-        "外部连接",
-        "插件进程",
-        "调度与观测",
-        "故障与退避",
-        "最近日志（已脱敏）"
-      ]
-    },
-    "recovery_no_overflow": {
-      "ok": true,
-      "detail": 0
-    },
-    "unresolved_badge_present": {
-      "ok": true,
-      "detail": true
-    },
-    "large_text_reflows": {
+    "contrast.available.light": {
       "ok": true,
       "detail": {
-        "overflow": 0,
-        "title": 22,
-        "cards": 5
+        "checked": 27,
+        "min": 4.72
       }
     },
-    "plugin_sheet_opens": {
+    "contrast.config.light": {
       "ok": true,
       "detail": {
-        "open": true,
-        "title": "消息回显",
-        "fields": 1,
-        "bodyOverflow": 0
+        "checked": 32,
+        "min": 4.72
       }
     },
-    "plugin_sheet_no_overflow": {
-      "ok": true,
-      "detail": 0
-    },
-    "help_sheet_opens": {
+    "contrast.updates.light": {
       "ok": true,
       "detail": {
-        "open": true,
-        "title": "帮助与指令",
-        "cmds": 13
+        "checked": 45,
+        "min": 4.55
       }
     },
-    "sheet_focus_trap": {
-      "ok": true,
-      "detail": true
-    },
-    "panel_sheet_opens": {
+    "contrast.audit.light": {
       "ok": true,
       "detail": {
-        "open": true,
-        "title": "角色与记录",
-        "loading": false,
-        "data": true,
-        "buttons": 2,
-        "overflow": 0
+        "checked": 146,
+        "min": 4.72
       }
     },
-    "settings_tool_hub_replaces_drawer": {
+    "contrast.backups.light": {
       "ok": true,
       "detail": {
-        "tiles": 7,
-        "labels": [
-          "更新与版本",
-          "运行状态与消息送达",
-          "实时日志",
-          "全部插件配置",
-          "审计记录",
-          "配置备份",
-          "安装本地插件包"
-        ],
-        "over": 0,
-        "drawer": false,
-        "menu": false
+        "checked": 58,
+        "min": 4.72
       }
     },
-    "config_page": {
+    "contrast.plugin-config.light": {
       "ok": true,
       "detail": {
-        "edit": 5,
-        "overflow": 0,
-        "filterChips": 5,
-        "quickChips": 5
+        "checked": 312,
+        "min": 4.55
       }
     },
-    "settings_page": {
+    "contrast.plugin-commands.light": {
       "ok": true,
       "detail": {
-        "text": "跳到正文\n知微\n系统设置\n系统设置\n日常\n账号\n范围\n维护\n指令前缀\n1 / 8\n!\n主前缀\n添加\n顺手添加\n+ /\n+ ！\n+ ？\n+ #\n聊天里以这些符号开头触发机器人指令；第一个是主前缀，用于帮助和指令示例。点 × 删除，点「设为主」调整主前缀；最多 8 个，每个最多 8 个字符。\n外观与主题\n主题、强调色与阅读习惯\nNeutral · 玄墨 · 平衡 · 明暗跟随系统 · 字号标准 · 行距 标准\n自定义\n自动更新\n在维护时段更新知微和插件。核心更新会重启，锁定版本的插件将跳过。\n高级设置 · 更新源、时间与控制台\n首页\n功能\n记忆\n任务\n设置\n首页",
-        "overflow": 0,
+        "checked": 90,
+        "min": 4.72
+      }
+    },
+    "contrast.catalog-sheet.light": {
+      "ok": true,
+      "detail": {
+        "checked": 27,
+        "min": 4.72
+      }
+    },
+    "contrast.help.light": {
+      "ok": true,
+      "detail": {
+        "checked": 135,
+        "min": 4.72
+      }
+    },
+    "contrast.palette.light": {
+      "ok": true,
+      "detail": {
+        "checked": 93,
+        "min": 4.72
+      }
+    },
+    "contrast.events.light": {
+      "ok": true,
+      "detail": {
+        "checked": 48,
+        "min": 4.55
+      }
+    },
+    "contrast.scopes.light": {
+      "ok": true,
+      "detail": {
+        "checked": 55,
+        "min": 4.72
+      }
+    },
+    "contrast.home.m.light": {
+      "ok": true,
+      "detail": {
+        "checked": 48,
+        "min": 5.14
+      }
+    },
+    "contrast.installed.m.light": {
+      "ok": true,
+      "detail": {
+        "checked": 54,
+        "min": 4.72
+      }
+    },
+    "contrast.settings.m.light": {
+      "ok": true,
+      "detail": {
+        "checked": 47,
+        "min": 4.55
+      }
+    },
+    "contrast.home.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 65,
+        "min": 5.06
+      }
+    },
+    "contrast.installed.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 71,
+        "min": 5.06
+      }
+    },
+    "contrast.settings.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 66,
+        "min": 4.68
+      }
+    },
+    "contrast.appearance.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 74,
+        "min": 5.06
+      }
+    },
+    "contrast.logs.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 168,
+        "min": 5.06
+      }
+    },
+    "contrast.memory.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 37,
+        "min": 5.06
+      }
+    },
+    "contrast.jobs.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 36,
+        "min": 5.06
+      }
+    },
+    "contrast.recovery.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 27,
+        "min": 5.06
+      }
+    },
+    "contrast.oai.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 39,
+        "min": 5.06
+      }
+    },
+    "contrast.ambient.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 41,
+        "min": 5.06
+      }
+    },
+    "contrast.available.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 27,
+        "min": 5.06
+      }
+    },
+    "contrast.config.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 32,
+        "min": 5.06
+      }
+    },
+    "contrast.updates.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 45,
+        "min": 4.68
+      }
+    },
+    "contrast.audit.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 146,
+        "min": 5.06
+      }
+    },
+    "contrast.backups.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 58,
+        "min": 5.06
+      }
+    },
+    "contrast.plugin-config.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 312,
+        "min": 4.68
+      }
+    },
+    "contrast.plugin-commands.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 90,
+        "min": 5.06
+      }
+    },
+    "contrast.catalog-sheet.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 27,
+        "min": 5.06
+      }
+    },
+    "contrast.help.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 135,
+        "min": 5.06
+      }
+    },
+    "contrast.palette.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 93,
+        "min": 5.06
+      }
+    },
+    "contrast.events.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 48,
+        "min": 4.68
+      }
+    },
+    "contrast.scopes.dark": {
+      "ok": true,
+      "detail": {
+        "checked": 55,
+        "min": 5.06
+      }
+    },
+    "interact.theme_toggle": {
+      "ok": true,
+      "detail": {
+        "before": "light",
+        "mid": "dark",
+        "after": "light"
+      }
+    },
+    "interact.palette_open_filter_close": {
+      "ok": true,
+      "detail": {
+        "n0": 9,
+        "n1": 1,
+        "closed": true
+      }
+    },
+    "interact.palette_shortcuts": {
+      "ok": true,
+      "detail": {
+        "opened": true,
+        "closed": true,
+        "slashOpen": true
+      }
+    },
+    "interact.help_open_search_close": {
+      "ok": true,
+      "detail": {
+        "g0": 5,
+        "n0": 3,
+        "n1": 2,
+        "closed": true
+      }
+    },
+    "interact.library_filter_clear": {
+      "ok": true,
+      "detail": {
+        "n0": 5,
+        "n1": 0,
+        "n2": 5
+      }
+    },
+    "interact.library_batch": {
+      "ok": true,
+      "detail": {
+        "hasBar": true,
+        "selected": 1,
+        "closed": true
+      }
+    },
+    "interact.plugin_sheet_open_dirty_discard": {
+      "ok": true,
+      "detail": {
+        "fields": 54,
         "tabs": 4,
-        "inputs": 11,
-        "save": 1
+        "foot": true,
+        "diffOpen": true,
+        "footGone": true,
+        "closed": true
       }
     },
-    "settings_tab_scopes": {
-      "ok": true,
-      "detail": "全局消息过滤\n黑名单与白名单互斥\n\n点击列表里的 × 可移除；「选择会话」从 QQ / 微信目录多选，「手动添加」可指定适配器后输入群号或会话 ID。\n\n黑名单"
-    },
-    "settings_tab_connections": {
-      "ok": true,
-      "detail": "Satori 账号\n添加账号\n1 个账号在线\n\n全部连接运行正常，消息收发已就绪\n\n重连全部\nQ\nQQ · mock-bot\nbot-1 · satori-qq"
-    },
-    "settings_tab_system": {
-      "ok": true,
-      "detail": "工具与记录\n7 个入口\n更新与版本\n检查页面、核心与功能更新\n运行状态与消息送达\n连接、故障、回执与诊断\n实时日志\n消息事件与系统运行日志\n全部插件配置\n集中调"
-    },
-    "logs_page": {
+    "interact.config_search": {
       "ok": true,
       "detail": {
-        "toolbar": 3,
-        "lines": 33
+        "n0": 34,
+        "n1": 2,
+        "n2": 34
       }
     },
-    "audit_page": {
+    "interact.logs_system_filter": {
       "ok": true,
       "detail": {
-        "items": 24
+        "n0": 35,
+        "n1": 0,
+        "n2": 35,
+        "empty": true
       }
     },
-    "backups_page": {
-      "ok": true,
-      "detail": "跳到正文\n知微\n配置备份\n配置备份\n\n每次保存配置、设置与恢复前自动备份原 config.toml（保留最近 40 份）；可查看脱敏差异并一键恢复。\n\n立即备份"
-    },
-    "plugin_advanced_config_sheet": {
+    "interact.logs_events_filter": {
       "ok": true,
       "detail": {
-        "open": true,
-        "adv": 1,
-        "save": 1,
-        "overflow": 0
+        "rows0": 1,
+        "rows1": 0,
+        "rows2": 1,
+        "empty": true
       }
     },
-    "reduced_motion_respected": {
+    "interact.memory_search_submit": {
       "ok": true,
       "detail": {
-        "animation": "none",
-        "dur": "1ms"
+        "out": 0,
+        "empty": true,
+        "loading": false
       }
     },
-    "offline_shows_error": {
+    "interact.settings_scopes_picker": {
       "ok": true,
-      "detail": "网络已断开 · 显示上次内容"
+      "detail": {
+        "items": 3,
+        "tabs": 3,
+        "closed": true
+      }
     },
-    "online_recovers": {
+    "interact.catalog_sheet_open_close": {
       "ok": true,
-      "detail": "1 个账号在线"
+      "detail": {
+        "mode": "empty-state",
+        "empty": true
+      }
+    },
+    "interact.oai_tabs": {
+      "ok": true,
+      "detail": {
+        "tabs": 3,
+        "rooms": 1,
+        "inbox": 1
+      }
+    },
+    "interact.ambient_tabs": {
+      "ok": true,
+      "detail": {
+        "tabs": 2,
+        "filesN": 8,
+        "rec": 30
+      }
+    },
+    "interact.backups_and_jobs_pages": {
+      "ok": true,
+      "detail": {
+        "backupsButtons": 34,
+        "recoveryLink": false
+      }
+    },
+    "interact.appearance_paper_reset": {
+      "ok": true,
+      "detail": {
+        "p1": "cream",
+        "p2": "white",
+        "theme": "light"
+      }
+    },
+    "interact.error_free": {
+      "ok": true,
+      "detail": {
+        "errors": 0
+      }
     }
   }
 }

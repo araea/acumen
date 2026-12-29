@@ -1,8 +1,12 @@
-/* Lumen 浮层：遮罩、抽屉 Sheet、确认框、选择器、命令面板、灯箱。 */
+/* Lumen 浮层：遮罩、抽屉 Sheet、确认框、选择器、命令面板、灯箱。
+   定位约定：居中浮层一律用布局居中（四边约束 + margin:auto），不用 transform 居中。
+   transform 专供 popIn/sheetIn 等入场动效；若基态写 translate(-50%,-50%)，会被
+   动画结束帧的 transform:none（fill-mode: both）永久覆盖，浮层左上角落在视口中心、
+   右半与下半被屏幕裁切。 */
 
 .scrim {
   position: fixed; inset: 0; z-index: 59; background: rgba(8, 10, 12, .46);
-  animation: fadeIn var(--dur-3) var(--ease-out) both;
+  animation: fadeIn var(--dur-3) var(--ease-out);
 }
 :root[data-theme="dark"] .scrim { background: rgba(0, 0, 0, .62); }
 .scrim.modal-scrim { z-index: 70; }
@@ -12,7 +16,7 @@
   position: fixed; z-index: var(--z-sheet); left: 0; right: 0; bottom: 0; height: 94vh; height: 94dvh; max-height: 94dvh;
   display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
   border-radius: var(--r-sheet) var(--r-sheet) 0 0; box-shadow: var(--shadow-3); overflow: hidden;
-  animation: sheetIn 420ms var(--ease-spring-soft) both;
+  animation: sheetIn 420ms var(--ease-spring-soft);
 }
 .sheet.auto { height: auto; max-height: 92dvh; }
 .sheet-grip { display: flex; justify-content: center; padding: 10px 0 2px; flex: none; cursor: grab; touch-action: none; }
@@ -40,14 +44,14 @@
   position: absolute; right: 16px; bottom: calc(84px + var(--safe-bottom)); z-index: 3;
   display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 13px 0 9px; border-radius: 999px;
   background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-2); font-size: var(--fs-sm); font-weight: 650; color: var(--ink);
-  animation: toastIn var(--dur-3) var(--ease-spring-soft) both;
+  animation: toastIn var(--dur-3) var(--ease-spring-soft);
 }
 
 @media (min-width: 760px) {
   .sheet {
     left: auto; right: 0; top: 0; bottom: 0; height: 100vh; height: 100dvh; max-height: none;
     width: min(700px, 94vw); border-radius: 24px 0 0 24px;
-    animation: sideIn 380ms var(--ease-out) both; border-left: 1px solid var(--line);
+    animation: sideIn 380ms var(--ease-out); border-left: 1px solid var(--line);
   }
   .sheet.wide { width: min(840px, 94vw); }
   .sheet.auto { height: 100vh; height: 100dvh; max-height: none; }
@@ -59,10 +63,15 @@
 
 /* ---------- 确认框 ---------- */
 .dialog {
-  position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(92vw, 430px); max-height: 86dvh; overflow: auto; background: var(--surface); color: var(--ink);
+  position: fixed; z-index: 71; top: 0; bottom: 0; left: 0; right: 0;
+  margin: auto; width: min(92vw, 430px);
+  width: min(calc(100vw - 32px - var(--safe-left) - var(--safe-right)), 430px);
+  height: fit-content; max-height: 86vh; max-height: 86dvh;
+  max-height: min(86dvh, calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)));
+  overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  background: var(--surface); color: var(--ink);
   border: 1px solid var(--line); border-radius: 24px; padding: 22px 20px 16px; box-shadow: var(--shadow-3);
-  animation: popIn 300ms var(--ease-spring-soft) both;
+  animation: popIn 300ms var(--ease-spring-soft);
 }
 .dialog-title { font-size: 1.125rem; font-weight: 760; letter-spacing: -.015em; line-height: 1.35; }
 .dialog-body { margin-top: 6px; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.6; }
@@ -73,10 +82,14 @@
 
 /* ---------- 选择器 ---------- */
 .picker {
-  position: fixed; z-index: 71; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(94vw, 580px); height: min(84dvh, 720px); display: flex; flex-direction: column; overflow: hidden;
+  position: fixed; z-index: 71; top: 0; bottom: 0; left: 0; right: 0;
+  margin: auto; width: min(94vw, 580px);
+  width: min(calc(100vw - 24px - var(--safe-left) - var(--safe-right)), 580px);
+  height: min(84vh, 720px); height: min(84dvh, 720px);
+  height: min(84dvh, calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)), 720px);
+  display: flex; flex-direction: column; overflow: hidden;
   background: var(--bg); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow-3);
-  animation: popIn 320ms var(--ease-spring-soft) both;
+  animation: popIn 320ms var(--ease-spring-soft);
 }
 .picker-head { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 18px 14px 10px 20px; }
 .picker-head-copy { flex: 1 1 auto; min-width: 0; }
@@ -103,14 +116,14 @@
 
 /* ---------- 命令面板 ---------- */
 .palette-wrap { position: fixed; inset: 0; z-index: var(--z-palette); }
-.palette-scrim { position: absolute; inset: 0; background: rgba(8, 10, 12, .38); animation: fadeIn var(--dur-2) both; }
+.palette-scrim { position: absolute; inset: 0; background: rgba(8, 10, 12, .38); animation: fadeIn var(--dur-2); }
 :root[data-theme="dark"] .palette-scrim { background: rgba(0, 0, 0, .58); }
 .palette {
-  position: absolute; left: 50%; top: 11vh; transform: translateX(-50%); width: min(94vw, 640px); max-height: 72dvh;
+  position: absolute; top: 11vh; left: 0; right: 0; margin-inline: auto; width: min(94vw, 640px); max-height: 72dvh;
   display: flex; flex-direction: column; overflow: hidden; background: var(--glass); color: var(--ink);
   border: 1px solid var(--glass-line); border-radius: 22px; box-shadow: var(--shadow-3);
   -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
-  animation: popIn 280ms var(--ease-spring-soft) both;
+  animation: popIn 280ms var(--ease-spring-soft);
 }
 .palette-search { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--line); }
 .palette-search .ico { color: var(--ink-3); width: 20px; height: 20px; }
@@ -130,12 +143,12 @@
 .palette-foot .kbd { margin-right: 3px; }
 .palette-foot-brand { margin-left: auto; font-weight: 650; letter-spacing: .04em; }
 @media (max-width: 759px) {
-  .palette { top: auto; bottom: 0; left: 0; transform: none; width: 100%; max-height: 80dvh; border-radius: 24px 24px 0 0; border-left: 0; border-right: 0; border-bottom: 0; animation-name: sheetIn; animation-duration: 380ms; padding-bottom: var(--safe-bottom); }
+  .palette { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-height: 80dvh; border-radius: 24px 24px 0 0; border-left: 0; border-right: 0; border-bottom: 0; animation-name: sheetIn; animation-duration: 380ms; padding-bottom: var(--safe-bottom); }
   .palette-foot { display: none; }
 }
 
 /* ---------- 灯箱 ---------- */
-.lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; animation: fadeIn var(--dur-2) both; }
+.lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .88); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; animation: fadeIn var(--dur-2); }
 .lightbox img { max-width: 94vw; max-height: 84vh; max-height: 84dvh; object-fit: contain; border-radius: 12px; box-shadow: var(--shadow-3); }
 .lightbox-cap { color: rgba(255, 255, 255, .82); font-size: var(--fs-sm); margin-top: 12px; text-align: center; }
 .lightbox-close { position: absolute; top: calc(12px + var(--safe-top)); right: 12px; color: #fff; background: rgba(255, 255, 255, .14); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }

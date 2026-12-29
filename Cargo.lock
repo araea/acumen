@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.4.0"
+version = "12.4.2"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",

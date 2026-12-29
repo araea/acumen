@@ -388,6 +388,6 @@ export function LogsPage() {
   );
 }
 function ahead(mode, away) {
-  if (!away) return '回到最新';
+  if (!away) return null;
   return away + (mode === 'system' ? ' 行新日志' : ' 条新消息');
 }
