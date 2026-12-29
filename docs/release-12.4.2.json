@@ -152,6 +152,41 @@
       "notes.md",
       "SHA256SUMS",
       "SHA256SUMS-12.4.2.txt"
-    ]
+    ],
+    "commit": "b5ec167725bd4f8e77f56e5b31d7db2c02acd811",
+    "verified_asset_digests": {
+      "SHA256SUMS": {
+        "size": 382,
+        "sha256": "20e0c3a70573d66004efe96d0414dc2ca81cd26f1e237bfd1e00961a421a6e56"
+      },
+      "SHA256SUMS-12.4.2.txt": {
+        "size": 382,
+        "sha256": "20e0c3a70573d66004efe96d0414dc2ca81cd26f1e237bfd1e00961a421a6e56"
+      },
+      "acumen-12.4.2-android-aarch64.gz": {
+        "size": 11790078,
+        "sha256": "77aef25731bdf5c755dc0b863602acc83c1514e2b2e9097b737bc04ac32ff376"
+      },
+      "acumen-sdk-6.1.0.tar.gz": {
+        "size": 33016,
+        "sha256": "f3eaa4675cf824d4427264ba09d7d1032479d1f2b3e7ac3b6974e4e90aef36ef"
+      },
+      "acumen-v3-12.4.2-offline.tar.gz": {
+        "size": 58564688,
+        "sha256": "eb36b7cb11d102c08917da366eaedf6cb445de487890059ec6bd441b47145f7a"
+      },
+      "acumen-v3-12.4.2-repo.tar.gz": {
+        "size": 46342968,
+        "sha256": "3b5fe70cbd965b90fe4913a2681a8da9fa7581aaa3b44eec551e6a775d861650"
+      },
+      "install.sh": {
+        "size": 129663,
+        "sha256": "10067286d71f8994db1753c5be90763fdedebbe9d8313aad3703a6055b677d8e"
+      },
+      "notes.md": {
+        "size": 1690,
+        "sha256": "3728998eb9d0ad882bb5db9cb57115da2428f6b859f9e88c580ded4f795101d7"
+      }
+    }
   }
 }
