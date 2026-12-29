@@ -61,7 +61,7 @@ PY
       ready=1; break
     fi
   fi
-  sleep 0.25
+  sleep 0.05
 done
 if [[ "$ready" -ne 1 ]]; then
   echo "new host did not become READY, rolling back" >&2

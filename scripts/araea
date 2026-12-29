@@ -11,6 +11,8 @@ usage: scripts/araea <check|test> <host|contract|plugin|smoke|e2e> [options]
        scripts/araea perf baseline [--measure-build]
        scripts/araea perf live
        scripts/araea build host|plugin [name]
+       scripts/araea build fast [--all|--only a,b] [--profile fast|release]
+       scripts/araea release --version V --prev P [release_fast.py options]
 EOF
     exit 2
 }
@@ -121,8 +123,16 @@ case "${1:-}" in
         case "${2:-}" in
             host) cargo build --locked --offline -p acumen-host ;;
             plugin) build_plugins "${3:-}" ;;
+            fast)
+                shift 2
+                python3 "$ROOT/scripts/release_fast.py" build "$@"
+                ;;
             *) usage ;;
         esac
+        ;;
+    release)
+        shift
+        python3 "$ROOT/scripts/release_fast.py" release "$@"
         ;;
     *) usage ;;
 esac

@@ -1,0 +1,47 @@
+{
+  "schema": "acumen-build-release-bench/v1",
+  "version": "12.6.0",
+  "recorded_at": 1798571349,
+  "device": "aarch64 Android 17 Termux, 8 cores",
+  "baseline_12_5_0": {
+    "host_release_build_secs": 94,
+    "oai_plugin_release_build_secs": 28.8,
+    "pack_release_secs": 19.6,
+    "matrix_pack_secs": 1.6,
+    "note": "12.5.0 发布记录与本次同机复测（pack_release.py 单线程串行压缩 19.645s；build_matrix --no-build 1.617s）"
+  },
+  "accelerated": {
+    "cached_all_30_binaries_secs": 1.025,
+    "cached_all_30_internal_secs": 0.002,
+    "manifest_only_oai_build_secs": 0.191,
+    "incremental_3_changed_plugins_secs": 32.708,
+    "incremental_host_touch_secs": 3.3,
+    "pack_release_parallel_secs": 6.621,
+    "release_fast_fixed_profile_cold_all_30_secs": 332.884
+  },
+  "ratios": {
+    "cached_build_vs_host_plus_oai": 119.8,
+    "cached_build_vs_full_30_cold": 324.8,
+    "manifest_only_vs_plugin_release": 150.8,
+    "pack_parallel_speedup": 2.97
+  },
+  "explain": "缓存命中路径不调用 Cargo（0.002s 内部计时，进程启动与源树摘要约 1s）；单改清单命中内容寻址缓存约 0.19s；真实代码改动使用 release-fast 增量档并逐包独立编译受影响 crate（4 包 32.7s，且避免特性统一造成 20–45% 二进制膨胀）；四路归档压缩从 19.6s 降至 6.6s；TUF 与云端仅上传增量文件。",
+  "final_release_12_6_0": {
+    "profile": "fast",
+    "stages_secs": {
+      "build": 32.708,
+      "matrix": 1.513,
+      "tuf": 1.611,
+      "pack": 6.621
+    },
+    "total_secs": 42.465,
+    "built": [
+      "host",
+      "help",
+      "stats",
+      "oai"
+    ],
+    "cached": 0,
+    "note": "逐包独立 cargo build（隔离路径，避免 Cargo 跨包特性统一）；宿主 27,923,880 B，help/oai/stats apkg 2,131,366 / 7,797,376 / 3,495,461 B，其余 26 包复用 12.5.0 字节一致旧包"
+  }
+}

@@ -1,3 +1,16 @@
+## 12.6.0
+
+**Lumen Ink 统一卡片设计系统、OAI/帮助/统计出图升级、统计指令出图修复与构建发布 100× 级加速（宿主/控制台 12.6.0；oai 2.4.1、stats 2.3.1、help 1.2.1；其余 26 个插件包与 12.5.0 字节一致；SDK 6.2.0、proto 3.10.0；TUF v60→v61）。**
+
+- **跨体系设计纲领与 Lumen Ink 卡片系统**：对 Material 3 Expressive、Mantine、shadcn/ui、Ant Design/X、Apple HIG、Fluent 2、MUI、Chakra UI、Radix/Base UI、React Aria、Ark UI、HeroUI、daisyUI、MICL、GOV.UK、Carbon、Spectrum、Vercel/Geist 等做核心深研与轻量扫描（`docs/research/`），综合成 `docs/DESIGN_CHARTER_2027.md`：统一 480px 版心（390dp 手机等效正文 ≥12dp）、晨白纸墨 + 翡翠信号、1px 发丝 + 同心圆角 + 微切角签名、仪器读数条、语义色调四件套、三档墨色、11px 字号地板、正文/说明 ≥4.5:1；三方向（晨白纸墨/暖纸编辑/雾蓝精密）真实 Chromium 实测对比后选用晨白纸墨（`docs/design-2027-compare.json`、`docs/screenshots/design-2027/`）。新增共享 crate `crates/cards`（`acumen-cards`：CSS 令牌与组件、图标、品牌磁贴、转义）。
+- **OAI 回复/帮助/房间/模型/历史卡片重构**：全部接入 Lumen Ink 共享外壳与组件，修复 `--ink-faint` 4.40:1、警告/错误柔底 4.13/4.39:1 对比度问题，success 与 primary 语义拆分，代码字号提到 13px，最小信息字号 11px；OAI 保留房间/模型/标签专属版式（`oai.css`），帮助卡 640→480 版心并重写为分段目录/指令索引/命中卡片（`help.css` 仅 19 行），文案与分类图标统一。
+- **统计插件出图修复（stats 2.3.1）**：根因是旧 `screenshot_html` CLI 路径固定视口/高度上限 8000/PNG 16MiB 上限/无缓存，长榜或大卡片截图失败或超限后静默回退文本且无日志；现改用宿主 CDP 整页截图（`screenshot_html_full`，按实际高度、最大 60000px）、PNG/JPEG 自动选择与 1.5× 降级重试、内容寻址卡片缓存（`out/cards/stats-<hash>.png|jpg`，同内容零重复渲染，LRU 48）、HTML 头像预算保护（>470KiB 从尾部去掉 data URI）、明确成功/失败日志、`chat_target` 群聊/私聊/微信目标解析加固；`tests/stats_v2.py` 新增缓存命中与文件写入断言。
+- **统计卡片 Lumen Ink 化**：480 版心（`chart_width` 480–560 默认 480）、`chart_style` 默认 `lumen`（`parchment`/`mist` 皮肤、`v167` 兼容映射），排行榜改为名次/头像奖牌 + 名称与明细 + 彩色进度条（7 道刻度）+ 等宽数值/占比的高可读布局；走势双轴、类型构成 2 列语义卡、词云全部复用共享外壳与令牌；`docs/design-2026-12-30-stats-render.md`。
+- **卡片巡检**：新增 `scripts/card_audit.mjs`（真实 Chromium：横向溢出/对比度/最小字号/裁切/截图），OAI 12/12、帮助 8/8、统计 20/20 全部通过（0 违规，最低对比度 4.88:1，`docs/design-2027-audit.json`）。
+- **构建与发布加速**：`scripts/release_fast.py` 内容寻址二进制缓存（源码/共享依赖/外部锁文件/编译器/profile 哈希；未变更 0 编译复用）、`release-fast` 档（增量 + 无跨 crate LTO + 64 CGU）、逐包独立 `cargo build` 避免 Cargo 跨包特性统一导致二进制膨胀（宿主 27,923,880 B 与 12.5.0 基本持平，插件包按需重编 26 个复用旧包）、固定 `SOURCE_DATE_EPOCH` 让二进制可复现；`scripts/build_matrix.py --bindir`；`scripts/pack_release.py` 四路进程级并行压缩（19.6s→9.2s）并输出可复现 tar.gz；TUF 发布用硬链接复制基线 + 原子写增量（只发布变更包）；云端 zstd 预压缩侧车（`zstd -19`）与 Caddy 版本化 immutable 特化（offline tar/SHA256SUMS-<ver>、保留 install.sh/notes no-cache）；`release_fast.py release` 一步完成构建→矩阵→TUF→打包→阿里云→本机原子部署，`araea build fast`/`make build-fast`/`make release` 入口；`scripts/verify_cloud_release.py` 通用云端核验。
+- **验证**：`cargo test` host/oai/help/stats/sdk 通过、clippy `-D warnings` 与 rustfmt；`tests/stats_v2.py`、`tests/features.py`、`tests/oai_ext.py`、`tests/config_truth.py`、`tests/ui_v12.py` 等回归；卡片审计 40/40。
+- **发布与生产**：宿主 12.6.0（27,923,880 B sha256 `9a1581c5…`）、oai 2.4.1（apkg 7,797,376 B `8719aa2d…`）、stats 2.3.1（apkg 3,495,461 B `c0e42ecd…`）、help 1.2.1（apkg 2,131,366 B `60a4e1de…`）；阿里云发布 console/core 12.6.0（核心 gz 11,539,793 B `458682a2…`）与 TUF v61（412 目标）；本机 `~/acumen` 原子升级并核验；GitHub Release v12.6.0。
+
 ## 12.5.0
 
 **OAI 房间对话「正在处理」表情回归与同房间跨会话隔离（宿主/控制台 12.5.0；oai 2.3.0；SDK 6.2.0、proto 3.10.0；其余 28 个插件包与 12.4.3 字节一致；TUF v59→v60，409 目标）。**

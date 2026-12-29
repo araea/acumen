@@ -426,6 +426,7 @@ def test_stats_live(info):
         "ranking_max_limit": 3,
         "push_min_messages": 0,
         "push_text_only": True,
+        "chat_charts": False,
         "push_group_gap_min_seconds": 0,
         "push_group_gap_max_seconds": 0,
         "morning_recap_enabled": False,

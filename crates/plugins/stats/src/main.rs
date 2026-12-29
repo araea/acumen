@@ -279,9 +279,38 @@ async fn query_stats(
 }
 
 fn chat_target(event: &EventEnvelope) -> Option<Target> {
-    Target::parse(&event.channel_id, &event.platform, "group")
-        .or_else(|_| Target::group(&event.platform, &event.channel_id))
-        .ok()
+    let platform = event.platform.trim();
+    if platform.is_empty() {
+        return None;
+    }
+    let channel = event.channel_id.trim();
+    let group = event
+        .group_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|g| !g.is_empty());
+    if !channel.is_empty() {
+        let default_kind = if group.is_some() { "group" } else { "private" };
+        if let Ok(t) = Target::parse(channel, platform, default_kind) {
+            return Some(t);
+        }
+    }
+    if let Some(group) = group
+        && let Ok(t) = Target::group(platform, group)
+    {
+        return Some(t);
+    }
+    if group.is_none() {
+        let uid = if !event.user_id.trim().is_empty() {
+            event.user_id.trim()
+        } else {
+            channel
+        };
+        if let Ok(t) = Target::private(platform, uid) {
+            return Some(t);
+        }
+    }
+    None
 }
 
 fn actor_uid(event: &EventEnvelope) -> String {
@@ -310,16 +339,32 @@ async fn reply_with_card_or_text(
     if let Some((html, height)) = card
         && cfg_bool(cfg, "chat_charts", true)
         && cfg_bool(cfg, "chart_enabled", true)
-        && let Some(t) = chat_target(event)
     {
-        let slot = format!(
-            "chat-{}",
-            hash_hex(&format!("{}:{}", event.message_id, now_ms_u64()))
-        );
-        let rel = format!("cache/{slot}.png");
-        let op = format!("stats-{slot}");
-        if send_chart_html(ctx, &t, cfg, &html, height, &rel, &op).await {
-            return Ok(());
+        match chat_target(event) {
+            Some(t) => {
+                let slot = format!(
+                    "chat-{}",
+                    hash_hex(&format!("{}:{}", event.message_id, now_ms_u64()))
+                );
+                let rel = format!("cache/{slot}.png");
+                let op = format!("stats-{slot}");
+                if send_chart_html(ctx, &t, cfg, &html, height, &rel, &op).await {
+                    return Ok(());
+                }
+                ctx.log(
+                    "warn",
+                    &format!("{op}: 出图或发送失败，回退文本回复（target {}）", t.key()),
+                );
+            }
+            None => {
+                ctx.log(
+                    "warn",
+                    &format!(
+                        "stats card target unavailable (platform={:?} channel={:?} group={:?})，回退文本",
+                        event.platform, event.channel_id, event.group_id
+                    ),
+                );
+            }
         }
     }
     send_reply(ctx, event, text).await?;
@@ -798,7 +843,20 @@ struct Stats;
 #[async_trait::async_trait]
 impl Plugin for Stats {
     fn manifest(&self) -> Manifest {
-        serde_json::from_str(include_str!("../manifest.json")).expect("stats manifest")
+        // 运行时优先读取宿主投放的 manifest.json（改版本/文案/配置 schema 零编译）；
+        // 单测与开发态回退到编译期 crate 目录路径。
+        if let Ok(dir) = std::env::var("ACUMEN_PACKAGE_DIR")
+            && let Ok(text) =
+                std::fs::read_to_string(std::path::Path::new(&dir).join("manifest.json"))
+            && let Ok(manifest) = serde_json::from_str::<Manifest>(&text)
+        {
+            return manifest;
+        }
+        let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.json");
+        std::fs::read_to_string(fallback)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
+            .expect("stats manifest")
     }
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {

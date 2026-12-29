@@ -3158,7 +3158,20 @@ struct Oai;
 #[async_trait::async_trait]
 impl Plugin for Oai {
     fn manifest(&self) -> Manifest {
-        serde_json::from_str(include_str!("../manifest.json")).expect("oai manifest")
+        // 运行时优先读取宿主投放的 manifest.json（改版本/文案/配置 schema 零编译）；
+        // 单测与开发态回退到编译期 crate 目录路径。
+        if let Ok(dir) = std::env::var("ACUMEN_PACKAGE_DIR")
+            && let Ok(text) =
+                std::fs::read_to_string(std::path::Path::new(&dir).join("manifest.json"))
+            && let Ok(manifest) = serde_json::from_str::<Manifest>(&text)
+        {
+            return manifest;
+        }
+        let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.json");
+        std::fs::read_to_string(fallback)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
+            .expect("oai manifest")
     }
 
     async fn on_init(&self, ctx: &PluginContext) -> Result<(), ProtoError> {

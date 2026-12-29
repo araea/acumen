@@ -4,14 +4,14 @@ use chrono::Timelike;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-const DESIGN_CSS: &str = concat!(
-    include_str!("../res/cards/tokens.css"),
-    "\n",
-    include_str!("../res/cards/m3e.css"),
-    "\n",
-    include_str!("../res/cards/help.css")
-);
-const CARD_WIDTH: u32 = 640;
+fn design_css() -> String {
+    format!(
+        "{}\n{}",
+        acumen_cards::CARD_CSS,
+        include_str!("../res/cards/help.css")
+    )
+}
+const CARD_WIDTH: u32 = 480;
 const CARD_MAX_HEIGHT: u32 = 18_000;
 
 struct Help;
@@ -143,12 +143,6 @@ fn grouped(features: &[Value]) -> Vec<(String, Vec<&Value>)> {
     out
 }
 
-fn brand_svg(class: &str) -> String {
-    format!(
-        r#"<svg class="{class}" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="74 20" stroke-linecap="round"/><circle cx="20" cy="20" r="5.2" fill="currentColor"/></svg>"#
-    )
-}
-
 struct CmdLine {
     head: String,
     args: String,
@@ -208,6 +202,23 @@ fn text_commands(prefix: &str, feature: &Value) -> Vec<String> {
         .collect()
 }
 
+fn brand_svg(class: &str) -> String {
+    acumen_cards::brand_tile(class)
+}
+
+fn section_icon(section: &str) -> &'static str {
+    match section {
+        "ai" => "spark",
+        "chat" => "chat",
+        "media" => "layers",
+        "group" => "shield",
+        "feed" => "book",
+        "system" => "sliders",
+        "data" => "stats",
+        _ => "puzzle",
+    }
+}
+
 fn shell(
     kicker_en: &str,
     title: &str,
@@ -216,28 +227,30 @@ fn shell(
     foot_right: &str,
     theme: &str,
 ) -> String {
-    let title_class = if title.chars().count() > 12 {
-        " class=\"small\""
+    let title_class = if title.chars().count() > 15 {
+        " class=\"tiny\""
+    } else if title.chars().count() > 9 {
+        " class=\"long\""
     } else {
         ""
     };
     let subtitle_html = if subtitle.is_empty() {
         String::new()
     } else {
-        format!(r#"<p class="subtitle">{}</p>"#, esc(subtitle))
+        format!(r#"<p class="sub">{}</p>"#, esc(subtitle))
     };
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>{css}</style></head>
-<body class="scheme-help md-text{theme}"><div class="shot"><div class="card">
-<div class="eyebrow"><div class="kicker">{brand}<span>知微 Acumen</span><span class="kicker-en">{kicker_en}</span></div><span class="stamp">{stamp}</span></div>
-<h1{title_class}>{title}</h1>{subtitle_html}
-<hr class="rule">
+<body class="md-text{theme}">{defs}<div class="shot"><div class="card">
+<div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker_en}</span></div></div><span class="stamp-pill">{stamp}</span></div>
+<div class="hero"><h1{title_class}>{title}</h1>{subtitle_html}</div>
 {body}
 <div class="foot"><div class="foot-left">{small}<span><b>知微 Acumen</b> · 帮助</span></div><div class="foot-right">{foot_right}</div></div>
 </div></div></body></html>"#,
-        css = DESIGN_CSS,
+        css = design_css(),
+        defs = acumen_cards::brand_defs(),
         theme = theme,
-        brand = brand_svg("brand-mark"),
+        brand = brand_svg("brand-tile"),
         small = brand_svg("foot-mark"),
         kicker_en = esc(kicker_en),
         stamp = stamp(),
@@ -251,8 +264,8 @@ fn shell(
 
 fn empty_block(title: &str, detail_html: &str) -> String {
     format!(
-        r#"<div class="hempty">{0}<b>{1}</b><span>{2}</span></div>"#,
-        brand_svg("mark"),
+        r#"<div class="empty"><span class="empty-ico">{0}</span><b>{1}</b><span>{2}</span></div>"#,
+        acumen_cards::icon("search"),
         esc(title),
         detail_html
     )
@@ -261,7 +274,16 @@ fn empty_block(title: &str, detail_html: &str) -> String {
 fn overview_html(prefix: &str, features: &[Value], theme: &str) -> String {
     let groups = grouped(features);
     let total = features.len();
-    let mut dirs = String::new();
+    let cmd_total: usize = features
+        .iter()
+        .map(|f| {
+            f.get("commands")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0)
+        })
+        .sum();
+    let mut sections = String::new();
     for (key, items) in &groups {
         let mut rows = String::new();
         for f in items {
@@ -277,24 +299,31 @@ fn overview_html(prefix: &str, features: &[Value], theme: &str) -> String {
                 .unwrap_or("")
                 .trim();
             rows.push_str(&format!(
-                r#"<div class="dir-row"><span class="dir-item">{}</span><span class="dir-tag">{}</span></div>"#,
+                r#"<div class="feat-row"><span class="feat-name">{}</span><span class="feat-desc">{}</span></div>"#,
                 esc(name), esc(tagline),
             ));
         }
-        dirs.push_str(&format!(
-            r#"<div class="dir"><div class="dir-h"><span class="dir-bar"></span><span class="dir-name">{}</span><span class="dir-count">{} 项</span></div><div class="dir-list">{rows}</div></div>"#,
-            esc(section_title(key)), items.len(),
+        sections.push_str(&format!(
+            r#"<div class="block dir-section"><div class="sec-head"><span class="sec-ico">{icon}</span><span class="sec-title">{name}</span><span class="sec-count">{count} 项</span></div><div class="panel">{rows}</div></div>"#,
+            icon = acumen_cards::icon(section_icon(key)),
+            name = esc(section_title(key)),
+            count = items.len(),
+            rows = rows,
         ));
     }
-    let body = format!(r#"<div class="dirs">{dirs}</div>"#);
+    let gauge = format!(
+        r#"<div class="gauge"><div class="g-cell"><span class="g-label">已启用功能</span><span class="g-value">{total} 项</span></div><div class="g-cell"><span class="g-label">功能分区</span><span class="g-value">{sections_n} 个</span></div><div class="g-cell"><span class="g-label">可用指令</span><span class="g-value">{cmd_total} 条</span></div></div>"#,
+        sections_n = groups.len()
+    );
+    let body = format!("{gauge}{sections}");
     let subtitle =
-        format!("已启用 {total} 项功能 · 按分区列出 · 发 {prefix}帮助 <功能|关键词> 看详情");
+        format!("发 {prefix}帮助 <功能|关键词> 看详情 · 发 {prefix}帮助 指令 看全部指令");
     shell(
         "HELP DIRECTORY",
         "功能总览",
         &subtitle,
         &body,
-        &format!("{prefix}帮助 指令 · 看全部指令"),
+        &format!("{prefix}帮助 指令"),
         theme,
     )
 }
@@ -327,8 +356,9 @@ fn detail_html(prefix: &str, feature: &Value, theme: &str) -> String {
     let cmds = cmd_lines(prefix, feature);
     if !cmds.is_empty() {
         body.push_str(&format!(
-            r#"<div class="sec-h"><span class="bar"></span>指令<span class="count">{} 条</span></div><div class="cmds">"#,
+            r#"<div class="block"><div class="sec-head"><span class="sec-ico">{icon}</span><span class="sec-title">指令</span><span class="sec-count">{} 条</span></div><div class="cmd-list">"#,
             cmds.len(),
+            icon = acumen_cards::icon("chat")
         ));
         for c in &cmds {
             let args = if c.args.is_empty() {
@@ -342,11 +372,11 @@ fn detail_html(prefix: &str, feature: &Value, theme: &str) -> String {
                 format!(r#"<span class="cmd-alias">别名 {}</span>"#, esc(&c.aliases))
             };
             body.push_str(&format!(
-                r#"<div class="cmd"><div class="cmd-head"><span class="cmd-code">{}</span>{args}{alias}</div><div class="cmd-note">{}</div></div>"#,
+                r#"<div class="cmd-card"><div class="cmd-head"><span class="cmd-code">{}</span>{args}{alias}</div><div class="cmd-note">{}</div></div>"#,
                 esc(&c.head), esc(&c.note),
             ));
         }
-        body.push_str("</div>");
+        body.push_str("</div></div>");
     }
     let mut chips = String::new();
     if let Some(panels) = feature.get("panels").and_then(Value::as_array) {
@@ -423,14 +453,14 @@ fn command_index_html(prefix: &str, features: &[Value], theme: &str) -> String {
             ));
         }
         groups.push_str(&format!(
-            r#"<div class="idx-group"><div class="idx-head"><span class="idx-name">{}</span><span class="idx-sec">{}</span><span class="idx-count">{} 条</span></div>{rows}</div>"#,
+            r#"<div class="idx-group"><div class="idx-head"><span class="idx-name">{}</span><span class="tag" data-tone="accent">{}</span><span class="idx-count">{} 条</span></div><div class="panel">{rows}</div></div>"#,
             esc(name), esc(section_title(feature_section(f))), cmds.len(),
         ));
     }
     let body = if groups.is_empty() {
         empty_block("还没有可用指令", "启用插件后指令会自动出现在这里。")
     } else {
-        groups
+        format!(r#"<div class="block">{groups}</div>"#)
     };
     let subtitle = format!("共 {total} 条指令 · {group_count} 项功能 · 指令前缀 {prefix}");
     shell(
@@ -470,7 +500,7 @@ fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> St
             .collect();
         let mut inner = String::new();
         if !matching.is_empty() {
-            inner.push_str(r#"<div class="hit-matches">"#);
+            inner.push_str(r#"<div class="hit-cmds">"#);
             for c in matching.iter().take(8) {
                 let args = if c.args.is_empty() {
                     String::new()
@@ -487,7 +517,7 @@ fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> St
             inner.push_str("</div>");
         }
         hits.push_str(&format!(
-            r#"<div class="hit"><div class="hit-h"><span class="hit-name">{}</span><span class="hit-tag">{}</span></div>{inner}</div>"#,
+            r#"<div class="hit-card"><div class="hit-head"><span class="hit-name">{}</span><span class="hit-tag">{}</span></div>{inner}</div>"#,
             highlight(name, query), highlight(tagline, query),
         ));
     }
@@ -500,7 +530,7 @@ fn search_html(prefix: &str, features: &[Value], query: &str, theme: &str) -> St
             ),
         )
     } else {
-        format!(r#"<div class="hits">{hits}</div>"#)
+        format!(r#"<div class="block grid-cards">{hits}</div>"#)
     };
     let title = format!("搜索「{query}」");
     let subtitle = if count == 0 {
@@ -714,7 +744,20 @@ async fn send_text_fallback(ctx: &PluginContext, text: &str) {
 #[async_trait::async_trait]
 impl Plugin for Help {
     fn manifest(&self) -> Manifest {
-        serde_json::from_str(include_str!("../manifest.json")).expect("help manifest")
+        // 运行时优先读取宿主投放的 manifest.json（改版本/文案/配置 schema 零编译）；
+        // 单测与开发态回退到编译期 crate 目录路径。
+        if let Ok(dir) = std::env::var("ACUMEN_PACKAGE_DIR")
+            && let Ok(text) =
+                std::fs::read_to_string(std::path::Path::new(&dir).join("manifest.json"))
+            && let Ok(manifest) = serde_json::from_str::<Manifest>(&text)
+        {
+            return manifest;
+        }
+        let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("manifest.json");
+        std::fs::read_to_string(fallback)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
+            .expect("help manifest")
     }
 
     async fn on_event(&self, ctx: &PluginContext, event: EventEnvelope) -> EventResult {
@@ -844,16 +887,18 @@ mod tests {
     }
 
     #[test]
-    fn overview_card_is_graphite_sectioned_directory() {
+    fn overview_card_uses_lumen_directory_and_gauge() {
         let html = overview_html("!", &catalog(), "");
-        assert!(html.contains("scheme-help md-text"));
-        assert!(html.contains("--md-sys-color-primary:#3D5A6C"));
-        assert!(html.contains("功能总览"));
+        assert!(html.contains("md-text"));
+        assert!(html.contains("class=\"gauge\""));
+        assert!(html.contains("已启用功能"));
         assert!(html.contains("HELP DIRECTORY"));
-        assert!(html.contains("已启用 3 项功能"));
-        assert!(html.contains(r#"<span class="dir-name">智能</span>"#));
+        assert!(html.contains("功能总览"));
+        assert!(html.contains("3 项"));
+        assert!(html.contains("class=\"feat-row\""));
         assert!(html.contains("网页截图"));
         assert!(html.contains("链接自动截图"));
+        assert!(html.contains("width=480") || html.contains("width: 480px"));
     }
 
     #[test]
@@ -869,7 +914,34 @@ mod tests {
         assert!(html.contains("!echo"));
         assert!(html.contains("别名 （复读）"));
         assert!(html.contains("面板 · 面板"));
-        assert!(html.contains("dark"));
+        assert!(html.contains("cmd-list"));
+        assert!(html.contains(" dark"));
+    }
+
+    #[test]
+    fn write_preview_fixtures_when_requested() {
+        let Some(dir) = std::env::var_os("HELP_CARD_PREVIEW_DIR") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let features = catalog();
+        let samples = [
+            ("overview-light", overview_html("!", &features, "")),
+            ("overview-dark", overview_html("!", &features, " dark")),
+            ("detail-light", detail_html("!", &features[0], "")),
+            ("detail-dark", detail_html("!", &features[0], " dark")),
+            ("index-light", command_index_html("!", &features, "")),
+            ("index-dark", command_index_html("!", &features, " dark")),
+            ("search-light", search_html("!", &features, "截图", "")),
+            (
+                "search-empty-light",
+                search_html("!", &features, "不存在", ""),
+            ),
+        ];
+        for (name, html) in samples {
+            std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+        }
     }
 
     #[test]
@@ -883,8 +955,9 @@ mod tests {
         assert!(search.contains("搜索「截图」"));
         assert!(search.contains("找到 1 项功能"));
         assert!(search.contains("<mark>截图</mark>"));
+        assert!(search.contains("hit-card"));
         let empty = search_html("!", &features, "不存在", "");
         assert!(empty.contains("没有找到「不存在」"));
-        assert!(empty.contains("hempty"));
+        assert!(empty.contains("class=\"empty\""));
     }
 }

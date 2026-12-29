@@ -1,6 +1,6 @@
 [package]
 name = "acumen-oai"
-version = "2.3.0"
+version = "2.4.1"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -9,6 +9,7 @@ name = "acumen-oai"
 path = "src/main.rs"
 
 [dependencies]
+acumen-cards.workspace = true
 acumen-proto.workspace = true
 acumen-sdk.workspace = true
 serde.workspace = true

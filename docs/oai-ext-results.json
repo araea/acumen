@@ -8,7 +8,7 @@
     {
       "name": "oai_ext.attachment_visible_in_panel",
       "ok": true,
-      "detail": "[{'mtime': 1798564984, 'name': 'note.txt', 'size': 17}, {'mtime': 1798564983, 'name': 'sample.png', 'size': 77}]"
+      "detail": "[{'mtime': 1798571405, 'name': 'sample.png', 'size': 77}, {'mtime': 1798571405, 'name': 'note.txt', 'size': 17}]"
     },
     {
       "name": "oai_ext.vision_image_block_sent",
@@ -48,7 +48,7 @@
     {
       "name": "oai_ext.image_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798564986748-0.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-2\" name=\"长房.png\"/>', [{'model': 'gpt-image-2', 'n': 1, 'prompt': '## 当前群聊 群名：测试群 ## 你在本群的身份 名片：bot-1；群头衔：（无） 画一只猫', 'response_format': 'url'}], ['<img src=\"internal:red/bot-1/_tmp/up-3\" name=\"画图-1798571407654-0.png\"/>'])"
     },
     {
       "name": "oai_ext.music_generation_sent",
@@ -63,17 +63,17 @@
     {
       "name": "oai_ext.midjourney_generation_sent",
       "ok": true,
-      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798564988108.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798564988108.png\"/>'])"
+      "detail": "('<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798571408911.png\"/>', [{'path': '/mj-relax/mj/submit/imagine', 'body': {'base64Array': [], 'botType': 'MID_JOURNEY', 'notifyHook': '', 'prompt': 'A cat in a spacesuit --ar 16:9 --v 8.2', 'state': ''}}], True, ['<img src=\"internal:red/bot-1/_tmp/up-8\" name=\"Midjourney-1798571408911.png\"/>'])"
     },
     {
       "name": "oai_ext.help_notice_card_no_dup_text",
       "ok": true,
-      "detail": "((960, 2232), ['<img src=\"internal:red/bot-1/_tmp/up-9\" name=\"知微-AI房间速查.png\"/>'])"
+      "detail": "((960, 2628), ['<img src=\"internal:red/bot-1/_tmp/up-9\" name=\"知微-AI房间速查.png\"/>'])"
     },
     {
       "name": "oai_ext.notice_card_cache_hit_skips_render",
       "ok": true,
-      "detail": "{'miss_s': 1.397, 'hit_s': 0.069, 'speedup_x': 20.19, 'cache_reused': True}"
+      "detail": "{'miss_s': 1.348, 'hit_s': 0.057, 'speedup_x': 23.75, 'cache_reused': True}"
     },
     {
       "name": "oai_ext.room_list_card",
@@ -113,7 +113,7 @@
     {
       "name": "oai_ext.connect_replies_never_card_even_when_threshold_zero",
       "ok": true,
-      "detail": "['✅ 已接上供应商 deepseek（http://127.0.0.1:34229/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。']"
+      "detail": "['✅ 已接上供应商 deepseek（http://127.0.0.1:41339/v1）（3 个模型）。密钥只保存在插件数据目录的 0600 config.json。\\n带密钥的那条消息已撤回。']"
     }
   ]
 }

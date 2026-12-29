@@ -15,6 +15,7 @@ members = [
     "crates/scheduler",
     "crates/package",
     "crates/media",
+    "crates/cards",
     "crates/sdk",
     "crates/host",
     "crates/plugins/echo",
@@ -80,6 +81,7 @@ acumen-history = { path = "crates/history" }
 acumen-scheduler = { path = "crates/scheduler" }
 acumen-package = { path = "crates/package" }
 acumen-media-core = { path = "crates/media" }
+acumen-cards = { path = "crates/cards" }
 acumen-sdk = { path = "crates/sdk" }
 acumen-video-links = { path = "crates/video-links" }
 anyhow = "1"
@@ -133,3 +135,46 @@ opt-level = 3
 
 [profile.dev.package.serde_json]
 opt-level = 3
+
+# 大型常改 crate 提高并行代码生成（仅影响自身，不波及依赖缓存）
+[profile.release.package.acumen-host]
+codegen-units = 32
+
+[profile.release.package.acumen-oai]
+codegen-units = 16
+
+[profile.release.package.acumen-stats]
+codegen-units = 16
+
+[profile.release.package.acumen-help]
+codegen-units = 16
+
+[profile.release.package.acumen-ambient]
+codegen-units = 16
+
+[profile.release.package.acumen-welcome]
+codegen-units = 16
+
+[profile.release.package.acumen-gles]
+codegen-units = 16
+
+[profile.release.package.acumen-ai-news]
+codegen-units = 16
+
+[profile.release.package.acumen-webshot]
+codegen-units = 16
+
+[profile.release.package.acumen-video-parse]
+codegen-units = 16
+
+[profile.release.package.acumen-wordcloud]
+codegen-units = 16
+
+# 快速迭代发布档：关闭跨 crate LTO、提高代码生成并行并开启增量，仅用于开发/快速发布。
+# 依赖只编译一次，之后改动宿主或插件只重编变更 crate（秒级）。
+[profile.release-fast]
+inherits = "release"
+lto = false
+incremental = true
+codegen-units = 64
+opt-level = 2

@@ -1,0 +1,25 @@
+{
+  "version": "12.6.0",
+  "prev": "12.5.0",
+  "profile": "fast",
+  "stages": {
+    "build": {
+      "profile": "fast",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/fast",
+      "total": 4,
+      "cached": 0,
+      "built": 4,
+      "build_secs": 32.472,
+      "elapsed_secs": 32.708
+    },
+    "matrix": 1.513,
+    "tuf": 1.611,
+    "pack": 6.621
+  },
+  "total_secs": 42.465,
+  "changed_packages": [
+    "help.apkg",
+    "oai.apkg",
+    "stats.apkg"
+  ]
+}

@@ -38,7 +38,7 @@ fn now_ms_u64() -> u64 {
 }
 
 pub fn chart_width(cfg: &Value) -> u32 {
-    cfg_u64(cfg, "chart_width", 760).clamp(600, 960) as u32
+    cfg_u64(cfg, "chart_width", 480).clamp(480, 560) as u32
 }
 
 pub fn summary_val(summary: &Value, metric: &str) -> i64 {
@@ -541,7 +541,7 @@ pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("v167"),
+            .unwrap_or("lumen"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -563,7 +563,7 @@ pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u3
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("v167"),
+            .unwrap_or("lumen"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -606,8 +606,8 @@ pub struct TrendView {
 
 /// V1 v1.167.0 的 HUES 语义色，走势多线与类型卡片共用。
 const SERIES_PALETTE: [&str; 10] = [
-    "#24389C", "#565C84", "#6C3400", "#006951", "#845000", "#BA1A1A", "#3F51B5", "#2E8B6E",
-    "#757684", "#8C5834",
+    "#0a7a5a", "#1d5bbf", "#96560a", "#b02a37", "#6d4bad", "#0e7490", "#9a5a2c", "#4b5260",
+    "#2f6f44", "#7a3e8f",
 ];
 
 fn delta_note(prev: i64, total: i64, label: &str) -> Option<String> {
@@ -994,7 +994,7 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("v167"),
+            .unwrap_or("lumen"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -1009,7 +1009,7 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
             s.color = theme.mint.to_string();
         }
     }
-    let height = if view.cells.is_empty() { 430 } else { 470 };
+    let height = if view.cells.is_empty() { 610 } else { 670 };
     let note = if view.mine_series
         || view.cells.len() == 4 && !view.labels.is_empty() && view.delta.is_some()
     {
@@ -1043,7 +1043,7 @@ pub fn render_wordcloud_card(
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("v167"),
+            .unwrap_or("lumen"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -1138,33 +1138,251 @@ pub async fn wordcloud_words(
     (top_words(&texts, max_words.min(36)), "内置二元词频".into())
 }
 
+const CARD_TIMEOUT_MS: u64 = 24_000;
+const CARD_MAX_HTML: usize = 470 * 1024;
+const CARD_CACHE_KEEP: usize = 48;
+const CARD_MAX_BYTES: usize = 9 * 1024 * 1024;
+
+fn html_hash(html: &str) -> String {
+    // 两路 FNV-1a 64 位 + 长度，足够区分卡片内容且零依赖。
+    let mut a: u64 = 1469598103934665603;
+    let mut b: u64 = 0x9e3779b97f4a7c15;
+    for (i, byte) in html.as_bytes().iter().enumerate() {
+        a ^= *byte as u64;
+        a = a.wrapping_mul(1099511628211);
+        b ^= (*byte as u64).wrapping_add(i as u64);
+        b = b.wrapping_mul(0x100000001b3);
+    }
+    format!("{a:016x}{:08x}", (b >> 32) as u32 ^ html.len() as u32)
+}
+
+/// 去掉超出宿主 512 KiB HTML 上限的头像 data URI（优先保留头部名次）。
+fn shrink_data_images(mut html: String) -> String {
+    while html.len() > CARD_MAX_HTML {
+        let Some(start) = html.rfind("<img src='data:") else {
+            break;
+        };
+        let Some(end_rel) = html[start..].find("/>") else {
+            break;
+        };
+        html.replace_range(start..start + end_rel + 2, "");
+    }
+    html
+}
+
+fn prune_card_cache(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            name.starts_with("stats-")
+        })
+        .filter_map(|e| {
+            e.metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| (t, e.path()))
+        })
+        .collect();
+    if files.len() <= CARD_CACHE_KEEP {
+        return;
+    }
+    files.sort_by_key(|(t, _)| *t);
+    let remove = files.len() - CARD_CACHE_KEEP;
+    for (_, path) in files.into_iter().take(remove) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn card_file_valid(path: &std::path::Path, png: bool) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    if bytes.len() < 200 {
+        return false;
+    }
+    if png {
+        bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+    } else {
+        bytes.starts_with(&[0xff, 0xd8])
+    }
+}
+
+/// 用宿主 CDP 整页截图（按内容实际高度、支持大尺寸）落盘到目标路径。
+async fn render_card_to(
+    ctx: &PluginContext,
+    html: &str,
+    width: u32,
+    scale: f64,
+    format: &str,
+    quality: u8,
+    dest_rel: &str,
+) -> Result<usize, String> {
+    let resp = ctx
+        .screenshot_html_full(
+            html,
+            width,
+            1,
+            60_000,
+            scale,
+            format,
+            quality,
+            dest_rel,
+            CARD_TIMEOUT_MS,
+        )
+        .await
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err("截图服务未返回成功".into());
+    }
+    if resp
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err("卡片超出最大高度".into());
+    }
+    let raw = resp
+        .get("raw_path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if raw.is_empty() || !acumen_proto::safe_relative_path(&raw) {
+        return Err("截图服务返回了非法缓存路径".into());
+    }
+    let base = ctx.data_dir();
+    let src = base.join(&raw);
+    let bytes = std::fs::read(&src).map_err(|e| format!("读取卡片失败：{e}"))?;
+    let _ = std::fs::remove_file(&src);
+    if bytes.len() < 200 {
+        return Err("截图结果为空".into());
+    }
+    let dest = base.join(dest_rel);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建卡片目录失败：{e}"))?;
+    }
+    let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, &bytes).map_err(|e| format!("写入卡片失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("保存卡片失败：{e}")
+    })?;
+    Ok(bytes.len())
+}
+
 async fn send_card(
     ctx: &PluginContext,
     target: &Target,
     cfg: &Value,
     html: &str,
     height: u32,
-    rel: &str,
+    _rel: &str,
     op: &str,
 ) -> bool {
-    let shot = ctx
-        .screenshot_html(html, chart_width(cfg), height, 2.0, rel, 18_000)
-        .await;
-    if shot
-        .as_ref()
-        .ok()
-        .and_then(|v| v.get("ok"))
-        .and_then(Value::as_bool)
-        != Some(true)
-    {
-        let _ = std::fs::remove_file(ctx.data_dir().join(rel));
+    let width = chart_width(cfg);
+    let html = if html.len() > CARD_MAX_HTML {
+        shrink_data_images(html.to_string())
+    } else {
+        html.to_string()
+    };
+    if html.len() > CARD_MAX_HTML {
+        ctx.log(
+            "error",
+            &format!(
+                "{op}: 卡片 HTML {} B 超过宿主 512 KiB 上限，无法出图",
+                html.len()
+            ),
+        );
         return false;
     }
-    let sent = ctx
-        .send_file_explicit(target, rel, "统计报告.png", "image/png", true, None, op)
-        .await;
-    let _ = std::fs::remove_file(ctx.data_dir().join(rel));
-    sent.is_ok()
+    let prefer_jpeg = height > 3_400;
+    let key = html_hash(&format!("v2|{width}|{html}"));
+    let cache_dir = ctx.data_dir().join("out/cards");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let (dest_rel, mime, filename) = if prefer_jpeg {
+        (
+            format!("out/cards/stats-{key}.jpg"),
+            "image/jpeg",
+            "统计报告.jpg",
+        )
+    } else {
+        (
+            format!("out/cards/stats-{key}.png"),
+            "image/png",
+            "统计报告.png",
+        )
+    };
+    let dest = ctx.data_dir().join(&dest_rel);
+    if !card_file_valid(&dest, !prefer_jpeg) {
+        let attempts: [(&str, f64, u8); 3] = if prefer_jpeg {
+            [("jpeg", 2.0, 92), ("jpeg", 1.5, 88), ("png", 1.5, 96)]
+        } else {
+            [("png", 2.0, 96), ("jpeg", 2.0, 92), ("png", 1.5, 96)]
+        };
+        let mut rendered = false;
+        let mut last_err = String::new();
+        for (idx, (fmt, scale, quality)) in attempts.iter().enumerate() {
+            match render_card_to(ctx, &html, width, *scale, fmt, *quality, &dest_rel).await {
+                Ok(bytes) if bytes <= CARD_MAX_BYTES => {
+                    rendered = true;
+                    ctx.log(
+                        "info",
+                        &format!(
+                            "{op}: 卡片已渲染 {width}px×{scale}x {fmt} {bytes}B (try {})",
+                            idx + 1
+                        ),
+                    );
+                    break;
+                }
+                Ok(bytes) => {
+                    last_err = format!("输出过大 {bytes}B");
+                    let _ = std::fs::remove_file(&dest);
+                }
+                Err(error) => {
+                    last_err = error;
+                }
+            }
+        }
+        if !rendered {
+            ctx.log(
+                "warn",
+                &format!(
+                    "{op}: 卡片截图失败，回退文本：{}",
+                    last_err.chars().take(200).collect::<String>()
+                ),
+            );
+            return false;
+        }
+        prune_card_cache(&cache_dir);
+    } else {
+        // 命中缓存也更新 mtime，避免被 LRU 清理。
+        let _ = std::fs::OpenOptions::new().append(true).open(&dest);
+    }
+    match ctx
+        .send_file_explicit(target, &dest_rel, filename, mime, true, None, op)
+        .await
+    {
+        Ok(_) => true,
+        Err(error) => {
+            ctx.log(
+                "warn",
+                &format!(
+                    "{op}: 卡片发送失败（已生成图片）：{}: {}",
+                    error.code, error.message
+                ),
+            );
+            false
+        }
+    }
 }
 
 pub async fn send_chart_html(
@@ -1282,4 +1500,39 @@ pub async fn deliver_push(input: PushInput<'_>) -> Result<bool, ProtoError> {
     ctx.send_to_explicit(target, text, None, &format!("stats-text-{key}"))
         .await?;
     Ok(false)
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    #[test]
+    fn shrink_data_images_stays_within_host_budget() {
+        let payload = "A".repeat(600);
+        let img = format!("<img src='data:image/jpeg;base64,{payload}' alt=''/>");
+        let mut html = String::from("<div>");
+        for _ in 0..800 {
+            html.push_str(&img);
+        }
+        html.push_str("</div>");
+        assert!(html.len() > CARD_MAX_HTML);
+        let shrunk = shrink_data_images(html);
+        assert!(shrunk.len() <= CARD_MAX_HTML);
+        assert!(shrunk.starts_with("<div><img"), "应保留头部高名次头像");
+        let kept = shrunk.matches("<img src='data:").count();
+        assert!(
+            kept > 0 && kept < 800,
+            "应按预算裁掉尾部头像，保留 {kept} 个"
+        );
+    }
+
+    #[test]
+    fn html_hash_is_stable_and_sensitive() {
+        let a = html_hash("v2|480|<p>本群 今日</p>");
+        let b = html_hash("v2|480|<p>本群 今日</p>");
+        let c = html_hash("v2|480|<p>本群 昨日</p>");
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(a.len(), 24);
+    }
 }

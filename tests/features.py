@@ -323,8 +323,8 @@ def main():
         ok("help.overview_image_file", bool(help_files) and help_files[-1].stat().st_size > 8000, [f.stat().st_size for f in help_files[-3:]])
         if help_files:
             raw = help_files[-1].read_bytes()
-            # 640 CSS 宽 × image_scale 3 = 1920 像素宽
-            ok("help.overview_png_wide", raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", raw[16:24])[0] == 1920 and struct.unpack(">II", raw[16:24])[1] >= 900, struct.unpack(">II", raw[16:24]) if raw[:8] == b"\x89PNG\r\n\x1a\n" else raw[:8])
+            # Lumen Ink 统一 480 CSS 版心 × image_scale 3 = 1440 像素宽
+            ok("help.overview_png_wide", raw[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", raw[16:24])[0] == 1440 and struct.unpack(">II", raw[16:24])[1] >= 900, struct.unpack(">II", raw[16:24]) if raw[:8] == b"\x89PNG\r\n\x1a\n" else raw[:8])
         send_event(mock1_port, "g-help", "!帮助 webshot", user="u1", message_id="help-2")
         ok("help.detail_image", bool(wait_until(lambda: help_img_count() >= 2, 20)), outbox_texts(mock1_port, "g-help"))
         send_event(mock1_port, "g-help", "!帮助 截图", user="u1", message_id="help-3")
@@ -340,7 +340,7 @@ def main():
             "verify_enabled": True, "verify_question": "请回答验证问题", "verify_answer": "42",
             "verify_timeout_seconds": 60,
         })
-        cfg_plugin("stats", {"enabled": True, "platform": "red", "targets": ["group:g-news"], "daily_report": True, "report_hour": 9, "top_n": 10})
+        cfg_plugin("stats", {"enabled": True, "platform": "red", "targets": ["group:g-news"], "daily_report": True, "report_hour": 9, "top_n": 10, "chat_charts": False})
         cfg_plugin("ai_news", {
             "enabled": True, "interval_seconds": 3600, "targets": ["group:g-news"], "feeds": [],
             "max_items": 5, "title": "AI 资讯", "include_summary": True, "aihot_enabled": True,

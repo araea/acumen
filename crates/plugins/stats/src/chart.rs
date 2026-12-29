@@ -64,7 +64,6 @@ pub struct Theme {
     pub name: &'static str,
     pub paper: &'static str,
     pub surface: &'static str,
-    pub ink: &'static str,
     pub sub: &'static str,
     pub line: &'static str,
     pub accent: &'static str,
@@ -72,98 +71,72 @@ pub struct Theme {
     pub gold: &'static str,
     pub silver: &'static str,
     pub bronze: &'static str,
-    pub track: &'static str,
-    pub avatar_ring: &'static str,
-    pub title_font: &'static str,
 }
 
 pub const THEMES: [Theme; 4] = [
-    // V1 v1.167.0 原版暖白纸墨与横条榜几何，默认风格。
+    // v167 作为历史别名映射到 Lumen Ink 默认纸墨。
     Theme {
         name: "v167",
-        paper: "#FCF9F5",
-        surface: "#F0EDE8",
-        ink: "#32302D",
-        sub: "#605E5A",
-        line: "#B3B0AC",
-        accent: "#24389C",
-        mint: "#006951",
-        gold: "#8A640A",
-        silver: "#687076",
-        bronze: "#8C5834",
-        track: "#EBE8E2",
-        avatar_ring: "#B3B0AC",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
+        paper: "#fffefb",
+        surface: "#f7f5f0",
+        sub: "#4b5260",
+        line: "#e3dfd6",
+        accent: "#0a7a5a",
+        mint: "#146c3c",
+        gold: "#a16207",
+        silver: "#5b6776",
+        bronze: "#9a5a2c",
     },
+    // Lumen Ink 默认：晨白纸墨 + 翡翠信号。
     Theme {
         name: "lumen",
-        paper: "#F7F8FC",
-        surface: "#FFFFFF",
-        ink: "#171D31",
-        sub: "#5B657C",
-        line: "#E3E7F1",
-        accent: "#5346C7",
-        mint: "#0EA37A",
-        gold: "#A6760B",
-        silver: "#667083",
-        bronze: "#9A5932",
-        track: "#EDF0F8",
-        avatar_ring: "#DCE1F0",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
+        paper: "#fffefb",
+        surface: "#f7f5f0",
+        sub: "#4b5260",
+        line: "#e3dfd6",
+        accent: "#0a7a5a",
+        mint: "#146c3c",
+        gold: "#a16207",
+        silver: "#5b6776",
+        bronze: "#9a5a2c",
     },
+    // 暖纸编辑。
     Theme {
         name: "parchment",
-        paper: "#FFFEFA",
-        surface: "#FFFFFF",
-        ink: "#1F2A27",
-        sub: "#4F5C57",
-        line: "#E6E1D8",
-        accent: "#1F6350",
-        mint: "#2E8B6E",
-        gold: "#8A640A",
-        silver: "#687076",
-        bronze: "#8C5834",
-        track: "#EFECE5",
-        avatar_ring: "#DEE5DF",
-        title_font: "'Noto Serif CJK SC','Noto Sans CJK SC','Source Han Serif SC',serif",
+        paper: "#fbf6ea",
+        surface: "#f5eddd",
+        sub: "#5b5041",
+        line: "#ded2be",
+        accent: "#9a4a12",
+        mint: "#146c3c",
+        gold: "#8a5a12",
+        silver: "#5c6573",
+        bronze: "#8f5228",
     },
+    // 雾蓝精密（墨石高对比）。
     Theme {
         name: "mist",
-        paper: "#F2F6FA",
-        surface: "#FFFFFF",
-        ink: "#152737",
-        sub: "#52687B",
-        line: "#DCE6EF",
-        accent: "#2563A6",
-        mint: "#0C8C82",
-        gold: "#9C6C09",
-        silver: "#5E7182",
-        bronze: "#8E5533",
-        track: "#E8EFF6",
-        avatar_ring: "#D5E2EE",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC',sans-serif",
+        paper: "#fbfbfd",
+        surface: "#f2f3f6",
+        sub: "#424a56",
+        line: "#dce0e7",
+        accent: "#1f5fd6",
+        mint: "#0e7490",
+        gold: "#9a5a12",
+        silver: "#5b6776",
+        bronze: "#96502c",
     },
 ];
 
 pub fn theme_of(style: &str) -> Theme {
+    if style == "v167" {
+        return THEMES[1];
+    }
     THEMES
         .iter()
         .copied()
         .find(|t| t.name == style)
-        .unwrap_or(THEMES[0])
-}
-
-fn theme_css(theme: &Theme, css: &str) -> String {
-    css.replace("{surface}", theme.surface)
-        .replace("{line}", theme.line)
-        .replace("{ink}", theme.ink)
-        .replace("{sub}", theme.sub)
-        .replace("{accent}", theme.accent)
-        .replace("{mint}", theme.mint)
-        .replace("{track}", theme.track)
-        .replace("{ring}", theme.avatar_ring)
-        .replace("{{", "{")
-        .replace("}}", "}")
+        .unwrap_or(THEMES[1])
 }
 
 fn hex_to_rgb(hex: &str) -> [u8; 3] {
@@ -323,13 +296,13 @@ pub fn row_palette(
 /// V1 语义色：文本 / 图片 / 语音 / 视频 / 动画表情 / 表情。
 pub fn type_color(key: &str) -> String {
     let c = match key {
-        "text" => [69, 70, 82],
-        "image" => [36, 56, 156],
+        "text" => [69, 74, 86],
+        "image" => [29, 78, 156],
         "voice" => [86, 92, 132],
-        "video" => [108, 52, 0],
+        "video" => [138, 67, 0],
         "anim_emoji" => [0, 105, 81],
-        "face" => [132, 80, 0],
-        _ => [36, 56, 156],
+        "face" => [138, 80, 0],
+        _ => [29, 78, 156],
     };
     rgb_to_hex(c)
 }
@@ -339,44 +312,75 @@ pub fn type_track(key: &str) -> String {
 }
 
 fn doc_open(width: u32, _height: u32, theme: &Theme, font_override: &str) -> String {
-    let font = if font_override.trim().is_empty() {
-        "'Noto Sans CJK SC','Noto Sans SC',sans-serif"
-    } else {
-        font_override
+    let skin = match theme.name {
+        "parchment" => " data-skin=\"editorial\"",
+        "mist" => " data-skin=\"graphite\"",
+        _ => "",
     };
+    let font_css = if font_override.trim().is_empty() {
+        String::new()
+    } else {
+        let safe = font_override.replace(['\'', '"', '<', '>'], "");
+        format!("body{{font-family:'{safe}',var(--font-sans)}}")
+    };
+    let stamp = chrono::Utc::now()
+        .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+        .format("%m-%d %H:%M");
     format!(
-        "<!doctype html><html><head><meta charset='utf-8'><style>\
-        *{{box-sizing:border-box}}\
-        html,body{{margin:0;padding:0;width:{width}px;background:{paper};color:{ink};\
-        font-family:{font};font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;}}\
-        .wrap{{padding:26px 26px 22px}}\
-        .head{{display:flex;align-items:baseline;justify-content:space-between;gap:12px}}\
-        .title{{font-family:{title_font};font-size:27px;font-weight:750;letter-spacing:.2px;line-height:1.25}}\
-        .brand{{font-size:11px;font-weight:600;color:{sub};letter-spacing:.9px;white-space:nowrap}}\
-        .sub{{margin-top:6px;font-size:13px;color:{sub};line-height:1.45}}\
-        .kpis{{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:16px}}\
-        .kpi{{background:{surface};border:1px solid {line};border-radius:14px;padding:11px 13px}}\
-        .kpi-v{{font-size:22px;font-weight:750;color:{ink};line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .kpi-v.accent{{color:{accent}}}\
-        .kpi-l{{font-size:11px;color:{sub};margin-top:3px}}\
-        .section{{margin-top:17px;font-size:13px;font-weight:700;color:{sub};letter-spacing:.4px}}\
-        .empty{{margin-top:18px;font-size:15px;color:{sub};padding:20px 0;text-align:center}}\
-        .foot{{margin-top:14px;font-size:11px;color:{sub};display:flex;justify-content:space-between;gap:12px}}\
-        </style></head><body><div class='wrap'>",
+        "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>{base_css}{font_css}body{{width:{width}px}}</style></head>\
+         <body{skin}>{defs}<div class=\"shot\"><div class=\"card\">\
+         <div class=\"top\"><div class=\"brand\">{brand}<div class=\"brand-text\"><span class=\"brand-name\">知微</span><span class=\"kicker-en\">STATS · {kicker}</span></div></div><span class=\"stamp-pill\">{stamp}</span></div>",
+        base_css = acumen_cards::CARD_CSS,
         width = width,
-        paper = theme.paper,
-        ink = theme.ink,
-        font = font,
-        title_font = theme.title_font,
-        sub = theme.sub,
-        surface = theme.surface,
-        line = theme.line,
-        accent = theme.accent,
+        skin = skin,
+        defs = acumen_cards::brand_defs(),
+        brand = acumen_cards::brand_tile("brand-tile"),
+        kicker = esc(theme.name),
+        stamp = stamp,
     )
 }
 
-fn doc_close() -> &'static str {
-    "</div></body></html>"
+fn card_hero(info: &ChartInfo) -> String {
+    let cls = if info.title.chars().count() > 16 {
+        " class=\"long\""
+    } else {
+        ""
+    };
+    let sub = if info.subtitle.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"sub\">{}</p>", esc(&info.subtitle))
+    };
+    format!(
+        "<div class=\"hero\"><h1{cls}>{}</h1>{sub}</div>",
+        esc(&info.title)
+    )
+}
+
+fn kpi_gauge(kpis: &[(String, String, bool)]) -> String {
+    if kpis.is_empty() {
+        return String::new();
+    }
+    let cells: String = kpis
+        .iter()
+        .map(|(v, l, _)| {
+            format!(
+                "<div class=\"g-cell\"><span class=\"g-label\">{}</span><span class=\"g-value\">{}</span></div>",
+                esc(l),
+                esc(v)
+            )
+        })
+        .collect();
+    format!("<div class=\"gauge\">{cells}</div>")
+}
+
+fn card_close(foot_right: &str) -> String {
+    format!(
+        "<div class=\"foot\"><div class=\"foot-left\">{mark}<span><b>知微 Acumen</b> · 统计</span></div><div class=\"foot-right\">{right}</div></div>\
+         </div></div></body></html>",
+        mark = acumen_cards::brand_tile("foot-mark"),
+        right = esc(foot_right),
+    )
 }
 
 #[derive(Clone)]
@@ -447,174 +451,30 @@ pub fn bar_ranking_html(
     avatars: bool,
     font_override: &str,
 ) -> (String, u32) {
-    let pad = 24u32;
-    let row_h = 50u32;
-    let row_gap = 10u32;
-    let pitch = row_h + row_gap;
-    let avatar = 25u32;
-    let avatar_gap = 3u32;
-    let rank_gap = 6u32;
-    let bar_min = 75.0f64;
-    let bar_radius = 5u32;
-    let handle_w = 2.0f64;
-    let handle_gap = 1.5f64;
-    let handle_overhang = 1.5f64;
-    let text_inset = 5.0f64;
-    let pct_gap = 4.0f64;
-
-    let text_w = |s: &str, size: f64| -> f64 {
-        s.chars()
-            .map(|c| if c.is_ascii() { size * 0.56 } else { size })
-            .sum()
-    };
-    let digits = rows.len().to_string().len().max(1);
-    let rank_col_w = (11.0 * 0.6 * digits as f64).ceil() as u32;
-    let max_val_w = rows
+    let max_val = rows
         .iter()
-        .map(|r| text_w(&r.value_text, 15.0))
-        .fold(0.0f64, f64::max)
-        .max(24.0);
-    let max_pct_w = rows
-        .iter()
-        .map(|r| text_w(&r.share, 10.0))
-        .fold(0.0f64, f64::max)
-        .max(18.0);
-    let max_detail_w = rows
-        .iter()
-        .map(|r| text_w(&r.detail, 9.0).min(110.0))
-        .fold(0.0f64, f64::max);
-    let numbers_w = if value_follows_bar {
-        (handle_gap + text_inset + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil()
-            as u32
-    } else {
-        (7.0 + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil() as u32
-    };
-    let fixed = pad * 2 + rank_col_w + rank_gap + avatar + avatar_gap + numbers_w + 8;
-    let track_w = (width as i64 - fixed as i64).max(200) as u32;
-    let scale_w = (track_w as f64 - bar_min).max(1.0);
-    let max_val = rows.iter().map(|r| r.value).fold(0.0f64, f64::max).max(1.0);
-
-    let kpi_h = if info.kpis.is_empty() { 0 } else { 50 };
-    let notes_text_len: usize = info.notes.iter().map(|n| n.chars().count()).sum::<usize>()
-        + info.notes.len().saturating_sub(1) * 3;
-    let notes_lines = if info.notes.is_empty() {
-        0
-    } else {
-        ((notes_text_len * 9) / 640).max(1) as u32
-    };
-    let notes_h = if notes_lines == 0 {
-        0
-    } else {
-        8 + notes_lines * 14
-    };
-    let rows_h = if rows.is_empty() {
-        96
-    } else {
-        12 + (rows.len() as u32) * pitch - row_gap
-    };
-    let head_h = 24 + 20 + 6 + 12 + 12 + kpi_h;
-    let height = head_h + notes_h + rows_h + 20 + 24;
-
-    let css = format!(
-        ".wrap{{padding:24px}}\
-        .head{{display:block;text-align:center}}\
-        .title{{font-family:{title_font};font-size:16px;font-weight:760;line-height:20px;color:{ink}}}\
-        .sub{{margin-top:6px;font-size:9px;line-height:12px;color:{sub};text-align:center}}\
-        .cells{{display:grid;grid-template-columns:repeat(4,1fr);background:{surface};border-radius:6px;\
-        margin-top:12px;overflow:hidden}}\
-        .cell{{padding:8px 10px;border-right:1px solid {line}}}\
-        .cell:last-child{{border-right:none}}\
-        .cv{{font-size:15px;line-height:20px;font-weight:760;color:{ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .cl{{font-size:9px;line-height:12px;color:{sub};margin-top:2px}}\
-        .cn{{font-size:8px;color:{sub};margin-top:1px}}\
-        .rows{{margin-top:12px}}\
-        .row{{display:flex;align-items:center;height:{row_h}px;margin-bottom:{row_gap}px;position:relative}}\
-        .row:last-child{{margin-bottom:0}}\
-        .rk{{width:{rank_col_w}px;text-align:right;font-size:11px;font-weight:700;flex:none;line-height:1}}\
-        .avw{{width:{avatar}px;height:{avatar}px;margin-left:{rank_gap}px;margin-right:{avatar_gap}px;\
-        position:relative;flex:none}}\
-        .av{{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;\
-        justify-content:center;font-size:12px;font-weight:750;color:#fff;border:1px solid {ring}}}\
-        .mdal{{position:absolute;left:-4px;top:-4px;width:33px;height:33px;pointer-events:none}}\
-        .av img{{width:100%;height:100%;object-fit:cover;display:block}}\
-        .track{{position:relative;height:{row_h}px;border-radius:{bar_radius}px;overflow:visible;width:{track_w}px;flex:none}}\
-        .bar{{position:absolute;left:0;top:0;height:{row_h}px;border-radius:{bar_radius}px 0 0 {bar_radius}px}}\
-        .nm{{position:absolute;left:{text_inset}px;top:0;height:{row_h}px;display:flex;align-items:center;\
-        font-size:15px;font-weight:680;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .grid{{position:absolute;top:0;height:{row_h}px;width:1px;background:rgba(0,0,0,.05);z-index:0}}\
-        .grid.over{{z-index:3}}\
-        .gap{{position:absolute;top:0;height:{row_h}px;background:{paper};z-index:4}}\
-        .handle{{position:absolute;top:-{handle_overhang}px;height:{row_h_plus}px;\
-        width:{handle_w}px;border-radius:1px;z-index:5}}\
-        .nums{{position:absolute;top:0;height:{row_h}px;display:flex;align-items:center;gap:{pct_gap}px;\
-        white-space:nowrap;z-index:6}}\
-        .val{{font-size:15px;font-weight:740;white-space:nowrap}}\
-        .pct{{font-size:10px;font-weight:600;white-space:nowrap}}\
-        .det{{font-size:9px;color:{sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}}\
-        .colnums{{width:{numbers_w}px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:{pct_gap}px}}\
-        .notes{{margin-top:8px;font-size:9px;color:{sub};line-height:14px;text-align:center}}\
-        .foot{{margin-top:8px;font-size:9px;line-height:12px;color:{sub};display:flex;justify-content:space-between;gap:12px}}",
-        title_font = theme.title_font,
-        ink = theme.ink,
-        sub = theme.sub,
-        surface = theme.surface,
-        line = theme.line,
-        ring = theme.avatar_ring,
-        paper = theme.paper,
-        row_h = row_h,
-        row_gap = row_gap,
-        rank_col_w = rank_col_w,
-        avatar = avatar,
-        rank_gap = rank_gap,
-        avatar_gap = avatar_gap,
-        bar_radius = bar_radius,
-        track_w = track_w,
-        text_inset = text_inset,
-        handle_w = handle_w,
-        handle_overhang = handle_overhang,
-        row_h_plus = row_h as f64 + handle_overhang * 2.0,
-        numbers_w = numbers_w,
-        pct_gap = pct_gap,
-    );
-    let paper_rgb = hex_to_rgb(theme.paper);
+        .map(|r| r.value)
+        .fold(0.0_f64, f64::max)
+        .max(1.0);
     let mut body_rows = String::new();
     for (i, r) in rows.iter().enumerate() {
-        let (bar, track, handle, name_ink, badge) = row_palette(i, r.theme_color);
-        let ground = if value_follows_bar {
-            hex_to_rgb(&track)
-        } else {
-            paper_rgb
-        };
-        let value_ink = ensure_contrast(hex_to_rgb(&name_ink), ground, 4.5);
-        let mut mixed = [0u8; 3];
-        for c in 0..3 {
-            mixed[c] = (value_ink[c] as f64 * 0.38 + ground[c] as f64 * 0.62).round() as u8;
-        }
-        let pct_ink = ensure_contrast(mixed, ground, 4.5);
+        let (_bar, track, handle, _ink, badge) = row_palette(i, r.theme_color);
+        let fill = rgb_to_hex(at_tone(hex_to_rgb(&handle), 56.0));
         let ratio = (r.value / max_val).clamp(0.0, 1.0);
-        let bar_end = (bar_min + scale_w * ratio).min(track_w as f64 - handle_w - handle_gap);
-        let fill_end = bar_end - handle_w - handle_gap;
-        let handle_left = bar_end - handle_w;
-        let grid_lines = if grid {
+        let pct_w = if r.value <= 0.0 {
+            0.0
+        } else {
+            (ratio * 100.0).max(1.5)
+        };
+        let ticks = if grid {
             let mut g = String::new();
-            for k in 0..7 {
-                let x = bar_min + scale_w * k as f64 / 7.0;
+            for k in 1..7 {
                 g.push_str(&format!(
-                    "<span class='grid over' style='left:{x:.1}px'></span>"
+                    "<span class='tick' style='left:{:.2}%'></span>",
+                    k as f64 * 100.0 / 7.0
                 ));
             }
             g
-        } else {
-            String::new()
-        };
-        let h = if bar_end > 0.0 {
-            format!(
-                "<span class='gap' style='left:{:.1}px;width:{:.1}px'></span>\
-                 <span class='handle' style='left:{:.1}px;background:{handle}'></span>",
-                handle_left - handle_gap,
-                handle_w + handle_gap * 2.0,
-                handle_left,
-            )
         } else {
             String::new()
         };
@@ -633,92 +493,102 @@ pub fn bar_ranking_html(
                 )
             };
             format!(
-                "<div class='avw'><div class='av'>{inner}</div>{}</div>",
+                "<div class='savw'><div class='sav'>{inner}</div>{}</div>",
                 avatar_medal(r.rank, theme)
             )
         } else {
             String::new()
         };
         let rk = if r.rank == 0 {
-            format!("<span class='rk' style='color:{}'>★</span>", theme.accent)
+            format!("<span class='srk' style='color:{}'>★</span>", theme.accent)
         } else {
             format!(
-                "<span class='rk' style='color:{}'>{}</span>",
+                "<span class='srk' style='color:{}'>{}</span>",
                 rank_color(r.rank, theme),
                 r.rank
             )
         };
-        let name_max = (fill_end - text_inset * 2.0 - handle_gap).max(24.0);
-        let nm = format!(
-            "<span class='nm' style='color:{name_ink};max-width:{name_max:.1}px'>{}{}</span>",
+        let detail = if r.detail.trim().is_empty() {
+            String::new()
+        } else {
+            let full = r.detail.trim();
+            let mut acc = String::new();
+            for seg in full.split(" · ") {
+                let cand = if acc.is_empty() {
+                    seg.to_string()
+                } else {
+                    format!("{acc} · {seg}")
+                };
+                if cand.chars().count() <= 15 {
+                    acc = cand;
+                } else {
+                    break;
+                }
+            }
+            if acc.is_empty() {
+                let mut short: String = full.chars().take(14).collect();
+                short.push('…');
+                acc = short;
+            }
+            format!(
+                "<span class='sdet' title='{}'>{}</span>",
+                esc(full),
+                esc(&acc)
+            )
+        };
+        let name = format!(
+            "<span class='sname'>{}{}</span>",
             esc(&r.name),
             if r.is_me { " ★" } else { "" }
         );
-        let detail_span = if r.detail.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "<span class='det'>{}</span>",
-                esc(&r.detail.chars().take(28).collect::<String>())
-            )
-        };
-        let numbers = format!(
-            "<span class='val' style='color:{}'>{}</span><span class='pct' style='color:{}'>{}</span>{detail_span}",
-            rgb_to_hex(value_ink),
+        let nums = format!(
+            "<span class='snums'><span class='sval'>{}</span><span class='spct'>{}</span></span>",
             esc(&r.value_text),
-            rgb_to_hex(pct_ink),
             esc(&r.share)
         );
-        let nums = if value_follows_bar {
+        let track_html = format!(
+            "<div class='strack' style='background:{track}'><span class='sbar' style='width:{pct_w:.2}%;background:{fill}'></span>{ticks}</div>"
+        );
+        let main = if value_follows_bar {
             format!(
-                "<span class='nums' style='left:{:.1}px'>{numbers}</span>",
-                bar_end + handle_gap + 2.0
+                "<div class='smain'><div class='sline'>{name}{detail}</div><div class='sbarline'>{track_html}{nums}</div></div>"
             )
         } else {
-            String::new()
+            format!(
+                "<div class='smain'><div class='sline'>{name}{detail}{nums}</div>{track_html}</div>"
+            )
         };
-        let colnums = if value_follows_bar {
-            String::new()
-        } else {
-            format!("<span class='colnums'>{numbers}</span>")
-        };
-        body_rows.push_str(&format!(
-            "<div class='row'>{rk}{av}<div class='track' style='background:{track}'>\
-             {grid_lines}<div class='bar' style='width:{fill_end:.1}px;background:{bar}'></div>{h}{nm}{nums}\
-             </div>{colnums}</div>",
-            rk = rk,
-            av = av,
-            track = track,
-            grid_lines = grid_lines,
-            fill_end = fill_end,
-            bar = bar,
-            h = h,
-            nm = nm,
-            nums = nums,
-            colnums = colnums,
-        ));
+        body_rows.push_str(&format!("<div class='srow'>{rk}{av}{main}</div>"));
     }
-    let kpis = if info.kpis.is_empty() {
-        String::new()
-    } else {
-        let cells: String = info
-            .kpis
-            .iter()
-            .map(|(v, l, _)| {
-                format!(
-                    "<div class='cell'><div class='cv'>{}</div><div class='cl'>{}</div></div>",
-                    esc(v),
-                    esc(l)
-                )
-            })
-            .collect();
-        format!("<div class='cells'>{cells}</div>")
-    };
+    let css = "\
+        .srows{margin-top:14px}\
+        .srow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line-soft)}\
+        .srow:last-child{border-bottom:0;padding-bottom:2px}\
+        .srk{width:20px;flex:none;text-align:right;font-size:13px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}\
+        .savw{position:relative;width:30px;height:30px;flex:none}\
+        .sav{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;\n         font-size:12.5px;font-weight:800;border:1px solid var(--line)}\
+        .sav img{width:100%;height:100%;object-fit:cover;display:block}\
+        .mdal{position:absolute;left:-4px;top:-4px;width:38px;height:38px;pointer-events:none}\
+        .smain{flex:1;min-width:0}\
+        .sline{display:flex;align-items:baseline;gap:7px;min-width:0}\
+        .sname{font-size:14.5px;font-weight:750;line-height:1.35;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}\
+        .sdet{font-size:11.5px;line-height:1.4;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44%}\
+        .snums{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;flex:none;margin-left:auto}\
+        .sval{font-size:14.5px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums}\
+        .spct{font-size:11.5px;font-weight:650;color:var(--ink-muted);font-variant-numeric:tabular-nums}\
+        .strack{position:relative;height:10px;border-radius:999px;overflow:hidden;margin-top:5px;background:var(--surface-mid)}\
+        .sbar{position:absolute;left:0;top:0;bottom:0;border-radius:999px}\
+        .tick{position:absolute;top:0;bottom:0;width:1px;background:rgba(127,127,127,.22)}\
+        .sbarline{display:flex;align-items:center;gap:9px;margin-top:6px}\
+        .sbarline .strack{margin-top:0;flex:1;min-width:60px}\
+        .sbarline .snums{margin-left:0}\
+        .snotes{margin-top:9px;font-size:11.5px;line-height:1.5;color:var(--ink-muted);text-align:center}\
+        .sempty{margin-top:16px;padding:22px 16px;border-radius:16px;border:1.5px dashed var(--line);background:var(--surface-low);text-align:center;font-size:14px;color:var(--ink-muted)}";
     let notes = if info.notes.is_empty() {
         String::new()
     } else {
         format!(
-            "<div class='notes'>{}</div>",
+            "<div class='snotes'>{}</div>",
             info.notes
                 .iter()
                 .map(|n| esc(n))
@@ -727,29 +597,34 @@ pub fn bar_ranking_html(
         )
     };
     let empty = if rows.is_empty() {
-        "<div class='empty'>该时段暂无记录</div>".into()
+        "<div class='sempty'>该时段暂无记录</div>".to_string()
     } else {
-        String::new()
+        format!("<div class='srows'>{body_rows}</div>")
     };
+    let rows_h = if rows.is_empty() {
+        70u32
+    } else {
+        rows.len() as u32 * 56
+    };
+    let kpi_h = if info.kpis.is_empty() { 0 } else { 72 };
+    let notes_h = if info.notes.is_empty() { 0 } else { 24 };
+    let height = 12 + 20 + 34 + 18 + 66 + kpi_h + notes_h + 14 + rows_h + 20 + 48 + 16 + 12;
     let html = format!(
-        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='sub'>{}</div></div>\
-         {}{}<div class='rows'>{}</div>{}\
-         <div class='foot'><span>北京时间自然日口径 · 排除机器人自身</span><span>{}</span></div>{}",
+        "{}<style>{css}</style>{}{}{}{}{}",
         doc_open(width, height, theme, font_override),
-        css,
-        esc(&info.title),
-        esc(&info.subtitle),
-        kpis,
+        card_hero(info),
+        kpi_gauge(&info.kpis),
         notes,
-        body_rows,
         empty,
-        esc(theme.name),
-        doc_close(),
+        card_close(&format!(
+            "{} · 北京时间自然日口径 · 排除机器人自身",
+            theme.name
+        )),
     );
     (html, height)
 }
 
-/// 消息类型构成条 + 六张语义色卡片。
+/// 消息类型构成条 + 六类语义色卡片（2 列，480 版心）。
 pub fn type_cards_html(
     theme: &Theme,
     info: &ChartInfo,
@@ -757,7 +632,6 @@ pub fn type_cards_html(
     width: u32,
     font_override: &str,
 ) -> (String, u32) {
-    let height = 240u32;
     let total: i64 = types.iter().map(|(_, _, v)| *v).sum();
     let max_val = types.iter().map(|(_, _, v)| *v).max().unwrap_or(1).max(1);
     let mut strip = String::new();
@@ -773,17 +647,17 @@ pub fn type_cards_html(
         let rel = *val as f64 / max_val as f64 * 100.0;
         if pct > 0.0 && *val > 0 {
             strip.push_str(&format!(
-                "<div style='width:{:.2}%;background:{}'></div>",
+                "<span style='width:{:.2}%;background:{}'></span>",
                 pct, solid
             ));
         }
         let icon = label.chars().next().unwrap_or('·');
         cards.push_str(&format!(
-            "<div class='tc'><div class='top'><span class='rk'>{}</span>\
-             <span class='ico' style='background:{track};color:{solid}'>{icon}</span>\
-             <span class='tl'>{label}</span></div>\
-             <div class='mid'><span class='tv'>{val}</span><span class='tp'>{pct}</span></div>\
-             <div class='bar' style='background:{track}'><span style='width:{rel:.1}%;background:{solid}'></span></div></div>",
+            "<div class='tcard'><div class='thead'><span class='trk'>{}</span>\
+             <span class='tico' style='background:{track};color:{solid}'>{icon}</span>\
+             <span class='tlabel'>{label}</span></div>\
+             <div class='tmid'><span class='tval'>{val}</span><span class='tpct'>{pct}</span></div>\
+             <div class='tbar' style='background:{track}'><span style='width:{rel:.1}%;background:{solid}'></span></div></div>",
             rank + 1,
             track = track,
             solid = solid,
@@ -794,38 +668,26 @@ pub fn type_cards_html(
             rel = rel,
         ));
     }
-    let css = theme_css(
-        theme,
-        "\
-        .head{{display:block;text-align:center}}\
-        .title{{font-family:{title_font};font-size:16px;font-weight:760;line-height:20px;color:{ink}}}\
-        .sub{{margin-top:6px;font-size:9px;line-height:12px;color:{sub};text-align:center}}\
-        .strip{{display:flex;height:4px;border-radius:2px;overflow:hidden;background:{track};margin-top:18px}}\
-        .cards{{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}}\
-        .tc{{background:{surface};border:1px solid {line};border-radius:8px;padding:10px 9px}}\
-        .top{{display:flex;align-items:center;gap:5px}}\
-        .rk{{font-size:9px;color:{sub};font-weight:700}}\
-        .ico{{width:24px;height:24px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:750}}\
-        .tl{{font-size:10px;color:{sub};font-weight:640;white-space:nowrap}}\
-        .mid{{display:flex;align-items:baseline;justify-content:space-between;margin-top:16px}}\
-        .tv{{font-size:17px;font-weight:760;color:{ink}}}\
-        .tp{{font-size:9px;color:{sub}}}\
-        .bar{{height:4px;border-radius:2px;margin-top:8px;overflow:hidden}}\
-        .bar span{{display:block;height:100%}}\
-        .foot{{margin-top:12px;font-size:9px;color:{sub};display:flex;justify-content:space-between;gap:12px}}",
-    );
+    let css = "\
+        .tstrip{display:flex;height:8px;border-radius:999px;overflow:hidden;background:var(--surface-mid);margin-top:16px}\
+        .tstrip span{display:block;height:100%}\
+        .tcards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}\
+        .tcard{background:var(--surface-low);border:1px solid var(--line);border-radius:16px;padding:11px 12px}\
+        .thead{display:flex;align-items:center;gap:7px}\
+        .trk{font-size:11.5px;font-weight:700;color:var(--ink-faint)}\
+        .tico{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12.5px;font-weight:800}\
+        .tlabel{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}\
+        .tmid{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:9px}\
+        .tval{font-size:20px;line-height:1.2;font-weight:800;color:var(--ink)}\
+        .tpct{font-size:12px;font-weight:650;color:var(--ink-muted)}\
+        .tbar{height:5px;border-radius:999px;margin-top:8px;overflow:hidden}\
+        .tbar span{display:block;height:100%;border-radius:999px}";
+    let height = 12 + 20 + 34 + 18 + 66 + 28 + 12 + 3 * 98 + 16 + 46 + 16 + 12;
     let html = format!(
-        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='sub'>{}</div></div>\
-         <div class='strip'>{}</div><div class='cards'>{}</div>\
-         <div class='foot'><span>类别可重叠：图文同发同时计入文本与图片</span><span>{}</span></div>{}",
+        "{}<style>{css}</style>{}<div class='tstrip'>{strip}</div><div class='tcards'>{cards}</div>{}",
         doc_open(width, height, theme, font_override),
-        css,
-        esc(&info.title),
-        esc(&info.subtitle),
-        strip,
-        cards,
-        esc(theme.name),
-        doc_close(),
+        card_hero(info),
+        card_close(&format!("{} · 类别可重叠", theme.name)),
     );
     (html, height)
 }
@@ -883,7 +745,7 @@ fn axis_label(v: f64) -> String {
     }
 }
 
-/// 折线/双轴走势图，含 StatCells、环比、峰值标注与图例。
+/// 折线/双轴走势图，含读数条、环比、峰值标注与图例（Lumen Ink 480 版心）。
 #[allow(clippy::too_many_arguments)]
 pub fn line_chart_html(
     theme: &Theme,
@@ -897,17 +759,16 @@ pub fn line_chart_html(
     font_override: &str,
     footer_note: &str,
 ) -> (String, u32) {
-    let svg_w = width.saturating_sub(52);
-    let pad_l = 54.0;
+    let cells_h: u32 = if cells.is_empty() { 0 } else { 62 };
+    let fixed_h = 396 + cells_h;
+    let svg_w = width.saturating_sub(66) as f64;
+    let pad_l = 46.0;
     let has_right = series.iter().any(|s| s.axis == "right");
-    let pad_r = if has_right { 54.0 } else { 44.0 };
-    let pad_t = 22.0;
-    let pad_b = 36.0;
-    let head_h: u32 = if info.kpis.is_empty() { 108 } else { 166 };
-    let cells_h: u32 = if cells.is_empty() { 0 } else { 64 };
-    let chart_h =
-        (height as f64 - head_h as f64 - cells_h as f64 - pad_t - pad_b - 24.0).max(150.0);
-    let chart_w = svg_w as f64 - pad_l - pad_r;
+    let pad_r = if has_right { 46.0 } else { 34.0 };
+    let pad_t = 20.0;
+    let pad_b = 34.0;
+    let chart_h = (height as f64 - fixed_h as f64 - pad_t - pad_b).max(170.0);
+    let chart_w = (svg_w - pad_l - pad_r).max(120.0);
     let has_left = series.iter().any(|s| s.axis == "left") || !has_right;
     let left_max = series
         .iter()
@@ -963,23 +824,24 @@ pub fn line_chart_html(
             ));
         }
     }
-    let max_ticks = 10usize;
-    let every = n.div_ceil(max_ticks);
-    let every = every.max(1);
+    let max_ticks = 6usize;
+    let every = n.div_ceil(max_ticks).max(1);
     for (i, lb) in labels.iter().enumerate() {
         if i % every == 0 || i + 1 == n {
             let x = x_at(i);
-            let short = if lb.len() > 10 {
-                &lb[lb.len() - 5..]
+            let short: String = if lb.chars().count() > 8 {
+                lb.chars()
+                    .skip(lb.chars().count().saturating_sub(5))
+                    .collect()
             } else {
-                lb.as_str()
+                lb.clone()
             };
             svg.push_str(&format!(
-                "<text x='{:.1}' y='{:.1}' font-size='10.5' fill='{}' text-anchor='middle'>{}</text>",
+                "<text x='{:.1}' y='{:.1}' font-size='11' fill='{}' text-anchor='middle'>{}</text>",
                 x,
-                pad_t + chart_h + 20.0,
+                pad_t + chart_h + 21.0,
                 theme.sub,
-                esc(short)
+                esc(&short)
             ));
         }
     }
@@ -1042,11 +904,11 @@ pub fn line_chart_html(
             ));
             let mut ly = y - 11.0;
             for (px, py, _, _, _) in &peak_labels {
-                if (*px - x).abs() < 78.0 && (ly - *py).abs() < 17.0 {
+                if (*px - x).abs() < 68.0 && (ly - *py).abs() < 17.0 {
                     ly = *py - 16.0;
                 }
             }
-            let anchor = if x > pad_l + chart_w * 0.8 {
+            let anchor = if x > pad_l + chart_w * 0.78 {
                 "end"
             } else if x < pad_l + 30.0 {
                 "start"
@@ -1092,83 +954,48 @@ pub fn line_chart_html(
             )
         })
         .collect();
-    let kpis = if info.kpis.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<div class='kpis'>{}</div>",
-            info.kpis
-                .iter()
-                .map(|(v, l, hi)| format!(
-                    "<div class='kpi'><div class='kpi-v{}'>{}</div><div class='kpi-l'>{}</div></div>",
-                    if *hi { " accent" } else { "" },
-                    esc(v),
-                    esc(l)
-                ))
-                .collect::<String>()
-        )
-    };
-    let cells_html = if cells.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<div class='cells'>{}</div>",
-            cells
-                .iter()
-                .map(|(v, l)| format!(
-                    "<div class='cell'><b>{}</b><span>{}</span></div>",
-                    esc(v),
-                    esc(l)
-                ))
-                .collect::<String>()
-        )
-    };
     let dnote = delta
         .map(|d| format!("<span class='delta'>{}</span>", esc(d)))
         .unwrap_or_default();
-    let css = theme_css(
-        theme,
-        "\
-        .kpis{{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:14px}}\
-        .kpi{{background:{surface};border:1px solid {line};border-radius:14px;padding:10px 13px}}\
-        .kpi-v{{font-size:21px;font-weight:760;color:{ink};line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .kpi-v.accent{{color:{accent}}}\
-        .kpi-l{{font-size:11px;color:{sub};margin-top:3px}}\
-        .cells{{display:flex;gap:8px;margin-top:12px}}\
-        .cell{{flex:1;min-width:0;background:{surface};border:1px solid {line};border-radius:12px;padding:8px 10px}}\
-        .cell b{{display:block;font-size:15px;color:{ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .cell span{{display:block;font-size:11px;color:{sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .legend{{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;color:{sub};align-items:center}}\
-        .lg{{display:inline-flex;align-items:center;gap:6px}}\
-        .lg i{{width:11px;height:4px;border-radius:2px;display:inline-block}}\
-        .delta{{margin-left:auto;font-size:12px;color:{mint};font-weight:650;white-space:nowrap}}",
-    );
-    let foot = if footer_note.is_empty() {
-        "北京时间自然日聚合 · 独立刻度双轴".to_string()
+    let cells_html = if cells.is_empty() {
+        String::new()
     } else {
-        footer_note.to_string()
+        let items: String = cells
+            .iter()
+            .map(|(v, l)| {
+                format!(
+                    "<div class='g-cell'><span class='g-label'>{}</span><span class='g-value'>{}</span></div>",
+                    esc(l),
+                    esc(v)
+                )
+            })
+            .collect();
+        format!("<div class='gauge lcells'>{items}</div>")
     };
+    let css = "\
+        .lrow{display:flex;align-items:center;gap:10px;margin-top:12px}\
+        .legend{display:flex;flex-wrap:wrap;gap:5px 14px;font-size:12px;line-height:1.45;color:var(--ink-muted);align-items:center}\
+        .lg{display:inline-flex;align-items:center;gap:6px}\
+        .lg i{width:12px;height:4px;border-radius:2px;display:inline-block;flex:none}\
+        .delta{margin-left:auto;font-size:12.5px;color:var(--accent-strong);font-weight:750;white-space:nowrap}\
+        .lcells{margin-top:10px}\
+        .chartbox{margin-top:12px}\n        .chartbox svg{display:block}\n        .foot-right{max-width:70%}";
+    let kpi = kpi_gauge(&info.kpis);
+    let svg_h_attr = pad_t + chart_h + pad_b;
     let html = format!(
-        "{}<style>{}</style><div class='head'><div class='title'>{}</div><div class='brand'>知微 · 统计</div></div>\
-         <div class='sub'>{}</div>{}<div class='legend'>{}{}</div>{}\
-         <svg width='{}' height='{:.0}' viewBox='0 0 {} {:.0}' xmlns='http://www.w3.org/2000/svg'>{}</svg>\
-         <div class='foot'><span>{}</span><span>{}</span></div>{}",
+        "{}<style>{css}</style>{}{kpi}<div class='lrow'><div class='legend'>{legend}</div>{dnote}</div>{cells_html}\
+         <div class='chartbox'><svg width='{svg_w:.0}' height='{svg_h_attr:.0}' viewBox='0 0 {svg_w:.0} {svg_h_attr:.0}' xmlns='http://www.w3.org/2000/svg'>{svg}</svg></div>{}",
         doc_open(width, height, theme, font_override),
-        css,
-        esc(&info.title),
-        esc(&info.subtitle),
-        kpis,
-        legend,
-        dnote,
-        cells_html,
-        svg_w,
-        pad_t + chart_h + pad_b,
-        svg_w,
-        pad_t + chart_h + pad_b,
-        svg,
-        esc(&foot),
-        esc(theme.name),
-        doc_close(),
+        card_hero(info),
+        card_close(&format!(
+            "{} · {}",
+            if footer_note.trim().is_empty() {
+                "北京时间自然日聚合 · 独立刻度双轴"
+            } else {
+                footer_note
+            },
+            theme.name
+        )),
     );
     (html, height)
 }
@@ -1199,15 +1026,15 @@ pub fn wordcloud_html(
     font_override: &str,
     source_note: &str,
 ) -> (String, u32) {
-    let height = 420u32;
-    let svg_w = width.saturating_sub(52) as f64;
-    let svg_h = height.saturating_sub(152) as f64;
-    let inner_x = 12.0;
+    let svg_w = width.saturating_sub(84) as f64;
+    let height = 520u32;
+    let svg_h = 286.0_f64;
+    let inner_x = 10.0;
     let inner_y = 8.0;
     let inner_w = (svg_w - inner_x * 2.0).max(80.0);
     let inner_h = (svg_h - inner_y * 2.0).max(80.0);
-    // V1 v1.167.0 tokens::WORD_COLORS
-    let colors = ["#24389c", "#565c84", "#6c3400", "#006951", "#845000"];
+    // Lumen Ink 语义色板：全部 ≥ 4.5:1 作用于晨白纸面。
+    let colors = ["#0a7a5a", "#15171b", "#1d5bbf", "#96560a", "#6d4bad"];
     let mut list: Vec<(&str, i64)> = words
         .iter()
         .filter(|(w, c)| !w.trim().is_empty() && *c > 0)
@@ -1227,20 +1054,20 @@ pub fn wordcloud_html(
     let mut count = 0usize;
     for (idx, (word, weight)) in list.iter().enumerate() {
         let norm = ((*weight as f64).ln() - min_w.ln()) / ((max_w.ln() - min_w.ln()).max(0.001));
-        let base_size = 13.5 + norm.clamp(0.0, 1.0) * 27.0;
+        let base_size = 13.0 + norm.clamp(0.0, 1.0) * 25.0;
         let vertical = word.chars().count() >= 2 && idx % 3 == 2;
         let mut done = false;
         for scale in [1.0_f64, 0.84, 0.7, 0.58] {
-            let size = (base_size * scale).max(11.0);
+            let size = (base_size * scale).max(11.5);
             let units = text_width_units(word);
             let tw = units * size + 6.0;
             let th = size * 1.16;
             let (bw, bh) = if vertical { (th, tw) } else { (tw, th) };
             let mut step = 0usize;
-            let max_step = 320usize;
+            let max_step = 360usize;
             let mut placed_pos: Option<(f64, f64)> = None;
             while step < max_step {
-                let r = (step as f64 * 1.35) + idx as f64 * 0.4;
+                let r = (step as f64 * 1.25) + idx as f64 * 0.35;
                 if r > max_r + 4.0 {
                     break;
                 }
@@ -1269,13 +1096,12 @@ pub fn wordcloud_html(
             if let Some((px, py)) = placed_pos {
                 let color = colors[idx % colors.len()];
                 let weight_css = if idx < 3 {
-                    780
+                    800
                 } else if idx < 10 {
-                    680
+                    700
                 } else {
                     600
                 };
-                let opacity = if idx < 20 { 1.0 } else { 0.86 };
                 let style = if vertical {
                     "writing-mode:vertical-rl;text-orientation:upright;"
                 } else {
@@ -1283,7 +1109,7 @@ pub fn wordcloud_html(
                 };
                 items.push_str(&format!(
                     "<text transform='translate({px:.1},{py:.1})' style='{style}' text-anchor='middle' dominant-baseline='central' \
-                     font-size='{size:.1}' font-weight='{weight_css}' fill='{color}' opacity='{opacity}'>{}</text>",
+                     font-size='{size:.1}' font-weight='{weight_css}' fill='{color}'>{}</text>",
                     esc(word)
                 ));
                 count += 1;
@@ -1295,24 +1121,21 @@ pub fn wordcloud_html(
             break;
         }
     }
-    let css = theme_css(
-        theme,
-        ".wc{{background:{surface};border:1px solid {line};border-radius:18px;margin-top:12px;overflow:hidden}}",
-    );
+    let info = ChartInfo {
+        title: title.to_string(),
+        subtitle: subtitle.to_string(),
+        kpis: vec![],
+        notes: vec![],
+    };
+    let css = ".wcwrap{margin-top:14px;padding:10px 8px;border-radius:16px;background:var(--surface-low);border:1px solid var(--line);overflow:hidden}.wcwrap svg{display:block;margin:0 auto}";
     let html = format!(
-        "{}<style>{}</style>\
-         <div class='head'><div class='title'>{}</div><div class='brand'>知微 · 统计</div></div>\
-         <div class='sub'>{}</div><div class='wc'><svg width='{svg_w:.0}' height='{svg_h:.0}' viewBox='0 0 {svg_w:.0} {svg_h:.0}'>{}</svg></div>\
-         <div class='foot'><span>{}</span><span>{} · {}</span></div>{}",
+        "{}<style>{css}</style>{}<div class='wcwrap'><svg width='{svg_w:.0}' height='{svg_h:.0}' viewBox='0 0 {svg_w:.0} {svg_h:.0}'>{items}</svg></div>{}",
         doc_open(width, height, theme, font_override),
-        css,
-        esc(title),
-        esc(subtitle),
-        items,
-        esc(source_note),
-        count,
-        esc(theme.name),
-        doc_close(),
+        card_hero(&info),
+        card_close(&format!(
+            "{} · {} 个词 · {}",
+            source_note, count, theme.name
+        )),
     );
     (html, height)
 }
@@ -1349,8 +1172,8 @@ mod tests {
             ],
             &[("11".into(), "合计".into())],
             Some("↑ 12%"),
-            760,
-            460,
+            480,
+            620,
             "",
             "",
         );
@@ -1369,19 +1192,18 @@ mod tests {
             is_me: true,
         }];
         for theme in THEMES {
-            let (html, h) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
+            let (html, h) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
             assert!(h >= 150, "height {h}");
             assert!(html.contains("1,234"), "missing value");
             assert!(html.contains("★"), "missing self marker");
-            assert!(html.contains("class='track'"), "missing V1 bar track");
-            assert!(html.contains(theme.paper), "missing paper {}", theme.paper);
+            assert!(html.contains("class='strack'"), "missing Lumen bar track");
         }
         let words = vec![
             ("聊天".to_string(), 30),
             ("摸鱼".to_string(), 21),
             ("表情包".to_string(), 12),
         ];
-        let (wc, _) = wordcloud_html(&THEMES[0], "热词", "测试", &words, 760, "", "jieba 分词");
+        let (wc, _) = wordcloud_html(&THEMES[1], "热词", "测试", &words, 480, "", "jieba 分词");
         assert!(wc.contains("聊天") && wc.contains("摸鱼"));
     }
 }
@@ -1517,12 +1339,12 @@ mod design_dump {
         .map(|(w, c)| (w.to_string(), c))
         .collect();
         for theme in THEMES {
-            let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
+            let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
             fs::write(dir.join(format!("{}-bar.html", theme.name)), &bar).unwrap();
             let (line, lh) =
-                line_chart_html(&theme, &info, &labels, &series, &[], None, 760, 430, "", "");
+                line_chart_html(&theme, &info, &labels, &series, &[], None, 480, 610, "", "");
             fs::write(dir.join(format!("{}-line.html", theme.name)), &line).unwrap();
-            let (ty, th) = type_cards_html(&theme, &info, &types, 760, "");
+            let (ty, th) = type_cards_html(&theme, &info, &types, 480, "");
             fs::write(dir.join(format!("{}-types.html", theme.name)), &ty).unwrap();
             let (mine, mh) = line_chart_html(
                 &theme,
@@ -1554,8 +1376,8 @@ mod design_dump {
                     ("第 3 / 38".into(), "本群排名 · 占 12.3%".into()),
                 ],
                 Some("较上周同期 +18%"),
-                760,
-                470,
+                480,
+                670,
                 "",
                 "北京时间自然日对齐 · 独立刻度双轴",
             );
@@ -1565,7 +1387,7 @@ mod design_dump {
                 "本群近7天发言 · 热词",
                 "26 个热词 · 高频：周末、摸鱼、原神",
                 &words,
-                760,
+                480,
                 "",
                 "jieba 分词 · 停用词过滤",
             );

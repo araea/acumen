@@ -84,6 +84,7 @@ def main():
     # sccache's content-addressed cache when it is available and fall back to
     # Cargo's incremental release compilation otherwise.
     os.environ.setdefault("CARGO_TARGET_DIR", str(CACHE_ROOT / "acumen-target"))
+    os.environ.setdefault("SOURCE_DATE_EPOCH", os.environ.get("ACUMEN_SOURCE_DATE_EPOCH", "1767225600"))
     if "RUSTC_WRAPPER" not in os.environ and shutil.which("sccache"):
         os.environ["RUSTC_WRAPPER"] = "sccache"
         os.environ.setdefault("SCCACHE_DIR", str(CACHE_ROOT / "sccache"))

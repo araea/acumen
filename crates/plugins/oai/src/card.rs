@@ -11,7 +11,13 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::sync::OnceLock;
 
-const DESIGN_CSS: &str = include_str!("../res/cards/oai.css");
+fn design_css() -> String {
+    format!(
+        "{}\n{}",
+        acumen_cards::CARD_CSS,
+        include_str!("../res/cards/oai.css")
+    )
+}
 pub const CARD_WIDTH: u32 = 480;
 const CARD_MAX_HEIGHT: u32 = 18_000;
 const PIXEL_BUDGET: f64 = 29_000_000.0;
@@ -83,6 +89,15 @@ impl Tone {
             Tone::Success => "success",
             Tone::Warn => "warn",
             Tone::Error => "error",
+        }
+    }
+
+    fn data_tone(self) -> &'static str {
+        match self {
+            Tone::Primary | Tone::Mint => "accent",
+            Tone::Success => "success",
+            Tone::Warn => "warn",
+            Tone::Error => "danger",
         }
     }
 }
@@ -709,47 +724,15 @@ pub fn markdown_html(text: &str) -> String {
 }
 
 fn icon_svg(name: &str) -> &'static str {
-    match name {
-        "chat" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.5 11.5a7.5 7.5 0 0 1-7.5 7.3c-1.3 0-2.6-.3-3.6-.7L4 19l1.2-4.6A7.3 7.3 0 0 1 5 11a7.5 7.5 0 0 1 15 .5Z\"/><path d=\"M9 11.5h.01M12 11.5h.01M15 11.5h.01\"/></svg>"
-        }
-        "sliders" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M4 7h16M4 12h16M4 17h16\"/><circle cx=\"9\" cy=\"7\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"15.5\" cy=\"12\" r=\"2.2\" fill=\"currentColor\"/><circle cx=\"8\" cy=\"17\" r=\"2.2\" fill=\"currentColor\"/></svg>"
-        }
-        "rooms" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><rect x=\"3.5\" y=\"4\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><rect x=\"3.5\" y=\"13.8\" width=\"17\" height=\"6.2\" rx=\"2.5\"/><path d=\"M7 7.1h.01M7 16.9h.01\"/></svg>"
-        }
-        "models" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3 20 7.4v9.2L12 21l-8-4.4V7.4Z\"/><path d=\"m4.5 7.6 7.5 4.2 7.5-4.2M12 11.8V21\"/></svg>"
-        }
-        "history" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 12a8.5 8.5 0 1 0 2.6-6.1\"/><path d=\"M3.5 4.4v4.6h4.6M12 7.5V12l3 2\"/></svg>"
-        }
-        "prompt" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M5 6.5h14M5 11h11M5 15.5h8\"/></svg>"
-        }
-        "spark" => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M12 3.5 14 10l6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2Z\"/></svg>"
-        }
-        _ => {
-            "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/></svg>"
-        }
-    }
+    acumen_cards::icon(name)
 }
 
 fn brand_svg_defs() -> &'static str {
-    r##"<svg width="0" height="0" style="position:absolute;left:-999px" aria-hidden="true"><defs>
-    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#27272A"/><stop offset=".55" stop-color="#18181B"/><stop offset="1" stop-color="#09090B"/></linearGradient>
-    <radialGradient id="zwglow" cx=".78" cy=".12" r=".72"><stop offset="0" stop-color="#34D399" stop-opacity=".22"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>
-    <linearGradient id="zwseed" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#10B981"/><stop offset="1" stop-color="#6EE7B7"/></linearGradient>
-    </defs></svg>"##
+    acumen_cards::brand_defs()
 }
 
 fn brand_tile(class: &str) -> String {
-    format!(
-        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="url(#zwbg)"/><rect width="64" height="64" rx="15" fill="url(#zwglow)"/><g transform="translate(32 32) scale(1.0) translate(-32 -32)"><path d="M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z" fill="none" stroke="#FAFAFA" stroke-width="4.2" stroke-linejoin="round"/><circle cx="32" cy="33.3" r="6.2" fill="url(#zwseed)"/><path d="M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z" fill="url(#zwseed)"/></g><rect x=".5" y=".5" width="63" height="63" rx="14.5" fill="none" stroke="#FFFFFF" stroke-opacity=".14"/></svg>"##,
-        class = class
-    )
+    acumen_cards::brand_tile(class)
 }
 
 fn sec_head(title: &str, en: &str, icon: &str, mint: bool, count_label: Option<String>) -> String {
@@ -791,9 +774,9 @@ fn empty_html(title: &str, detail: &str) -> String {
 pub fn notice_body_html(n: &Notice) -> String {
     let mut body = String::new();
     if !n.stats.is_empty() {
-        body.push_str("<div class=\"stats\">");
+        body.push_str("<div class=\"gauge\">");
         for s in &n.stats {
-            body.push_str(&format!(r#"<div class="stat"><span class="stat-label">{}</span><span class="stat-value{}">{}</span></div>"#,
+            body.push_str(&format!(r#"<div class="g-cell"><span class="g-label">{}</span><span class="g-value{}">{}</span></div>"#,
                 esc(&s.label), if s.mono { " mono" } else { "" }, esc(&s.value)));
         }
         body.push_str("</div>");
@@ -863,10 +846,16 @@ pub fn notice_body_html(n: &Notice) -> String {
                         } else {
                             format!("默认 · {}", short_model_name(&r.model))
                         };
+                        let tool_tone = match tools {
+                            "full" => "accent",
+                            "web" => "success",
+                            _ => "neutral",
+                        };
                         let mut tags = format!(
-                            r#"<span class="tag model">{}</span><span class="tag tool-{}">{}</span>"#,
+                            r#"<span class="tag model" data-tone="accent">{}</span><span class="tag tool-{}" data-tone="{}">{}</span>"#,
                             esc(&model_label),
                             esc(tools),
+                            tool_tone,
                             esc(tool_label)
                         );
                         if !r.thinking.trim().is_empty() {
@@ -1079,8 +1068,9 @@ pub fn notice_body_html(n: &Notice) -> String {
                     format!(r#"<div class="callout-title">{}</div>"#, esc(title))
                 };
                 body.push_str(&format!(
-                    r#"<div class="callout {}">{}<div class="callout-text">{}</div></div>"#,
+                    r#"<div class="callout {}" data-tone="{}">{}<div class="callout-text">{}</div></div>"#,
                     tone.class(),
+                    tone.data_tone(),
                     title_html,
                     inline_html(text)
                 ));
@@ -1162,7 +1152,7 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
 {body}
 <div class="foot"><div class="foot-left">{foot_brand}<span><b>知微 Acumen</b></span></div><div class="foot-right">{right_foot}</div></div>
 </div></div></body></html>"#,
-        css = DESIGN_CSS,
+        css = design_css(),
         dark_cls = if dark { "dark" } else { "" },
         defs = brand_svg_defs(),
         brand = brand_tile("brand-tile"),
@@ -1461,7 +1451,7 @@ pub async fn render_notice(
     }
     let mut hasher = Sha256::new();
     hasher.update(page.as_bytes());
-    hasher.update(format!("|{scale:.3}|png|v3-{CARD_WIDTH}").as_bytes());
+    hasher.update(format!("|{scale:.3}|png|v4-lumen-{CARD_WIDTH}").as_bytes());
     let digest = hex::encode(hasher.finalize());
     let short = &digest[..20];
     let rel = format!("out/cards/notice-{short}.png");

@@ -19,7 +19,9 @@ else
     export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-1}"
 fi
 if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
-    SOURCE_DATE_EPOCH=$(git -C "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" log -1 --format=%ct 2>/dev/null || true)
+    # 固定构建时间戳：让相同源码在任意提交/任意机器产出字节一致的二进制与签名包，
+    # 内容寻址构建缓存才真正可复用（此前取 git 最近提交时间，提交后必然全量失效）。
+    SOURCE_DATE_EPOCH="${ACUMEN_SOURCE_DATE_EPOCH:-1767225600}"
     export SOURCE_DATE_EPOCH
 fi
 mkdir -p "$CARGO_TARGET_DIR"

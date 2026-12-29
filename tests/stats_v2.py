@@ -260,6 +260,17 @@ push_group_gap_max_seconds = 0
         cache_dir = root / "data/plugins/stats/cache/avatars"
         files = list(cache_dir.glob("h_*.jpg")) if cache_dir.exists() else []
         ok("v2.avatar_cache_populated", len(files) >= 2 and all(f.stat().st_size > 200 for f in files), [f.name for f in files][:8])
+        # CDP 整页截图内容寻址缓存：同内容第二次查询命中同一缓存文件（不重复渲染）
+        card_dir = root / "data/plugins/stats/out/cards"
+        cards1 = sorted(card_dir.glob("stats-*")) if card_dir.exists() else []
+        mtimes1 = {p.name: p.stat().st_mtime_ns for p in cards1}
+        ok("v2.card_cache_written", len(cards1) >= 1 and all(p.stat().st_size > 400 for p in cards1), [(p.name, p.stat().st_size) for p in cards1])
+        before = len(outbox("g1"))
+        query("g1", "本群今日发言排行榜 5")
+        m = wait_out("g1", lambda x: "<img" in x and "统计报告" in x, start=before)
+        cards2 = sorted(card_dir.glob("stats-*")) if card_dir.exists() else []
+        mtimes2 = {p.name: p.stat().st_mtime_ns for p in cards2}
+        ok("v2.card_cache_hit_reuses_file", bool(m) and len(cards2) == len(cards1) and mtimes1 == mtimes2, (len(cards1), len(cards2)))
         # 13) 我的走势卡片
         before = len(outbox("g1"))
         query("g1", "本群我的今日发言走势", user="u1")
