@@ -1,0 +1,53 @@
+{
+  "version": "12.4.3",
+  "console_version": "12.4.3",
+  "recorded_at": 1798553476,
+  "instance": "/data/data/com.termux/files/home/acumen",
+  "pid": 24889,
+  "host_sha256": "59445f4fba5840eac1d9d245150caef2b65409c8ebfa36dace2bbf102e7b1d32",
+  "packages": 29,
+  "enabled": 22,
+  "packages_changed": {},
+  "connections": [
+    {
+      "adapter": "satori-qq",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    },
+    {
+      "adapter": "satori-wx",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    }
+  ],
+  "satori_accounts": 2,
+  "worker_errors": [],
+  "workers_alive": 8,
+  "receipts_summary": {
+    "failed": 1,
+    "failed_dismissed": 55,
+    "unresolved": 0
+  },
+  "receipts_note": "唯一活跃 failed 为升级前产生的 rc-07133239a59730390012（自动重试时文件已不存在）；升级后控制台将其归类为「自动重试未能完成」，新的同类发送将由宿主重试区保留文件并补发。",
+  "doctor_ok": true,
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "update_status": {
+    "console_remote": "12.4.3",
+    "core_remote": "12.4.3",
+    "tuf": "v59",
+    "timestamp_version": 59,
+    "targets_version": 59,
+    "snapshot_version": 59,
+    "history_targets": 408
+  },
+  "backups": {
+    "snapshot": "/data/data/com.termux/files/home/dev/backups/acumen-pre-12.4.3-20261229-141005",
+    "rollback": "/data/data/com.termux/files/home/acumen/backups/architecture-upgrade-20261229T141006Z"
+  },
+  "cloud_verify": "docs/cloud-verify-12.4.3.json",
+  "cloud_checks": "43/43",
+  "prod_ui_readonly": "37/37 (docs/prod-ui-results-12.4.3.json)",
+  "note": "本次修复宿主自动重试对媒体文件的保留、重试单飞与失败原因文案；未向生产群发送任何测试消息。功能证明来自隔离实例真实 video_parse + mock-satori 回归（新用例在修复前稳定复现「自动重试时文件已不存在」，修复后补发成功）与生产只读巡检。"
+}

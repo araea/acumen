@@ -64,6 +64,9 @@ export function receiptPreviewText(r) {
 
 export function receiptReason(r) {
   const d = String(r.detail || '');
+  if (/自动重试(?:时)?(?:文件已不存在|载荷损坏|缺少文件信息|路径越界|原文件为空)|自动重试前保存文件失败/.test(d)) return { key: 'retry_aborted', label: '自动重试未能完成', tone: 'warn', recheck: true, human: '首次发送遇到的只是临时问题，但宿主随后自动补发时，这次发送依赖的本地临时文件或重试数据已经不可用（例如插件在发送返回后清理了临时目录），所以没有再次发给平台，消息没有送达。', advice: '新版本宿主会在自动重试前把文件副本保存在自己的重试区，重试成功或结束后自动回收；这条旧记录可直接忽略，需要的话重新触发一次对应功能即可。' };
+  if (/自动重试(?:时)?上传文件失败/.test(d)) return { key: 'retry_upload', label: '自动重试上传失败', tone: 'warn', recheck: true, human: '平台临时失败后，宿主自动补发时重新上传媒体文件没有成功，本次没有再次发给平台，消息没有送达。', advice: '展开技术详情查看上传失败原因；需要的话重新触发一次对应功能，或直接忽略这条旧记录。' };
+  if (/自动重试 \d+ 次后仍未发出/.test(d)) return { key: 'retry_exhausted', label: '自动重试已用尽', tone: 'warn', recheck: true, human: '平台持续临时不可用，宿主已按期自动重试多次仍未发出，现已停止重试，消息没有送达。', advice: '等连接恢复后重新触发一次对应功能即可；这条旧记录可直接忽略。' };
   if (/session_stabilizing|kernel_offline/i.test(d)) return { key: 'stabilizing', label: '连接短暂不稳定', tone: 'warn', recheck: true, human: '发送时 QQ 连接正在稳定中或内核暂不可用，请求在交给 QQ 前被临时拒绝（503），消息没有送达。', advice: '新版本会由宿主自动等待并重试；仍看到这条说明自动重试已停止，不需要补发的话直接忽略即可。' };
   if (/media_unresolved|remote URLs cannot be fetched/i.test(d)) return { key: 'media', label: '媒体文件未上传', tone: 'err', recheck: false, human: '微信侧没有拿到要发送的图片或文件：平台只接受先上传的媒体，直接给远程链接会被拒绝，消息没有送达。', advice: '检查对应插件是否先上传本地文件；这条可以忽略。' };
   if (/send failed \(code=-13100\)|code=-13100|mface requires|mface element|no sendable elements|invalid element/i.test(d)) return { key: 'mface', label: '内容元素被平台拒绝', tone: 'err', recheck: false, human: '发送内容里有平台不支持的元素或表情参数无效（QQ 内核明确拒收），消息确定没有送达。', advice: '新版复读机已会补齐完整表情参数并在参数缺失时降级为文字；这条旧记录可直接忽略，不需要核对。' };

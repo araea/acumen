@@ -437,6 +437,21 @@ platforms = {json.dumps(platforms)}
         ok("retry.429_rate_limit_auto_redelivered_once", bool(rt429) and int(rt429["retry_attempts"] or 0) >= 1 and len(rt429_items) == 1,
            rt429 and {k: rt429[k] for k in ("status", "retry_attempts", "detail")} | {"outbox": len(rt429_items)})
 
+        # ---------------- 4c. 文件类自动重试：插件清理临时目录后由宿主重试区补发成功 ----------------
+        fault("stabilizing", 1)
+        send_event("g-vid-retry", "看看 https://www.bilibili.com/video/BV1RTRYA0001", "u1", "vr-1")
+        vr_sent = wait_until(lambda: next((r for r in qrows("SELECT * FROM receipts WHERE channel_id='g-vid-retry' AND text LIKE '__file__:%'") if r["status"] == "sent"), None), 25, 0.15)
+        vr_all = qrows("SELECT * FROM receipts WHERE channel_id='g-vid-retry' AND text LIKE '__file__:%'")
+        vr_items = outbox("g-vid-retry")
+        video_items = [m for m in vr_items if "<video" in m.get("content", "")]
+        vr_id = vr_sent["receipt_id"] if vr_sent else ""
+        spool_root = root / "data/retry-spool"
+        spool_left = [p.name for p in spool_root.glob("*")] if spool_root.exists() else []
+        jobs_root = root / "data/plugins/video_parse/jobs"
+        jobs_left = [str(p.relative_to(root)) for p in jobs_root.rglob("*")] if jobs_root.exists() else []
+        ok("retry.file_send_survives_plugin_scratch_cleanup", bool(vr_sent) and int(vr_sent["retry_attempts"] or 0) >= 1 and len(vr_all) == 1 and len(video_items) == 1 and vr_id not in spool_left,
+           vr_sent and {k: vr_sent[k] for k in ("status", "retry_attempts", "detail")} | {"receipts": len(vr_all), "videos_in_outbox": len(video_items), "spool_left": spool_left, "jobs_left": jobs_left[:3]})
+
         # ---------------- 5. 批量核对：80 条回执 1 次 message.list、1-to-1 不抢同一条消息 ----------------
         far_next = now_ms + 3600_000
         base_sent = int(time.time() * 1000) - 3000

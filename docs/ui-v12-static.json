@@ -5,12 +5,12 @@
     {
       "name": "ui.version_12",
       "ok": true,
-      "detail": "12.4.2"
+      "detail": "12.4.3"
     },
     {
       "name": "ui.index_shell_refs",
       "ok": true,
-      "detail": "12.4.2"
+      "detail": "12.4.3"
     },
     {
       "name": "ui.index_sprite_injected",
@@ -50,7 +50,7 @@
     {
       "name": "ui.budget_app.js",
       "ok": true,
-      "detail": "(409785, 121587)"
+      "detail": "(412252, 122211)"
     },
     {
       "name": "ui.budget_theme.js",
@@ -60,7 +60,7 @@
     {
       "name": "ui.budget_sw.js",
       "ok": true,
-      "detail": "(1739, 824)"
+      "detail": "(1739, 825)"
     },
     {
       "name": "ui.manifest_theme_colors",
@@ -104,8 +104,8 @@
       20684
     ],
     "app.js": [
-      409785,
-      121587
+      412252,
+      122211
     ],
     "theme.js": [
       9398,
@@ -113,7 +113,7 @@
     ],
     "sw.js": [
       1739,
-      824
+      825
     ]
   }
 }

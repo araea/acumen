@@ -232,6 +232,8 @@ pub(crate) fn mark(
             "host",
         )
         .map_err(|e| ProtoError::new("db", e))?;
+    // 任何状态落定都会清空 retry_payload，对应重试文件副本可立即回收。
+    remove_retry_spool_entry(app, receipt_id);
     // 兼容旧控制台审计查询：新 receipt_audit 是全量审计源，同时镜像关键状态到 audit 表。
     if parsed == SendStatus::Failed {
         let _ = app.db.execute(
@@ -266,6 +268,7 @@ pub fn mark_confirmed_by_reconcile(
             "reconcile",
         )
         .map_err(|e| ProtoError::new("db", e))?;
+    remove_retry_spool_entry(app, receipt_id);
     let _ = app.db.execute(
         "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
         &[
@@ -1387,6 +1390,11 @@ pub(crate) async fn process_retry_batch(
     sent_after: i64,
     created_at: i64,
 ) {
+    // 慢上传期间下一轮 tick 仍会扫到同一条到期记录；用单飞票据串行化，拿到票据后再复核状态，
+    // 避免并发重复重发同一条消息。
+    let _ticket = reconcile_gate()
+        .acquire_many(std::slice::from_ref(&rid))
+        .await;
     let Some(current) = by_id(app, &rid) else {
         return;
     };
@@ -1480,27 +1488,13 @@ pub(crate) async fn process_retry_batch(
                     let _ = mark(app, &rid, "failed", &[], "自动重试缺少文件信息", true, 0);
                     return;
                 };
-                let base = app.instance.plugin_data_dir(&payload.feature);
-                let canonical = match base.join(&file.rel).canonicalize() {
+                let canonical = match resolve_retry_file(app, &payload.feature, file) {
                     Ok(path) => path,
-                    Err(e) => {
-                        let _ = mark(
-                            app,
-                            &rid,
-                            "failed",
-                            &[],
-                            &format!("自动重试时文件已不存在：{e}"),
-                            true,
-                            0,
-                        );
+                    Err(detail) => {
+                        let _ = mark(app, &rid, "failed", &[], &detail, true, 0);
                         return;
                     }
                 };
-                let base_canon = base.canonicalize().unwrap_or(base);
-                if !canonical.starts_with(&base_canon) {
-                    let _ = mark(app, &rid, "failed", &[], "自动重试文件路径越界", true, 0);
-                    return;
-                }
                 let uploaded = match app
                     .satori
                     .upload_media_file(&grant.login_id, &canonical, &file.name, &file.mime)
@@ -1636,10 +1630,15 @@ pub async fn retry_loop(app: Arc<App>) {
     tokio::time::sleep(Duration::from_millis(900)).await;
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut ticks: u64 = 0;
     loop {
         ticker.tick().await;
         if app.shutdown.load(Ordering::Relaxed) {
             break;
+        }
+        ticks = ticks.wrapping_add(1);
+        if ticks == 1 || ticks.is_multiple_of(30) {
+            sweep_retry_spool(&app);
         }
         let now_ms_value = now_ms() as i64;
         let due = app.db.query(
@@ -1916,6 +1915,10 @@ pub(crate) struct RetryFile {
     marker: String,
     media_kind: String,
     outbound_kind: String,
+    /// 宿主重试区内的相对路径（相对 `<data>/retry-spool`）。旧版本排队的重试为空，
+    /// 回退到插件数据目录读取原路径。
+    #[serde(default)]
+    spool_rel: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1973,23 +1976,200 @@ pub(crate) fn build_file_content(
     }
 }
 
-pub(crate) fn schedule_retry(
+const RETRY_SPOOL_DIR: &str = "retry-spool";
+/// 清理孤儿重试文件时的宽限：刚写入或可能仍有上传读取的目录先保留。
+const RETRY_SPOOL_GRACE_MS: i64 = 300_000;
+
+fn retry_spool_root(app: &App) -> std::path::PathBuf {
+    app.instance.data_dir().join(RETRY_SPOOL_DIR)
+}
+
+fn safe_spool_entry(receipt_id: &str) -> Option<&str> {
+    (!receipt_id.is_empty()
+        && receipt_id.len() <= 128
+        && receipt_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    .then_some(receipt_id)
+}
+
+async fn ensure_private_dir(path: &std::path::Path) -> std::io::Result<()> {
+    tokio::fs::create_dir_all(path).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).await;
+    }
+    Ok(())
+}
+
+/// 把自动重试要用的文件复制到宿主自己的重试区。
+///
+/// 插件在 `send_file` 返回后通常会立刻清理自己的临时目录（例如 video_parse 的 Scratch），
+/// 若重试时再去插件目录找文件就会得到「自动重试时文件已不存在」。复制的发生在 `send_file`
+/// 返回给插件之前，因此没有竞态；复制完成后即使插件删除原文件，宿主仍能重发。
+async fn spool_retry_file(
+    app: &Arc<App>,
+    receipt_id: &str,
+    payload: &mut RetryPayload,
+) -> Result<(), String> {
+    let Some(file) = payload.file.as_mut() else {
+        return Ok(());
+    };
+    if !file.spool_rel.is_empty() {
+        return Ok(());
+    }
+    let entry = safe_spool_entry(receipt_id).ok_or_else(|| "自动重试回执编号不安全".to_string())?;
+    let base = app.instance.plugin_data_dir(&payload.feature);
+    let candidate = base.join(&file.rel);
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|e| format!("自动重试时文件已不存在：{e}"))?;
+    let base_canon = base.canonicalize().unwrap_or(base);
+    if !canonical.starts_with(&base_canon) {
+        return Err("自动重试文件路径越界".into());
+    }
+    let meta = tokio::fs::metadata(&canonical)
+        .await
+        .map_err(|e| format!("自动重试时文件已不存在：{e}"))?;
+    if !meta.is_file() || meta.len() == 0 {
+        return Err("自动重试时原文件为空或不是普通文件".into());
+    }
+    let root = retry_spool_root(app);
+    let dir = root.join(entry);
+    ensure_private_dir(&root)
+        .await
+        .map_err(|e| format!("自动重试前保存文件失败：{e}"))?;
+    ensure_private_dir(&dir)
+        .await
+        .map_err(|e| format!("自动重试前保存文件失败：{e}"))?;
+    let tmp = dir.join(format!("payload.tmp-{}-{}", std::process::id(), now_ms()));
+    let dest = dir.join("payload");
+    let copied = async {
+        tokio::fs::copy(&canonical, &tmp).await?;
+        tokio::fs::rename(&tmp, &dest).await?;
+        Ok::<(), std::io::Error>(())
+    }
+    .await;
+    if let Err(e) = copied {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(format!("自动重试前保存文件失败：{e}"));
+    }
+    file.spool_rel = format!("{entry}/payload");
+    Ok(())
+}
+
+/// 解析自动重试要上传的本地文件：优先宿主重试区，旧版本排队的重试回退到插件数据目录。
+fn resolve_retry_file(
+    app: &App,
+    feature: &str,
+    file: &RetryFile,
+) -> Result<std::path::PathBuf, String> {
+    if !file.spool_rel.is_empty() {
+        if !acumen_proto::safe_relative_path(&file.spool_rel) {
+            return Err("自动重试文件路径越界".into());
+        }
+        let root = retry_spool_root(app);
+        let root_canon = root
+            .canonicalize()
+            .map_err(|e| format!("自动重试时文件已不存在：{e}"))?;
+        let canonical = root
+            .join(&file.spool_rel)
+            .canonicalize()
+            .map_err(|e| format!("自动重试时文件已不存在：{e}"))?;
+        if !canonical.starts_with(&root_canon) {
+            return Err("自动重试文件路径越界".into());
+        }
+        if !canonical.is_file() {
+            return Err("自动重试时文件已不存在：不是普通文件".into());
+        }
+        return Ok(canonical);
+    }
+    let base = app.instance.plugin_data_dir(feature);
+    let canonical = base
+        .join(&file.rel)
+        .canonicalize()
+        .map_err(|e| format!("自动重试时文件已不存在：{e}"))?;
+    let base_canon = base.canonicalize().unwrap_or(base);
+    if !canonical.starts_with(&base_canon) {
+        return Err("自动重试文件路径越界".into());
+    }
+    Ok(canonical)
+}
+
+fn remove_retry_spool_entry(app: &App, receipt_id: &str) {
+    let Some(entry) = safe_spool_entry(receipt_id) else {
+        return;
+    };
+    let dir = retry_spool_root(app).join(entry);
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// 回收已不再等待重试的宿主重试文件（成功、失败、忽略、对账终态或历史孤儿）。
+pub(crate) fn sweep_retry_spool(app: &App) {
+    let root = retry_spool_root(app);
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    let now = now_ms() as i64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let age_ms = entry
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| now - d.as_millis() as i64)
+            .unwrap_or(0);
+        if age_ms < RETRY_SPOOL_GRACE_MS {
+            continue;
+        }
+        if !path.is_dir() {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        let keep = app
+            .db
+            .query(
+                "SELECT 1 FROM receipts WHERE receipt_id=? AND status='pending' AND dismissed_at=0 AND COALESCE(retry_payload,'') != ''",
+                &[SqlVal::Text(name)],
+            )
+            .map(|rows| !rows.is_empty())
+            .unwrap_or(true);
+        if !keep {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+pub(crate) async fn schedule_retry(
     app: &Arc<App>,
     receipt_id: &str,
     payload: &RetryPayload,
     delay_ms: u64,
     detail: &str,
 ) -> Result<Option<Value>, ProtoError> {
+    let mut payload = payload.clone();
+    if payload.kind == "file"
+        && let Err(spool_error) = spool_retry_file(app, receipt_id, &mut payload).await
+    {
+        // 原文件此刻就已不可用，稍后重试也注定失败：直接落为失败，理由保持可解释。
+        let _ = mark(app, receipt_id, "failed", &[], &spool_error, true, 0)?;
+        return Ok(by_id(app, receipt_id));
+    }
     let now_ms_value = now_ms() as i64;
     let delay = delay_ms.clamp(500, 60_000) as i64;
     let payload_json =
-        serde_json::to_string(payload).map_err(|e| ProtoError::new("internal", e.to_string()))?;
+        serde_json::to_string(&payload).map_err(|e| ProtoError::new("internal", e.to_string()))?;
     app.outbox
         .mark_scheduled_retry(receipt_id, &payload_json, now_ms_value + delay, detail)
         .map_err(|e| ProtoError::new("db", e))
 }
 
-pub(crate) fn settle_send_error(
+pub(crate) async fn settle_send_error(
     app: &Arc<App>,
     params: &Value,
     receipt_id: &str,
@@ -2013,7 +2193,7 @@ pub(crate) fn settle_send_error(
     if error.retry_unsent_ms.is_some()
         && let Some(delay) = error.retry_unsent_ms
         && let Some(payload) = payload.as_ref()
-        && let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message)?
+        && let Some(value) = schedule_retry(app, receipt_id, payload, delay, &error.message).await?
     {
         return Ok(value);
     }
@@ -2233,7 +2413,9 @@ pub async fn send_message(
             );
             Ok(value)
         }
-        Err(error) => settle_send_error(app, &params, &receipt_id, &error, Some(retry_payload)),
+        Err(error) => {
+            settle_send_error(app, &params, &receipt_id, &error, Some(retry_payload)).await
+        }
     }
 }
 
@@ -2523,6 +2705,7 @@ pub async fn send_file(
             marker: marker.clone(),
             media_kind: media_kind.to_string(),
             outbound_kind: outbound_kind.to_string(),
+            spool_rel: String::new(),
         }),
     };
     let uploaded = match app
@@ -2548,7 +2731,8 @@ pub async fn send_file(
                 .then_some(error.retry_after_ms.unwrap_or(2000))
             });
             wrapped.ambiguous = false;
-            return settle_send_error(app, &params, &receipt_id, &wrapped, Some(retry_payload));
+            return settle_send_error(app, &params, &receipt_id, &wrapped, Some(retry_payload))
+                .await;
         }
     };
     let content = build_file_content(&uploaded, &name, as_image, as_sticker, as_video, as_audio);
@@ -2618,7 +2802,9 @@ pub async fn send_file(
             );
             Ok(value)
         }
-        Err(error) => settle_send_error(app, &params, &receipt_id, &error, Some(retry_payload)),
+        Err(error) => {
+            settle_send_error(app, &params, &receipt_id, &error, Some(retry_payload)).await
+        }
     }
 }
 
@@ -2765,6 +2951,17 @@ mod tests {
         assert_eq!(normalized_element("forward"), "message");
         assert_eq!(normalized_element("image"), "img");
         assert_eq!(normalized_element("mface"), "emoji");
+    }
+
+    #[test]
+    fn retry_file_deserializes_legacy_payload_without_spool_rel() {
+        let legacy = r#"{"rel":"jobs/x/a.mp4","name":"a.mp4","mime":"video/mp4","as_image":false,"as_sticker":false,"as_video":true,"as_audio":false,"marker":"__file__:a.mp4","media_kind":"video","outbound_kind":"video"}"#;
+        let file: RetryFile = serde_json::from_str(legacy).unwrap();
+        assert_eq!(file.spool_rel, "");
+        assert_eq!(file.rel, "jobs/x/a.mp4");
+        assert!(safe_spool_entry("rc-07133239a59730390012").is_some());
+        assert!(safe_spool_entry("../escape").is_none());
+        assert!(safe_spool_entry("").is_none());
     }
 
     #[test]

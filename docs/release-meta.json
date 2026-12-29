@@ -1,5 +1,5 @@
 {
-  "version": "12.4.2",
+  "version": "12.4.3",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -47,6 +47,6 @@
     "wordcloud": "1.2.0"
   },
   "plugins_unchanged_other": 27,
-  "console": "12.4.2",
-  "host": "12.4.2"
+  "console": "12.4.3",
+  "host": "12.4.3"
 }

@@ -1,3 +1,14 @@
+## 12.4.3
+
+**媒体发送自动重试文件保留、重试单飞与失败原因文案修复（宿主/控制台 12.4.3；29 个插件包与 12.4.2 一致；TUF v59 408 目标不变，仅 console/core latest 指向 12.4.3）。**
+
+- **根因**：生产回执 `rc-07133239a59730390012`（QQ 视频解析，12.9 MiB）首次 `message.create` 遇 503 `session_stabilizing` 后由宿主安排约 28s 后自动重试；`send_file` 向插件返回 `pending` 后，`video_parse` 的 `Scratch::drop` 立即删除了 `jobs/job-*` 临时目录，重试时宿主再取原文件得到「自动重试时文件已不存在：No such file or directory (os error 2)」。所有 `send_file` 类插件在返回后清理临时文件时都会复现；控制台兜底文案还把本地重试中断误报为「平台明确返回了失败」。
+- **宿主重试区**：`schedule_retry` 在 `send_file` 返回插件前把待重试文件原子复制到 `<data>/retry-spool/<receipt_id>/payload`（0700，tmp+rename），重试优先读取副本；旧版本排队的 payload 无 `spool_rel` 时兼容回退插件数据目录。原文件已不存在/为空/越界/复制失败时当场落 `failed`，不再空等重试。
+- **回收与单飞**：`mark` / `mark_confirmed_by_reconcile` 在状态落定后立即回收该回执重试区目录；`retry_loop` 启动首 tick 与每 30s 清扫 5 分钟宽限外的孤儿目录；`process_retry_batch` 接入回执级单飞票据并在拿票后复核状态，消除慢上传期间下一轮 tick 并发重复重发同一回执的风险。
+- **控制台原因**：`receiptReason` 新增「自动重试未能完成」「自动重试上传失败」「自动重试已用尽」及人话解释/建议，置于 `session_stabilizing`/HTTP 5xx 规则之前；旧记录升级后也按真实原因显示。
+- **验证**：`tests/receipts.py` **30/30**（新增 `retry.file_send_survives_plugin_scratch_cleanup`：视频发送遇 503 → 插件清理临时目录 → 宿主由重试区补发成功、仅 1 条视频外发、重试区与插件 jobs 目录均已清空）；`cargo test -p acumen-host` 30 passed / 0 failed / 6 ignored；clippy `-D warnings` 与 rustfmt 通过；`tests/console.py` 全过（浮层 89/89 + 综合审计 125/125）；`tests/ui_v12.py` 19/19；生产只读巡检 **37/37**（`docs/prod-ui-results-12.4.3.json`）；云端核验 **43/43**（`docs/cloud-verify-12.4.3.json`）。
+- **发布与生产**：宿主 12.4.3 release 27,414,944 B sha256 `59445f4f…`；console-assets 30 文件（bundle 29 项 `adde2318…`，`console.css` 111,295 B / gz 20,699 B、`app.js` 412,252 B / gz 122,172 B）；阿里云静态镜像发布 `console/12.4.3`、`core/12.4.3`（gz 11,820,715 B `dbd96be5…`）、`install.sh`（默认 12.4.3）、`notes.md`、`SHA256SUMS`、offline 包，云端核验 43/43；本机 `~/acumen` 原子升级 READY（宿主/控制台 12.4.3，PID 24889，29 包/22 启用，8 workers，双 Satori 在线，`worker_errors=[]`，doctor/config validate 通过，`update check` 收敛 v59 且远端 console/core 12.4.3）；GitHub Release v12.4.3。
+
 ## 12.4.2
 
 **Web 控制台浮层居中修复与运行时清理回收（宿主/控制台 12.4.2；29 个插件包与 12.4.1 一致；TUF v59 408 目标不变，仅 console/core latest 指向 12.4.2）。**

@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "count": 29,
+  "count": 30,
   "results": [
     {
       "name": "boot.satori_live",
@@ -63,9 +63,14 @@
       "detail": "{'status': 'sent', 'retry_attempts': 1, 'detail': '', 'outbox': 1}"
     },
     {
+      "name": "retry.file_send_survives_plugin_scratch_cleanup",
+      "ok": true,
+      "detail": "{'status': 'sent', 'retry_attempts': 1, 'detail': '', 'receipts': 1, 'videos_in_outbox': 1, 'spool_left': [], 'jobs_left': []}"
+    },
+    {
       "name": "batch.80_receipts_in_one_channel_http_call",
       "ok": true,
-      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0324}"
+      "detail": "{'list_calls_delta': 1, 'http_reduction_vs_old_x': 80.0, 'batch_seconds': 0.0461}"
     },
     {
       "name": "batch.all_80_matched_one_to_one_distinct_ids",
@@ -90,7 +95,7 @@
     {
       "name": "dismiss.works_directly_on_unknown_status",
       "ok": true,
-      "detail": "1798549810734"
+      "detail": "1798552857765"
     },
     {
       "name": "park.next_reconcile_zero_eventually_parks_unverified",
@@ -115,7 +120,7 @@
     {
       "name": "dismiss.works_on_unverified_and_pending",
       "ok": true,
-      "detail": "(1798549811387, 1798549811388)"
+      "detail": "(1798552858138, 1798552858140)"
     },
     {
       "name": "dismiss.scope_pending_clears_all_pending_and_unknown",
@@ -135,7 +140,7 @@
     {
       "name": "etag.unchanged_304_zero_bytes_across_seconds",
       "ok": true,
-      "detail": "{'cur_etag': '\"0adca81880fb3b9c4d62580dd652fbfc\"'}"
+      "detail": "{'cur_etag': '\"cad5fad30c97ae289eb277e2d2d200be\"'}"
     },
     {
       "name": "etag.changed_summary_busts_cache_immediately",
@@ -145,16 +150,16 @@
     {
       "name": "etag.304_high_hit_and_smaller_faster",
       "ok": true,
-      "detail": "{'304_hits': 20, 'median_200_ms': 3.5, 'median_304_ms': 3.38, 'body_200_bytes': 18711}"
+      "detail": "{'304_hits': 20, 'median_200_ms': 5.12, 'median_304_ms': 5.07, 'body_200_bytes': 19481}"
     }
   ],
   "bench_live": {
     "batch_80_http_list_calls": 1,
-    "batch_80_wall_seconds": 0.0324,
+    "batch_80_wall_seconds": 0.0461,
     "http_list_reduction_x": 80.0,
-    "state_200_ms_median": 3.5,
-    "state_304_ms_median": 3.38,
-    "state_200_bytes": 18711,
+    "state_200_ms_median": 5.12,
+    "state_304_ms_median": 5.07,
+    "state_200_bytes": 19481,
     "state_304_hits": 20
   }
 }
