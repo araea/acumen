@@ -174,5 +174,55 @@
       "rollback": "/data/data/com.termux/files/home/acumen/backups/architecture-upgrade-20261229T173626Z"
     },
     "evidence": "docs/production-12.5.0.json"
+  },
+  "github_release": {
+    "tag": "v12.5.0",
+    "url": "https://github.com/araea/acumen/releases/tag/v12.5.0",
+    "name": "知微 Acumen 12.5.0",
+    "assets": [
+      "acumen-12.5.0-android-aarch64.gz",
+      "acumen-sdk-6.2.0.tar.gz",
+      "acumen-v3-12.5.0-offline.tar.gz",
+      "acumen-v3-12.5.0-repo.tar.gz",
+      "install.sh",
+      "notes.md",
+      "SHA256SUMS",
+      "SHA256SUMS-12.5.0.txt"
+    ],
+    "commit": "10b0c58d0d8047ba1af1c9b094241f1ce6fbee89",
+    "verified_asset_digests": {
+      "acumen-12.5.0-android-aarch64.gz": {
+        "size": 11819853,
+        "sha256": "4616ae93c8fd04ba8d368cab9a90a7878147fb47ba0f16fe26762402333d4161"
+      },
+      "acumen-sdk-6.2.0.tar.gz": {
+        "size": 33352,
+        "sha256": "5446c9dd9df9d16ae5c137714ae7d8da7098f6d6772190d5499f08375c792cfd"
+      },
+      "acumen-v3-12.5.0-offline.tar.gz": {
+        "size": 58612684,
+        "sha256": "d5025b0fa352b1fd11804ee6d2aac95b494e4c0fda05db25a86f440ba24bf76c"
+      },
+      "acumen-v3-12.5.0-repo.tar.gz": {
+        "size": 46368965,
+        "sha256": "66b19732efd140144aa6f945b836e65d66e6617be4843eeda811e37ffc45aae3"
+      },
+      "install.sh": {
+        "size": 129663,
+        "sha256": "d86c407c08e32b8999aaa421f31e1836dc5dc4619d82e9d54a4c9261efb35fef"
+      },
+      "notes.md": {
+        "size": 2243,
+        "sha256": "a2adfca1f04e8dd33d4771c1c10b63d95f5f509ba30e507d575638c320817020"
+      },
+      "SHA256SUMS": {
+        "size": 382,
+        "sha256": "32edd81846091b43fe9d46722ba29b0fc7e66670712f87fd05561846beecce3f"
+      },
+      "SHA256SUMS-12.5.0.txt": {
+        "size": 382,
+        "sha256": "32edd81846091b43fe9d46722ba29b0fc7e66670712f87fd05561846beecce3f"
+      }
+    }
   }
 }
