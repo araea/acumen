@@ -222,12 +222,28 @@ fn read_tuf_state(app: &App) -> TufState {
         .unwrap_or_default()
 }
 
-fn trusted_root_meta(app: &App) -> Value {
+fn cached_root_meta(app: &App) -> Option<Value> {
     std::fs::read_to_string(tuf_dir(app).join("root.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .filter(|v| v.get("signed").is_some())
-        .unwrap_or_else(|| app.trust.tuf.clone())
+}
+
+fn cached_root_matches_trust(app: &App) -> bool {
+    cached_root_meta(app)
+        .map(|candidate| {
+            candidate.pointer("/signed/roles/root/keyids")
+                == app.trust.tuf.pointer("/signed/roles/root/keyids")
+        })
+        .unwrap_or(true)
+}
+
+fn trusted_root_meta(app: &App) -> Value {
+    let embedded = app.trust.tuf.clone();
+    match cached_root_meta(app) {
+        Some(candidate) if cached_root_matches_trust(app) => candidate,
+        _ => embedded,
+    }
 }
 
 fn targets_entries(targets_signed: &Value) -> Vec<Value> {
@@ -349,7 +365,12 @@ pub async fn refresh(app: &App) -> Result<Value, String> {
             Err(error) => return Err(error),
         }
     }
-    let mut tstate = read_tuf_state(app);
+    // 信任根轮换后旧缓存中的版本号会高于新仓库，清空本地 TUF 进度避免误判回滚。
+    let mut tstate = if cached_root_matches_trust(app) {
+        read_tuf_state(app)
+    } else {
+        TufState::default()
+    };
     let (ts_bytes, _) = fetch_first(&repos, "metadata/timestamp.json", 256 * 1024).await?;
     let timestamp: Value =
         serde_json::from_slice(&ts_bytes).map_err(|e| format!("timestamp: {e}"))?;

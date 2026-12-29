@@ -188,6 +188,9 @@ pub struct ConfigField {
     /// 可选配置同步来源 `"<插件>.<配置键>"`：控制台字段旁显示一键同步按钮，由宿主读取源配置真实值并直接保存到本字段（不回显密钥）。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sync_from: String,
+    /// 可选双向联动组：多个插件中同组密钥字段互为镜像，控制台可按来源/目标状态一键拉取或推送，宿主只在密钥字段间执行并审计。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sync_group: String,
 }
 
 impl Default for ConfigField {
@@ -211,6 +214,7 @@ impl Default for ConfigField {
             unit: String::new(),
             choice_labels: Value::Null,
             sync_from: String::new(),
+            sync_group: String::new(),
         }
     }
 }
@@ -239,6 +243,7 @@ mod optional_metadata_tests {
             "unit",
             "choice_labels",
             "sync_from",
+            "sync_group",
         ] {
             assert!(
                 ser.get(k).is_none(),

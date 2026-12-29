@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.4.1",
+  "version": "2.5.0",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、宿主命令、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",
@@ -147,7 +147,7 @@
       "label": "模型供应商",
       "kind": "table",
       "default": {},
-      "description": "自定义模型接口表：每个子键为供应商标识（小写，如 deepseek、apilio），值包含 api_base（接口地址，裸域名自动补 /v1）、api_key（密钥，自动脱敏不回显）、models（可选模型列表）。房间用「供应商/模型」格式调用。",
+      "description": "自定义模型接口表（config.toml 高级入口）：每个子键为供应商标识（小写，如 deepseek、apilio），值包含 api_base（接口地址，裸域名自动补 /v1）、api_key（密钥，自动脱敏不回显）、models（可选模型列表）。推荐在「AI 供应商」专页添加、编辑、测试、拉取模型、设为默认或移除，面板修改会覆盖同名配置文件项。",
       "section": "模型与接口",
       "advanced": true,
       "placeholder": "{\"deepseek\": {\"api_base\": \"https://api.deepseek.com\", \"api_key\": \"...\"}}"
@@ -564,6 +564,27 @@
           "dangerous": false
         },
         {
+          "id": "provider_save",
+          "label": "保存供应商",
+          "method": "provider_save",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
+          "id": "provider_delete",
+          "label": "移除供应商",
+          "method": "provider_delete",
+          "confirm": "移除供应商",
+          "dangerous": true
+        },
+        {
+          "id": "set_default_model",
+          "label": "切换默认模型",
+          "method": "set_default_model",
+          "confirm": "",
+          "dangerous": false
+        },
+        {
           "id": "room_detail",
           "label": "查看房间详情",
           "method": "room_detail",
@@ -605,6 +626,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "OAI 2.4.0：卡片渲染全面并入 Lumen Ink 共享设计系统——480 版心、仪器读数条、统一分节/指令/提示/键值/对话气泡语法、可访问性对比度（正文≥4.5:1、最小信息字号 11px），翡翠明眸品牌磁贴与微切角签名；帮助/房间/模型/历史/提示词/错误卡片同步升级。",
+  "release_notes": "OAI 2.5.0：供应商管理对齐 Magpie 工作流——预置厂商一键接入、保存即拉取模型、测试延迟、改名/移除保护（引用中的默认模型与房间会提示并清理）、默认模型面板切换；与插件配置页双向引导，密钥只存 0600 文件且全程不回显。",
   "version_epoch": 1
 }

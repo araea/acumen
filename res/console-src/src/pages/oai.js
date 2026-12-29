@@ -35,50 +35,204 @@ async function editRoom(name) {
   });
 }
 
+const PROVIDER_PRESETS = [
+  { id: 'deepseek', label: 'DeepSeek', base: 'https://api.deepseek.com' },
+  { id: 'openai', label: 'OpenAI', base: 'https://api.openai.com' },
+  { id: 'kimi', label: 'Kimi', base: 'https://api.moonshot.cn' },
+  { id: 'zhipu', label: '智谱 GLM', base: 'https://open.bigmodel.cn/api/paas/v4' },
+  { id: 'qwen', label: '通义千问', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
+  { id: 'siliconflow', label: '硅基流动', base: 'https://api.siliconflow.cn/v1' },
+];
+
 function ProvidersTab({ d }) {
   const oai = useStore((s) => s.oai);
   const [busy, setBusy] = useState('');
+  const [editor, setEditor] = useState(null);
+  const [defaultDraft, setDefaultDraft] = useState('');
+  const providers = d.providers || [];
+  const effectiveDefault = d.effective_default_model || d.default_model || '';
+  useEffect(() => { setDefaultDraft(effectiveDefault); }, [effectiveDefault]);
+  const modelChoices = useMemo(() => {
+    const out = [], seen = new Set();
+    for (const p of providers) for (const m of (p.models || [])) {
+      const spec = p.name === '默认接口' ? m : (String(m).startsWith(p.name + '/') ? m : p.name + '/' + m);
+      if (!seen.has(spec)) { seen.add(spec); out.push(spec); }
+    }
+    if (effectiveDefault && !seen.has(effectiveDefault)) out.unshift(effectiveDefault);
+    return out;
+  }, [providers, effectiveDefault]);
+
   const run = async (op, name) => {
     if (busy) return;
     setBusy(op + ':' + (name || 'all'));
     try {
       const r = await oaiAction(op, name ? { name } : {});
-      patchOai({ result: r.result || r });
+      const rr = r.result || r;
+      patchOai({ result: rr });
       await loadOai(true);
-      toast(op === 'ping' ? '连通性检测完成' : '模型列表已刷新', 'ok');
+      const ok = !!rr.ok;
+      if (op === 'ping') toast(ok ? '连通性检测通过' : '连通性检测有失败项', ok ? 'ok' : 'err');
+      else toast(ok ? '模型列表已刷新' : '部分供应商拉取失败', ok ? 'ok' : 'err');
     } catch (e) { toast((op === 'ping' ? '检测失败：' : '拉取失败：') + (e.message || e), 'err'); }
     finally { setBusy(''); }
   };
-  const providers = d.providers || [];
+
+  const applyDefault = async (spec) => {
+    if (busy) return;
+    const model = String(spec == null ? defaultDraft : spec).trim();
+    setBusy('default');
+    try {
+      const res = await oaiAction('set_default_model', { model });
+      const rr = res.result || res;
+      await loadOai(true);
+      toast(model ? ('默认模型已切换为 ' + (rr.effective_default_model || model)) : ('已恢复配置文件默认模型 ' + (rr.effective_default_model || '')), 'ok');
+    } catch (e) { toast('切换默认模型失败：' + (e.message || e), 'err'); }
+    finally { setBusy(''); }
+  };
+
+  const startNew = () => setEditor({ original_name: '', name: '', api_base: '', api_key: '', preset: '' });
+  const startEdit = (p) => setEditor({ original_name: p.name, name: p.name, api_base: p.api_base || '', api_key: '', preset: '' });
+  const applyPreset = (preset) => setEditor((prev) => prev ? ({ ...prev, preset: preset.id, name: prev.original_name ? prev.name : preset.id, api_base: preset.base }) : prev);
+  const updateEditor = (patch) => setEditor((prev) => prev ? ({ ...prev, ...patch }) : prev);
+
+  const saveEditor = async (fetch) => {
+    if (busy || !editor) return;
+    const name = String(editor.name || '').trim().toLowerCase();
+    const base = String(editor.api_base || '').trim();
+    if (!name) { toast('请填写供应商标识', 'err'); return; }
+    if (!base) { toast('请填写接口地址', 'err'); return; }
+    if (!editor.original_name && !String(editor.api_key || '').trim()) { toast('请填写 API 密钥', 'err'); return; }
+    setBusy('save');
+    try {
+      const params = { name, api_base: base, api_key: String(editor.api_key || '').trim(), fetch: !!fetch };
+      if (editor.original_name) params.original_name = editor.original_name;
+      const res = await oaiAction('provider_save', params);
+      const rr = res.result || res;
+      await loadOai(true);
+      setEditor(null);
+      if (fetch && rr.fetch_ok === false) toast('已保存，但模型拉取失败：' + (rr.fetch_error || '请稍后重试'), 'default');
+      else toast(fetch ? ('已保存并拉取 ' + (rr.models_count || 0) + ' 个模型') : '供应商已保存', 'ok');
+    } catch (e) { toast('保存失败：' + (e.message || e), 'err'); }
+    finally { setBusy(''); }
+  };
+
+  const removeProvider = async (p) => {
+    if (busy) return;
+    const used = p.used_by || [];
+    const ok = await confirmDialog({
+      title: '移除供应商「' + p.name + '」？',
+      body: used.length
+        ? ('仍被 ' + used.join('、') + ' 使用；移除后会清空默认模型面板覆盖，并把相关房间的模型改回跟随默认。')
+        : (p.source_kind === 'config' || p.source_kind === 'override'
+          ? '配置文件中的同名项会被停用，面板里的密钥与模型缓存会移除；之后可重新添加同名供应商覆盖。'
+          : '密钥与模型缓存会从本机插件数据中移除，无法恢复。'),
+      summary: p.api_base || '', confirmLabel: '移除供应商', danger: true,
+    });
+    if (!ok) return;
+    setBusy('delete:' + p.name);
+    try {
+      await oaiAction('provider_delete', { name: p.name, force: true }, '移除供应商');
+      await loadOai(true);
+      if (editor && editor.original_name === p.name) setEditor(null);
+      toast('已移除供应商 ' + p.name, 'ok');
+    } catch (e) { toast('移除失败：' + (e.message || e), 'err'); }
+    finally { setBusy(''); }
+  };
+
   const r = oai.result;
   return h('div', { class: 'stack' },
     h('div', { class: 'row wrap' },
-      h(Btn, { variant: 'primary', size: 'sm', icon: 'refresh', busy: busy === 'refresh_models:all', disabled: !!busy || !providers.length, onClick: () => run('refresh_models') }, '拉取全部模型'),
-      h(Btn, { variant: 'tonal', size: 'sm', icon: 'pulse', busy: busy === 'ping:all', disabled: !!busy || !providers.length, onClick: () => run('ping') }, 'Ping 全部'),
-      h(Btn, { variant: 'ghost', size: 'sm', icon: 'sliders', onClick: () => openPlugin('oai', { focus: 'config' }) }, '编辑 OAI 配置')
+      h(Btn, { variant: 'primary', size: 'sm', icon: 'plus', disabled: !!busy, onClick: startNew }, '添加供应商'),
+      h(Btn, { variant: 'outline', size: 'sm', icon: 'refresh', busy: busy === 'refresh_models:all', disabled: !!busy || !providers.length, onClick: () => run('refresh_models') }, '拉取全部模型'),
+      h(Btn, { variant: 'tonal', size: 'sm', icon: 'pulse', busy: busy === 'ping:all', disabled: !!busy || !providers.length, onClick: () => run('ping') }, '测试全部'),
+      h(Btn, { variant: 'ghost', size: 'sm', icon: 'sliders', onClick: () => openPlugin('oai', { focus: 'config' }) }, '其他 OAI 设置')
     ),
-    !providers.length ? h('div', { class: 'card' }, h(Empty, { icon: 'sparkle', title: '还没有配置模型供应商', desc: '点「编辑 OAI 配置」在 providers 里填写 api_base / api_key / models，或在群里用 oai 指令接入。' })) : null,
+    h('div', { class: 'card card-pad stack-sm' },
+      h('div', { class: 'oai-card-head' },
+        h('span', { class: 'tile tone-ai' }, h(Icon, { name: 'sparkle' })),
+        h('div', { class: 'row-main' },
+          h('div', { class: 'row-title' }, h('span', null, '默认模型'), h(Chip, { tone: d.use_model ? 'accent' : '', cls: 'chip-xs' }, d.use_model ? '面板覆盖' : '跟随配置文件')),
+          h('span', { class: 'row-sub' }, '当前：' + effectiveDefault + (d.config_default_model ? ' · 配置文件默认 ' + d.config_default_model : ''))
+        )
+      ),
+      h('div', { class: 'oai-default-row' },
+        h('input', {
+          class: 'input mono', type: 'text', list: 'oai-default-models', value: defaultDraft, placeholder: '例如 deepseek/deepseek-flash',
+          'aria-label': '默认模型', autocomplete: 'off',
+          onInput: (e) => setDefaultDraft(e.target.value),
+          onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); applyDefault(); } },
+        }),
+        h('datalist', { id: 'oai-default-models' }, modelChoices.map((m) => h('option', { key: m, value: m }))),
+        h(Btn, { variant: 'primary', size: 'sm', icon: 'check', busy: busy === 'default', disabled: !!busy, onClick: () => applyDefault() }, '设为默认'),
+        d.use_model ? h(Btn, { variant: 'outline', size: 'sm', icon: 'refresh', disabled: !!busy, onClick: () => applyDefault('') }, '恢复配置默认') : null
+      ),
+      h('span', { class: 'cf-hint' }, '房间未单独指定模型时使用；可直接输入任意「供应商/模型」，或点供应商卡片里的模型标签一键设为默认。')
+    ),
+    editor ? h('div', { class: 'card card-pad oai-provider-editor stack-sm', role: 'form' },
+      h('div', { class: 'oai-editor-head' },
+        h('b', { class: 'card-title' }, editor.original_name ? '编辑供应商 · ' + editor.original_name : '添加供应商'),
+        h(Btn, { variant: 'ghost', size: 'sm', icon: 'close', disabled: !!busy, onClick: () => setEditor(null) }, '取消')
+      ),
+      !editor.original_name ? h('div', { class: 'oai-preset-row' },
+        PROVIDER_PRESETS.map((pr) => h('button', { key: pr.id, type: 'button', class: 'chip-btn chip-btn-sm' + (editor.preset === pr.id ? ' on' : ''), onClick: () => applyPreset(pr) }, pr.label))
+      ) : null,
+      h('div', { class: 'form-grid' },
+        h(Field, { label: '供应商标识', desc: '小写字母、数字、-、_ 或 .，用于「供应商/模型」调用' },
+          h('input', { class: 'input mono', type: 'text', maxlength: 32, value: editor.name || '', placeholder: '例如 deepseek', autocomplete: 'off', onInput: (e) => updateEditor({ name: e.target.value }) })
+        ),
+        h(Field, { label: '接口地址', desc: 'OpenAI 兼容接口根地址；裸域名会自动补 /v1' },
+          h('input', { class: 'input mono', type: 'url', value: editor.api_base || '', placeholder: 'https://api.deepseek.com', autocomplete: 'off', onInput: (e) => updateEditor({ api_base: e.target.value }) })
+        )
+      ),
+      h(Field, { label: 'API 密钥', desc: editor.original_name ? '已保存的密钥不会回显；留空保持不变，输入新值会覆盖。' : '只保存在本机插件数据目录 0600 config.json，面板与日志不回显。' },
+        h('input', { class: 'input', type: 'password', autocomplete: 'new-password', value: editor.api_key || '', placeholder: editor.original_name ? '已保存（••••••••），留空保持不变' : '粘贴 API 密钥', onInput: (e) => updateEditor({ api_key: e.target.value }), onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveEditor(true); } } })
+      ),
+      h('div', { class: 'row wrap' },
+        h(Btn, { variant: 'primary', icon: 'save', busy: busy === 'save', disabled: !!busy, onClick: () => saveEditor(true) }, '保存并拉取模型'),
+        h(Btn, { variant: 'outline', size: 'sm', icon: 'check', disabled: !!busy, onClick: () => saveEditor(false) }, '仅保存')
+      )
+    ) : null,
+    !providers.length && !editor ? h('div', { class: 'card' }, h(Empty, { icon: 'sparkle', title: '还没有配置模型供应商', desc: '点「添加供应商」选择预设或填写 OpenAI 兼容地址与密钥，保存时会自动拉取模型列表；也可以直接在群里用 oai 指令接入。', children: h(Btn, { variant: 'primary', size: 'sm', icon: 'plus', onClick: startNew }, '添加第一个供应商') })) : null,
     r ? h('div', { class: 'card card-pad stack-sm' },
-      h('div', { class: 'card-title' }, '检测结果', h('span', { class: 'sec-count' }, ' ' + (r.ok ? '全部通过' : '有失败') + ' · ' + cnDateTime((r.checked_at || 0) * 1000))),
+      h('div', { class: 'card-title' }, '最近检测结果', h('span', { class: 'sec-count' }, ' ' + (r.ok ? '全部通过' : '有失败') + (r.checked_at ? ' · ' + cnDateTime((r.checked_at || 0) * 1000) : ''))),
+      r.action === 'ping' ? h('span', { class: 'cf-hint' }, '连通性测试只询问模型列表，不会消耗对话额度') : null,
       (r.providers || []).length ? (r.providers || []).map((x) => h('div', { key: x.name, class: 'oai-result-row' },
         h(Chip, { tone: x.ok ? 'ok' : 'err', dot: true }, x.ok ? '正常' : '失败'),
         h('div', { class: 'row-main' }, h('b', null, x.name), h('span', { class: 'cf-hint' }, x.ok ? ('模型 ' + (x.count || 0) + ' 个 · ' + (x.latency_ms || 0) + ' ms' + (x.preview ? ' · ' + x.preview : '')) : (x.error || '失败')))
       )) : h('div', { class: 'cf-hint' }, r.error || '没有结果')
     ) : null,
     h('div', { class: 'oai-grid' },
-      providers.map((p) => h('article', { key: p.name, class: 'card card-pad oai-card' },
-        h('div', { class: 'oai-card-head' },
-          h('span', { class: 'tile tone-ai' }, h(Icon, { name: 'sparkle' })),
-          h('div', { class: 'row-main' }, h('div', { class: 'row-title' }, h('span', null, p.name), h(Chip, { cls: 'chip-xs' }, p.source || '')), h('span', { class: 'row-sub mono' }, p.api_base || '未设置地址')),
-          h(Chip, { tone: p.key_set ? 'ok' : 'err', cls: 'chip-xs' }, p.key_set ? '密钥已设置' : '缺少密钥')
-        ),
-        h('div', { class: 'meta-row' }, h(Chip, null, (p.models_count || 0) + ' 个模型')),
-        h('p', { class: 'cf-desc clamp3' }, (p.models || []).length ? p.models.join('、') : '还没有模型列表，点「拉取模型」获取。'),
-        h('div', { class: 'row wrap' },
-          h(Btn, { variant: 'tonal', size: 'sm', icon: 'refresh', busy: busy === 'refresh_models:' + p.name, disabled: !!busy, onClick: () => run('refresh_models', p.name) }, '拉取模型'),
-          h(Btn, { variant: 'outline', size: 'sm', icon: 'pulse', busy: busy === 'ping:' + p.name, disabled: !!busy, onClick: () => run('ping', p.name) }, 'Ping')
-        )
-      ))
+      providers.map((p) => {
+        const models = p.models || [];
+        return h('article', { key: p.name, class: 'card card-pad oai-card oai-provider-card' + (p.is_default ? ' is-default' : '') },
+          h('div', { class: 'oai-card-head' },
+            h('span', { class: 'tile tone-ai' }, h(Icon, { name: 'sparkle' })),
+            h('div', { class: 'row-main' },
+              h('div', { class: 'row-title' }, h('span', null, p.name), p.is_default ? h(Chip, { tone: 'accent', cls: 'chip-xs' }, '默认') : null, h(Chip, { cls: 'chip-xs' }, p.source || '')),
+              h('span', { class: 'row-sub mono' }, p.api_base || '未设置地址')
+            ),
+            h(Chip, { tone: p.key_set ? 'ok' : 'err', cls: 'chip-xs' }, p.key_set ? '密钥已设置' : '缺少密钥')
+          ),
+          h('div', { class: 'meta-row' },
+            h(Chip, null, (p.models_count || 0) + ' 个模型'),
+            (p.used_by || []).length ? h(Chip, { tone: 'info', cls: 'chip-xs' }, '被引用 ' + (p.used_by || []).length + ' 处') : null
+          ),
+          (p.used_by || []).length ? h('div', { class: 'oai-provider-warn' }, '正在使用：' + (p.used_by || []).join('、')) : null,
+          models.length ? h('div', { class: 'oai-model-chips' },
+            models.slice(0, 24).map((m) => {
+              const spec = p.name === '默认接口' ? m : (String(m).startsWith(p.name + '/') ? m : p.name + '/' + m);
+              return h('button', { key: m, type: 'button', class: 'chip oai-model-chip', title: '设为默认模型 ' + spec, disabled: !!busy, onClick: () => applyDefault(spec) }, m);
+            }),
+            (p.models_count || 0) > 24 ? h('span', { class: 'cf-hint' }, '另 ' + (p.models_count - 24) + ' 个') : null
+          ) : h('p', { class: 'cf-desc' }, '还没有模型列表，点「拉取模型」获取，或直接编辑接口。'),
+          h('div', { class: 'row wrap' },
+            h(Btn, { variant: 'tonal', size: 'sm', icon: 'refresh', busy: busy === 'refresh_models:' + p.name, disabled: !!busy, onClick: () => run('refresh_models', p.name) }, '拉取模型'),
+            h(Btn, { variant: 'outline', size: 'sm', icon: 'pulse', busy: busy === 'ping:' + p.name, disabled: !!busy, onClick: () => run('ping', p.name) }, '测试'),
+            p.editable !== false ? h(Btn, { variant: 'outline', size: 'sm', icon: 'edit', disabled: !!busy, onClick: () => startEdit(p) }, '编辑') : null,
+            h(Btn, { variant: 'danger-soft', size: 'sm', icon: 'trash', busy: busy === 'delete:' + p.name, disabled: !!busy, onClick: () => removeProvider(p) }, '移除')
+          )
+        );
+      })
     )
   );
 }

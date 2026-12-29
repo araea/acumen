@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "song",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "display_name": "点歌",
   "summary": "多音源点歌（B 站 / 网易云，可直链、可带登录 Cookie）、挑一条最贴近的结果取片或下载音频进群；引用视频消息可导出音频文件",
   "tagline": "群里一句话点歌",
@@ -159,8 +159,9 @@
       "label": "B 站登录 Cookie",
       "kind": "secret",
       "default": "",
-      "description": "可选：B 站登录 Cookie（如 SESSDATA=...），只存本机配置，不回显；可点下方「从视频解析同步」一键复制视频解析的 B 站 Cookie 并保存",
-      "sync_from": "video_parse.cookie"
+      "description": "可选：B 站登录 Cookie（如 SESSDATA=...），只存本机配置，不回显；与视频解析双向联动：对方已配置可一键拉取，对方未配置可把这里同步过去",
+      "sync_from": "video_parse.cookie",
+      "sync_group": "bilibili_cookie"
     },
     {
       "key": "netease_cookie",
@@ -201,6 +202,6 @@
   "entry": "bin/acumen-song",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "1.2.0：B 站 Cookie 支持一键从「视频解析」插件的 B 站 Cookie 同步并立即保存（密钥不回显）；Cookie 与接口密钥改用密码框输入。",
+  "release_notes": "1.3.0：B 站 Cookie 与视频解析双向联动——对方已配置一键拉取、对方未配置把当前值一键推送过去，按钮直接显示在配置字段下方，全程只走服务端密钥同步、不回显。",
   "version_epoch": 1
 }

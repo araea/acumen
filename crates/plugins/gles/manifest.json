@@ -1,11 +1,11 @@
 {
   "manifest_version": 1,
   "id": "gles",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "display_name": "GLES 仓库",
   "summary": "轮询远天排序台收件箱，按订阅路由推送新单图文（含彩色架位速查）与交班/周期报告（含排序速查区间），维护纸单目录与打印包（份数/门号水印/归拢/清理），提供统计、状态、绑定与打印指令及完整控制台面板",
   "tagline": "远天排序单转微信推送",
-  "section": "system",
+  "section": "feed",
   "rank": 25,
   "keywords": [
     "gles",
@@ -405,6 +405,6 @@
   "entry": "bin/acumen-gles",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "2.4.1：GLES 推送台切换为 shadcn/ui 视觉系统——Zinc 中性表面与单一翡翠信号色、8/12/16px 圆角体系、无衬线标题、32–44px 紧凑触控控件、细分隔线与轻量阴影；浅色弱化文字对比度达到 WCAG 2.2 AA（#666a6f on #f4f4f5 ≥ 4.9:1）。",
+  "release_notes": "2.4.2：用途分类归入「资讯与提醒」（不再列在系统与工具）；控制台面板卡片完整显示状态标签与说明，窄屏不再裁切「配置与运行都在这里」。",
   "version_epoch": 1
 }

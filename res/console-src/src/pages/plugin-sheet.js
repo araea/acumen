@@ -173,40 +173,98 @@ export async function resetFeatureDefaults(pkg, featureId) {
   toast('已载入默认值，点击「保存」后生效', 'default');
 }
 
-async function syncField(pkg, feature, key) {
+async function syncField(pkg, feature, key, direction) {
+  const body = { key, feature };
+  if (direction) body.direction = direction;
   try {
-    const r = await withBusy(() => api('/api/plugins/' + encodeURIComponent(feature) + '/config/sync-field', { method: 'POST', body: { key, feature } }));
+    const r = await withBusy(() => api('/api/plugins/' + encodeURIComponent(feature) + '/config/sync-field', { method: 'POST', body }));
     await refreshState(true);
-    const fresh = pluginById(getS().data, pkg.id);
-    const ff = fresh && (fresh.features || []).find((f) => f.id === feature);
-    if (ff) {
-      const m = draftConfig(fresh, ff);
-      const S = getS();
-      const drafts = { ...(S.drafts || {}) }, base = { ...(S.base || {}) };
-      drafts[pkg.id] = { ...(drafts[pkg.id] || {}), [feature]: clone(m) };
-      base[pkg.id] = { ...(base[pkg.id] || {}), [feature]: clone(m) };
-      setS({ drafts, base });
+    // 只同步并写回被更新的目标字段，保留其它未保存草稿。
+    const freshData = getS().data;
+    if (r && r.feature && r.key) {
+      const owner = ((freshData && freshData.plugins) || []).find((p) => p.id === r.feature || (p.features || []).some((f) => f.id === r.feature));
+      const feat = owner && ((owner.features || []).find((f) => f.id === r.feature) || (owner.features || [])[0]);
+      const saved = feat && feat.config ? feat.config[r.key] : undefined;
+      if (owner && feat && saved !== undefined) {
+        const S = getS();
+        const drafts = { ...(S.drafts || {}) }, base = { ...(S.base || {}) };
+        const pkgD = { ...(drafts[owner.id] || {}) }, pkgB = { ...(base[owner.id] || {}) };
+        const fid = feat.id;
+        if (pkgD[fid]) pkgD[fid] = { ...pkgD[fid], [r.key]: clone(saved) };
+        if (pkgB[fid]) pkgB[fid] = { ...pkgB[fid], [r.key]: clone(saved) };
+        drafts[owner.id] = pkgD; base[owner.id] = pkgB;
+        setS({ drafts, base });
+      }
     }
-    toast(r.message || (r.synced ? '已从来源同步并保存' : '来源还没有可同步的内容'), r.synced ? 'ok' : 'default');
+    toast(r.message || (r.synced ? (r.changed === false ? '两边已一致，无需更改' : '已同步并保存') : '来源还没有可同步的内容'), r.synced ? 'ok' : 'default');
   } catch (e) { toast('同步失败：' + (e.message || e), 'err'); }
 }
 
-function syncSourceMeta(field, data) {
-  const spec = String((field && field.sync_from) || '').trim();
-  if (!spec) return null;
-  const m = spec.match(/^([^.:]+)[.:](.+)$/);
-  if (!m) return null;
-  const srcId = m[1], srcKey = m[2];
+function findPluginFor(data, id) {
   const pkgs = (data && data.plugins) || [];
-  const srcPkg = pkgs.find((p) => p.id === srcId) || pkgs.find((p) => (p.features || []).some((f) => f.id === srcId));
-  const srcFeat = srcPkg && ((srcPkg.features || []).find((f) => f.id === srcId) || (srcPkg.features || [])[0]);
-  const srcField = srcPkg && (srcPkg.config_schema || []).find((f) => f.key === srcKey);
-  const val = srcFeat && srcFeat.config ? srcFeat.config[srcKey] : undefined;
-  const isSet = val === '********' || (typeof val === 'string' && val.trim() !== '');
-  return { spec, srcId, srcKey, available: !!srcPkg, srcName: (srcPkg && srcPkg.display_name) || srcId, srcFieldLabel: (srcField && srcField.label) || srcKey, isSet };
+  return pkgs.find((p) => p.id === id) || pkgs.find((p) => (p.features || []).some((f) => f.id === id)) || null;
+}
+function featureFor(pkg, id) {
+  if (!pkg) return null;
+  const feats = pkg.features || [];
+  return feats.find((f) => f.id === id) || feats[0] || null;
+}
+function savedSecretSet(pkg, feature, key) {
+  if (!pkg) return false;
+  const feat = featureFor(pkg, feature);
+  const val = feat && feat.config ? feat.config[key] : undefined;
+  return val === '********' || (typeof val === 'string' && val.trim() !== '');
 }
 
-/* ---------- 字段筛选/脏计数订阅小组件 ---------- */
+function syncSourceMeta(field, data, selfPkgId, selfFeature, selfKey) {
+  const spec = String((field && field.sync_from) || '').trim();
+  const group = String((field && field.sync_group) || '').trim();
+  if (!spec && !group) return null;
+  const refs = [];
+  const addRef = (srcId, srcKey) => {
+    const srcPkg = findPluginFor(data, srcId);
+    if (!srcPkg) {
+      refs.push({ spec: srcId + '.' + srcKey, srcId, srcFeature: srcId, srcKey, srcName: srcId, srcFieldLabel: srcKey, available: false, isSet: false, srcPkg: null });
+      return;
+    }
+    const srcIdNorm = srcPkg.id === srcId ? srcId : (((srcPkg.features || []).find((f) => f.id === srcId) || (srcPkg.features || [])[0] || {}).id || srcId);
+    const srcFeat = featureFor(srcPkg, srcIdNorm);
+    const srcField = (srcPkg.config_schema || []).find((f) => f.key === srcKey);
+    refs.push({
+      spec: (srcPkg.id || srcId) + '.' + srcKey, srcId: srcPkg.id || srcId, srcFeature: (srcFeat && srcFeat.id) || srcIdNorm,
+      srcKey, srcPkg, srcFeat, srcField,
+      srcName: srcPkg.display_name || srcPkg.id || srcId,
+      srcFieldLabel: (srcField && srcField.label) || srcKey,
+      srcGroup: String((srcField && srcField.sync_group) || '').trim(),
+      available: true,
+      isSet: savedSecretSet(srcPkg, (srcFeat && srcFeat.id) || srcIdNorm, srcKey),
+    });
+  };
+  if (spec) {
+    const m = spec.match(/^([^.:]+)[.:](.+)$/);
+    if (m) addRef(m[1], m[2]);
+  }
+  if (group) {
+    for (const p of (data && data.plugins) || []) {
+      for (const f of p.config_schema || []) {
+        if (String(f.sync_group || '').trim() !== group) continue;
+        const feat = (p.features || []).find((x) => x.id === p.id) || (p.features || [])[0];
+        const fid = (feat && feat.id) || p.id;
+        if (p.id === selfPkgId && fid === selfFeature && f.key === selfKey) continue;
+        if (refs.some((r) => r.srcKey === f.key && (r.srcId === p.id || r.srcFeature === fid))) continue;
+        addRef(p.id, f.key);
+      }
+    }
+  }
+  if (!refs.length) return null;
+  const primary = refs.find((r) => r.available && r.isSet) || refs.find((r) => r.available) || refs[0];
+  const selfPkg = (data && data.plugins || []).find((p) => p.id === selfPkgId) || findPluginFor(data, selfPkgId);
+  const selfSet = savedSecretSet(selfPkg, selfFeature, selfKey);
+  const bidirectional = !!group && (String(primary.srcGroup || '') === group || refs.length > 1);
+  return { ...primary, peers: refs, selfSet, bidirectional, group };
+}
+
+/* ---------- 字段筛选/脏计数订阅小组件 ---------- *//* ---------- 字段筛选/脏计数订阅小组件 ---------- */
 function fieldHay(field, sec) {
   return norm([fieldLabel(field), field.key, field.description || '', sec || '', field.placeholder || '', ...((field.choices || []).map((c) => choiceLabel(field, c)))].join(' '));
 }
@@ -318,15 +376,38 @@ function jumpToSection(bodyRef, stickyRef, id, adv) {
   try { body.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' }); } catch (e) { body.scrollTop = Math.max(0, top); }
 }
 
-function SyncRow({ pkg, feature, field }) {
+export function SyncRow({ pkg, feature, field }) {
   const data = useStore((s) => s.data);
-  const meta = syncSourceMeta(field, data);
+  const [busyDir, setBusyDir] = useState('');
+  const meta = syncSourceMeta(field, data, pkg.id, feature, field.key);
   if (!meta) return null;
-  const status = meta.available ? (meta.isSet ? meta.srcName + '已配置，可一键同步并保存' : meta.srcName + '还没有配置「' + meta.srcFieldLabel + '」') : '同步来源插件未安装';
+  const act = async (dir) => {
+    if (busyDir) return;
+    setBusyDir(dir);
+    try { await syncField(pkg, feature, field.key, dir); }
+    finally { setBusyDir(''); }
+  };
+  const canPull = meta.available && meta.isSet;
+  const canPush = meta.available && meta.bidirectional && meta.selfSet;
+  const label = meta.srcName;
+  let status;
+  if (!meta.available) status = label + '未安装，暂不能同步';
+  else if (meta.isSet && meta.selfSet) status = '两边都已配置，可按需互相覆盖同步';
+  else if (meta.isSet) status = label + '已配置，可一键拉取并保存';
+  else if (meta.selfSet && meta.bidirectional) status = label + '还没有配置，可把这里的值推送过去';
+  else if (meta.selfSet) status = label + '还没有配置「' + meta.srcFieldLabel + '」';
+  else status = '两边都还没有配置，填写任意一边后即可联动';
+  const goSrc = () => {
+    const src = meta.srcPkg;
+    if (src) { initDrafts(src, false); openSheet({ type: 'plugin', id: src.id }, { replace: true }); }
+  };
   return h('div', { class: 'cf-sync' },
-    h(Btn, { variant: 'outline', size: 'sm', icon: 'refresh', disabled: !meta.available, onClick: () => syncField(pkg, feature, field.key) }, meta.available ? '从' + meta.srcName + '同步' : meta.srcName + '未安装'),
+    canPull ? h(Btn, { variant: meta.selfSet ? 'outline' : 'tonal', size: 'sm', icon: 'refresh', busy: busyDir === 'pull', disabled: !!busyDir, onClick: () => act('pull') }, '从' + label + '同步') : null,
+    canPush ? h(Btn, { variant: meta.isSet ? 'outline' : 'tonal', size: 'sm', icon: 'swap', busy: busyDir === 'push', disabled: !!busyDir, onClick: () => act('push') }, '同步到' + label) : null,
+    !canPull && !canPush ? h(Btn, { variant: 'outline', size: 'sm', icon: 'refresh', disabled: true }, meta.available ? ('从' + label + '同步') : (label + '未安装')) : null,
     h('span', { class: 'cf-sync-status' + (meta.isSet ? ' ok' : '') }, h('i', { class: 'dot' + (meta.isSet ? ' ok' : '') }), status),
-    meta.available && !meta.isSet ? h('button', { type: 'button', class: 'sec-link', onClick: () => { initDrafts(pkg, false); openSheet({ type: 'plugin', id: meta.srcId }, { replace: true }); } }, '去配置' + meta.srcName) : null
+    meta.available && !meta.isSet && !meta.selfSet ? h('button', { type: 'button', class: 'sec-link', onClick: goSrc }, '去配置' + label)
+      : (!meta.available ? null : null)
   );
 }
 
@@ -417,7 +498,7 @@ function PanelsTab({ pkg }) {
     panels.map((pn) => h('div', { key: pn.id, class: 'card card-pad panel-card' },
       h('div', { class: 'tile tone-' + sectionOf(pkg) }, h(Icon, { name: 'layout' })),
       h('div', { class: 'row-main' },
-        h('div', { class: 'row-title' }, pn.title || pn.id, pn.manages_config ? h(Chip, { tone: 'accent', cls: 'chip-xs' }, '配置与运行都在这里') : null, pn.kind === 'resource' ? h(Chip, { cls: 'chip-xs' }, '独立页面') : null),
+        h('div', { class: 'row-title' }, h('span', { class: 'row-title-text' }, pn.title || pn.id), pn.manages_config ? h(Chip, { tone: 'accent', cls: 'chip-xs' }, '配置与运行都在这里') : null, pn.kind === 'resource' ? h(Chip, { cls: 'chip-xs' }, '独立页面') : null),
         pn.description ? h('div', { class: 'row-sub two' }, pn.description) : null
       ),
       h(Btn, { variant: 'primary', size: 'sm', icon: 'external', onClick: () => openPanel(pkg.id, pn.id) }, '打开')
@@ -580,9 +661,8 @@ export function PluginSheet({ sheet }) {
     if (configPanel) {
       body = h('div', { class: 'stack' },
         h('div', { class: 'card card-pad stack-sm' },
-          h('div', { class: 'card-title' }, '配置与运行都在「' + (configPanel.title || pkg.display_name) + '」'),
-          h('p', { class: 'cf-desc' }, configPanel.description || '站点连接、订阅、时间与打印包都集中在专用面板里维护；这里不再重复显示同一份配置表单，避免两处设置不一致。'),
-          h('div', { class: 'row wrap' }, h(Btn, { variant: 'primary', icon: 'external', onClick: () => openPanel(pkg.id, configPanel.id) }, '打开' + (configPanel.title || '专用面板')))
+          h('div', { class: 'row' }, h('span', { class: 'tile tone-' + sectionOf(pkg) }, h(Icon, { name: 'layout' })), h('div', { class: 'row-main' }, h('div', { class: 'card-title' }, '配置与运行都在「' + (configPanel.title || pkg.display_name) + '」'), h('p', { class: 'cf-desc' }, configPanel.description || '站点连接、订阅、时间与打印包都集中在专用面板里维护；这里不再重复显示同一份配置表单，避免两处设置不一致。'))),
+          h('div', { class: 'row wrap' }, h(Btn, { variant: 'primary', icon: 'external', onClick: () => openPanel(pkg.id, configPanel.id) }, '打开 ' + (configPanel.title || '专用面板')))
         )
       );
     } else if (!feature) {
@@ -590,7 +670,7 @@ export function PluginSheet({ sheet }) {
     } else {
       body = h('div', { class: 'stack' },
         pkg.id === 'oai' ? h('div', { class: 'card card-pad cf-special' },
-          h('div', { class: 'row-main' }, h('b', null, '供应商密钥与 AI 房间在专页管理'), h('span', { class: 'cf-desc' }, '添加接口密钥、拉取模型、测试延迟与 AI 房间对话都在「AI 供应商」专页；下方配置全局默认模型、绘画与上下文参数。')),
+          h('div', { class: 'row-main' }, h('b', null, '供应商与 AI 房间在专页管理'), h('span', { class: 'cf-desc' }, '供应商添加/密钥/模型拉取/测试/默认模型与 AI 房间都在「AI 供应商」专页；下方保留全局请求超时、上下文、工具与媒体参数。')),
           h(Btn, { variant: 'tonal', size: 'sm', icon: 'sparkle', onClick: () => { closeSheet({ force: true }); setTimeout(() => go('oai'), 30); } }, '打开 AI 供应商专页')) : null,
         pkg.id === 'ambient' ? h('div', { class: 'card card-pad cf-special' },
           h('div', { class: 'row-main' }, h('b', null, '人设、语感与世界记录在专页管理'), h('span', { class: 'cf-desc' }, '四个 .md 人设文件、群规与近期搭话记录集中在「群聊搭话」专页；下方配置搭话门槛、开启群与模型参数。')),

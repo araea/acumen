@@ -1,0 +1,49 @@
+{
+  "version": "12.7.0",
+  "prev": "12.6.0",
+  "profile": "fast",
+  "stages": {
+    "build": {
+      "cached": 5,
+      "built": 0,
+      "elapsed_secs": 0.215
+    },
+    "matrix": 1.431,
+    "tuf": 1.737,
+    "pack": 6.116,
+    "cloud": 177.509,
+    "deploy": "manual ok (release_fast.py deploy invocation fixed)"
+  },
+  "changed_packages": [
+    "ai_news.apkg",
+    "ambient.apkg",
+    "anti_recall.apkg",
+    "autoreply.apkg",
+    "channel_info.apkg",
+    "echo.apkg",
+    "essence.apkg",
+    "gif.apkg",
+    "gles.apkg",
+    "group_title.apkg",
+    "help.apkg",
+    "image_split.apkg",
+    "keyword_guard.apkg",
+    "live_remind.apkg",
+    "lurker.apkg",
+    "markdown.apkg",
+    "media.apkg",
+    "oai.apkg",
+    "qr_scan.apkg",
+    "recall.apkg",
+    "repeater.apkg",
+    "song.apkg",
+    "stats.apkg",
+    "sticker.apkg",
+    "update.apkg",
+    "video_parse.apkg",
+    "webshot.apkg",
+    "welcome.apkg",
+    "wordcloud.apkg"
+  ],
+  "total_secs": null
+}

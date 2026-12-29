@@ -169,6 +169,9 @@ pub struct StoredConfig {
     pub defaults_version: u32,
     pub seeded_presets: Vec<String>,
     pub local_providers: BTreeMap<String, LocalProvider>,
+    /// 面板移除的配置文件供应商（config.toml 仍保留原表，但运行时与面板都不再使用）。
+    #[serde(default)]
+    pub hidden_providers: Vec<String>,
     pub use_model: String,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
@@ -796,12 +799,72 @@ pub fn openai_api_base(configured: &str) -> String {
     }
 }
 
-fn known_official(name: &str) -> Option<(&'static str, &'static str)> {
+pub fn known_official(name: &str) -> Option<(&'static str, &'static str)> {
     match name.to_ascii_lowercase().as_str() {
         "deepseek" => Some(("https://api.deepseek.com", "DEEPSEEK_API_KEY")),
         "moonshot" | "kimi" => Some(("https://api.moonshot.cn", "MOONSHOT_API_KEY")),
         "openai" => Some(("https://api.openai.com", "OPENAI_API_KEY")),
+        "zhipu" | "glm" => Some(("https://open.bigmodel.cn/api/paas/v4", "ZHIPU_API_KEY")),
+        "qwen" | "dashscope" => Some((
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "DASHSCOPE_API_KEY",
+        )),
+        "siliconflow" => Some(("https://api.siliconflow.cn/v1", "SILICONFLOW_API_KEY")),
+        "stepfun" => Some(("https://api.stepfun.com/v1", "STEPFUN_API_KEY")),
+        "xai" => Some(("https://api.x.ai/v1", "XAI_API_KEY")),
+        "openrouter" => Some(("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY")),
         _ => None,
+    }
+}
+
+impl StoredConfig {
+    pub fn provider_hidden(&self, name: &str) -> bool {
+        self.hidden_providers
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
+    }
+    /// 读取供应商当前生效的地址与密钥（面板覆盖优先于 config.toml，已移除的返回 None）。
+    pub fn provider_credentials(&self, cfg: &OaiCfg, name: &str) -> Option<(String, String)> {
+        if self.provider_hidden(name) {
+            return None;
+        }
+        let lower = name.to_ascii_lowercase();
+        let local = self.local_providers.get(&lower);
+        let configured = cfg.providers.get(&lower);
+        let mut base = local
+            .map(|p| p.api_base.trim().to_string())
+            .unwrap_or_default();
+        if base.is_empty() {
+            base = configured
+                .map(|p| p.api_base.trim().to_string())
+                .unwrap_or_default();
+        }
+        if base.is_empty()
+            && let Some((official, _)) = known_official(&lower)
+        {
+            base = official.to_string();
+        }
+        let mut key = local
+            .map(|p| p.api_key.trim().to_string())
+            .unwrap_or_default();
+        if key.is_empty() {
+            key = configured
+                .map(|p| p.api_key.trim().to_string())
+                .unwrap_or_default();
+        }
+        if key.is_empty()
+            && let Some((_, env_name)) = known_official(&lower)
+            && let Ok(value) = std::env::var(env_name)
+        {
+            key = value;
+        }
+        if key.trim().is_empty()
+            && lower == "deepseek"
+            && let Ok(value) = std::env::var("DEEPSEEK_API_KEY")
+        {
+            key = value;
+        }
+        Some((base, key))
     }
 }
 
@@ -840,36 +903,22 @@ pub fn resolve_endpoint(
         }
         Some(name) => {
             let lower = name.to_ascii_lowercase();
+            if stored.provider_hidden(&lower) {
+                return Err(format!(
+                    "供应商 {lower} 已在控制台移除：请到「AI 供应商」重新添加或恢复配置"
+                ));
+            }
             if lower == "apilio"
                 && !cfg.providers.contains_key(&lower)
                 && !stored.local_providers.contains_key(&lower)
             {
                 base = stored.api_base.clone();
                 key = stored.api_key.clone();
-            } else if let Some(local) = stored.local_providers.get(&lower) {
-                base = local.api_base.clone();
-                key = local.api_key.clone();
-            } else if let Some(entry) = cfg.providers.get(&lower) {
-                base = entry.api_base.clone();
-                key = entry.api_key.clone();
-            }
-            if base.trim().is_empty()
-                && let Some((official, _)) = known_official(&lower)
+            } else if let Some((effective_base, effective_key)) =
+                stored.provider_credentials(cfg, &lower)
             {
-                base = official.to_string();
-            }
-            if key.trim().is_empty() {
-                if let Some((_, env_name)) = known_official(&lower)
-                    && let Ok(value) = std::env::var(env_name)
-                {
-                    key = value;
-                }
-                if key.trim().is_empty()
-                    && lower == "deepseek"
-                    && let Ok(value) = std::env::var("DEEPSEEK_API_KEY")
-                {
-                    key = value;
-                }
+                base = effective_base;
+                key = effective_key;
             }
         }
     }

@@ -45,11 +45,13 @@ pub fn load_trust(instance: &Instance) -> Result<TrustEnvelope, String> {
     }
     let text = std::fs::read_to_string(&override_path).map_err(|e| e.to_string())?;
     let candidate = parse_bundle(&text)?;
+    // 信任根升级：实例里是旧版信任根（例如签名密钥轮换后）时自动采用新宿主内嵌信任根，
+    // 避免升级后因旧覆盖文件阻塞启动；同版本但 bootstrap 不同仍拒绝。
+    if candidate.trust_version < base.trust_version {
+        return Ok(base);
+    }
     if candidate.bootstrap_public != base.bootstrap_public {
         return Err("instance trust root bootstrap key differs from embedded root".into());
-    }
-    if candidate.trust_version < base.trust_version {
-        return Err("instance trust root version is older than embedded root".into());
     }
     Ok(candidate)
 }

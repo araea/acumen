@@ -1,0 +1,40 @@
+{
+  "schema": "acumen-ui-bench/v13",
+  "version": "12.7.0",
+  "recorded_at": 1798586029,
+  "device": "aarch64 Android Termux, 8 cores, headless Chromium 159",
+  "timings": {
+    "installedReadyMs": 565,
+    "filterClickMs": 4.2,
+    "oaiReadyMs": 539
+  },
+  "checks": {
+    "passed": 20,
+    "total": 20
+  },
+  "bundle": {
+    "console.css": {
+      "size": 113313,
+      "sha256": "6755484fe5fc8b1e6aaba0c92bae871b84cdaf71463acab2be14d5d59cccafd0",
+      "gz": 21055
+    },
+    "app.js": {
+      "size": 426337,
+      "sha256": "187edae7a6f56418eafa38a1a491de06e67427ceb095ad678b3d6348c1191637",
+      "gz": 126180
+    },
+    "theme.js": {
+      "size": 9398,
+      "sha256": "97cb652e1958d23cf0cb21027c7c3a212a89cf5bae53e79f4d14181d55f40a61"
+    },
+    "sw.js": {
+      "size": 1739,
+      "sha256": "acaf646480ca09ef59c3e2f4b7d623ef633376bbed82c75e3e30134c54785d29"
+    },
+    "index.html": {
+      "size": 16459,
+      "sha256": "c941d542b9fd8412d835e6763af0c5ff90c5b0b1be978f7be13332875e430daa"
+    }
+  },
+  "note": "筛选点击到列表重排按 rAF 计；OAI 页就绪包含首次 /api/plugins/oai/panel/oai_console 请求；无新增运行时依赖。"
+}

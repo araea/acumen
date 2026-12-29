@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T14:03:06.111Z",
+  "generated_at": "2026-12-29T22:50:40.194Z",
   "ok": true,
   "summary": {
     "checks": 125,
@@ -10,7 +10,7 @@
     "page_failures": [],
     "contrast": {
       "states": 47,
-      "checked": 3533,
+      "checked": 3551,
       "violations": 0
     },
     "js_errors": 0
@@ -255,7 +255,7 @@
     "contrast.oai.light": {
       "ok": true,
       "detail": {
-        "checked": 39,
+        "checked": 48,
         "min": 4.72
       }
     },
@@ -430,7 +430,7 @@
     "contrast.oai.dark": {
       "ok": true,
       "detail": {
-        "checked": 39,
+        "checked": 48,
         "min": 5.06
       }
     },

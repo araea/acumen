@@ -551,7 +551,7 @@ def cmd_release(args):
 
     if not args.skip_deploy and not args.dry_run:
         t = time.perf_counter()
-        cmd = [sys.executable, "scripts/deploy_local.sh", "--root", str(Path.home() / "acumen"),
+        cmd = ["bash", str(ROOT / "scripts/deploy_local.sh"), "--root", str(Path.home() / "acumen"),
                "--binary", str(acumen), "--assets", str(matrix / "console-assets"), "--service", "acumen"]
         for p in changed:
             cmd += ["--package", str(p)]

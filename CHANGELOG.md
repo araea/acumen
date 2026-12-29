@@ -11,6 +11,17 @@
 - **验证**：`cargo test` host/oai/help/stats/sdk 通过、clippy `-D warnings` 与 rustfmt；`tests/stats_v2.py`、`tests/features.py`、`tests/oai_ext.py`、`tests/config_truth.py`、`tests/ui_v12.py` 等回归；卡片审计 40/40。
 - **发布与生产**：宿主 12.6.0（27,923,880 B sha256 `9a1581c5…`）、oai 2.4.1（apkg 7,797,376 B `8719aa2d…`）、stats 2.3.1（apkg 3,495,461 B `c0e42ecd…`）、help 1.2.1（apkg 2,131,366 B `60a4e1de…`）；阿里云发布 console/core 12.6.0（核心 gz 11,539,793 B `458682a2…`）与 TUF v61（412 目标）；本机 `~/acumen` 原子升级并核验；GitHub Release v12.6.0。
 
+## 12.7.0
+
+**WebUI 筛选语义重排、GLES 面板卡片修复、OAI 供应商管理（Magpie 工作流）与 B 站 Cookie 双向联动（宿主/控制台 12.7.0；oai 2.5.0、gles 2.4.2、song 1.3.0、video_parse 1.3.0；SDK 6.2.0、proto 3.11.0）。**
+
+- **GLES 面板卡片**：修复「配置与运行都在这里」状态 chip 被 `.row-title > span:first-child` 误裁切与说明被两行截断；面板卡片改为响应式网格、标题可换行、chip 不可压缩、窄屏按钮整行；GLES 配置卡片补齐图标与完整按钮文案。
+- **功能筛选重设计**：六类改为 AI 与模型 / 聊天玩法 / 群务管理 / 图片与视频 / 资讯与提醒 / 系统与工具；GLES 从系统与工具迁到资讯与提醒（manifest 与前端映射双改）；移动端短标签同步；帮助/库分组/配置索引共用。
+- **OAI 供应商管理**：专用页支持预置/自定义供应商添加、保存即拉取模型、密钥密码框（编辑留空保留已存密钥、永不回显）、测试、模型标签一键设默认、移除引用保护与配置文件项隐藏/恢复；`provider_save/provider_delete/set_default_model` 写入插件 0600 `config.json`，同名覆盖 `config.toml [oai.providers]`；配置页与专用页引导闭环。
+- **B 站 Cookie 双向联动**：恢复配置字段下方缺失的一键同步按钮；`ConfigField.sync_group` + 宿主 `sync-field` 支持 `pull|push|auto`，点歌与视频解析任一侧配置即可拉取或推送另一侧；双侧已配置同时展示两向按钮；服务端密钥级同步、审计无明文。
+- **信任根 v2**：签名信任根升级到 v2（保留旧发布公钥以验签存量包，宿主自动迁移旧实例信任根与旧 TUF 缓存），私钥仅保存在本机 0600 目录不入库。
+- **验证**：`tests/config_truth.py` 25/25、`tests/cookie_sync.py` 23/23、`tests/ui_v13.py` 20/20（离屏 Chromium）、`tests/console.py` 浮层 89/89 + 综合审计 125/125、`tests/ui_v12.py` 19/19；`cargo test` proto 13 / host 30 / oai 26 通过，clippy `-D warnings` 与 rustfmt 通过。
+
 ## 12.5.0
 
 **OAI 房间对话「正在处理」表情回归与同房间跨会话隔离（宿主/控制台 12.5.0；oai 2.3.0；SDK 6.2.0、proto 3.10.0；其余 28 个插件包与 12.4.3 字节一致；TUF v59→v60，409 目标）。**

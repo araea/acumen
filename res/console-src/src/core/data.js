@@ -142,16 +142,16 @@ export function healthTone(data) {
 
 /* 插件用途分区（所有页面统一口径） */
 export const SECTION_ORDER = ['ai', 'chat', 'group', 'media', 'feed', 'system'];
-export const SECTION_LABEL = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片与视频', feed: '资讯与提醒', system: '系统与工具' };
-export const SECTION_SHORT = { ai: 'AI 智能', chat: '群聊互动', group: '群聊管理', media: '图片视频', feed: '资讯提醒', system: '系统工具' };
+export const SECTION_LABEL = { ai: 'AI 与模型', chat: '聊天玩法', group: '群务管理', media: '图片与视频', feed: '资讯与提醒', system: '系统与工具' };
+export const SECTION_SHORT = { ai: 'AI 模型', chat: '聊天玩法', group: '群务管理', media: '图片视频', feed: '资讯提醒', system: '系统工具' };
 export const SECTION_ICON = { ai: 'sparkle', chat: 'chat', group: 'user', media: 'photo', feed: 'bell', system: 'grid' };
 export const SECTION_DESC = {
-  ai: 'AI 房间与模型供应商', chat: '陪聊、点歌、复读与表情玩法', group: '迎新守规、清理头衔、自动回复与群聊统计',
-  media: '图片、视频、二维码、截图与词云', feed: 'AI 资讯与直播开播提醒', system: '消息、帮助与业务小工具',
+  ai: '模型接入、AI 房间、供应商与群聊搭话', chat: '点歌、复读、表情包与撤回跟随', group: '迎新守规、自动回复、头衔权限与群聊统计',
+  media: '图片处理、视频解析、网页截图与词云', feed: 'AI 资讯、开播提醒与 GLES 业务推送/报表', system: '帮助、更新、频道信息与基础指令工具',
 };
 export const SECTION_BY_ID = {
   ai_news: 'feed', ambient: 'chat', anti_recall: 'group', autoreply: 'group', channel_info: 'system', echo: 'system',
-  essence: 'group', gif: 'media', gles: 'system', group_title: 'group', help: 'system', image_split: 'media',
+  essence: 'group', gif: 'media', gles: 'feed', group_title: 'group', help: 'system', image_split: 'media',
   keyword_guard: 'group', live_remind: 'feed', lurker: 'group', markdown: 'media', media: 'media', oai: 'ai',
   qr_scan: 'media', recall: 'chat', repeater: 'chat', song: 'chat', stats: 'group', sticker: 'chat',
   video_parse: 'media', webshot: 'media', welcome: 'group', wordcloud: 'media', update: 'system',

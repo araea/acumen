@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接：B 站原生 API、抖音/快手/今日头条原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",
@@ -160,7 +160,8 @@
       "label": "B 站 Cookie",
       "kind": "secret",
       "default": "",
-      "description": "B 站登录 Cookie，留空即匿名（自动取匿名指纹 buvid3/buvid4）；控制台与日志不回显"
+      "description": "B 站登录 Cookie，留空即匿名（自动取匿名指纹 buvid3/buvid4）；控制台与日志不回显；与点歌插件双向联动，可一键拉取或推送同一份 Cookie",
+      "sync_group": "bilibili_cookie"
     },
     {
       "key": "platforms",
@@ -201,6 +202,6 @@
   "entry": "bin/acumen-video-parse",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "新增今日头条平台（toutiao）：支持 m.toutiao.com/is 短链与 www/m.toutiao.com/video、移动端 /i{id} 链接，读取移动端 RENDER_DATA 的 playAuthTokenV2 并直连官方 VOD GetPlayInfo 取 1080p/720p/480p/360p MP4（主/备镜像自动回退），文章/图集/微头条拒绝取片；原生失败自动回退 yt-dlp Toutiao。与 webshot 共用链接判据，视频页不再由网页截图处理。",
+  "release_notes": "1.3.0：B 站 Cookie 与点歌插件双向联动（同 sync_group），可一键从点歌拉取或把当前 Cookie 推送过去，仍不回显密钥。保留今日头条原生解析、移动端 RENDER_DATA 与 VOD 直链、主备镜像回退及 yt-dlp 兜底。",
   "version_epoch": 1
 }

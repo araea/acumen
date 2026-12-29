@@ -464,6 +464,128 @@ pub(crate) async fn api_help(
     ))
 }
 
+fn parse_sync_ref(spec: &str) -> Option<(String, String)> {
+    spec.split_once('.')
+        .or_else(|| spec.split_once(':'))
+        .map(|(a, b)| (a.trim().to_string(), b.trim().to_string()))
+        .filter(|(a, b)| !a.is_empty() && !b.is_empty())
+}
+
+#[derive(Clone)]
+struct SyncFieldRef {
+    package_id: String,
+    plugin_label: String,
+    feature: String,
+    key: String,
+    label: String,
+    sync_from: String,
+    sync_group: String,
+}
+
+impl SyncFieldRef {
+    fn spec(&self) -> String {
+        format!("{}.{}", self.feature, self.key)
+    }
+}
+
+fn sync_ref_from_package(
+    package_id: &str,
+    pkg: &crate::pkg::InstalledPackage,
+    feature: &str,
+    key: &str,
+) -> Option<SyncFieldRef> {
+    let field = pkg.manifest.config.iter().find(|f| f.key == key)?;
+    if !(field.kind == "secret" || acumen_proto::secret_like_key(key)) {
+        return None;
+    }
+    Some(SyncFieldRef {
+        package_id: package_id.to_string(),
+        plugin_label: if pkg.manifest.display_name.trim().is_empty() {
+            pkg.manifest.id.clone()
+        } else {
+            pkg.manifest.display_name.clone()
+        },
+        feature: feature.to_string(),
+        key: key.to_string(),
+        label: if field.label.trim().is_empty() {
+            key.to_string()
+        } else {
+            field.label.clone()
+        },
+        sync_from: field.sync_from.trim().to_string(),
+        sync_group: field.sync_group.trim().to_string(),
+    })
+}
+
+fn find_sync_peer(
+    state: &crate::pkg::InstalledState,
+    target: &SyncFieldRef,
+    direction: &str,
+) -> Result<SyncFieldRef, (StatusCode, String)> {
+    let mut peers: Vec<SyncFieldRef> = Vec::new();
+    let mut ids: Vec<&String> = state.packages.keys().collect();
+    ids.sort();
+    for pkg_id in ids {
+        let Some(pkg) = state.packages.get(pkg_id) else {
+            continue;
+        };
+        for feature in pkg.manifest.feature_ids() {
+            for f in pkg
+                .manifest
+                .config
+                .iter()
+                .filter(|f| f.kind == "secret" || acumen_proto::secret_like_key(&f.key))
+            {
+                if pkg_id == &target.package_id && feature == target.feature && f.key == target.key
+                {
+                    continue;
+                }
+                let group_match =
+                    !target.sync_group.is_empty() && f.sync_group.trim() == target.sync_group;
+                let explicit_match = parse_sync_ref(f.sync_from.trim())
+                    .is_some_and(|(sf, sk)| sf == target.feature && sk == target.key);
+                let target_explicit = parse_sync_ref(&target.sync_from)
+                    .is_some_and(|(sf, sk)| sf == feature && sk == f.key);
+                let related = match direction {
+                    "push" => group_match || explicit_match,
+                    _ => group_match || target_explicit,
+                };
+                if related
+                    && let Some(reference) = sync_ref_from_package(pkg_id, pkg, &feature, &f.key)
+                {
+                    peers.push(reference);
+                }
+            }
+        }
+    }
+    peers.sort_by_key(SyncFieldRef::spec);
+    peers.dedup_by(|a, b| a.spec() == b.spec());
+    peers.into_iter().next().ok_or_else(|| {
+        if direction == "push" {
+            (
+                StatusCode::CONFLICT,
+                "找不到可接收同步的联动插件，请确认对方插件已安装且声明了同步组".to_string(),
+            )
+        } else if !target.sync_from.is_empty() {
+            let name = target
+                .sync_from
+                .split_once('.')
+                .or_else(|| target.sync_from.split_once(':'))
+                .map(|(a, _)| a)
+                .unwrap_or("");
+            (
+                StatusCode::CONFLICT,
+                format!("同步来源插件 {name} 尚未安装"),
+            )
+        } else {
+            (
+                StatusCode::CONFLICT,
+                "找不到可同步的联动插件，请确认对方插件已安装并配置了相同同步组".to_string(),
+            )
+        }
+    })
+}
+
 pub(crate) async fn api_plugin_config_sync_field(
     State(st): State<Arc<ConsoleState>>,
     Path(id): Path<String>,
@@ -487,6 +609,16 @@ pub(crate) async fn api_plugin_config_sync_field(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    let direction = match body
+        .get("direction")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("push") => "push",
+        Some("auto") => "auto",
+        _ => "pull",
+    };
     let state = st
         .app
         .state
@@ -523,7 +655,7 @@ pub(crate) async fn api_plugin_config_sync_field(
         .find(|f| f.key == key)
         .cloned()
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("配置项 {key} 不存在")))?;
-    if field.sync_from.trim().is_empty() {
+    if field.sync_from.trim().is_empty() && field.sync_group.trim().is_empty() {
         return Err((
             StatusCode::BAD_REQUEST,
             "这个配置项没有声明可同步的来源".to_string(),
@@ -535,72 +667,137 @@ pub(crate) async fn api_plugin_config_sync_field(
             "只有密钥类配置项支持从其他插件同步".to_string(),
         ));
     }
-    let (source_feature, source_key) = field
-        .sync_from
-        .split_once('.')
-        .or_else(|| field.sync_from.split_once(':'))
-        .map(|(a, b)| (a.trim(), b.trim()))
-        .filter(|(a, b)| !a.is_empty() && !b.is_empty())
-        .ok_or_else(|| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "同步来源格式无效".to_string(),
-            )
-        })?;
-    let source_pkg = state
-        .packages
-        .get(source_feature)
-        .cloned()
-        .or_else(|| state.package_for_feature(source_feature).cloned())
-        .ok_or_else(|| {
-            (
-                StatusCode::CONFLICT,
-                format!("同步来源插件 {source_feature} 尚未安装"),
-            )
-        })?;
-    let source_field = source_pkg
-        .manifest
-        .config
-        .iter()
-        .find(|f| f.key == source_key)
-        .ok_or_else(|| {
-            (
-                StatusCode::CONFLICT,
-                format!("同步来源配置项 {source_feature}.{source_key} 不存在"),
-            )
-        })?;
-    if !(source_field.kind == "secret" || acumen_proto::secret_like_key(source_key)) {
-        return Err((
+    let target = sync_ref_from_package(&id, &pkg, &feature, &key).ok_or_else(|| {
+        (
             StatusCode::BAD_REQUEST,
-            "只能从密钥类配置项同步".to_string(),
-        ));
-    }
-    let source_label = source_pkg.manifest.display_name.clone();
-    let source_field_label = if source_field.label.trim().is_empty() {
-        source_key.to_string()
-    } else {
-        source_field.label.clone()
-    };
+            "这个配置项不是可同步的密钥字段".to_string(),
+        )
+    })?;
     let cfg_path = st.app.instance.config_path();
-    let (source_value, current_value) = {
-        let cfg = crate::config::HostConfig::load(&cfg_path)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-        let read = |feature_id: &str, field_key: &str| -> String {
-            let table = cfg.plugin_table(feature_id);
-            let json = crate::index::toml_to_json(&toml::Value::Table(table));
-            json.get(field_key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("")
-                .to_string()
-        };
-        (read(source_feature, source_key), read(&feature, &key))
+    let cfg = crate::config::HostConfig::load(&cfg_path)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let read = |feature_id: &str, field_key: &str| -> String {
+        let table = cfg.plugin_table(feature_id);
+        let json = crate::index::toml_to_json(&toml::Value::Table(table));
+        json.get(field_key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string()
     };
+
+    // 自动模式：优先把对方已有值拉过来；对方为空而当前有值则推送过去。
+    let effective_direction = if direction == "auto" {
+        let has_target = !read(&target.feature, &target.key).trim().is_empty();
+        if has_target {
+            // 判断对方是否存在且为空；存在直接推送，否则拉取。
+            match find_sync_peer(&state, &target, "push") {
+                Ok(peer) => {
+                    let peer_val = read(&peer.feature, &peer.key);
+                    if peer_val.trim().is_empty() {
+                        "push"
+                    } else {
+                        "pull"
+                    }
+                }
+                Err(_) => "pull",
+            }
+        } else {
+            "pull"
+        }
+    } else {
+        direction
+    };
+
+    let peer = find_sync_peer(&state, &target, effective_direction)?;
+    if !(peer.sync_group.is_empty() && peer.sync_from.is_empty()) {
+        // 已通过声明校验；这里保留校验点便于后续增加新的同步类型。
+    }
+
+    if effective_direction == "push" {
+        let source_value = read(&target.feature, &target.key);
+        if source_value.is_empty() || source_value == "********" {
+            return Err((
+                StatusCode::CONFLICT,
+                format!(
+                    "「{}」里还没有配置「{}」，请先填写并保存后再同步",
+                    target.plugin_label, target.label
+                ),
+            ));
+        }
+        let dest_value = read(&peer.feature, &peer.key);
+        if dest_value == source_value {
+            return Ok(Json(json!({
+                "ok": true,
+                "synced": true,
+                "changed": false,
+                "direction": "push",
+                "feature": peer.feature,
+                "key": peer.key,
+                "sync_from": target.spec(),
+                "from": { "feature": target.feature, "key": target.key, "label": target.label, "plugin": target.plugin_label },
+                "to": { "feature": peer.feature, "key": peer.key, "label": peer.label, "plugin": peer.plugin_label },
+                "message": format!("当前「{}」的「{}」已与「{}」一致，无需更改", peer.plugin_label, peer.label, target.plugin_label),
+            })));
+        }
+        let mut report = st
+            .app
+            .update_plugin_config_mode(
+                &peer.feature,
+                json!({ peer.key.clone(): source_value }),
+                &[],
+                &[],
+            )
+            .await
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        if !report.ok {
+            let detail = report
+                .errors
+                .first()
+                .map(|e| format!("{}：{}", e.key, e.message))
+                .unwrap_or_else(|| "配置校验未通过".to_string());
+            return Err((StatusCode::BAD_REQUEST, format!("同步失败：{detail}")));
+        }
+        report.config = report.redacted.clone();
+        let detail = json!({
+            "feature": peer.feature,
+            "field": peer.key,
+            "sync_from": target.spec(),
+            "direction": "push",
+        })
+        .to_string();
+        let _ = st.app.db.execute(
+            "INSERT INTO audit(ts, actor, action, detail) VALUES(?,?,?,?)",
+            &[
+                crate::db::SqlVal::Int(now_secs()),
+                crate::db::SqlVal::Text("console".into()),
+                crate::db::SqlVal::Text("config:sync".into()),
+                crate::db::SqlVal::Text(detail),
+            ],
+        );
+        return Ok(Json(json!({
+            "ok": true,
+            "synced": true,
+            "changed": true,
+            "direction": "push",
+            "feature": peer.feature,
+            "key": peer.key,
+            "sync_from": target.spec(),
+            "from": { "feature": target.feature, "key": target.key, "label": target.label, "plugin": target.plugin_label },
+            "to": { "feature": peer.feature, "key": peer.key, "label": peer.label, "plugin": peer.plugin_label },
+            "message": format!("已把「{}」的「{}」同步到「{}」并保存", target.plugin_label, target.label, peer.plugin_label),
+            "report": report,
+        })));
+    }
+
+    let source_value = read(&peer.feature, &peer.key);
+    let current_value = read(&target.feature, &target.key);
     if source_value.is_empty() || source_value == "********" {
         return Err((
             StatusCode::CONFLICT,
             format!(
-                "「{source_label}」里还没有配置「{source_field_label}」，请先到该插件里填写并保存"
+                "「{}」里还没有配置「{}」，请先到该插件里填写并保存",
+                peer.plugin_label, peer.label
             ),
         ));
     }
@@ -609,15 +806,23 @@ pub(crate) async fn api_plugin_config_sync_field(
             "ok": true,
             "synced": true,
             "changed": false,
-            "feature": feature,
-            "key": key,
-            "sync_from": format!("{source_feature}.{source_key}"),
-            "message": format!("当前「{}」已与「{source_label}」一致，无需更改", field.label),
+            "direction": "pull",
+            "feature": target.feature,
+            "key": target.key,
+            "sync_from": peer.spec(),
+            "from": { "feature": peer.feature, "key": peer.key, "label": peer.label, "plugin": peer.plugin_label },
+            "to": { "feature": target.feature, "key": target.key, "label": target.label, "plugin": target.plugin_label },
+            "message": format!("当前「{}」已与「{}」一致，无需更改", target.label, peer.plugin_label),
         })));
     }
     let mut report = st
         .app
-        .update_plugin_config_mode(&feature, json!({ key.clone(): source_value }), &[], &[])
+        .update_plugin_config_mode(
+            &target.feature,
+            json!({ target.key.clone(): source_value }),
+            &[],
+            &[],
+        )
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     if !report.ok {
@@ -630,9 +835,10 @@ pub(crate) async fn api_plugin_config_sync_field(
     }
     report.config = report.redacted.clone();
     let detail = json!({
-        "feature": feature,
-        "field": key,
-        "sync_from": format!("{source_feature}.{source_key}")
+        "feature": target.feature,
+        "field": target.key,
+        "sync_from": peer.spec(),
+        "direction": "pull",
     })
     .to_string();
     let _ = st.app.db.execute(
@@ -648,10 +854,13 @@ pub(crate) async fn api_plugin_config_sync_field(
         "ok": true,
         "synced": true,
         "changed": true,
-        "feature": feature,
-        "key": key,
-        "sync_from": format!("{source_feature}.{source_key}"),
-        "message": format!("已从「{source_label}」同步「{}」并保存", field.label),
+        "direction": "pull",
+        "feature": target.feature,
+        "key": target.key,
+        "sync_from": peer.spec(),
+        "from": { "feature": peer.feature, "key": peer.key, "label": peer.label, "plugin": peer.plugin_label },
+        "to": { "feature": target.feature, "key": target.key, "label": target.label, "plugin": target.plugin_label },
+        "message": format!("已从「{}」同步「{}」并保存", peer.plugin_label, target.label),
         "report": report,
     })))
 }

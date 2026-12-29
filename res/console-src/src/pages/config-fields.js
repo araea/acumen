@@ -385,7 +385,7 @@ function CtlSubObject({ pkgId, feature, field, value, set, disabled, path }) {
   }
   if (feature === 'oai' && field.key === 'providers') {
     const names = Object.keys(obj);
-    return h('div', { class: 'cf-banner' }, h('div', null, '模型供应商建议到「AI 供应商」专页管理：填密钥、拉模型、测延迟一站完成。当前配置文件里有 ' + names.length + ' 个供应商' + (names.length ? '（' + names.join('、') + '）' : '') + '。'), h('div', { class: 'cf-add-row' }, h(Btn, { variant: 'primary', size: 'sm', icon: 'sparkle', onClick: () => import('../core/router.js').then((m) => m.go('oai')) }, '前往 AI 供应商页')));
+    return h('div', { class: 'cf-banner' }, h('div', null, '供应商的新增、改名、密钥、模型拉取、测试、默认模型与移除都在「AI 供应商」专页完成；这里保留 config.toml 高级覆盖表（当前 ' + names.length + ' 个' + (names.length ? '：' + names.join('、') : '') + '），面板修改会自动覆盖同名项。'), h('div', { class: 'cf-add-row' }, h(Btn, { variant: 'primary', size: 'sm', icon: 'sparkle', onClick: () => import('../core/router.js').then((m) => m.go('oai')) }, '打开 AI 供应商专页')));
   }
   const keys = Object.keys(obj).filter((k) => !(feature === 'welcome' && field.key === 'join' && (k === 'images' || k === 'image_enabled')));
   const closed = (feature === 'welcome' && ['join', 'leave', 'verify', 'approve'].includes(field.key)) || (feature === 'lurker' && ['list', 'pace', 'warn', 'auto'].includes(field.key));
@@ -521,10 +521,24 @@ export const FieldCtl = memo(function FieldCtl(props) {
     h(LabelRow, { field, path, dirty, canReset, onReset: reset }),
     depReason ? h('div', { class: 'cf-dep' }, h(Icon, { name: 'info', cls: 'ico-sm' }), depReason) : null,
     h('div', { class: 'cf-ctl' }, ctl),
+    (field.sync_from || field.sync_group) ? h(SyncRowLazy, { pkgId, feature, field }) : null,
     h(Desc, { text: field.description }),
     err ? h('div', { class: 'cf-err', role: 'alert' }, err) : null
   );
 }, () => true);
+
+/* 同步按钮在 plugin-sheet 中实现；这里做轻量桥接，避免配置字段与弹层模块循环依赖。 */
+function SyncRowLazy({ pkgId, feature, field }) {
+  const [Comp, setComp] = useState(null);
+  useEffect(() => {
+    let live = true;
+    import('./plugin-sheet.js').then((m) => { if (live && m.SyncRow) setComp(() => m.SyncRow); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  if (!Comp) return null;
+  const pkg = (getS().data && getS().data.plugins || []).find((p) => p.id === pkgId) || { id: pkgId };
+  return h(Comp, { pkg, feature, field });
+}
 
 function CtlTextTri({ field, value, set, disabled, id }) {
   const computed = (value === undefined || value === null) ? 'follow' : (String(value) === '' ? 'none' : 'custom');

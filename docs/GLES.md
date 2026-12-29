@@ -102,3 +102,5 @@ acumen install --root ~/dev/acumen3 dist/acumen-v3-android-arm64/packages/gles.a
 # 回退：sv down acumen3；恢复 backup 的宿主二进制与 packages/gles/3.1.0（或旧 root 整体）后 sv up acumen3；
 # 既有 2.1.1 回退见主交接文档（~/dev/acumen2 down 标记与恢复流程）。
 ```
+
+- **2.4.2**：用途分类从「系统与工具」调整为「资讯与提醒」；控制台面板卡片在窄屏完整显示状态标签与说明，不再裁切。

@@ -192,6 +192,11 @@ api_base = "http://127.0.0.1:{mport}/v1"
 api_key = "sk-demo-test"
 models = ["alpha-chat"]
 
+[plugins.oai.providers.cfgonly]
+api_base = "http://127.0.0.1:{mport}/v1"
+api_key = "sk-cfgonly-secret"
+models = ["legacy-model"]
+
 [plugins.oai.search]
 enabled = true
 providers = ["deepseek"]
@@ -501,6 +506,52 @@ def main():
         env.send('g-amb-cfg', '恢复群名单后再聊一句')
         amb_r2 = wait_until(lambda: [t for t in env.new_texts('g-amb-cfg', since) if 'AMB-REPLY-OK' in t], 20)
         ok('ambient.retained_switches_control_behavior', bool(amb_r1) and gate_after > gate_before and 'AMB-REPLY-OK' not in ' '.join(silenced_texts) and gate_a2 == gate_b2 and bool(amb_r2), {'first_reply': bool(amb_r1), 'gate_calls_on_high_threshold': (gate_before, gate_after), 'outbox_at_high_threshold': silenced_texts, 'gate_calls_outside_groups': (gate_b2, gate_a2), 'final_reply': bool(amb_r2)})
+
+        # 8. OAI 供应商管理（面板 CRUD / 保存即拉取 / 密钥不回显 / 默认模型 / 引用保护 / 配置文件项隐藏）
+        env.set_cfg('oai', {'model_filter': {'keep': [], 'drop': []}}, replace_keys=['model_filter'])
+        mport = STATE['mport']
+        code, saved = env.panel_action('oai', 'oai_console', 'provider_save', {
+            'name': 'panelx', 'api_base': f'http://127.0.0.1:{mport}/v1', 'api_key': 'sk-panel-secret', 'fetch': True,
+        })
+        ps = saved.get('result', {}) if isinstance(saved, dict) else {}
+        cfg_json = (env.root / 'data/plugins/oai/config.json').read_text(encoding='utf-8')
+        secret_leak = 'sk-panel-secret' in json.dumps(saved, ensure_ascii=False)
+        codev, pv = env.api('/api/plugins/oai/panel/oai_console')
+        pdata = pv.get('data', {}) if isinstance(pv, dict) else {}
+        px = next((p for p in pdata.get('providers', []) if p.get('name') == 'panelx'), {})
+        ok('providers.save_fetch_and_hide_key', code == 200 and ps.get('ok') is True and ps.get('models_count') == 4 and ps.get('fetch_ok') is True and not secret_leak and px.get('key_set') is True and px.get('source_kind') == 'panel' and px.get('models_count') == 4 and 'sk-panel-secret' not in json.dumps(pv, ensure_ascii=False), (ps, px))
+        code, newsaved = env.panel_action('oai', 'oai_console', 'provider_save', {
+            'name': 'panelx', 'original_name': 'panelx', 'api_base': f'http://127.0.0.1:{mport}/v1', 'api_key': '', 'fetch': False,
+        })
+        cfg_json2 = (env.root / 'data/plugins/oai/config.json').read_text(encoding='utf-8')
+        ok('providers.edit_blank_key_preserves_secret', code == 200 and newsaved.get('result', {}).get('ok') is True and newsaved.get('result', {}).get('key_set') is True and 'sk-panel-secret' in cfg_json2 and 'sk-panel-secret' not in json.dumps(newsaved, ensure_ascii=False), (newsaved,))
+        code, badname = env.panel_action('oai', 'oai_console', 'provider_save', {'name': 'Bad Name', 'api_base': f'http://127.0.0.1:{mport}/v1', 'api_key': 'sk-bad'})
+        code2, badurl = env.panel_action('oai', 'oai_console', 'provider_save', {'name': 'badurl', 'api_base': 'ftp://127.0.0.1', 'api_key': 'sk-bad'})
+        code3, nokey = env.panel_action('oai', 'oai_console', 'provider_save', {'name': 'nokey', 'api_base': f'http://127.0.0.1:{mport}/v1'})
+        ok('providers.validation_rejects_bad_input', code != 200 and code2 != 200 and code3 != 200, (code, code2, code3))
+        code, sd = env.panel_action('oai', 'oai_console', 'set_default_model', {'model': 'panelx/alpha-chat'})
+        codev, pv = env.api('/api/plugins/oai/panel/oai_console')
+        pdata = pv.get('data', {}) if isinstance(pv, dict) else {}
+        px = next((p for p in pdata.get('providers', []) if p.get('name') == 'panelx'), {})
+        ok('providers.set_default_model_marks_provider', code == 200 and sd.get('result', {}).get('effective_default_model') == 'panelx/alpha-chat' and pdata.get('effective_default_model') == 'panelx/alpha-chat' and px.get('is_default') is True, (sd, px.get('is_default')))
+        code, del_no = env.api('/api/plugins/oai/panel/oai_console/action/provider_delete', {'params': {'name': 'panelx'}, 'confirm': '移除供应商'})
+        codec, del_yes = env.api('/api/plugins/oai/panel/oai_console/action/provider_delete', {'params': {'name': 'panelx', 'force': True}, 'confirm': '移除供应商'})
+        dr = del_yes.get('result', {}) if isinstance(del_yes, dict) else {}
+        ok('providers.delete_guards_references_then_force', code != 200 and codec == 200 and dr.get('ok') is True and dr.get('deleted') == 'panelx' and dr.get('cleared_default') is True and 'sk-panel-secret' not in json.dumps(del_yes, ensure_ascii=False), (code, dr))
+        code, rstd = env.panel_action('oai', 'oai_console', 'set_default_model', {'model': ''})
+        codev, pv = env.api('/api/plugins/oai/panel/oai_console')
+        pdata = pv.get('data', {}) if isinstance(pv, dict) else {}
+        ok('providers.reset_default_follows_config', code == 200 and rstd.get('result', {}).get('effective_default_model') == 'demo/alpha-chat' and pdata.get('use_model') == '', (rstd, pdata.get('effective_default_model')))
+        code, del_cfg = env.api('/api/plugins/oai/panel/oai_console/action/provider_delete', {'params': {'name': 'cfgonly', 'force': True}, 'confirm': '移除供应商'})
+        codev, pv = env.api('/api/plugins/oai/panel/oai_console')
+        pdata = pv.get('data', {}) if isinstance(pv, dict) else {}
+        names = [p.get('name') for p in pdata.get('providers', [])]
+        ok('providers.delete_config_provider_hides_it', code == 200 and del_cfg.get('result', {}).get('ok') is True and del_cfg.get('result', {}).get('hidden') is True and 'cfgonly' not in names and 'sk-cfgonly-secret' not in json.dumps(del_cfg, ensure_ascii=False), (del_cfg, names))
+        code, re_cfg = env.panel_action('oai', 'oai_console', 'provider_save', {'name': 'cfgonly', 'api_base': f'http://127.0.0.1:{mport}/v1', 'api_key': 'sk-cfgonly-new', 'fetch': False})
+        codev, pv = env.api('/api/plugins/oai/panel/oai_console')
+        pdata = pv.get('data', {}) if isinstance(pv, dict) else {}
+        rc = next((p for p in pdata.get('providers', []) if p.get('name') == 'cfgonly'), {})
+        ok('providers.re_add_overrides_config_provider', code == 200 and rc.get('source_kind') == 'override' and rc.get('key_set') is True, (rc,))
     except Exception as e:
         ok('suite.exception_free', False, repr(e))
         log = WORK / 'host.log'

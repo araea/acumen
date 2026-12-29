@@ -293,6 +293,9 @@ fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
         }
     }
     for name in cfg.providers.keys() {
+        if stored.provider_hidden(name) {
+            continue;
+        }
         if !stored.provider_models.contains_key(name)
             && let Some(entry) = cfg.providers.get(name)
         {
@@ -302,6 +305,9 @@ fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
         }
     }
     for (name, local) in &stored.local_providers {
+        if stored.provider_hidden(name) {
+            continue;
+        }
         for m in &local.models {
             out.push(format!("{name}/{m}"));
         }
@@ -410,16 +416,24 @@ async fn handle_models(ctx: &PluginContext, event: &EventEnvelope) {
             stored.api_key.clone(),
         ));
     }
-    for (name, entry) in &cfg.providers {
-        let base = entry.api_base.clone();
-        let key = entry.api_key.clone();
-        if !base.trim().is_empty() && !key.trim().is_empty() {
-            targets.push((name.clone(), base, key));
+    let mut provider_names: Vec<String> = cfg
+        .providers
+        .keys()
+        .filter(|n| !stored.provider_hidden(n))
+        .cloned()
+        .collect();
+    for name in stored.local_providers.keys() {
+        if !stored.provider_hidden(name) && !provider_names.contains(name) {
+            provider_names.push(name.clone());
         }
     }
-    for (name, local) in &stored.local_providers {
-        if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() {
-            targets.push((name.clone(), local.api_base.clone(), local.api_key.clone()));
+    provider_names.sort();
+    for name in provider_names {
+        if let Some((base, key)) = stored.provider_credentials(&cfg, &name)
+            && !base.trim().is_empty()
+            && !key.trim().is_empty()
+        {
+            targets.push((name, base, key));
         }
     }
     if targets.is_empty() {
@@ -713,6 +727,9 @@ async fn handle_connect(
             if let Ok(models) = &listed {
                 entry.models = models.clone();
             }
+            stored
+                .hidden_providers
+                .retain(|n| !n.eq_ignore_ascii_case(&resolved_name));
         }
         let _ = state::save(ctx, &stored);
     }
@@ -2877,6 +2894,65 @@ fn inbox_files(ctx: &PluginContext) -> Vec<Value> {
     out
 }
 
+fn provider_used_by(cfg: &OaiCfg, stored: &StoredConfig, name: &str) -> Vec<String> {
+    let mut used = Vec::new();
+    let default = state::effective_default_model(cfg, stored);
+    let (provider, _) = crate::parser::split_provider(&default);
+    if provider
+        .as_deref()
+        .is_some_and(|p| p.eq_ignore_ascii_case(name))
+    {
+        used.push(format!("默认模型（{default}）"));
+    }
+    for room in &stored.agents {
+        let (provider, _) = crate::parser::split_provider(&room.model);
+        if provider
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case(name))
+        {
+            used.push(format!("房间「{}」", room.name));
+        }
+    }
+    used
+}
+
+fn normalize_provider_name(raw: &str) -> Result<String, String> {
+    let name = raw.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return Err("请填写供应商标识".into());
+    }
+    if name == "默认接口" || name == "default" {
+        return Err("「默认接口」由指令接入单独管理，请另取一个供应商标识".into());
+    }
+    if name.len() > 32
+        || !name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(
+            "供应商标识需为 1-32 位小写字母、数字、短横线、下划线或点，且以字母或数字开头".into(),
+        );
+    }
+    Ok(name)
+}
+
+fn normalize_models_param(params: &Value, key: &str) -> Option<Vec<String>> {
+    let arr = params.get(key).and_then(Value::as_array)?;
+    let mut out: Vec<String> = Vec::new();
+    for item in arr {
+        let Some(text) = item.as_str() else { continue };
+        let trimmed = text.trim();
+        if !trimmed.is_empty() && !out.iter().any(|x| x == trimmed) && out.len() < 4000 {
+            out.push(trimmed.to_string());
+        }
+    }
+    Some(out)
+}
+
 fn message_value(m: &ChatMessage) -> Value {
     json!({
         "role": m.role, "content": m.content, "images": m.images, "files": m.files,
@@ -3496,58 +3572,106 @@ impl Plugin for Oai {
                 .unwrap_or_else(|e| e.into_inner());
             state::load(ctx)
         };
-        let mut providers: Vec<Value> = Vec::new();
-        let mut names: Vec<(String, String)> = Vec::new();
-        if !stored.api_base.trim().is_empty() || !stored.api_key.trim().is_empty() {
-            names.push(("默认接口".into(), "指令接入".into()));
+        let default_model = state::effective_default_model(&cfg, &stored);
+        let (default_provider, _) = crate::parser::split_provider(&default_model);
+        let mut names: std::collections::BTreeMap<String, (bool, bool)> =
+            std::collections::BTreeMap::new();
+        if !stored.api_base.trim().is_empty()
+            || !stored.api_key.trim().is_empty()
+            || !stored.models.is_empty()
+        {
+            names.insert("默认接口".into(), (false, true));
         }
         for name in cfg.providers.keys() {
-            names.push((name.clone(), "配置".into()));
-        }
-        for name in stored.local_providers.keys() {
-            if !names.iter().any(|(n, _)| n == name) {
-                names.push((name.clone(), "指令接入".into()));
+            if !stored.provider_hidden(name) {
+                names
+                    .entry(name.to_ascii_lowercase())
+                    .or_insert((true, false));
             }
         }
-        names.sort_by(|a, b| a.0.cmp(&b.0));
-        for (name, source) in names {
-            let (base, key_set) = if name == "默认接口" {
-                (stored.api_base.clone(), !stored.api_key.trim().is_empty())
-            } else if let Some(local) = stored.local_providers.get(&name) {
-                (
-                    if local.api_base.trim().is_empty() {
-                        cfg.providers
-                            .get(&name)
-                            .map(|p| p.api_base.clone())
-                            .unwrap_or_default()
-                    } else {
-                        local.api_base.clone()
-                    },
-                    !local.api_key.trim().is_empty()
-                        || cfg
-                            .providers
-                            .get(&name)
-                            .is_some_and(|p| !p.api_key.trim().is_empty()),
-                )
-            } else if let Some(entry) = cfg.providers.get(&name) {
-                (entry.api_base.clone(), !entry.api_key.trim().is_empty())
-            } else {
-                (String::new(), false)
-            };
-            let models: Vec<String> = stored
-                .provider_models
-                .get(&name)
-                .cloned()
-                .or_else(|| stored.local_providers.get(&name).map(|l| l.models.clone()))
-                .or_else(|| cfg.providers.get(&name).map(|p| p.models.clone()))
+        for name in stored.local_providers.keys() {
+            if !stored.provider_hidden(name) {
+                let e = names
+                    .entry(name.to_ascii_lowercase())
+                    .or_insert((false, false));
+                e.1 = true;
+            }
+        }
+        let mut listed: Vec<(String, bool, bool)> = names
+            .into_iter()
+            .map(|(name, (from_cfg, from_local))| (name, from_cfg, from_local))
+            .collect();
+        listed.sort_by(|a, b| {
+            let da = a.0 == "默认接口";
+            let db = b.0 == "默认接口";
+            db.cmp(&da).then_with(|| a.0.cmp(&b.0))
+        });
+        let mut providers: Vec<Value> = Vec::new();
+        for (name, from_cfg, from_local) in listed {
+            if name == "默认接口" {
+                let raw = if !stored.models.is_empty() {
+                    stored.models.clone()
+                } else {
+                    stored
+                        .provider_models
+                        .get("默认接口")
+                        .cloned()
+                        .unwrap_or_default()
+                };
+                let models = cfg.model_filter.filter(raw);
+                let is_default = default_provider.is_none() && !default_model.trim().is_empty();
+                providers.push(json!({
+                    "name": name,
+                    "source": "默认接口",
+                    "source_kind": "default",
+                    "api_base": stored.api_base,
+                    "key_set": !stored.api_key.trim().is_empty(),
+                    "models_count": models.len(),
+                    "models_total": models.len(),
+                    "models": models.iter().take(60).cloned().collect::<Vec<_>>(),
+                    "models_all": models.iter().take(60).cloned().collect::<Vec<_>>(),
+                    "is_default": is_default,
+                    "used_by": provider_used_by(&cfg, &stored, "默认接口"),
+                    "editable": false,
+                }));
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            let local = stored.local_providers.get(&lower);
+            let configured = cfg.providers.get(&lower);
+            let (base, key) = stored
+                .provider_credentials(&cfg, &lower)
+                .unwrap_or_else(|| (String::new(), String::new()));
+            let cached = stored.provider_models.get(&lower).cloned();
+            let raw_models = local
+                .and_then(|l| (!l.models.is_empty()).then(|| l.models.clone()))
+                .or(cached)
+                .or_else(|| configured.map(|p| p.models.clone()))
                 .unwrap_or_default();
-            let models = cfg.model_filter.filter(models);
+            let models = cfg.model_filter.filter(raw_models);
+            let (source_kind, source) = match (from_cfg, from_local) {
+                (true, true) => ("override", "配置 + 面板"),
+                (true, false) => ("config", "配置文件"),
+                _ => ("panel", "面板配置"),
+            };
+            let is_default = default_provider
+                .as_deref()
+                .is_some_and(|p| p.eq_ignore_ascii_case(&lower));
             providers.push(json!({
-                "name": name, "source": source, "api_base": base, "key_set": key_set,
-                "models_count": models.len(), "models": models.iter().take(40).cloned().collect::<Vec<_>>(),
+                "name": lower,
+                "source": source,
+                "source_kind": source_kind,
+                "api_base": base,
+                "key_set": !key.trim().is_empty(),
+                "models_count": models.len(),
+                "models_total": models.len(),
+                "models": models.iter().take(60).cloned().collect::<Vec<_>>(),
+                "models_all": models.iter().take(60).cloned().collect::<Vec<_>>(),
+                "is_default": is_default,
+                "used_by": provider_used_by(&cfg, &stored, &lower),
+                "editable": true,
             }));
         }
-        let default_model = state::effective_default_model(&cfg, &stored);
         let room_list: Vec<Value> = stored
             .agents
             .iter()
@@ -3555,10 +3679,17 @@ impl Plugin for Oai {
             .collect();
         let inbox = inbox_files(ctx);
         Ok(json!({
-            "providers": providers, "default_model": stored.default_model, "effective_default_model": default_model,
-            "configured": !providers.is_empty(), "rooms": stored.agents.len(),
+            "providers": providers,
+            "default_model": stored.default_model,
+            "config_default_model": cfg.agent_default_model,
+            "use_model": stored.use_model,
+            "effective_default_model": default_model,
+            "hidden_providers": stored.hidden_providers.len(),
+            "configured": !providers.is_empty(),
+            "rooms": stored.agents.len(),
             "room_names": stored.agents.iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
-            "room_list": room_list, "inbox": inbox,
+            "room_list": room_list,
+            "inbox": inbox,
         }))
     }
 
@@ -3575,18 +3706,334 @@ impl Plugin for Oai {
         if let Some(value) = oai_panel_room_action(ctx, action, &params).await? {
             return Ok(value);
         }
+        let text = |key: &str| {
+            params
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
+        if action == "provider_save" {
+            let name = normalize_provider_name(&text("name"))
+                .map_err(|e| ProtoError::new("bad_request", e))?;
+            let original_raw = text("original_name").to_ascii_lowercase();
+            let original = if original_raw.is_empty() {
+                name.clone()
+            } else {
+                normalize_provider_name(&original_raw)
+                    .map_err(|e| ProtoError::new("bad_request", e))?
+            };
+            let cfg = OaiCfg::from_value(&ctx.config());
+            let stored = {
+                let _g = state::store_lock()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                state::load(ctx)
+            };
+            let renaming = original != name;
+            if renaming
+                && (stored.local_providers.contains_key(&name)
+                    || (cfg.providers.contains_key(&name) && !stored.provider_hidden(&name)))
+            {
+                return Err(ProtoError::new(
+                    "conflict",
+                    format!("供应商 {name} 已存在，请换一个标识"),
+                ));
+            }
+            let old_exists = original == name
+                || stored.local_providers.contains_key(&original)
+                || cfg.providers.contains_key(&original)
+                || stored.provider_hidden(&original);
+            if renaming && !old_exists {
+                return Err(ProtoError::new(
+                    "not_found",
+                    format!("要重命名的供应商 {original} 不存在"),
+                ));
+            }
+            let existing_key = if stored.provider_hidden(&original) {
+                String::new()
+            } else {
+                stored
+                    .provider_credentials(&cfg, &original)
+                    .map(|(_, k)| k)
+                    .unwrap_or_default()
+            };
+            let key_input = text("api_key");
+            let api_key = if key_input.is_empty() || key_input == "********" {
+                existing_key
+            } else {
+                if key_input.len() > 4096 {
+                    return Err(ProtoError::new("bad_request", "密钥过长"));
+                }
+                key_input
+            };
+            if api_key.trim().is_empty() {
+                return Err(ProtoError::new(
+                    "bad_request",
+                    "请填写 API 密钥（或先在群里用 oai 指令接入；已保存的密钥留空可保持不变）",
+                ));
+            }
+            let base_input = text("api_base");
+            let mut api_base = if base_input.is_empty() {
+                stored
+                    .provider_credentials(&cfg, &original)
+                    .map(|(b, _)| b)
+                    .unwrap_or_default()
+            } else {
+                base_input
+            };
+            if api_base.trim().is_empty()
+                && let Some((official, _)) = state::known_official(&name)
+            {
+                api_base = official.to_string();
+            }
+            if api_base.trim().is_empty() {
+                return Err(ProtoError::new("bad_request", "请填写接口地址 api_base"));
+            }
+            if api_base.len() > 512 {
+                return Err(ProtoError::new("bad_request", "接口地址过长"));
+            }
+            let parsed = url::Url::parse(api_base.trim())
+                .map_err(|_| ProtoError::new("bad_request", "接口地址不是有效的 URL"))?;
+            if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+                return Err(ProtoError::new(
+                    "bad_request",
+                    "接口地址需以 http:// 或 https:// 开头并包含主机名",
+                ));
+            }
+            let api_base = state::openai_api_base(&api_base);
+            let existing_models = if stored.provider_hidden(&original) {
+                Vec::new()
+            } else {
+                stored
+                    .local_providers
+                    .get(&original)
+                    .map(|l| l.models.clone())
+                    .filter(|m| !m.is_empty())
+                    .or_else(|| stored.provider_models.get(&original).cloned())
+                    .or_else(|| cfg.providers.get(&original).map(|p| p.models.clone()))
+                    .unwrap_or_default()
+            };
+            let fetch = params
+                .get("fetch")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let mut fetched: Option<Vec<String>> = None;
+            let mut fetch_error = String::new();
+            let mut latency_ms = 0u64;
+            if fetch {
+                let started = std::time::Instant::now();
+                match state::list_models_for(ctx, &api_base, &api_key).await {
+                    Ok(models) => {
+                        latency_ms = started.elapsed().as_millis() as u64;
+                        fetched = Some(cfg.model_filter.filter(models));
+                    }
+                    Err(error) if error.starts_with("密钥无效") => {
+                        return Err(ProtoError::new("bad_request", error));
+                    }
+                    Err(error) => {
+                        latency_ms = started.elapsed().as_millis() as u64;
+                        fetch_error = error;
+                    }
+                }
+            }
+            let models_param = normalize_models_param(&params, "models");
+            let has_models_param = models_param.is_some();
+            let models = models_param
+                .or_else(|| fetched.clone())
+                .unwrap_or(existing_models);
+            let key_set = !api_key.trim().is_empty();
+            let _g = state::store_lock()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut latest = state::load(ctx);
+            if renaming {
+                latest.local_providers.remove(&original);
+                if cfg.providers.contains_key(&original)
+                    && !latest
+                        .hidden_providers
+                        .iter()
+                        .any(|n| n.eq_ignore_ascii_case(&original))
+                {
+                    latest.hidden_providers.push(original.clone());
+                }
+                let old_prefix = format!("{original}/");
+                if let Some(rest) = latest.use_model.strip_prefix(&old_prefix) {
+                    latest.use_model = format!("{name}/{rest}");
+                }
+                for room in &mut latest.agents {
+                    if let Some(rest) = room.model.strip_prefix(&old_prefix) {
+                        room.model = format!("{name}/{rest}");
+                    }
+                }
+            }
+            latest.local_providers.insert(
+                name.clone(),
+                state::LocalProvider {
+                    api_base: api_base.clone(),
+                    api_key,
+                    models: models.clone(),
+                },
+            );
+            latest
+                .hidden_providers
+                .retain(|n| !n.eq_ignore_ascii_case(&name));
+            if has_models_param || fetched.is_some() || !models.is_empty() {
+                latest.provider_models.insert(name.clone(), models.clone());
+            } else {
+                latest.provider_models.remove(&name);
+            }
+            state::save(ctx, &latest).map_err(|e| ProtoError::new("io", e))?;
+            ctx.log(
+                "info",
+                &format!(
+                    "oai panel provider_save name={name} renamed={renaming} models={} fetch={}",
+                    models.len(),
+                    fetch
+                ),
+            );
+            let filtered = cfg.model_filter.filter(models);
+            return Ok(json!({
+                "ok": true,
+                "name": name,
+                "renamed_from": if renaming { json!(original) } else { Value::Null },
+                "api_base": api_base,
+                "key_set": key_set,
+                "models": filtered.iter().take(80).cloned().collect::<Vec<_>>(),
+                "models_count": filtered.len(),
+                "fetch_attempted": fetch,
+                "fetch_ok": fetch_error.is_empty() && (fetched.is_some() || !fetch),
+                "fetch_error": fetch_error,
+                "latency_ms": latency_ms,
+            }));
+        }
+        if action == "provider_delete" {
+            let raw = text("name");
+            let force = params
+                .get("force")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let cfg = OaiCfg::from_value(&ctx.config());
+            let _g = state::store_lock()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut latest = state::load(ctx);
+            if raw == "默认接口" || raw.eq_ignore_ascii_case("default") {
+                latest.api_base.clear();
+                latest.api_key.clear();
+                latest.models.clear();
+                latest.provider_models.remove("默认接口");
+                state::save(ctx, &latest).map_err(|e| ProtoError::new("io", e))?;
+                ctx.log("info", "oai panel provider_delete name=默认接口");
+                return Ok(json!({
+                    "ok": true, "deleted": "默认接口", "hidden": false,
+                    "cleared_default": false, "cleared_rooms": [],
+                }));
+            }
+            let name =
+                normalize_provider_name(&raw).map_err(|e| ProtoError::new("bad_request", e))?;
+            let has_local = latest.local_providers.contains_key(&name);
+            let has_cfg = cfg.providers.contains_key(&name);
+            let was_hidden = latest.provider_hidden(&name);
+            if !has_local && !(has_cfg && !was_hidden) && !(was_hidden && has_local) {
+                return Err(ProtoError::new(
+                    "not_found",
+                    format!("供应商 {name} 不存在"),
+                ));
+            }
+            let used_by = provider_used_by(&cfg, &latest, &name);
+            if !used_by.is_empty() && !force {
+                return Err(ProtoError::new(
+                    "conflict",
+                    format!(
+                        "供应商 {name} 仍在使用：{}；确认后请带 force 强制移除",
+                        used_by.join("、")
+                    ),
+                ));
+            }
+            latest.local_providers.remove(&name);
+            latest.provider_models.remove(&name);
+            if has_cfg {
+                if !latest
+                    .hidden_providers
+                    .iter()
+                    .any(|n| n.eq_ignore_ascii_case(&name))
+                {
+                    latest.hidden_providers.push(name.clone());
+                }
+            } else {
+                latest
+                    .hidden_providers
+                    .retain(|n| !n.eq_ignore_ascii_case(&name));
+            }
+            let (def_provider, _) =
+                crate::parser::split_provider(&state::effective_default_model(&cfg, &latest));
+            let mut cleared_default = false;
+            if def_provider
+                .as_deref()
+                .is_some_and(|p| p.eq_ignore_ascii_case(&name))
+            {
+                latest.use_model.clear();
+                cleared_default = true;
+            }
+            let prefix = format!("{name}/");
+            let mut cleared_rooms: Vec<String> = Vec::new();
+            for room in &mut latest.agents {
+                if room.model.to_ascii_lowercase().starts_with(&prefix) {
+                    room.model.clear();
+                    cleared_rooms.push(room.name.clone());
+                }
+            }
+            state::save(ctx, &latest).map_err(|e| ProtoError::new("io", e))?;
+            ctx.log(
+                "info",
+                &format!(
+                    "oai panel provider_delete name={name} force={force} hidden={has_cfg} cleared_default={cleared_default}"
+                ),
+            );
+            return Ok(json!({
+                "ok": true,
+                "deleted": name,
+                "hidden": has_cfg,
+                "cleared_default": cleared_default,
+                "cleared_rooms": cleared_rooms,
+            }));
+        }
+        if action == "set_default_model" {
+            let model = text("model");
+            if model.chars().count() > 120 || model.chars().any(|c| c.is_control()) {
+                return Err(ProtoError::new("bad_request", "模型名不合法或过长"));
+            }
+            let cfg = OaiCfg::from_value(&ctx.config());
+            let _g = state::store_lock()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut latest = state::load(ctx);
+            latest.use_model = model.clone();
+            state::save(ctx, &latest).map_err(|e| ProtoError::new("io", e))?;
+            let effective = state::effective_default_model(&cfg, &latest);
+            ctx.log(
+                "info",
+                &format!(
+                    "oai panel set_default_model model={}",
+                    if model.is_empty() { "(reset)" } else { &model }
+                ),
+            );
+            return Ok(json!({
+                "ok": true,
+                "use_model": latest.use_model,
+                "effective_default_model": effective,
+                "config_default_model": cfg.agent_default_model,
+            }));
+        }
         if action != "refresh_models" && action != "ping" {
             return Err(ProtoError::new(
                 "unknown_action",
                 format!("unknown action {action}"),
             ));
         }
-        let only = params
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let only = text("name");
         let cfg = OaiCfg::from_value(&ctx.config());
         let stored = {
             let _g = state::store_lock()
@@ -3602,25 +4049,29 @@ impl Plugin for Oai {
                 (stored.api_base.clone(), stored.api_key.clone()),
             );
         }
-        for (name, entry) in &cfg.providers {
-            if !entry.api_base.trim().is_empty() && !entry.api_key.trim().is_empty() {
-                targets.insert(
-                    name.clone(),
-                    (entry.api_base.clone(), entry.api_key.clone()),
-                );
+        let mut provider_names: Vec<String> = cfg
+            .providers
+            .keys()
+            .filter(|n| !stored.provider_hidden(n))
+            .cloned()
+            .collect();
+        for name in stored.local_providers.keys() {
+            if !stored.provider_hidden(name) && !provider_names.contains(name) {
+                provider_names.push(name.clone());
             }
         }
-        for (name, local) in &stored.local_providers {
-            if !local.api_base.trim().is_empty() && !local.api_key.trim().is_empty() {
-                targets.insert(
-                    name.clone(),
-                    (local.api_base.clone(), local.api_key.clone()),
-                );
+        provider_names.sort();
+        for name in provider_names {
+            if let Some((base, key)) = stored.provider_credentials(&cfg, &name)
+                && !base.trim().is_empty()
+                && !key.trim().is_empty()
+            {
+                targets.insert(name.to_ascii_lowercase(), (base, key));
             }
         }
         let selected: Vec<(String, String, String)> = targets
             .into_iter()
-            .filter(|(name, _)| only.is_empty() || name == &only)
+            .filter(|(name, _)| only.is_empty() || name.eq_ignore_ascii_case(&only))
             .map(|(name, (base, key))| (name, base, key))
             .collect();
         if selected.is_empty() {
@@ -3663,7 +4114,10 @@ impl Plugin for Oai {
                 if name == "默认接口" {
                     latest.models = models;
                 } else {
-                    latest.provider_models.insert(name, models);
+                    latest.provider_models.insert(name.clone(), models.clone());
+                    if let Some(local) = latest.local_providers.get_mut(&name) {
+                        local.models = models;
+                    }
                 }
             }
             let _ = state::save(ctx, &latest);

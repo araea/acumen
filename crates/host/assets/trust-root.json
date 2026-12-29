@@ -1,43 +1,43 @@
 {
-  "trust_version": 1,
-  "bootstrap_public": "f888995b798ff572ca7de08348f8a9a3d89e06c832a881fc01ad90aab11e0d8a",
+  "trust_version": 2,
+  "bootstrap_public": "9c00b6b3b568da938fe9df17ad3e433c2cad8514fdf2928e97f2ac8bd9e0bc6e",
   "tuf": {
     "signatures": [
       {
-        "keyid": "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86",
-        "sig": "ce73f7cf5297bd0b52670ac181e375c3e0015d7bfe37d6428e8f6efe661f97b629fc5cbcaa05822c89d1beb71da90fc087a798fb0a00e10ecdcf7b642d3fce06"
+        "keyid": "4ecf553a3b6ab88714e92e07510ccbdd18361f3de45e195bc6c7f88e4a844f30",
+        "sig": "39539e5ee45a24fe443fb6c2c43d330881314927490637434c6447c63a18abdaa5feb88fa6133eba7ed4144cf43e83c9452365a286b787b3c2159e68ca25d700"
       }
     ],
     "signed": {
       "_type": "root",
       "consistent_snapshot": true,
-      "expires": "2027-12-22T20:43:30Z",
+      "expires": "2028-12-31T00:00:00Z",
       "keys": {
-        "14ed4a4ab5edb3a0fc0a8e8f0c635294403cfd7235ce0d8819a05e2214a74ba3": {
+        "4ecf553a3b6ab88714e92e07510ccbdd18361f3de45e195bc6c7f88e4a844f30": {
           "keytype": "ed25519",
           "keyval": {
-            "public": "4dc77898863df9a6a3a1062c28b0a8074a04b569c045c18ffbdc73b799a14c69"
+            "public": "9c00b6b3b568da938fe9df17ad3e433c2cad8514fdf2928e97f2ac8bd9e0bc6e"
           },
           "scheme": "ed25519"
         },
-        "1f336105db1c91e3d970cbdcb2923b0d964dbbe3d9d234c980c2b0b266070fa7": {
+        "32aaa196cc3aba7b8d52a72b280aaa114337c334ddcac15320c9cb243f6b1a73": {
           "keytype": "ed25519",
           "keyval": {
-            "public": "c92270a45b82c64c0a4799203f4c4bf03bf624ca0fd008a52ad9301265a10f3a"
+            "public": "8b0e6e668e468fbe2167bf0590b2e98e2772c8db4d3e9545b8a15451d0eb108e"
           },
           "scheme": "ed25519"
         },
-        "3106c7c4958ce7ad12a5594cad0154eeb39b5b4e845a33ad944d0f6110c43e1e": {
+        "511f42b2539e6179412943434ed3fa5c4465a811c1e5129e16bf7232b470b3ef": {
           "keytype": "ed25519",
           "keyval": {
-            "public": "ddd6e367f12bbff814350f22a9a6297c7e4da53b83b36df0e0203fe5df0823aa"
+            "public": "ee78520238ca4b9ec075de4ee80dccede07034ea9a5bab99c64307bdfec8d5e5"
           },
           "scheme": "ed25519"
         },
-        "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86": {
+        "39d42d690b1d4d9397456b1e29ff048b8dbae4c9e115ea547e563de1aec5ff89": {
           "keytype": "ed25519",
           "keyval": {
-            "public": "f888995b798ff572ca7de08348f8a9a3d89e06c832a881fc01ad90aab11e0d8a"
+            "public": "e9e6ab8681416d1c00de5091e713dbf0aeb742b398c40532313dea28a8b20b6a"
           },
           "scheme": "ed25519"
         }
@@ -45,25 +45,25 @@
       "roles": {
         "root": {
           "keyids": [
-            "beb11c2abbf4df46523cc442fe012ed850c14045d7ebbfea917ae3ebe7d31b86"
-          ],
-          "threshold": 1
-        },
-        "snapshot": {
-          "keyids": [
-            "1f336105db1c91e3d970cbdcb2923b0d964dbbe3d9d234c980c2b0b266070fa7"
+            "4ecf553a3b6ab88714e92e07510ccbdd18361f3de45e195bc6c7f88e4a844f30"
           ],
           "threshold": 1
         },
         "targets": {
           "keyids": [
-            "14ed4a4ab5edb3a0fc0a8e8f0c635294403cfd7235ce0d8819a05e2214a74ba3"
+            "32aaa196cc3aba7b8d52a72b280aaa114337c334ddcac15320c9cb243f6b1a73"
+          ],
+          "threshold": 1
+        },
+        "snapshot": {
+          "keyids": [
+            "511f42b2539e6179412943434ed3fa5c4465a811c1e5129e16bf7232b470b3ef"
           ],
           "threshold": 1
         },
         "timestamp": {
           "keyids": [
-            "3106c7c4958ce7ad12a5594cad0154eeb39b5b4e845a33ad944d0f6110c43e1e"
+            "39d42d690b1d4d9397456b1e29ff048b8dbae4c9e115ea547e563de1aec5ff89"
           ],
           "threshold": 1
         }
@@ -75,9 +75,14 @@
   "publishers": {
     "araea": {
       "role": "package",
-      "public": "7037db4b3bee8abdafc9f0da4e776463640d78ed18635c223727ddfe06f88131",
+      "public": "cf430b1474d4d803244b33e5dcdca4b1cd5ce009759fe13e3fbb6cb624678f31",
       "note": "知微官方插件签名密钥"
+    },
+    "araea-legacy": {
+      "role": "package",
+      "public": "7037db4b3bee8abdafc9f0da4e776463640d78ed18635c223727ddfe06f88131",
+      "note": "旧版兼容签名公钥（仅验签存量包）"
     }
   },
-  "signature": "2d00443f6bb2cafdb37b8f324c4d1f804bd489edd159b1df46a6b7e9ba1590ba31e0c0d2de59ab02b7d439cae8e7228ad855145d6de0cb8f47512e6e84592b00"
+  "signature": "a2a3c36ab70e5ca47153b0637b1b382b6f46f73a7533871914757609da5bb29ac28ebd1b688f8929a0908549b4a372f46a802c4ead4348d27440c99364347105"
 }

@@ -24,7 +24,7 @@ find "$tmp" -type f ! -name SHA256SUMS ! -name timestamp.json | while IFS= read 
   rel=$(printf '%s' "$f" | sed "s|^$tmp/||")
   mkdir -p "$(dirname "$rel")"
   case "$rel" in
-    console/latest.json|core/latest.json)
+    console/latest.json|core/latest.json|metadata/*)
       cp "$f" "$rel.new" && mv -f "$rel.new" "$rel"
       continue;;
   esac

@@ -117,7 +117,7 @@ enabled = true
     vp0 = next(p for p in st0["plugins"] if p["id"] == "video_parse")
     song_fields = {f["key"]: f for f in song0["config_schema"]}
     vp_fields = {f["key"]: f for f in vp0["config_schema"]}
-    ok("manifest_sync_metadata", song_fields["bilibili_cookie"]["kind"] == "secret" and song_fields["bilibili_cookie"].get("sync_from") == "video_parse.cookie" and song_fields["netease_cookie"]["kind"] == "secret" and song_fields["llm_api_key"]["kind"] == "secret" and vp_fields["cookie"]["kind"] == "secret", {"song": song_fields["bilibili_cookie"], "vp": vp_fields["cookie"]})
+    ok("manifest_sync_metadata", song_fields["bilibili_cookie"]["kind"] == "secret" and song_fields["bilibili_cookie"].get("sync_from") == "video_parse.cookie" and song_fields["bilibili_cookie"].get("sync_group") == "bilibili_cookie" and song_fields["netease_cookie"]["kind"] == "secret" and song_fields["llm_api_key"]["kind"] == "secret" and vp_fields["cookie"]["kind"] == "secret" and vp_fields["cookie"].get("sync_group") == "bilibili_cookie", {"song": song_fields["bilibili_cookie"], "vp": vp_fields["cookie"]})
 
     # 1) 源未配置 -> 409 中文引导
     code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie"}, token)
@@ -171,6 +171,36 @@ enabled = true
     code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie"}, token)
     cfg_text = (root / "config.toml").read_text(encoding="utf-8")
     ok("sync.cleared_source_rejected_target_kept", code == 409 and "还没有配置" in str(r) and f'bilibili_cookie = "{src_cookie}"' in cfg_text, (code, r))
+
+    # 8) 双向联动：点歌有值、视频解析为空时把当前值推送过去
+    code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie", "direction": "push"}, token)
+    raw_text = json.dumps(r, ensure_ascii=False)
+    cfg_text = (root / "config.toml").read_text(encoding="utf-8")
+    ok("push.copies_song_to_video_parse_without_leaking", code == 200 and r.get("ok") and r.get("changed") is True and r.get("direction") == "push" and r.get("feature") == "video_parse" and r.get("key") == "cookie" and "视频解析" in str(r.get("message")) and src_cookie not in raw_text and "SESSDATA" not in raw_text and f'cookie = "{src_cookie}"' in cfg_text, (code, str(r)[:220]))
+    code, st = http(base + "/api/state", token=token)
+    vp = next(p for p in st["plugins"] if p["id"] == "video_parse")
+    song = next(p for p in st["plugins"] if p["id"] == "song")
+    ok("push.both_configured_after_push", vp["features"][0]["config"]["cookie"] == "********" and song["features"][0]["config"]["bilibili_cookie"] == "********" and src_cookie not in json.dumps(st), (vp["features"][0]["config"].get("cookie"), song["features"][0]["config"].get("bilibili_cookie")))
+
+    # 9) 反向拉取：视频解析字段只有 sync_group，也能从点歌拉取
+    http(base + "/api/plugins/video_parse/config", {"config": {"cookie": ""}}, token)
+    code, r = http(base + "/api/plugins/video_parse/config/sync-field", {"feature": "video_parse", "key": "cookie"}, token)
+    cfg_text = (root / "config.toml").read_text(encoding="utf-8")
+    ok("sync.reverse_pull_from_group", code == 200 and r.get("ok") and r.get("changed") is True and r.get("feature") == "video_parse" and r.get("key") == "cookie" and r.get("sync_from") == "song.bilibili_cookie" and f'cookie = "{src_cookie}"' in cfg_text and src_cookie not in json.dumps(r, ensure_ascii=False), (code, str(r)[:220]))
+
+    # 10) auto 模式在目标为空时自动拉取，在对方为空时自动推送；推送幂等
+    http(base + "/api/plugins/song/config", {"config": {"bilibili_cookie": ""}}, token)
+    code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie", "direction": "auto"}, token)
+    ok("sync.auto_pulls_when_empty", code == 200 and r.get("direction") == "pull" and r.get("changed") is True and f'bilibili_cookie = "{src_cookie}"' in (root / "config.toml").read_text(encoding="utf-8"), (code, r.get("direction") if isinstance(r, dict) else r))
+    http(base + "/api/plugins/video_parse/config", {"config": {"cookie": ""}}, token)
+    code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie", "direction": "auto"}, token)
+    ok("sync.auto_pushes_when_peer_empty", code == 200 and r.get("direction") == "push" and r.get("changed") is True and f'cookie = "{src_cookie}"' in (root / "config.toml").read_text(encoding="utf-8"), (code, r.get("direction") if isinstance(r, dict) else r))
+    code, r = http(base + "/api/plugins/song/config/sync-field", {"feature": "song", "key": "bilibili_cookie", "direction": "push"}, token)
+    ok("push.idempotent_no_change", code == 200 and r.get("changed") is False and "一致" in str(r.get("message")), (code, r))
+    db = sqlite3.connect(str(root / "data/acumen.db"))
+    audits = [row[0] for row in db.execute("SELECT detail FROM audit WHERE action='config:sync' ORDER BY id DESC LIMIT 8").fetchall()]
+    db.close()
+    ok("push.audit_recorded_without_secret", any('"direction":"push"' in a and '"feature":"video_parse"' in a and "song.bilibili_cookie" in a for a in audits) and src_cookie not in " ".join(audits), audits)
 
     out = PREFIX / "tmp" / "cookie-sync-results.json"
     out.write_text(json.dumps({"results": RESULTS}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
