@@ -1,0 +1,178 @@
+{
+  "version": "12.5.0",
+  "kind": "oai-working-reaction-and-room-job-scope-fix",
+  "recorded_at": 1798566113,
+  "host": "12.5.0",
+  "console": "12.5.0",
+  "proto": "3.10.0",
+  "sdk": "6.2.0",
+  "plugins": {
+    "oai": "2.3.0",
+    "oai_version_epoch": 1,
+    "others": "unchanged from 12.4.3 (28 packages)",
+    "total": 29
+  },
+  "issues": [
+    "V3 重写后 OAI 房间对话丢失「正在处理」表情（旧版 1.63.x 给触发消息贴 QQ 表情 124、结束揭掉）；房间对话是宿主持久化后台任务，取消/过期/换代时绑定 job_id 的授权会被 require_grant 拒绝，普通任务体内清理无法可靠收尾。",
+    "生产事故：A 群（180956301）01:09 与 01:10 两次发送「～nnn 2026年快要结束了，请给我写一封信吧…」任务均因模型 thinking=max 长回答未完成；01:12:51 另一群（1126269891）发「～nnn 在吗」触发 submit_job(replace=true)，公开房间全局键 oai:room:nnn:public 把 A 群长信任务 cancel_job(replaced)，两条长信任务 status=cancelled/error=replaced，至今无回复；~ 为临时对话不写历史。"
+  ],
+  "changes": [
+    "crates/sdk/src/lib.rs + runtime.rs: Plugin trait 新增默认空实现 on_job_finished(ctx, job) 与 handle_request job_finished 方法；SDK 6.2.0。",
+    "crates/host/src/jobs.rs: build_job_grant 抽出统一构造；finish_job 更新成功即 spawn_job_finished_hook，cancel_job 对 started_at>0 任务触发，recover_stale 失败终态改走 finish_job；钩子以不含 job_id、保留登录/频道范围的干净短时授权同步调用 worker.call('job_finished', ...) 并在返回后 revoke；旧插件 unknown method 静默忽略。",
+    "crates/host/src/runtime.rs: Supervisor 新增 hooks_inflight/hook_begin/hook_end/wait_hooks 与 worker_for_feature（含 retiring 旧代）；drain_and_stop 等待收尾回调（8s 上限）后再回收，覆盖禁用/卸载/换代排空与崩溃恢复。",
+    "crates/plugins/oai/src/main.rs: WORKING_EMOJI=124；reactable 仅 QQ(red/qq) 群聊、非 manual_self、消息与频道非空；任务载荷写入 working_reaction；on_job 启动登记 working_reactions.json（0600 原子写、30 分钟 TTL、512 上限）并按消息互斥锁并发贴表情（不阻塞模型调用），终态不复重试时任务内清理，on_job_finished 回调兜底；room_job_key 纳入 platform/login_id/channel（私聊区分），同房间跨群/跨私聊/跨账号任务互不替换，同会话新消息仍替换并带入上下文；新增 4 条单测。",
+    "crates/mock-satori/src/main.rs: 非微信能力声明 reaction.create/delete/list，新增 /v1/reaction.* 路由并按顺序记录 reactions（/mock/state 暴露），供隔离端到端断言。",
+    "tests/jobs.py: 新增表情生命周期断言（正常回复、慢模型运行中、停止取消即时揭、打断替换旧消息揭、宿主 SIGKILL 恢复、插件禁用排空仍揭、号主手发不贴）与跨群不打断 4 项（g1/g2 同公开房间并行均 done、各自表情正确清理）。",
+    "文档：docs/OAI.md、docs/design-12.5.0.md、docs/RELEASE.md、CHANGELOG.md；oai manifest 2.3.0 help_text/release_notes；版本升至宿主/控制台 12.5.0、oai 2.3.0、SDK 6.2.0、install.sh DEFAULT_VERSION=12.5.0、docs/release-meta.json、tests/ui_v12.py；重建 res/console（12.5.0 版本串）。"
+  ],
+  "tests": {
+    "cargo_tests": "host 30 passed / 0 failed / 6 ignored；oai 25 passed / 0 failed；sdk 4 passed / 0 failed",
+    "clippy_fmt": "cargo clippy -p acumen-host -p acumen-oai -p acumen-mock-satori -p acumen-sdk --all-targets -- -D warnings 通过；cargo fmt --all -- --check 通过",
+    "jobs_py": "全部通过（docs/slow-model-results.json，debug 二进制；含 12 项表情生命周期与 4 项跨群不打断断言）",
+    "oai_ext_py": "23/23 passed (docs/oai-ext-results.json)",
+    "e2e_py": "46/46 passed",
+    "config_truth_py": "17/17 passed",
+    "plugins_py_note": "debug 全量回归运行到 lurker 用例 lurk.exempt_removed_from_scan 因跨日时间边界失败（与该改动无关的插件，未改）；oai 相关回归由 oai_ext/jobs/config_truth 覆盖"
+  },
+  "artifacts": {
+    "host_binary": {
+      "size": 27418856,
+      "sha256": "1ff1b93cb6e269824d9fe1ecfe024a94eb8fdb8ef2922e608fcd2cec3ab4331c",
+      "version": "12.5.0"
+    },
+    "oai_binary": {
+      "size": 7332488,
+      "sha256": "d03f176ec72041ffa9af2aa0453a447268e0c9798e734c182b499dfac437dcde",
+      "version": "2.3.0"
+    },
+    "oai_apkg": {
+      "filename": "oai-2.3.0-e1-android-aarch64-termux.apkg",
+      "size": 7356277,
+      "sha256": "aa973deccabcbb451c40beb361afd53a6cd82b14b7a53e255eae4b72f9b1cb7b"
+    },
+    "console_assets": {
+      "files": 30,
+      "bundle_files": 29,
+      "bundle_sha256": "321b4a07c060630c03febc4448c170152d29aabdc97999aea21ae341730d37db",
+      "key_id": "dbfc4131187572a69eea73d9aaa9b248e21b1fbaa1e59b8bef037cd0398b8bf2",
+      "console_css": {
+        "size": 111295,
+        "gz": 20699,
+        "sha256": "e7fe3d41964e12b8ff608bd9f600decb5f9b162cc3c375aba3c78b524a7c50bd"
+      },
+      "app_js": {
+        "size": 412252,
+        "gz": 122172,
+        "sha256": "6d05d887604cc3e6ad9476d658063c46958a6d651176c33f74c55eb2d948d279"
+      },
+      "theme_js": {
+        "size": 9398,
+        "sha256": "97cb652e1958d23cf0cb21027c7c3a212a89cf5bae53e79f4d14181d55f40a61"
+      },
+      "sw_js": {
+        "size": 1739,
+        "sha256": "a3ab3d5f85d586dd7cdc014068ca1eb2d37f02fb9003bd6816d33e6f81821fc9"
+      },
+      "index_html": {
+        "size": 16459,
+        "sha256": "1238b3bcfe377febbdb04fbfc49531782a71f142662044f7c4ebe3b5688b6c18"
+      }
+    },
+    "release_archives": {
+      "acumen-12.5.0-android-aarch64.gz": {
+        "size": 11819853,
+        "sha256": "4616ae93c8fd04ba8d368cab9a90a7878147fb47ba0f16fe26762402333d4161"
+      },
+      "acumen-v3-12.5.0-offline.tar.gz": {
+        "size": 58612684,
+        "sha256": "d5025b0fa352b1fd11804ee6d2aac95b494e4c0fda05db25a86f440ba24bf76c"
+      },
+      "acumen-v3-12.5.0-repo.tar.gz": {
+        "size": 46368965,
+        "sha256": "66b19732efd140144aa6f945b836e65d66e6617be4843eeda811e37ffc45aae3"
+      },
+      "acumen-sdk-6.2.0.tar.gz": {
+        "size": 33352,
+        "sha256": "5446c9dd9df9d16ae5c137714ae7d8da7098f6d6772190d5499f08375c792cfd"
+      },
+      "install.sh": {
+        "size": 129663,
+        "sha256": "d86c407c08e32b8999aaa421f31e1836dc5dc4619d82e9d54a4c9261efb35fef"
+      },
+      "notes.md": {
+        "size": 2243,
+        "sha256": "a2adfca1f04e8dd33d4771c1c10b63d95f5f509ba30e507d575638c320817020"
+      },
+      "SHA256SUMS-12.5.0.txt": {
+        "size": 382,
+        "sha256": "32edd81846091b43fe9d46722ba29b0fc7e66670712f87fd05561846beecce3f"
+      }
+    }
+  },
+  "tuf": {
+    "base_version": 59,
+    "targets_version": 60,
+    "snapshot_version": 60,
+    "timestamp_version": 60,
+    "history_targets": 409,
+    "new_targets": [
+      "oai-2.3.0-e1-android-aarch64-termux.apkg"
+    ],
+    "uploaded_files": 38,
+    "base_skipped_identical": 207,
+    "online_metadata_sha256_match": true,
+    "local_metadata_sha256": {
+      "metadata/60.targets.json": "15c15833c6b343876c4a26740f72b884d2551fd43ecd5463cd33cf44ccd9d8b5",
+      "metadata/60.snapshot.json": "1fb03015138074ce4f9173a83fc001015f6982d110c4e265aeb4ef83905478a9",
+      "metadata/timestamp.json": "94f7daed06911a23720d782d8717dae89ba754c54bcb402c6ec21f3219d98a5f"
+    }
+  },
+  "cloud": {
+    "mirror": "https://120.26.241.127/bot-updates/acumen-v3",
+    "verify": "docs/cloud-verify-12.5.0.json",
+    "checks": "48/48",
+    "console": "console/12.5.0 (30 files)",
+    "core": {
+      "path": "core/12.5.0",
+      "gz_size": 11828914,
+      "gz_sha256": "0f854caf519d5857a14610dc4a89662c54d790135f257bb72f9444cc13ad9c61",
+      "binary_sha256": "1ff1b93cb6e269824d9fe1ecfe024a94eb8fdb8ef2922e608fcd2cec3ab4331c"
+    },
+    "notes": "ssh bot 仅作原子发布与校验通道；阿里云 Debian 13 x86_64 Caddy 静态镜像继续只读分发，不部署 QQ/微信 bot 进程"
+  },
+  "production": {
+    "instance": "/data/data/com.termux/files/home/acumen",
+    "host_pid": 31750,
+    "host_version": "12.5.0",
+    "host_sha256": "1ff1b93cb6e269824d9fe1ecfe024a94eb8fdb8ef2922e608fcd2cec3ab4331c",
+    "packages": 29,
+    "enabled": 22,
+    "oai": "2.3.0",
+    "oai_worker_pid": 31936,
+    "oai_worker_generation": 7,
+    "satori": [
+      "red:3373167460 online/events_live",
+      "wechat:wxid_8zxjsghrk8vz41 online/events_live"
+    ],
+    "worker_errors": [],
+    "receipts_failed": 0,
+    "receipts_dismissed": 56,
+    "receipts_unresolved": 0,
+    "doctor_ok": true,
+    "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+    "update_status": {
+      "console_remote": "12.5.0",
+      "core_remote": "12.5.0",
+      "timestamp_version": 60,
+      "targets_version": 60,
+      "snapshot_version": 60,
+      "history_targets": 409
+    },
+    "prod_ui_readonly": "37/37 (docs/prod-ui-results-12.5.0.json)",
+    "backups": {
+      "snapshot": "~/dev/backups/acumen-pre-12.5.0-20261230-013626",
+      "rollback": "/data/data/com.termux/files/home/acumen/backups/architecture-upgrade-20261229T173626Z"
+    },
+    "evidence": "docs/production-12.5.0.json"
+  }
+}

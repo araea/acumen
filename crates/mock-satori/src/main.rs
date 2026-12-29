@@ -49,6 +49,7 @@ struct MockState {
     special_titles: Mutex<Vec<Value>>,
     title_display: Mutex<HashMap<String, bool>>,
     approvals: Mutex<Vec<Value>>,
+    reactions: Mutex<Vec<Value>>,
     requests: Mutex<Vec<Value>>,
     history: Mutex<Vec<Value>>,
     // Serializes sequence allocation + broadcast so concurrent HTTP handlers cannot deliver
@@ -80,7 +81,13 @@ fn contract_capabilities(st: &MockState) -> Value {
         "guild.member.approve",
     ];
     if !(st.platform == "wechat" || st.adapter.contains("wx")) {
-        methods.extend(["guild.member.kick", "guild.member.mute"]);
+        methods.extend([
+            "guild.member.kick",
+            "guild.member.mute",
+            "reaction.create",
+            "reaction.delete",
+            "reaction.list",
+        ]);
     }
     let events = vec!["message-created", "message-deleted", "login-updated"];
     let elements = vec![
@@ -1528,6 +1535,7 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "special_titles": st.special_titles.lock().unwrap().clone(),
         "title_display": st.title_display.lock().unwrap().clone(),
         "approvals": st.approvals.lock().unwrap().clone(),
+        "reactions": st.reactions.lock().unwrap().clone(),
         "fault": st.fault.lock().unwrap().mode,
     }))
 }
@@ -1652,12 +1660,97 @@ async fn v1_get_forward(
     }
 }
 
+fn reaction_body(st: &Arc<MockState>, body: &Value, action: &str) -> axum::response::Response {
+    let channel_id = body
+        .get("channel_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let message_id = body
+        .get("message_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let emoji_id = body
+        .get("emoji_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if channel_id.is_empty() || message_id.is_empty() || emoji_id.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "contract":"satori-link/v1", "code":"bad_params", "category":"invalid_target",
+                "retry_class":"never", "message":"reaction needs channel_id, message_id, emoji_id"
+            })),
+        )
+            .into_response();
+    }
+    st.reactions.lock().unwrap().push(json!({
+        "action": action,
+        "channel_id": channel_id,
+        "message_id": message_id,
+        "emoji_id": emoji_id,
+        "user_id": st.self_id,
+        "at": now_ms(),
+    }));
+    Json(json!([])).into_response()
+}
+
+async fn v1_reaction_create(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    reaction_body(&st, &body, "create")
+}
+
+async fn v1_reaction_delete(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    reaction_body(&st, &body, "delete")
+}
+
+async fn v1_reaction_list(
+    State(st): State<Arc<MockState>>,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    let emoji = body.get("emoji_id").and_then(Value::as_str).unwrap_or("");
+    let message_id = body.get("message_id").and_then(Value::as_str).unwrap_or("");
+    let mut active: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for item in st.reactions.lock().unwrap().iter() {
+        if item.get("message_id").and_then(Value::as_str) != Some(message_id) {
+            continue;
+        }
+        let id = item.get("emoji_id").and_then(Value::as_str).unwrap_or("");
+        if !emoji.is_empty() && id != emoji {
+            continue;
+        }
+        if item.get("action").and_then(Value::as_str) == Some("create") {
+            active.insert(id.to_string());
+        } else {
+            active.remove(id);
+        }
+    }
+    let data: Vec<Value> = active
+        .into_iter()
+        .map(|emoji_id| {
+            json!({"emoji_id": emoji_id, "user": {"id": st.self_id, "name": "mock-bot"}})
+        })
+        .collect();
+    Json(json!({"data": data}))
+}
+
 async fn mock_reset(State(st): State<Arc<MockState>>) -> impl IntoResponse {
     st.outbox.lock().unwrap().clear();
     st.messages.lock().unwrap().clear();
     st.deleted.lock().unwrap().clear();
     st.kicked.lock().unwrap().clear();
     st.forwards.lock().unwrap().clear();
+    st.reactions.lock().unwrap().clear();
     st.history.lock().unwrap().clear();
     st.list_calls.store(0, Ordering::Relaxed);
     st.get_calls.store(0, Ordering::Relaxed);
@@ -1729,6 +1822,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         special_titles: Mutex::new(Vec::new()),
         title_display: Mutex::new(HashMap::new()),
         approvals: Mutex::new(Vec::new()),
+        reactions: Mutex::new(Vec::new()),
         requests: Mutex::new(Vec::new()),
         history: Mutex::new(Vec::new()),
         event_order: Mutex::new(()),
@@ -1744,6 +1838,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/message.delete", post(v1_message_delete))
         .route("/v1/message.get", post(v1_message_get))
         .route("/v1/upload.create", post(v1_upload_create))
+        .route("/v1/reaction.create", post(v1_reaction_create))
+        .route("/v1/reaction.delete", post(v1_reaction_delete))
+        .route("/v1/reaction.list", post(v1_reaction_list))
         .route("/v1/guild.member.list", post(v1_guild_member_list))
         .route("/v1/internal/contact.search", post(v1_contact_search))
         .route("/v1/internal/conversation.list", post(v1_conversation_list))

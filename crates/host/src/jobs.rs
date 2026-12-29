@@ -476,6 +476,10 @@ pub fn cancel_job(app: &Arc<App>, id: &str, reason: &str) -> Result<Value, Proto
             active.worker.cancel_rpc(rpc_id, reason);
         }
     }
+    // 任务确实开始执行过才可能留下运行期状态（例如 oai 的「正在处理」表情）；排队中直接取消没有。
+    if job.get("started_at").and_then(Value::as_i64).unwrap_or(0) > 0 {
+        spawn_job_finished_hook(app, id);
+    }
     if let Some(updated) = get_job(app, id) {
         app.metrics
             .note_job_cancelled(updated.get("feature").and_then(Value::as_str).unwrap_or(""));
@@ -572,10 +576,191 @@ fn finish_job(app: &Arc<App>, id: &str, status: &str, result: Option<&Value>, er
     let result_text = result
         .map(|v| serde_json::to_string(v).unwrap_or_else(|_| "null".into()))
         .unwrap_or_default();
-    let _ = app.db.execute(
-        "UPDATE jobs SET status = ?, result = ?, error = ?, updated_at = ?, finished_at = ?, lease_until = 0 WHERE id = ? AND status = 'running'",
-        &[SqlVal::Text(status.to_string()), SqlVal::Text(result_text), SqlVal::Text(error.to_string()), SqlVal::Int(now), SqlVal::Int(now), SqlVal::Text(id.to_string())],
-    );
+    let changed = app
+        .db
+        .execute(
+            "UPDATE jobs SET status = ?, result = ?, error = ?, updated_at = ?, finished_at = ?, lease_until = 0 WHERE id = ? AND status = 'running'",
+            &[SqlVal::Text(status.to_string()), SqlVal::Text(result_text), SqlVal::Text(error.to_string()), SqlVal::Int(now), SqlVal::Int(now), SqlVal::Text(id.to_string())],
+        )
+        .unwrap_or(0)
+        > 0;
+    if changed {
+        spawn_job_finished_hook(app, id);
+    }
+}
+
+/// 以同一会话范围但不再绑定 `job_id` 的短时授权，向插件发出终态通知 `job.finished`。
+///
+/// 绑定 job 的授权在任务取消/结束后会被 `require_grant` 拒绝，插件无法再用它清理运行期留下的
+/// 临时状态（例如 oai 给触发消息贴的「正在处理」表情）。这里走既有 `Frame::Event` 通道，旧版
+/// SDK 会把未知事件交给默认空实现的 `on_notify`，无需协议或 SDK 换代。失败只记日志，不影响终态。
+fn spawn_job_finished_hook(app: &Arc<App>, job_id: &str) {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    struct HookGuard(Arc<App>);
+    impl Drop for HookGuard {
+        fn drop(&mut self) {
+            self.0.supervisor.hook_end();
+        }
+    }
+    let app = app.clone();
+    app.supervisor.hook_begin();
+    let guard = HookGuard(app.clone());
+    let job_id = job_id.to_string();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let Some(job) = get_job(&app, &job_id) else {
+            return;
+        };
+        if job.get("started_at").and_then(Value::as_i64).unwrap_or(0) <= 0 {
+            return;
+        }
+        let feature = job
+            .get("feature")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if feature.is_empty() {
+            return;
+        }
+        // 优先交给仍在运行的 worker（包括禁用/卸载/换代后正在排空的旧代）；都不在时再按需
+        // 拉起当前启用的版本（崩溃恢复走这条路径）。功能被禁用/卸载后绝不为收尾再拉新进程。
+        let worker = if let Some(worker) = app.supervisor.worker_for_feature(&feature) {
+            worker
+        } else {
+            let entry = app.index().features.get(&feature).cloned();
+            let Some(entry) = entry.filter(|entry| entry.enabled) else {
+                return;
+            };
+            drop(entry);
+            match app.supervisor.ensure(&app, &feature).await {
+                Ok(worker) => worker,
+                Err(error) => {
+                    append_log(
+                        &app.instance.logs_dir(),
+                        &feature,
+                        &format!("job_finished hook skipped for {job_id}: {error}"),
+                    );
+                    return;
+                }
+            }
+        };
+        let token = app.create_grant(build_job_grant(&worker, &job, None, 0));
+        let snapshot = json!({
+            "id": job_id,
+            "job_id": job_id,
+            "kind": job.get("kind").cloned().unwrap_or(Value::Null),
+            "status": job.get("status").cloned().unwrap_or(Value::Null),
+            "platform": job.get("platform").cloned().unwrap_or(Value::Null),
+            "login_id": job.get("login_id").cloned().unwrap_or(Value::Null),
+            "channel_id": job.get("channel_id").cloned().unwrap_or(Value::Null),
+            "group_id": job.get("group_id").cloned().unwrap_or(Value::Null),
+            "trigger_message_id": job.get("trigger_message_id").cloned().unwrap_or(Value::Null),
+        });
+        let result = worker
+            .call(
+                "job_finished",
+                json!({"token": token, "job": snapshot}),
+                10_000,
+            )
+            .await;
+        app.revoke_grant(&token);
+        if let Err(error) = result {
+            // 旧版插件/SDK 不认识这个回调，静默忽略；其余失败记一行日志。
+            if !error.message.contains("unknown method") {
+                append_log(
+                    &app.instance.logs_dir(),
+                    &feature,
+                    &format!("job_finished hook failed for {job_id}: {error}"),
+                );
+            }
+        }
+    });
+}
+
+fn build_job_grant(
+    worker: &Arc<Worker>,
+    job: &Value,
+    job_id: Option<String>,
+    deadline_at_ms: u64,
+) -> Grant {
+    let actor: acumen_sdk::Actor = job
+        .get("actor")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let allowed_targets: Vec<String> = job
+        .get("allowed_targets")
+        .cloned()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    let group_id = job
+        .get("group_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Grant {
+        feature: worker.feature.clone(),
+        package_id: worker.package_id.clone(),
+        worker_id: worker.worker_id,
+        generation: worker.generation,
+        login_id: job
+            .get("login_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        platform: job
+            .get("platform")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        adapter: job
+            .get("adapter")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        self_id: job
+            .get("self_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        channel_id: job
+            .get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        group_id,
+        actor,
+        event_id: job
+            .get("event_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        topic: job
+            .get("topic")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        trigger_message_id: job
+            .get("trigger_message_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        allowed_targets,
+        created_at: crate::util::now_secs() as u64,
+        job_id,
+        deadline_at_ms,
+        session_id: job
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        session_epoch: job
+            .get("session_epoch")
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as u32,
+    }
 }
 
 fn requeue_job(app: &Arc<App>, id: &str, delay_ms: u64, error: &str) {
@@ -607,9 +792,12 @@ fn recover_stale(app: &Arc<App>) {
                 &[SqlVal::Int(now as i64), SqlVal::Int(now as i64), SqlVal::Text(id)],
             );
         } else {
-            let _ = app.db.execute(
-                "UPDATE jobs SET status = 'failed', error = 'host restarted and attempts exhausted', updated_at = ?, finished_at = ?, lease_until = 0 WHERE id = ? AND status = 'running'",
-                &[SqlVal::Int(now as i64), SqlVal::Int(now as i64), SqlVal::Text(id)],
+            finish_job(
+                app,
+                &id,
+                "failed",
+                None,
+                "host restarted and attempts exhausted",
             );
         }
     }
@@ -776,87 +964,17 @@ async fn run_job(app: Arc<App>, id: &str) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(id.to_string(), cancel_flag.clone());
-    let actor: acumen_sdk::Actor = job
-        .get("actor")
-        .cloned()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
     let chain: Vec<String> = job
         .get("call_chain")
         .cloned()
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or_default();
-    let allowed_targets: Vec<String> = job
-        .get("allowed_targets")
-        .cloned()
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default();
-    let group_id = job
-        .get("group_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let token = app.create_grant(Grant {
-        feature: feature.clone(),
-        package_id: worker.package_id.clone(),
-        worker_id: worker.worker_id,
-        generation: worker.generation,
-        login_id: job
-            .get("login_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        platform: job
-            .get("platform")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        adapter: job
-            .get("adapter")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        self_id: job
-            .get("self_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        channel_id: job
-            .get("channel_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        group_id,
-        actor,
-        event_id: job
-            .get("event_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        topic: job
-            .get("topic")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        trigger_message_id: job
-            .get("trigger_message_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        allowed_targets,
-        created_at: crate::util::now_secs() as u64,
-        job_id: Some(id.to_string()),
-        deadline_at_ms: deadline_at,
-        session_id: job
-            .get("session_id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        session_epoch: job
-            .get("session_epoch")
-            .and_then(Value::as_i64)
-            .unwrap_or(0) as u32,
-    });
+    let token = app.create_grant(build_job_grant(
+        &worker,
+        &job,
+        Some(id.to_string()),
+        deadline_at,
+    ));
     let mut envelope = job.clone();
     if let Some(obj) = envelope.as_object_mut() {
         obj.insert("token".into(), json!(token));

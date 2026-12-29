@@ -29,7 +29,7 @@ def run(cmd):
 
 def main():
     version = re.search(r'^version = "([^"]+)"', (ROOT / "crates/host/Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
-    ok("ui.version_12", version == "12.4.3", version)
+    ok("ui.version_12", version == "12.5.0", version)
 
     index = (OUT / "index.html").read_text(encoding="utf-8")
     ok("ui.index_shell_refs", all(f"{n}?v={version}" in index for n in ("console.css", "app.js"))

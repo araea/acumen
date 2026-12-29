@@ -5,6 +5,8 @@ use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::sync::{Mutex as StdMutex, OnceLock as StdOnceLock, Weak};
 
 fn social_sweep_marks() -> &'static std::sync::Mutex<std::collections::HashMap<String, i64>> {
     static MARKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, i64>>> =
@@ -738,16 +740,266 @@ fn sorted_agent_names(stored: &StoredConfig) -> Vec<String> {
     stored.agents.iter().map(|a| a.name.clone()).collect()
 }
 
-fn room_job_key(agent: &str, private: bool, user_id: &str) -> String {
-    if private {
-        format!(
-            "oai:room:{}:private:{}",
-            agent.to_ascii_lowercase(),
-            user_id
-        )
-    } else {
-        format!("oai:room:{}:public", agent.to_ascii_lowercase())
+/// 「正在处理」状态表情（QQ 小黄脸 124）：群友触发房间对话时贴在触发消息上，回复结束（含失败/取消）后揭掉。
+const WORKING_EMOJI: &str = "124";
+const WORKING_REACTIONS_FILE: &str = "working_reactions.json";
+/// 超过这个时长的登记视为宿主异常退出遗留（任务最长 10 分钟），等待清理时顺手淘汰。
+const WORKING_REACTION_TTL_MS: i64 = 30 * 60 * 1000;
+const WORKING_REACTIONS_MAX: usize = 512;
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct WorkingReaction {
+    channel_id: String,
+    message_id: String,
+    emoji_id: String,
+    /// 登记时间（毫秒时间戳），仅用于淘汰过期条目。
+    at: i64,
+}
+
+fn is_qq_platform(platform: &str) -> bool {
+    matches!(platform.trim().to_ascii_lowercase().as_str(), "red" | "qq")
+}
+
+/// 触发消息能不能贴表情：仅 QQ 群聊，且不是号主在客户端手发的消息（旧实现端对不回它的原消息号）。
+fn reactable(event: &EventEnvelope) -> bool {
+    is_qq_platform(&event.platform)
+        && event
+            .group_id
+            .as_deref()
+            .is_some_and(|g| !g.trim().is_empty())
+        && !is_manual_self(event)
+        && !event.message_id.trim().is_empty()
+        && !event.channel_id.trim().is_empty()
+}
+
+fn working_reaction_from_payload(payload: &Value) -> Option<WorkingReaction> {
+    let obj = payload.get("working_reaction")?;
+    if !obj.is_object() {
+        return None;
     }
+    let channel_id = obj.get("channel_id")?.as_str()?.trim().to_string();
+    let message_id = obj.get("message_id")?.as_str()?.trim().to_string();
+    if channel_id.is_empty() || message_id.is_empty() {
+        return None;
+    }
+    let emoji_id = obj
+        .get("emoji_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(WORKING_EMOJI)
+        .to_string();
+    Some(WorkingReaction {
+        channel_id,
+        message_id,
+        emoji_id,
+        at: 0,
+    })
+}
+
+fn working_reactions_file_lock() -> &'static StdMutex<()> {
+    static LOCK: StdOnceLock<StdMutex<()>> = StdOnceLock::new();
+    LOCK.get_or_init(|| StdMutex::new(()))
+}
+
+fn load_working_reactions(ctx: &PluginContext) -> HashMap<String, WorkingReaction> {
+    let raw =
+        std::fs::read_to_string(ctx.data_dir().join(WORKING_REACTIONS_FILE)).unwrap_or_default();
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_working_reactions(ctx: &PluginContext, map: &HashMap<String, WorkingReaction>) {
+    let dir = ctx.data_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let Ok(text) = serde_json::to_string(map) else {
+        return;
+    };
+    let tmp = dir.join(format!(
+        "{WORKING_REACTIONS_FILE}.tmp-{}",
+        std::process::id()
+    ));
+    if std::fs::write(&tmp, text).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    let _ = std::fs::rename(&tmp, dir.join(WORKING_REACTIONS_FILE));
+}
+
+fn prune_working_reactions(map: &mut HashMap<String, WorkingReaction>) {
+    let now = chrono::Utc::now().timestamp_millis();
+    map.retain(|_, r| r.at > 0 && now.saturating_sub(r.at) < WORKING_REACTION_TTL_MS);
+}
+
+fn remember_working_reaction(ctx: &PluginContext, job_id: &str, reaction: &WorkingReaction) {
+    if job_id.is_empty() {
+        return;
+    }
+    let _guard = working_reactions_file_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut map = load_working_reactions(ctx);
+    prune_working_reactions(&mut map);
+    let mut entry = reaction.clone();
+    entry.at = chrono::Utc::now().timestamp_millis();
+    map.insert(job_id.to_string(), entry);
+    if map.len() > WORKING_REACTIONS_MAX {
+        let mut items: Vec<(i64, String, WorkingReaction)> =
+            map.into_iter().map(|(k, v)| (v.at, k, v)).collect();
+        items.sort_by_key(|(at, _, _)| *at);
+        let keep = items.len().saturating_sub(WORKING_REACTIONS_MAX);
+        map = items
+            .into_iter()
+            .skip(keep)
+            .map(|(_, k, v)| (k, v))
+            .collect();
+    }
+    save_working_reactions(ctx, &map);
+}
+
+fn peek_working_reaction(ctx: &PluginContext, job_id: &str) -> Option<WorkingReaction> {
+    if job_id.is_empty() {
+        return None;
+    }
+    let _guard = working_reactions_file_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut map = load_working_reactions(ctx);
+    let before = map.len();
+    prune_working_reactions(&mut map);
+    if map.len() != before {
+        save_working_reactions(ctx, &map);
+    }
+    map.get(job_id).cloned()
+}
+
+fn take_working_reaction(ctx: &PluginContext, job_id: &str) -> Option<WorkingReaction> {
+    if job_id.is_empty() {
+        return None;
+    }
+    let _guard = working_reactions_file_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut map = load_working_reactions(ctx);
+    let before = map.len();
+    prune_working_reactions(&mut map);
+    let out = map.remove(job_id);
+    if out.is_some() || map.len() != before {
+        save_working_reactions(ctx, &map);
+    }
+    out
+}
+
+fn forget_working_reaction(ctx: &PluginContext, job_id: &str) {
+    if job_id.is_empty() {
+        return;
+    }
+    let _guard = working_reactions_file_lock()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut map = load_working_reactions(ctx);
+    if map.remove(job_id).is_some() {
+        prune_working_reactions(&mut map);
+        save_working_reactions(ctx, &map);
+    }
+}
+
+fn reaction_key(reaction: &WorkingReaction) -> String {
+    format!(
+        "{}\u{1f}{}\u{1f}{}",
+        reaction.channel_id, reaction.message_id, reaction.emoji_id
+    )
+}
+
+fn reaction_locks() -> &'static StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>> {
+    static LOCKS: StdOnceLock<StdMutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>> =
+        StdOnceLock::new();
+    LOCKS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn reaction_lock(key: &str) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    let mut map = reaction_locks().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = map.get(key).and_then(Weak::upgrade) {
+        return existing;
+    }
+    if map.len() > 256 {
+        map.retain(|_, weak| weak.strong_count() > 0);
+    }
+    let lock = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    map.insert(key.to_string(), std::sync::Arc::downgrade(&lock));
+    lock
+}
+
+async fn set_working_reaction(ctx: &PluginContext, reaction: &WorkingReaction, on: bool) -> bool {
+    let method = if on {
+        "reaction.create"
+    } else {
+        "reaction.delete"
+    };
+    let params = json!({
+        "channel_id": reaction.channel_id,
+        "message_id": reaction.message_id,
+        "emoji_id": reaction.emoji_id,
+    });
+    match ctx.satori_api(method, params).await {
+        Ok(_) => true,
+        Err(error) => {
+            ctx.log(
+                "debug",
+                &format!(
+                    "oai working reaction {method} failed for {}: {error}",
+                    reaction.message_id
+                ),
+            );
+            false
+        }
+    }
+}
+
+/// 同一消息的贴/揭表情串行执行：即使任务刚开始就被取消，也保证「贴」先完成再「揭」，
+/// 不会出现揭完才贴上的残留表情。
+async fn apply_working_reaction(ctx: &PluginContext, reaction: &WorkingReaction, on: bool) -> bool {
+    let _guard = reaction_lock(&reaction_key(reaction)).lock_owned().await;
+    set_working_reaction(ctx, reaction, on).await
+}
+
+/// 任务正常结束或不会重试时在任务内清理；清理失败时保留登记，交给宿主 job.finished 回调重试。
+async fn clear_working_reaction(ctx: &PluginContext, job_id: &str) {
+    let Some(reaction) = peek_working_reaction(ctx, job_id) else {
+        return;
+    };
+    if apply_working_reaction(ctx, &reaction, false).await {
+        forget_working_reaction(ctx, job_id);
+    }
+}
+
+/// 房间任务的互斥键：同一会话（账号 + 平台 + 频道）里新消息替换正在处理的旧回复，
+/// 但不同群/私聊/账号互不打断。公开房间历史虽然是房间级共享的，运营中的任务却必须
+/// 按会话隔离——否则 A 群的长回答会被 B 群同一房间的一句「在吗」直接取消（生产事故根因）。
+fn room_job_key(agent: &str, private: bool, user_id: &str, event: &EventEnvelope) -> String {
+    let login = if event.login_id.is_empty() {
+        event.self_id.as_str()
+    } else {
+        event.login_id.as_str()
+    };
+    let scope = if event.channel_id.trim().is_empty() {
+        user_id
+    } else {
+        event.channel_id.trim()
+    };
+    format!(
+        "oai:room:{}:{}:{}:{}:{}",
+        agent.to_ascii_lowercase(),
+        if private { "private" } else { "public" },
+        event.platform.trim().to_ascii_lowercase(),
+        login,
+        scope
+    )
 }
 
 fn has_attachment_segments(event: &EventEnvelope) -> bool {
@@ -765,7 +1017,7 @@ async fn handle_room(ctx: &PluginContext, event: &EventEnvelope, cmd: RoomCmd) {
     let cfg = OaiCfg::from_value(&ctx.config());
     let user_id = event.user_id.clone();
     if matches!(cmd.action, Action::Stop) {
-        let room_key = room_job_key(&cmd.agent, cmd.private_reply, &user_id);
+        let room_key = room_job_key(&cmd.agent, cmd.private_reply, &user_id, event);
         let cancelled = ctx
             .cancel_job_op(&room_key, "user_stop")
             .await
@@ -1472,7 +1724,7 @@ async fn submit_chat(
         }
     }
     messages.push(json!({ "role": "user", "content": current_user }));
-    let room_key = room_job_key(&agent.name, private, user_id);
+    let room_key = room_job_key(&agent.name, private, user_id, event);
     let payload = json!({
         "agent": agent.name,
         "private": private,
@@ -1500,6 +1752,15 @@ async fn submit_chat(
         "platform": event.platform,
         "self_avatar_url": self_avatar_url,
         "self_avatar_key": self_avatar_key,
+        "working_reaction": if reactable(event) {
+            json!({
+                "channel_id": event.channel_id,
+                "message_id": event.message_id,
+                "emoji_id": WORKING_EMOJI,
+            })
+        } else {
+            Value::Null
+        },
     });
     let opts = json!({
         "deadline_ms": 600_000,
@@ -3150,13 +3411,49 @@ impl Plugin for Oai {
         EventResult::default()
     }
 
+    async fn on_job_finished(&self, ctx: &PluginContext, job: Value) {
+        let job_id = job
+            .get("id")
+            .or_else(|| job.get("job_id"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(reaction) = take_working_reaction(ctx, job_id) {
+            apply_working_reaction(ctx, &reaction, false).await;
+        }
+    }
+
     async fn on_job(
         &self,
         ctx: &PluginContext,
         job: acumen_sdk::JobEnvelope,
     ) -> Result<Value, ProtoError> {
         if job.kind == "chat" {
-            return run_chat_job(ctx, &job).await;
+            let job_id = if job.id.is_empty() {
+                job.job_id.clone()
+            } else {
+                job.id.clone()
+            };
+            let working = working_reaction_from_payload(&job.payload);
+            if let Some(reaction) = working {
+                remember_working_reaction(ctx, &job_id, &reaction);
+                // 先占住这条消息的操作锁再异步贴表情：模型调用零等待，同时保证随后任何揭表情
+                //（任务内清理或宿主终态回调）一定排在贴完之后。
+                let guard = reaction_lock(&reaction_key(&reaction)).lock_owned().await;
+                let add_ctx = ctx.clone();
+                tokio::spawn(async move {
+                    let _guard = guard;
+                    set_working_reaction(&add_ctx, &reaction, true).await;
+                });
+            }
+            let result = run_chat_job(ctx, &job).await;
+            let final_attempt = match &result {
+                Ok(_) => true,
+                Err(error) => !error.retryable || job.attempts >= job.max_attempts,
+            };
+            if final_attempt {
+                clear_working_reaction(ctx, &job_id).await;
+            }
+            return result;
         }
         if job.kind == "reminder_task" {
             return run_reminder_task(ctx, &job).await;
@@ -3527,4 +3824,85 @@ impl Plugin for Oai {
 
 fn main() {
     acumen_sdk::run(Oai);
+}
+
+#[cfg(test)]
+mod working_reaction_tests {
+    use super::*;
+
+    fn event(platform: &str, group: Option<&str>, manual_self: bool) -> EventEnvelope {
+        EventEnvelope {
+            platform: platform.into(),
+            channel_id: group.unwrap_or("private:u2").into(),
+            group_id: group.map(str::to_string),
+            message_id: "m1".into(),
+            user_id: "u1".into(),
+            manual_self,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn reactable_only_for_qq_group_non_manual_messages() {
+        assert!(reactable(&event("red", Some("100"), false)));
+        assert!(reactable(&event("qq", Some("100"), false)));
+        assert!(!reactable(&event("red", Some("100"), true)));
+        assert!(!reactable(&event("red", None, false)));
+        assert!(!reactable(&event("wechat", Some("100"), false)));
+        let mut blank = event("red", Some("100"), false);
+        blank.message_id.clear();
+        assert!(!reactable(&blank));
+    }
+
+    #[test]
+    fn payload_round_trip_preserves_reaction() {
+        let payload = json!({
+            "working_reaction": {"channel_id": "100", "message_id": "m9", "emoji_id": "124"}
+        });
+        let parsed = working_reaction_from_payload(&payload).expect("reaction");
+        assert_eq!(parsed.channel_id, "100");
+        assert_eq!(parsed.message_id, "m9");
+        assert_eq!(parsed.emoji_id, "124");
+        assert!(working_reaction_from_payload(&json!({"working_reaction": null})).is_none());
+        assert!(working_reaction_from_payload(&json!({})).is_none());
+    }
+
+    #[test]
+    fn room_job_key_is_scoped_to_conversation() {
+        let mut a = event("red", Some("g1"), false);
+        a.login_id = "red:1".into();
+        let mut b = event("red", Some("g2"), false);
+        b.login_id = "red:1".into();
+        let mut c = event("red", Some("g1"), false);
+        c.login_id = "red:2".into();
+        let k = |e: &EventEnvelope| room_job_key("nnn", false, "u1", e);
+        assert_eq!(k(&a), room_job_key("NNN", false, "u1", &a));
+        assert_ne!(k(&a), k(&b));
+        assert_ne!(k(&a), k(&c));
+        assert_ne!(
+            room_job_key("nnn", true, "u1", &a),
+            room_job_key("nnn", false, "u1", &a)
+        );
+    }
+
+    #[test]
+    fn reaction_key_and_lock_are_stable_per_message() {
+        let a = WorkingReaction {
+            channel_id: "100".into(),
+            message_id: "m1".into(),
+            emoji_id: "124".into(),
+            at: 0,
+        };
+        let b = WorkingReaction {
+            channel_id: "100".into(),
+            message_id: "m2".into(),
+            emoji_id: "124".into(),
+            at: 0,
+        };
+        assert_eq!(reaction_key(&a), reaction_key(&a.clone()));
+        assert_ne!(reaction_key(&a), reaction_key(&b));
+        let l1 = reaction_lock(&reaction_key(&a));
+        let l2 = reaction_lock(&reaction_key(&a));
+        assert!(std::sync::Arc::ptr_eq(&l1, &l2));
+    }
 }

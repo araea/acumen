@@ -177,8 +177,16 @@ class Host:
         if status: url += "&status=" + status
         return http_json(url)[1]
 
-    def send(self, group, text, user="u1"):
-        return http_json(f"http://127.0.0.1:{self.mock_port}/mock/event", {"group_id": group, "channel_id": group, "user_id": user, "text": text})
+    def send(self, group, text, user="u1", message_id=None, manual_self=False, channel_id=None):
+        body = {"group_id": group, "channel_id": channel_id or group, "user_id": user, "text": text}
+        if message_id:
+            body["message_id"] = message_id
+        if manual_self:
+            body["manual_self"] = True
+        return http_json(f"http://127.0.0.1:{self.mock_port}/mock/event", body)
+
+    def reactions(self):
+        return http_json(f"http://127.0.0.1:{self.mock_port}/mock/state")[1].get("reactions", [])
 
     def outbox(self, channel):
         _, data = http_json(f"http://127.0.0.1:{self.mock_port}/mock/outbox?channel_id={channel}")
@@ -209,6 +217,14 @@ def echo_roundtrip(host, group, marker, timeout=5.0):
             return (time.perf_counter() - t0) * 1000.0
         time.sleep(0.001)
     raise AssertionError(f"echo {marker} timeout")
+
+
+def reaction_events(host, channel, message):
+    return [r for r in host.reactions() if r.get("channel_id") == channel and r.get("message_id") == message]
+
+
+def wait_reaction(host, channel, message, action, timeout=5.0):
+    return wait_until(lambda: next((r for r in reaction_events(host, channel, message) if r.get("action") == action), None), timeout, 0.01)
 
 
 def pct(values, p):
@@ -285,11 +301,22 @@ def main():
     host = Host(root, mock_port, console_port, model_port)
     report = {"binary_dir": str(BIN), "started_at": time.time()}
     try:
-        # 预热：房间与工作进程启动
+        # 预热：房间与工作进程启动；触发消息先贴「正在处理」表情，回复送达后揭掉
         set_delay(model_port, 0)
-        host.send("g1", "管家大人 预热")
+        host.send("g1", "管家大人 预热", message_id="m-warm-1")
+        warm_create = wait_reaction(host, "g1", "m-warm-1", "create", 10)
         assert host.wait_outbox("g1", lambda m: "预热" in m, 10), "warmup reply missing"
         ok("jobs.warmup_reply", True)
+        warm_clear = wait_reaction(host, "g1", "m-warm-1", "delete", 5)
+        ok("jobs.reaction_warmup_create_clear", bool(warm_create) and warm_create.get("emoji_id") == "124" and bool(warm_clear), (warm_create, warm_clear))
+
+        # F2. 号主在客户端手发的消息不贴表情（旧实现端对不回原消息号），回复照常
+        set_delay(model_port, 0)
+        host.send("g1", "管家大人 手发 MANUAL1", user="qq-client:bot-1", message_id="m-manual-1", manual_self=True)
+        manual_reply = host.wait_outbox("g1", lambda m: "MANUAL1" in m and "REPLY:" in m, 10)
+        time.sleep(0.4)
+        ok("jobs.manual_self_reply", bool(manual_reply), manual_reply)
+        ok("jobs.manual_self_no_reaction", not reaction_events(host, "g1", "m-manual-1"), reaction_events(host, "g1", "m-manual-1"))
 
         # A. 空闲基线
         idle = [echo_roundtrip(host, "g1", f"IDLE-{i}") for i in range(20)]
@@ -299,9 +326,11 @@ def main():
         # B. 慢模型 3 秒在途，同群/跨群 !echo 延迟
         set_delay(model_port, 3000)
         t_start = time.time()
-        host.send("g1", "管家大人 慢请求 SLOW1")
+        host.send("g1", "管家大人 慢请求 SLOW1", message_id="m-slow-1")
         running = wait_until(lambda: any(j.get("kind") == "chat" and j.get("status") == "running" for j in host.jobs().get("jobs", [])), 5, 0.01)
         ok("jobs.slow_job_running", bool(running))
+        slow_create = wait_reaction(host, "g1", "m-slow-1", "create", 3)
+        ok("jobs.reaction_shown_while_running", bool(slow_create) and not any(r.get("action") == "delete" for r in reaction_events(host, "g1", "m-slow-1")), (slow_create, reaction_events(host, "g1", "m-slow-1")))
         same_group, other_group = [], []
         for i in range(16):
             same_group.append(echo_roundtrip(host, "g1", f"SLOW-SAME-{i}"))
@@ -309,6 +338,8 @@ def main():
         answer = host.wait_outbox("g1", lambda m: "慢请求 SLOW1" in m, 8)
         slow_elapsed = time.time() - t_start
         ok("jobs.slow_answer_correct", bool(answer) and "REPLY:" in answer, answer)
+        slow_clear = wait_reaction(host, "g1", "m-slow-1", "delete", 3)
+        ok("jobs.reaction_cleared_after_reply", bool(slow_clear), reaction_events(host, "g1", "m-slow-1"))
         report["slow_same_group_echo"] = stats(same_group)
         report["slow_other_group_echo"] = stats(other_group)
         report["slow_answer_elapsed_ms"] = round(slow_elapsed * 1000, 1)
@@ -317,11 +348,14 @@ def main():
 
         # C. 停止取消
         set_delay(model_port, 3000)
-        host.send("g1", "管家大人 长回答 CANCEL1")
+        host.send("g1", "管家大人 长回答 CANCEL1", message_id="m-cancel-1")
         ok("jobs.cancel_job_running", bool(wait_until(lambda: any(j.get("status") == "running" and "CANCEL1" in json.dumps(j.get("payload", {}), ensure_ascii=False) for j in host.jobs().get("jobs", [])), 5, 0.01)))
+        ok("jobs.cancel_reaction_shown", bool(wait_reaction(host, "g1", "m-cancel-1", "create", 3)))
         host.send("g1", "管家大人!")
         stop_reply = host.wait_outbox("g1", lambda m: "已停止" in m, 5)
         ok("jobs.cancel_stop_reply", bool(stop_reply), stop_reply)
+        cancel_clear = wait_reaction(host, "g1", "m-cancel-1", "delete", 4)
+        ok("jobs.cancel_reaction_cleared", bool(cancel_clear), reaction_events(host, "g1", "m-cancel-1"))
         time.sleep(3.4)
         ok("jobs.cancel_no_late_answer", not any("CANCEL1" in m and "REPLY:" in m for m in host.outbox("g1")))
         cancelled_jobs = [j for j in host.jobs().get("jobs", []) if "CANCEL1" in json.dumps(j.get("payload", {}), ensure_ascii=False)]
@@ -330,27 +364,46 @@ def main():
         # D. 打断 + 追加：新消息取消旧任务，新任务上下文包含两条用户消息
         set_delay(model_port, 2200)
         before_reqs = len(request_log(model_port))
-        host.send("g1", "管家大人 追加第一段 APPEND1")
+        host.send("g1", "管家大人 追加第一段 APPEND1", message_id="m-append-1")
         ok("jobs.append_first_running", bool(wait_until(lambda: any(j.get("status") == "running" and "APPEND1" in json.dumps(j.get("payload", {}), ensure_ascii=False) for j in host.jobs().get("jobs", [])), 5, 0.01)))
+        ok("jobs.append_first_reaction", bool(wait_reaction(host, "g1", "m-append-1", "create", 3)))
         time.sleep(0.25)
-        host.send("g1", "管家大人 追加第二段 APPEND2")
+        host.send("g1", "管家大人 追加第二段 APPEND2", message_id="m-append-2")
+        ok("jobs.append_second_reaction", bool(wait_reaction(host, "g1", "m-append-2", "create", 3)))
+        ok("jobs.append_replaced_reaction_cleared", bool(wait_reaction(host, "g1", "m-append-1", "delete", 4)), reaction_events(host, "g1", "m-append-1"))
         final = host.wait_outbox("g1", lambda m: "APPEND2" in m and "REPLY:" in m, 8)
         ok("jobs.append_final_answer", bool(final) and "APPEND1" in final and "APPEND2" in final, final)
+        ok("jobs.append_final_reaction_cleared", bool(wait_reaction(host, "g1", "m-append-2", "delete", 3)), reaction_events(host, "g1", "m-append-2"))
         time.sleep(2.4)
         answers = [m for m in host.outbox("g1") if "REPLY:" in m and ("APPEND1" in m or "APPEND2" in m)]
         ok("jobs.append_only_one_answer", len(answers) == 1, answers)
         jobs_append = [j for j in host.jobs().get("jobs", []) if "APPEND" in json.dumps(j.get("payload", {}), ensure_ascii=False)]
         ok("jobs.append_first_replaced", any(j.get("status") == "cancelled" and "replaced" in (j.get("error") or "") for j in jobs_append), [(j.get("status"), j.get("error")) for j in jobs_append])
 
+        # D2. 跨群不打断：同一公开房间在另一个群的消息不会取消本群正在生成的回复
+        set_delay(model_port, 900)
+        host.send("g1", "管家大人 跨群第一段 CROSS1", message_id="m-cross-1")
+        ok("jobs.cross_group_first_running", bool(wait_until(lambda: any(j.get("status") == "running" and "CROSS1" in json.dumps(j.get("payload", {}), ensure_ascii=False) for j in host.jobs().get("jobs", [])), 5, 0.01)))
+        ok("jobs.cross_group_first_reaction", bool(wait_reaction(host, "g1", "m-cross-1", "create", 3)))
+        host.send("g2", "管家大人 跨群第二段 CROSS2", message_id="m-cross-2")
+        first_answer = host.wait_outbox("g1", lambda m: "CROSS1" in m and "REPLY:" in m, 8)
+        second_answer = host.wait_outbox("g2", lambda m: "CROSS2" in m and "REPLY:" in m, 8)
+        ok("jobs.cross_group_both_answered", bool(first_answer) and bool(second_answer), (first_answer, second_answer))
+        ok("jobs.cross_group_both_reactions_cleared", bool(wait_reaction(host, "g1", "m-cross-1", "delete", 3)) and bool(wait_reaction(host, "g2", "m-cross-2", "delete", 3)), (reaction_events(host, "g1", "m-cross-1"), reaction_events(host, "g2", "m-cross-2")))
+        cross_jobs = [j for j in host.jobs().get("jobs", []) if "CROSS" in json.dumps(j.get("payload", {}), ensure_ascii=False)]
+        ok("jobs.cross_group_not_replaced", cross_jobs and all(j.get("status") == "done" for j in cross_jobs), [(j.get("status"), j.get("error")) for j in cross_jobs])
+
         # E. 强杀宿主重启：运行中任务恢复且只发送一次
         set_delay(model_port, 900)
-        host.send("g1", "管家大人 重启恢复 RECOVER1")
+        host.send("g1", "管家大人 重启恢复 RECOVER1", message_id="m-recover-1")
         ok("jobs.recover_running_before_kill", bool(wait_until(lambda: any(j.get("status") == "running" and "RECOVER1" in json.dumps(j.get("payload", {}), ensure_ascii=False) for j in host.jobs().get("jobs", [])), 5, 0.01)))
+        ok("jobs.recover_reaction_shown", bool(wait_reaction(host, "g1", "m-recover-1", "create", 3)))
         host.kill(signal.SIGKILL)
         restarted = Host(root, mock_port, console_port, model_port)
         host = restarted
         recovered = host.wait_outbox("g1", lambda m: "RECOVER1" in m and "REPLY:" in m, 12)
         ok("jobs.recovered_after_kill", bool(recovered), recovered)
+        ok("jobs.recover_reaction_cleared", bool(wait_reaction(host, "g1", "m-recover-1", "delete", 4)), reaction_events(host, "g1", "m-recover-1"))
         time.sleep(0.8)
         recovered_all = [m for m in host.outbox("g1") if "REPLY:" in m and "RECOVER1" in m]
         ok("jobs.recovered_once", len(recovered_all) == 1, recovered_all)
@@ -359,11 +412,13 @@ def main():
 
         # F. 禁用插件：在途任务过期取消，迟到结果丢弃
         set_delay(model_port, 3000)
-        host.send("g1", "管家大人 禁用过期 EXPIRE1")
+        host.send("g1", "管家大人 禁用过期 EXPIRE1", message_id="m-expire-1")
         ok("jobs.expire_job_running", bool(wait_until(lambda: any(j.get("status") == "running" and "EXPIRE1" in json.dumps(j.get("payload", {}), ensure_ascii=False) for j in host.jobs().get("jobs", [])), 5, 0.01)))
+        ok("jobs.expire_reaction_shown", bool(wait_reaction(host, "g1", "m-expire-1", "create", 3)))
         subprocess.run([str(BIN / "acumen"), "disable", "oai", "--root", str(root)], cwd=ROOT, check=True, capture_output=True)
         expired = wait_until(lambda: next((j for j in host.jobs().get("jobs", []) if "EXPIRE1" in json.dumps(j.get("payload", {}), ensure_ascii=False) and j.get("status") == "cancelled"), None), 5, 0.02)
         ok("jobs.disabled_cancels_inflight", bool(expired), expired.get("error") if expired else None)
+        ok("jobs.disabled_reaction_cleared", bool(wait_reaction(host, "g1", "m-expire-1", "delete", 5)), reaction_events(host, "g1", "m-expire-1"))
         time.sleep(3.2)
         ok("jobs.disabled_no_late_answer", not any("EXPIRE1" in m and "REPLY:" in m for m in host.outbox("g1")))
         subprocess.run([str(BIN / "acumen"), "enable", "oai", "--root", str(root)], cwd=ROOT, check=True, capture_output=True)

@@ -1,0 +1,61 @@
+{
+  "version": "12.5.0",
+  "console_version": "12.5.0",
+  "recorded_at": 1798566113,
+  "instance": "/data/data/com.termux/files/home/acumen",
+  "pid": 31750,
+  "host_sha256": "1ff1b93cb6e269824d9fe1ecfe024a94eb8fdb8ef2922e608fcd2cec3ab4331c",
+  "packages": 29,
+  "enabled": 22,
+  "packages_changed": {
+    "oai": "2.2.1 -> 2.3.0"
+  },
+  "oai_worker": {
+    "version": "2.3.0",
+    "pid": 31936,
+    "generation": 7
+  },
+  "connections": [
+    {
+      "adapter": "satori-qq",
+      "login_id": "red:3373167460",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    },
+    {
+      "adapter": "satori-wx",
+      "login_id": "wechat:wxid_8zxjsghrk8vz41",
+      "online": true,
+      "events_live": true,
+      "connected": true
+    }
+  ],
+  "satori_accounts": 2,
+  "worker_errors": [],
+  "workers_alive": 8,
+  "receipts_summary": {
+    "failed": 0,
+    "failed_dismissed": 56,
+    "unresolved": 0
+  },
+  "doctor_ok": true,
+  "config_validate": "ok：宿主设置与 29 个插件功能配置校验通过",
+  "update_status": {
+    "console_remote": "12.5.0",
+    "core_remote": "12.5.0",
+    "tuf": "v60",
+    "timestamp_version": 60,
+    "targets_version": 60,
+    "snapshot_version": 60,
+    "history_targets": 409
+  },
+  "backups": {
+    "snapshot": "/data/data/com.termux/files/home/dev/backups/acumen-pre-12.5.0-20261230-013626",
+    "rollback": "/data/data/com.termux/files/home/acumen/backups/architecture-upgrade-20261229T173626Z"
+  },
+  "cloud_verify": "docs/cloud-verify-12.5.0.json",
+  "cloud_checks": "48/48",
+  "prod_ui_readonly": "37/37 (docs/prod-ui-results-12.5.0.json)",
+  "note": "本次上线修复 OAI 房间对话处理中表情回归与同房间跨群误替换事故；未向生产群发送任何测试消息。生产事故根因来自 jobs 表：A 群两条长信请求分别于 01:10:06 / 01:12:51 被 replaced（后者由 B 群「～nnn 在吗」触发，公开房间任务键未包含会话）；修复后跨群同房间任务互不取消，新消息仅替换同会话旧回复。"
+}

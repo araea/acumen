@@ -1,31 +1,31 @@
 {
   "binary_dir": "/data/data/com.termux/files/home/.cache/araea/acumen-target/debug",
-  "started_at": 1798371356.073301,
+  "started_at": 1798565351.6404593,
   "idle_echo": {
     "n": 20,
-    "median_ms": 8.114,
-    "p95_ms": 9.884,
-    "p99_ms": 44.139,
-    "max_ms": 44.139,
-    "min_ms": 6.664
+    "median_ms": 9.528,
+    "p95_ms": 29.826,
+    "p99_ms": 40.941,
+    "max_ms": 40.941,
+    "min_ms": 6.641
   },
   "slow_same_group_echo": {
     "n": 16,
-    "median_ms": 9.912,
-    "p95_ms": 10.866,
-    "p99_ms": 11.496,
-    "max_ms": 11.496,
-    "min_ms": 8.139
+    "median_ms": 13.251,
+    "p95_ms": 17.43,
+    "p99_ms": 23.449,
+    "max_ms": 23.449,
+    "min_ms": 9.535
   },
   "slow_other_group_echo": {
     "n": 16,
-    "median_ms": 7.437,
-    "p95_ms": 10.035,
-    "p99_ms": 11.78,
-    "max_ms": 11.78,
-    "min_ms": 5.7
+    "median_ms": 9.052,
+    "p95_ms": 14.648,
+    "p99_ms": 15.756,
+    "max_ms": 15.756,
+    "min_ms": 6.7
   },
-  "slow_answer_elapsed_ms": 3044.5,
+  "slow_answer_elapsed_ms": 3134.8,
   "dispatch": {
     "jobs_submitted_total": 1,
     "jobs_done_total": 1,
@@ -34,19 +34,19 @@
     "jobs_expired_total": 0,
     "jobs_retried_total": 0,
     "job_ms": {
-      "max": 927.0,
-      "mean": 927.0,
+      "max": 943.0,
+      "mean": 943.0,
       "n": 1,
-      "p50": 927.0,
-      "p95": 927.0,
-      "p99": 927.0
+      "p50": 943.0,
+      "p95": 943.0,
+      "p99": 943.0
     }
   },
   "jobs_summary": {
     "cancelled": 3,
-    "done": 4
+    "done": 7
   },
-  "passed": 22,
+  "passed": 42,
   "results": [
     {
       "name": "jobs.warmup_reply",
@@ -54,9 +54,24 @@
       "detail": ""
     },
     {
+      "name": "jobs.reaction_warmup_create_clear",
+      "ok": true,
+      "detail": "({'action': 'create', 'at': 1798565351774, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-warm-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565351782, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-warm-1', 'user_id': 'bot-1'})"
+    },
+    {
+      "name": "jobs.manual_self_reply",
+      "ok": true,
+      "detail": "REPLY:预热 | 手发 MANUAL1"
+    },
+    {
+      "name": "jobs.manual_self_no_reaction",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
       "name": "jobs.echo_idle_median",
       "ok": true,
-      "detail": "median=8.11ms"
+      "detail": "median=9.53ms"
     },
     {
       "name": "jobs.slow_job_running",
@@ -64,19 +79,29 @@
       "detail": ""
     },
     {
+      "name": "jobs.reaction_shown_while_running",
+      "ok": true,
+      "detail": "({'action': 'create', 'at': 1798565352624, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-slow-1', 'user_id': 'bot-1'}, [{'action': 'create', 'at': 1798565352624, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-slow-1', 'user_id': 'bot-1'}])"
+    },
+    {
       "name": "jobs.slow_answer_correct",
       "ok": true,
-      "detail": "REPLY:预热 | 慢请求 SLOW1"
+      "detail": "REPLY:手发 MANUAL1 | 慢请求 SLOW1"
+    },
+    {
+      "name": "jobs.reaction_cleared_after_reply",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565352624, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-slow-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565355684, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-slow-1', 'user_id': 'bot-1'}]"
     },
     {
       "name": "jobs.slow_same_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=9.91ms p95=10.87ms"
+      "detail": "median=13.25ms p95=17.43ms"
     },
     {
       "name": "jobs.slow_other_group_echo_median_lt_30ms",
       "ok": true,
-      "detail": "median=7.44ms"
+      "detail": "median=9.05ms"
     },
     {
       "name": "jobs.cancel_job_running",
@@ -84,9 +109,19 @@
       "detail": ""
     },
     {
+      "name": "jobs.cancel_reaction_shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "jobs.cancel_stop_reply",
       "ok": true,
       "detail": "已停止当前回复。"
+    },
+    {
+      "name": "jobs.cancel_reaction_cleared",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565355766, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-cancel-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565355782, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-cancel-1', 'user_id': 'bot-1'}]"
     },
     {
       "name": "jobs.cancel_no_late_answer",
@@ -104,9 +139,29 @@
       "detail": ""
     },
     {
+      "name": "jobs.append_first_reaction",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "jobs.append_second_reaction",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "jobs.append_replaced_reaction_cleared",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565359243, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-append-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565359508, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-append-1', 'user_id': 'bot-1'}]"
+    },
+    {
       "name": "jobs.append_final_answer",
       "ok": true,
       "detail": "REPLY:追加第一段 APPEND1 | 追加第二段 APPEND2"
+    },
+    {
+      "name": "jobs.append_final_reaction_cleared",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565359514, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-append-2', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565361736, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-append-2', 'user_id': 'bot-1'}]"
     },
     {
       "name": "jobs.append_only_one_answer",
@@ -119,19 +174,54 @@
       "detail": "[('done', ''), ('cancelled', 'replaced')]"
     },
     {
+      "name": "jobs.cross_group_first_running",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "jobs.cross_group_first_reaction",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "jobs.cross_group_both_answered",
+      "ok": true,
+      "detail": "('REPLY:追加第二段 APPEND2 | 跨群第一段 CROSS1', 'REPLY:跨群第一段 CROSS1 | 跨群第二段 CROSS2')"
+    },
+    {
+      "name": "jobs.cross_group_both_reactions_cleared",
+      "ok": true,
+      "detail": "([{'action': 'create', 'at': 1798565364232, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-cross-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565365151, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-cross-1', 'user_id': 'bot-1'}], [{'action': 'create', 'at': 1798565364254, 'channel_id': 'g2', 'emoji_id': '124', 'message_id': 'm-cross-2', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565365177, 'channel_id': 'g2', 'emoji_id': '124', 'message_id': 'm-cross-2', 'user_id': 'bot-1'}])"
+    },
+    {
+      "name": "jobs.cross_group_not_replaced",
+      "ok": true,
+      "detail": "[('done', ''), ('done', '')]"
+    },
+    {
       "name": "jobs.recover_running_before_kill",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "jobs.recover_reaction_shown",
       "ok": true,
       "detail": ""
     },
     {
       "name": "jobs.recovered_after_kill",
       "ok": true,
-      "detail": "REPLY:追加第二段 APPEND2 | 重启恢复 RECOVER1"
+      "detail": "REPLY:跨群第二段 CROSS2 | 重启恢复 RECOVER1"
+    },
+    {
+      "name": "jobs.recover_reaction_cleared",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565365236, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-recover-1', 'user_id': 'bot-1'}, {'action': 'create', 'at': 1798565365735, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-recover-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565366670, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-recover-1', 'user_id': 'bot-1'}]"
     },
     {
       "name": "jobs.recovered_once",
       "ok": true,
-      "detail": "['REPLY:追加第二段 APPEND2 | 重启恢复 RECOVER1']"
+      "detail": "['REPLY:跨群第二段 CROSS2 | 重启恢复 RECOVER1']"
     },
     {
       "name": "jobs.recovered_status_done",
@@ -144,9 +234,19 @@
       "detail": ""
     },
     {
+      "name": "jobs.expire_reaction_shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "jobs.disabled_cancels_inflight",
       "ok": true,
       "detail": "plugin_disabled"
+    },
+    {
+      "name": "jobs.disabled_reaction_cleared",
+      "ok": true,
+      "detail": "[{'action': 'create', 'at': 1798565367559, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-expire-1', 'user_id': 'bot-1'}, {'action': 'delete', 'at': 1798565367750, 'channel_id': 'g1', 'emoji_id': '124', 'message_id': 'm-expire-1', 'user_id': 'bot-1'}]"
     },
     {
       "name": "jobs.disabled_no_late_answer",
@@ -156,7 +256,7 @@
     {
       "name": "jobs.metrics_exposed",
       "ok": true,
-      "detail": "{'done': 1, 'jobs': {'cancelled': 3, 'done': 4}}"
+      "detail": "{'done': 1, 'jobs': {'cancelled': 3, 'done': 7}}"
     }
   ]
 }

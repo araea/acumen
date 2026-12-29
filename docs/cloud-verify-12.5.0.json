@@ -1,0 +1,248 @@
+{
+  "version": "12.5.0",
+  "recorded_at": 1798566032,
+  "passed": 48,
+  "total": 48,
+  "checks": [
+    {
+      "name": "console_latest_version",
+      "ok": true,
+      "detail": "{'path': 'console/12.5.0', 'version': '12.5.0'}"
+    },
+    {
+      "name": "console_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "core_latest_version",
+      "ok": true,
+      "detail": "{'path': 'core/12.5.0', 'version': '12.5.0'}"
+    },
+    {
+      "name": "core_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "timestamp_version_60",
+      "ok": true,
+      "detail": "60"
+    },
+    {
+      "name": "timestamp_hash_matches_local",
+      "ok": true,
+      "detail": "94f7daed06911a23720d782d8717dae89ba754c54bcb402c6ec21f3219d98a5f"
+    },
+    {
+      "name": "timestamp_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "snapshot_60_hash",
+      "ok": true,
+      "detail": "60"
+    },
+    {
+      "name": "targets_60_hash",
+      "ok": true,
+      "detail": "409"
+    },
+    {
+      "name": "targets_count_409",
+      "ok": true,
+      "detail": "409"
+    },
+    {
+      "name": "oai_2.3.0_in_tuf",
+      "ok": true,
+      "detail": "oai-2.3.0-e1-android-aarch64-termux.apkg"
+    },
+    {
+      "name": "oai_2.3.0_apkg_hash",
+      "ok": true,
+      "detail": "(200, 'aa973deccabcbb451c40beb361afd53a6cd82b14b7a53e255eae4b72f9b1cb7b', 7356277)"
+    },
+    {
+      "name": "oai_2.3.0_apkg_immutable",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "history_oai_2.2.1_retained",
+      "ok": true,
+      "detail": "oai-2.2.1-e1-android-aarch64-termux.apkg"
+    },
+    {
+      "name": "history_metadata_58.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_metadata_58.snapshot.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_metadata_59.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_metadata_59.snapshot.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "console_bundle_hash",
+      "ok": true,
+      "detail": "321b4a07c060630c03febc4448c170152d29aabdc97999aea21ae341730d37db"
+    },
+    {
+      "name": "console_bundle_version",
+      "ok": true,
+      "detail": "('12.5.0', 29)"
+    },
+    {
+      "name": "console_all_files_hash",
+      "ok": true,
+      "detail": "{'files': 29, 'bad': []}"
+    },
+    {
+      "name": "console_console_css_precompressed_gzip",
+      "ok": true,
+      "detail": "{'ce': 'gzip', 'cc': 'public, max-age=31536000, immutable'}"
+    },
+    {
+      "name": "console_app_js_precompressed_gzip",
+      "ok": true,
+      "detail": "{'ce': 'gzip', 'cc': 'public, max-age=31536000, immutable'}"
+    },
+    {
+      "name": "console_theme_js_precompressed_gzip",
+      "ok": true,
+      "detail": "{'ce': 'gzip', 'cc': 'public, max-age=31536000, immutable'}"
+    },
+    {
+      "name": "console_index_html_precompressed_gzip",
+      "ok": true,
+      "detail": "{'ce': 'gzip', 'cc': 'public, max-age=31536000, immutable'}"
+    },
+    {
+      "name": "console_css_precompressed_zstd",
+      "ok": true,
+      "detail": "{'ce': 'zstd'}"
+    },
+    {
+      "name": "console_index_version_12.5.0",
+      "ok": true,
+      "detail": "16238"
+    },
+    {
+      "name": "console_app_js_size",
+      "ok": true,
+      "detail": "412252"
+    },
+    {
+      "name": "core_json_hash",
+      "ok": true,
+      "detail": "('12.5.0', '0f854caf519d')"
+    },
+    {
+      "name": "core_gz_hash",
+      "ok": true,
+      "detail": "(11828914, '0f854caf519d5857a14610dc4a89662c54d790135f257bb72f9444cc13ad9c61')"
+    },
+    {
+      "name": "core_gz_immutable",
+      "ok": true,
+      "detail": "('public, max-age=31536000, immutable', 'application/gzip')"
+    },
+    {
+      "name": "core_binary_matches_prod",
+      "ok": true,
+      "detail": "('1ff1b93cb6e2', '1ff1b93cb6e2')"
+    },
+    {
+      "name": "extra_install.sh",
+      "ok": true,
+      "detail": "(129663, 'd86c407c08e32b8999aaa421f31e1836dc5dc4619d82e9d54a4c9261efb35fef')"
+    },
+    {
+      "name": "extra_header_install.sh",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_notes.md",
+      "ok": true,
+      "detail": "(2243, 'a2adfca1f04e8dd33d4771c1c10b63d95f5f509ba30e507d575638c320817020')"
+    },
+    {
+      "name": "extra_header_notes.md",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS",
+      "ok": true,
+      "detail": "(382, '32edd81846091b43fe9d46722ba29b0fc7e66670712f87fd05561846beecce3f')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS-12.5.0.txt",
+      "ok": true,
+      "detail": "(382, '32edd81846091b43fe9d46722ba29b0fc7e66670712f87fd05561846beecce3f')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS-12.5.0.txt",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_acumen-v3-12.5.0-offline.tar.gz",
+      "ok": true,
+      "detail": "(58612684, 'd5025b0fa352b1fd11804ee6d2aac95b494e4c0fda05db25a86f440ba24bf76c')"
+    },
+    {
+      "name": "extra_header_acumen-v3-12.5.0-offline.tar.gz",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "install_sh_default_ver",
+      "ok": true,
+      "detail": "12.5.0"
+    },
+    {
+      "name": "history_console_12.4.0",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.4.0",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_console_12.4.3",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.4.3",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "caddy_active",
+      "ok": true,
+      "detail": "active"
+    }
+  ]
+}

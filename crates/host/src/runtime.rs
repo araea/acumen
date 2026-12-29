@@ -234,6 +234,8 @@ pub struct Supervisor {
     spawn_gate: crate::gate::KeyedGate,
     capacity: std::sync::Mutex<()>,
     starting: AtomicUsize,
+    /// 在途的 job_finished 收尾回调数；禁用/换代/卸载排空旧 worker 前等它们全部完成。
+    hooks_inflight: AtomicUsize,
     retiring: Mutex<HashMap<u64, Arc<Worker>>>,
 }
 
@@ -256,8 +258,24 @@ impl Supervisor {
             spawn_gate: crate::gate::KeyedGate::start(),
             capacity: std::sync::Mutex::new(()),
             starting: AtomicUsize::new(0),
+            hooks_inflight: AtomicUsize::new(0),
             retiring: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn hook_begin(&self) {
+        self.hooks_inflight.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn hook_end(&self) {
+        self.hooks_inflight.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    async fn wait_hooks(&self, timeout_ms: u64) {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        while self.hooks_inflight.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     pub fn max_workers(&self) -> usize {
@@ -289,6 +307,23 @@ impl Supervisor {
         } else {
             None
         }
+    }
+
+    /// 供任务终态收尾回调使用的 worker：优先当前路由中的存活 worker，其次正在排空/换代的旧代。
+    pub fn worker_for_feature(&self, feature: &str) -> Option<Arc<Worker>> {
+        if let Some(worker) = self.live_worker(feature) {
+            return Some(worker);
+        }
+        self.retiring
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .find(|w| {
+                w.feature == feature
+                    && w.alive.load(Ordering::Relaxed)
+                    && !w.revoked.load(Ordering::Relaxed)
+            })
+            .cloned()
     }
 
     pub fn is_active(&self, feature: &str, worker_id: u64) -> bool {
@@ -434,6 +469,8 @@ impl Supervisor {
 
     /// 等待在途 RPC 完成再停进程（超时兜底），用于热替换/禁用/回滚，避免杀在途任务。
     pub async fn drain_and_stop(&self, worker: Arc<Worker>, reason: &str, timeout_ms: u64) {
+        // 先让任务终态收尾回调（例如撤销触发消息上的「正在处理」表情）在旧 worker 上跑完。
+        self.wait_hooks(8_000).await;
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         let initial = worker.inflight.load(Ordering::Relaxed);
         if initial > 0 {

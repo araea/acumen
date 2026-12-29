@@ -1,3 +1,13 @@
+## 12.5.0
+
+**OAI 房间对话「正在处理」表情回归与同房间跨会话隔离（宿主/控制台 12.5.0；oai 2.3.0；SDK 6.2.0、proto 3.10.0；其余 28 个插件包与 12.4.3 字节一致；TUF v59→v60，409 目标）。**
+
+- **处理中表情回归**：QQ 群友触发 OAI 房间对话（`房间名 内容`、`房间名~` 重生、`~房间名` 临时对话）时，在触发消息上贴 QQ 表情 124「正在处理」；回复送达、模型/发送失败、`房间名!` 停止、新消息替换、宿主崩溃重启恢复、插件禁用/卸载/换代后全部自动揭掉。私聊、微信与号主在 QQ 客户端手发的消息不贴。
+- **可靠终态收尾（宿主 + SDK）**：任务进入 done/failed/cancelled/expired 时，宿主以保留原登录/频道范围但不绑定 `job_id` 的干净短时授权同步调用插件 `job_finished` 回调（`Plugin::on_job_finished`，SDK 6.2.0 默认空实现，旧插件 unknown method 静默忽略）；禁用/卸载/换代排空前等待回调完成，恢复重试耗尽与强杀重启同样覆盖。贴表情后台并发执行不阻塞模型调用，同一消息贴/揭用进程内互斥锁串行，任务刚启动即取消也不会残留；在途登记持久化到 `working_reactions.json`（0600 原子写、30 分钟 TTL、512 上限）。
+- **同房间跨会话互不打断（生产事故根因修复）**：房间任务互斥键改为 `oai:room:<房间>:<public|private>:<平台>:<登录>:<频道>`。修复前公开房间所有群共用一个 `oai:room:<房间>:public` 键：生产 A 群（180956301）01:09/01:10 发送的长信请求因 `thinking=max` 未完成，01:12:51 B 群（1126269891）一句 `～nnn 在吗` 触发 `replace=true` 把 A 群任务 `cancel_job(replaced)` 掉，两条长信任务均 `cancelled/replaced` 从未回复（`~` 为临时对话不写历史）。现不同群/私聊/账号并行互不取消，同会话新消息仍打断并带入上下文；`房间名!` 只停当前会话。
+- **验证**：`tests/jobs.py` 全过（新增 12 项表情生命周期断言 + 4 项跨群不打断回归）；`tests/oai_ext.py` 23/23、`tests/e2e.py` 46/46、`tests/config_truth.py` 17/17；`cargo test -p acumen-host -p acumen-oai -p acumen-sdk` 全过（host 30/6 ignored、oai 25、sdk 4），clippy `-D warnings` 与 rustfmt 通过。
+- **发布与生产**：宿主 12.5.0（27,418,856 B sha256 `1ff1b93c…`）、oai 2.3.0 apkg 7,356,277 B `aa973dec…`、console-assets 30 文件（bundle `321b4a07…`）；阿里云静态镜像发布 `console/12.5.0`、`core/12.5.0`（gz 11,828,914 B `0f854caf…`）、TUF v60（409 目标）、install.sh（默认 12.5.0）、notes.md、offline 包，云端核验 **48/48**；本机 `~/acumen` 原子升级 READY（PID 31750，oai worker 2.3.0 pid 31936，29 包/22 启用，双 Satori 在线，`worker_errors=[]`，回执 failed 0/unresolved 0，doctor/config validate 通过，`update check` 收敛 v60 与远端 console/core 12.5.0，生产只读巡检 37/37）。
+
 ## 12.4.3
 
 **媒体发送自动重试文件保留、重试单飞与失败原因文案修复（宿主/控制台 12.4.3；29 个插件包与 12.4.2 一致；TUF v59 408 目标不变，仅 console/core latest 指向 12.4.3）。**

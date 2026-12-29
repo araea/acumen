@@ -1,5 +1,5 @@
 {
-  "version": "12.4.3",
+  "version": "12.5.0",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -41,12 +41,11 @@
       "status": "optional-local-build"
     }
   ],
-  "sdk": "6.1.0",
+  "sdk": "6.2.0",
   "plugins_changed": {
-    "stats": "2.2.0",
-    "wordcloud": "1.2.0"
+    "oai": "2.3.0"
   },
-  "plugins_unchanged_other": 27,
-  "console": "12.4.3",
-  "host": "12.4.3"
+  "plugins_unchanged_other": 28,
+  "console": "12.5.0",
+  "host": "12.5.0"
 }

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、宿主命令、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",
@@ -32,7 +32,7 @@
       "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !# 看房间，/% 或 !% 拉模型列表（单个 # 或 % 不触发指令），##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
-  "help_text": "发 oai 看速查卡片（帮助、/# 房间列表、/% 模型列表、长历史/提示词/长报错自动渲染为 Zinc + 翡翠卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；全局指令必须带 / 或 ! 前缀（/# 与 !# 看房间，/% 与 !% 拉模型列表，单个 # 或 % 不触发）。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，<房间名>-* 清空该房历史，/-*（或 !-*）清空全部房间公共历史，/-*!（或 !-*!）清空全部历史。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；full 全量档默认对发送者开放（admins 留空表示所有人可用；填写后仅名单账号可用全量工具，并兼容 qq-client: 手工消息身份）。全量档工具：web_search/web_fetch/image_search 联网与图片搜索；satori_context/read/history/history_search（scope=all 可跨群跨私聊跨账号查全部记录）/group/api/action/memo——satori_api 统一调用全部已声明标准方法与 QQ 平台专有动作（自动 internal/ 路由、支持 login_id/platform 切换账号）；history_search 长期全文检索；db_query 只读 SQL 查询 data/acumen.db 与 search.db；bash 真实宿主 shell（实例根目录、可查数据库/跑脚本，不是沙箱）；run_terminal proot 隔离沙箱；工作区 list_dir/read_file/write_file/edit/glob/grep；acumen_command 代办插件指令；schedule/note/sticker/delegate/acumen_plugins；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
+  "help_text": "发 oai 看速查卡片（帮助、/# 房间列表、/% 模型列表、长历史/提示词/长报错自动渲染为 Zinc + 翡翠卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；全局指令必须带 / 或 ! 前缀（/# 与 !# 看房间，/% 与 !% 拉模型列表，单个 # 或 % 不触发）。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，<房间名>-* 清空该房历史，/-*（或 !-*）清空全部房间公共历史，/-*!（或 !-*!）清空全部历史。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；群聊对话会在触发消息上贴「正在处理」表情，回复完成、取消、被新消息打断或插件禁用/换代后自动揭掉（号主在客户端手发的消息与私聊不贴）；full 全量档默认对发送者开放（admins 留空表示所有人可用；填写后仅名单账号可用全量工具，并兼容 qq-client: 手工消息身份）。全量档工具：web_search/web_fetch/image_search 联网与图片搜索；satori_context/read/history/history_search（scope=all 可跨群跨私聊跨账号查全部记录）/group/api/action/memo——satori_api 统一调用全部已声明标准方法与 QQ 平台专有动作（自动 internal/ 路由、支持 login_id/platform 切换账号）；history_search 长期全文检索；db_query 只读 SQL 查询 data/acumen.db 与 search.db；bash 真实宿主 shell（实例根目录、可查数据库/跑脚本，不是沙箱）；run_terminal proot 隔离沙箱；工作区 list_dir/read_file/write_file/edit/glob/grep；acumen_command 代办插件指令；schedule/note/sticker/delegate/acumen_plugins；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -605,6 +605,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "指令误触修复（oai 2.2.1）：全局符号指令必须显式带 / 或 ! 前缀且只剥一层——房间列表为 /#（或 !#），模型列表为 /%（或 !%），单个 #、% 或 -* 不再触发指令；帮助、房间与模型卡片统一以 /#、/% 展示规范写法。",
+  "release_notes": "房间对话处理中表情回归（oai 2.3.0）：QQ 群聊里触发房间对话的消息会贴「正在处理」表情（124），模型回复完成、失败、停止取消、被新消息替换、宿主重启恢复或插件禁用/换代后都会自动揭掉；号主在客户端手发的消息与私聊不贴。配套宿主 12.5.0 新增任务终态 job_finished 回调与干净短时授权，确保取消/过期/换代时也能可靠收尾；房间任务互斥键改为按账号+平台+频道隔离，不同群/私聊里同一公开房间的新消息不再互相替换取消（生产事故根因：A 群写长信被 B 群一句「在吗」中断）。",
   "version_epoch": 1
 }

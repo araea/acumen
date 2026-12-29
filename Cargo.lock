@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.4.3"
+version = "12.5.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-sdk"
-version = "6.1.0"
+version = "6.2.0"
 dependencies = [
  "acumen-proto",
  "async-trait",

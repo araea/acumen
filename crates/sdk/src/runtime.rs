@@ -321,6 +321,11 @@ async fn handle_request<P: Plugin>(
             .map_err(|_| ProtoError::retryable("timeout", "job handler timed out"))??;
             Ok(json!({ "ok": true, "result": result }))
         }
+        "job_finished" => {
+            let job = params.get("job").cloned().unwrap_or(Value::Null);
+            plugin.on_job_finished(ctx, job).await;
+            Ok(json!({"ok": true}))
+        }
         "config_update" => {
             let config = params.get("config").cloned().unwrap_or_else(|| json!({}));
             ctx.set_config_value(config.clone());

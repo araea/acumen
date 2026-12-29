@@ -115,6 +115,13 @@ pub trait Plugin: Send + Sync + 'static {
     /// 宿主热更新插件配置后调用（可选）：用于重新登记定时任务等。
     async fn on_config_changed(&self, _ctx: &PluginContext, _config: Value) {}
 
+    /// 后台任务进入终态（done/failed/cancelled/expired）后的收尾回调。
+    ///
+    /// 宿主以同一会话范围、但不再绑定 job_id 的短时 token 调用，参数是任务的精简快照
+    /// （id/job_id/kind/status/platform/login_id/channel_id/group_id/trigger_message_id）。
+    /// 用于撤销任务运行期间的临时状态（例如 oai 的「正在处理」表情）。宿主会等本回调返回后
+    /// 才回收正在排空的旧 worker；默认空实现。
+    async fn on_job_finished(&self, _ctx: &PluginContext, _job: Value) {}
     /// 后台任务（宿主已明确接收并持久化）；返回 { "ok": true, "result": ... } 或错误。
     async fn on_job(&self, _ctx: &PluginContext, _job: JobEnvelope) -> Result<Value, ProtoError> {
         Err(ProtoError::new(
