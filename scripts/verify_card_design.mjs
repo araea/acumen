@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // 离屏卡片设计验收（Lumen Ink 2027）：
-// 1. 导出 stats / oai / help 卡片 HTML 夹具（Rust 单测直接导出，无需运行宿主）。
+// 1. 导出 stats / oai / help 卡片夹具（Rust 单测直接导出，无需运行宿主）。
+//    stats 横条排行榜已回归 V1 v1.167 原生直绘 PNG，其像素/尺寸/性能验证见
+//    `scripts/verify_stats_v167.py`；本脚本只校验 PNG 夹具存在，并继续验收其余 HTML 卡片。
 // 2. Playwright 无头 Chromium 打开每个 HTML，检查：
 //    - 品牌「知微」只在顶栏出现一次，页脚不再重复品牌文案；
-//    - 统计横条榜：480 版心、36px 头像、8px 细进度条、读数条 gauge、备注与空态；
-//     头像/条高/字号比例协调，文字对比度 ≥ WCAG AA，无横向溢出；
 //    - 全部卡片无横向溢出、无控制台错误。
 // 3. 落盘截图供人工复核。
 // 运行：node scripts/verify_card_design.mjs [--out DIR] [--skip-shots]
@@ -134,6 +134,10 @@ const MEASURE_JS = () => {
 
 async function run() {
   const dirs = dumpFixtures();
+  for (const png of ['v167-bar.png', 'v167-bar-cols.png', 'v167-bar-noav.png', 'v167-bar-chars.png', 'v167-bar-ban.png']) {
+    const full = path.join(dirs.stats, png);
+    check(`stats/${png}:exists`, fs.existsSync(full) && fs.statSync(full).size > 20_000, full);
+  }
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
@@ -155,31 +159,7 @@ async function run() {
         check(`${id}:footer_no_brand`, !m.footHasBrand && !m.footLeft, m.footText);
         check(`${id}:no_h_overflow`, m.scrollWidth <= Math.ceil(m.bodyWidth) + 1, `${m.scrollWidth}/${m.bodyWidth}`);
         check(`${id}:no_js_errors`, errors.length === 0, errors.join(' | '));
-        if (group === 'stats' && /-bar\.html$/.test(name)) {
-          check(`${id}:canvas_480`, Math.round(m.bodyWidth) === 480, m.bodyWidth);
-          check(`${id}:avatar_36`, Math.round(m.avatarW) === 36 && Math.round(m.avatarH) === 36, `${m.avatarW}x${m.avatarH}`);
-          check(`${id}:slim_bar_8`, Math.round(m.trackH) === 8 && Math.round(m.fillH) === 8, `${m.trackH}/${m.fillH}`);
-          check(`${id}:avatar_bar_ratio`, m.avatarW >= m.trackH * 4, `${m.avatarW} vs ${m.trackH}`);
-          check(`${id}:row_balanced`, m.rowH > 0 && m.avatarW / m.rowH >= 0.5, `${m.avatarW}/${m.rowH}`);
-          check(`${id}:rows_8`, m.rows === 8, m.rows);
-          check(`${id}:values_and_pcts`, m.valCount === 8 && m.pctCount === 8 && m.trackedValVisible, `${m.valCount}/${m.pctCount}`);
-          check(`${id}:top_info`, m.hasGauge && m.hasNotes && m.h1Align === 'start' && m.h1Font >= 25, `${m.hasGauge}/${m.hasNotes}/${m.h1Align}/${m.h1Font}`);
-          check(`${id}:name_aa`, m.nmFont >= 14 && m.nmContrast >= 4.5, `${m.nmFont}px ${m.nmContrast.toFixed(2)}`);
-        }
-        if (group === 'stats' && /-bar-wide\.html$/.test(name)) {
-          check(`${id}:wide_640`, Math.round(m.bodyWidth) === 640, m.bodyWidth);
-          check(`${id}:rows_5`, m.rows === 5, m.rows);
-          check(`${id}:avatar_36`, Math.round(m.avatarW) === 36, m.avatarW);
-        }
-        if (group === 'stats' && /-bar-noav\.html$/.test(name)) {
-          check(`${id}:no_avatar`, m.avatarW === 0, m.avatarW);
-          check(`${id}:rows_5`, m.rows === 5, m.rows);
-        }
-        if (group === 'stats' && /-bar-empty\.html$/.test(name)) {
-          check(`${id}:empty_state`, m.hasEmpty && m.rows === 0, `${m.hasEmpty}/${m.rows}`);
-        }
-        if (!SKIP_SHOTS && (name.startsWith('v167-bar') || name.startsWith('lumen-bar') || name === 'mist-bar.html' || name === 'parchment-bar.html' ||
-            (group === 'oai' && (name === 'chat-light.html' || name === 'chat-dark.html' || name === 'help-light.html')) ||
+        if (!SKIP_SHOTS && ((group === 'oai' && (name === 'chat-light.html' || name === 'chat-dark.html' || name === 'help-light.html')) ||
             (group === 'help' && (name === 'overview-light.html' || name === 'overview-dark.html')))) {
           const height = await page.evaluate(() => document.body.getBoundingClientRect().height);
           await page.setViewportSize({ width: Math.ceil(m.bodyWidth), height: Math.max(200, Math.ceil(height)) });

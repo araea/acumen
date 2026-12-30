@@ -1,19 +1,25 @@
-//! 排行榜头像：经宿主网络服务下载、缩成小方形 JPEG 并缓存为 data URI。
+//! 排行榜头像：经宿主网络服务下载、按 v1.167.0 口径缩成 100px 圆形 PNG 并缓存。
 //!
-//! - 内存缓存 + 磁盘缓存（72 小时新鲜期）；过期缓存可作断网兜底。
-//! - 单张请求 3.5 秒超时，整批并发上限 6；失败或超时的头像进入 60 秒冷却，
-//!   整批全部失败时暂停外网头像尝试 30 秒，断网也不会拖慢出图（自动回退首字徽章）。
-//! - 缩成 44–64px JPEG（约 1–4KB）并转 data URI 嵌入 HTML：
-//!   即使 100 人长图也远低于宿主 512KB 的截图 HTML 上限，且截图无需访问外网。
+//! - 内存缓存（解码后的 `RgbaImage` + 头像主题色）+ 磁盘缓存（72 小时新鲜期）；
+//! - 单张请求 3.5 秒超时，整批并发上限 6；失败或超时进入 60 秒冷却，
+//!   整批全部失败时暂停外网头像尝试 30 秒，断网也不会拖慢出图；
+//! - 磁盘缓存存的是已裁圆的 100px PNG（与 v1.167 `char/avatar.rs` 一致），
+//!   命中后只解码一次并留在内存缓存里，后续出图零网络、零解码。
 
+use crate::v167_bar::style::{avatar_theme_color, make_circular_avatar};
 use acumen_sdk::PluginContext;
 use base64::Engine as _;
 use futures_util::stream::{self, StreamExt};
+use image::RgbaImage;
+use image::imageops::FilterType;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
+
+/// v1.167.0 `AVATAR_SIZE`：s=2 下头像列宽 50 逻辑像素 × 2 = 100 物理像素。
+pub const AVATAR_SIZE: u32 = 100;
 
 const FRESH: Duration = Duration::from_secs(72 * 3600);
 const RETRY_COOLDOWN: Duration = Duration::from_secs(60);
@@ -21,15 +27,22 @@ const NET_DOWN_COOLDOWN: Duration = Duration::from_secs(30);
 const CONCURRENCY: usize = 6;
 const REQUEST_TIMEOUT_MS: u64 = 3500;
 
+/// 已解码的圆形头像与从它提取的主题色（供同色相五行调子使用）。
+#[derive(Clone)]
+pub struct AvatarAsset {
+    pub image: Arc<RgbaImage>,
+    pub theme: [u8; 3],
+}
+
 struct MemEntry {
-    uri: String,
+    asset: AvatarAsset,
     at: Instant,
 }
 
-type FetchResult = (
+type FetchRaw = (
     String,
     PathBuf,
-    Option<String>,
+    Option<Vec<u8>>,
     Option<Result<Vec<u8>, String>>,
 );
 
@@ -58,14 +71,7 @@ fn hash_url(url: &str) -> String {
 }
 
 fn cache_path(dir: &Path, url: &str) -> PathBuf {
-    dir.join(format!("h_{}.jpg", hash_url(url)))
-}
-
-fn data_uri(bytes: &[u8]) -> String {
-    format!(
-        "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
+    dir.join(format!("h_{}_{}.png", hash_url(url), AVATAR_SIZE))
 }
 
 fn is_cooling(key: &str) -> bool {
@@ -90,7 +96,33 @@ fn mark_network_down() {
     *guard = Some(Instant::now() + NET_DOWN_COOLDOWN);
 }
 
-fn disk_fresh(path: &PathBuf) -> Option<Vec<u8>> {
+fn asset_from_rgba(image: RgbaImage) -> AvatarAsset {
+    let c = avatar_theme_color(&image);
+    AvatarAsset {
+        image: Arc::new(image),
+        theme: [c.0, c.1, c.2],
+    }
+}
+
+fn decode_asset(bytes: &[u8]) -> Option<AvatarAsset> {
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    if img.width() != AVATAR_SIZE || img.height() != AVATAR_SIZE {
+        // 尺寸不符的旧缓存当作未命中，重新按 100px 生成。
+        return None;
+    }
+    Some(asset_from_rgba(img))
+}
+
+fn disk_fresh(path: &Path, url: &str) -> Option<AvatarAsset> {
+    let key = hash_url(url);
+    if let Some(hit) = mem()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .filter(|e| e.at.elapsed() < FRESH)
+    {
+        return Some(hit.asset.clone());
+    }
     let meta = std::fs::metadata(path).ok()?;
     let modified = meta.modified().ok()?;
     let age = SystemTime::now()
@@ -99,34 +131,46 @@ fn disk_fresh(path: &PathBuf) -> Option<Vec<u8>> {
     if age > FRESH {
         return None;
     }
+    let bytes = std::fs::read(path).ok()?;
+    let asset = decode_asset(&bytes)?;
+    mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
+        key,
+        MemEntry {
+            asset: asset.clone(),
+            at: Instant::now(),
+        },
+    );
+    Some(asset)
+}
+
+fn disk_stale(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok().filter(|b| !b.is_empty())
 }
 
-fn disk_stale(path: &PathBuf) -> Option<Vec<u8>> {
-    std::fs::read(path).ok().filter(|b| !b.is_empty())
-}
-
-fn store_disk(path: &PathBuf, bytes: &[u8]) {
+fn store_disk(path: &Path, image: &RgbaImage) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension(format!("jpg.tmp{}", std::process::id()));
-    if std::fs::write(&tmp, bytes).is_ok() {
+    let mut out: Vec<u8> = Vec::new();
+    if image
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .is_err()
+    {
+        return;
+    }
+    let tmp = path.with_extension(format!("png.tmp{}", std::process::id()));
+    if std::fs::write(&tmp, &out).is_ok() {
         let _ = std::fs::rename(&tmp, path);
     }
 }
 
-fn decode_and_resize(bytes: &[u8], size: u32) -> Option<Vec<u8>> {
+fn process_raw(bytes: &[u8]) -> Option<RgbaImage> {
     let img = image::load_from_memory(bytes).ok()?;
-    let resized = img.resize_exact(size, size, image::imageops::FilterType::Triangle);
-    let rgb = resized.to_rgb8();
-    let mut out: Vec<u8> = Vec::new();
-    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 78);
-    enc.encode_image(&rgb).ok()?;
-    Some(out)
+    let resized = img.resize_exact(AVATAR_SIZE, AVATAR_SIZE, FilterType::Lanczos3);
+    Some(make_circular_avatar(&resized, AVATAR_SIZE))
 }
 
-async fn fetch_avatar(ctx: &PluginContext, url: &str, size: u32) -> Result<Vec<u8>, String> {
+async fn fetch_avatar(ctx: &PluginContext, url: &str) -> Result<Vec<u8>, String> {
     let params = json!({
         "method": "GET",
         "url": url,
@@ -147,14 +191,14 @@ async fn fetch_avatar(ctx: &PluginContext, url: &str, size: u32) -> Result<Vec<u
         .get("body_base64")
         .and_then(Value::as_str)
         .ok_or_else(|| "no body".to_string())?;
-    let raw = base64::engine::general_purpose::STANDARD
+    base64::engine::general_purpose::STANDARD
         .decode(b64)
-        .map_err(|e| e.to_string())?;
-    decode_and_resize(&raw, size).ok_or_else(|| "decode failed".to_string())
+        .map_err(|e| e.to_string())
 }
 
-/// 把 `urls` 中的 http(s) 头像地址就地替换为 data URI；失败保持 None（由渲染器回退首字徽章）。
-pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
+/// 解析一批头像地址，返回与输入等长的资产列表（失败/未提供为 None）。
+/// http(s) 地址走磁盘/内存缓存与宿主下载；已存在的 data URI 不在这里处理。
+pub async fn prepare(ctx: &PluginContext, urls: &[Option<String>]) -> Vec<Option<AvatarAsset>> {
     let mut unique: Vec<String> = Vec::new();
     for url in urls.iter().flatten() {
         if (url.starts_with("http://") || url.starts_with("https://"))
@@ -167,98 +211,99 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
         }
     }
     if unique.is_empty() {
-        return;
+        return vec![None; urls.len()];
     }
-    let size = if urls.len() > 40 { 44 } else { 64 };
     let dir = ctx.data_dir().join("cache").join("avatars");
     let _ = std::fs::create_dir_all(&dir);
-    let mut resolved: HashMap<String, Option<String>> = HashMap::new();
-    let mut pending: Vec<(String, PathBuf, Option<String>)> = Vec::new();
+    let mut resolved: HashMap<String, Option<AvatarAsset>> = HashMap::new();
+    let mut pending: Vec<(String, PathBuf, Option<Vec<u8>>)> = Vec::new();
 
     for url in &unique {
-        let key = hash_url(url);
-        if let Some(entry) = mem()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .filter(|e| e.at.elapsed() < FRESH)
-        {
-            resolved.insert(url.clone(), Some(entry.uri.clone()));
-            continue;
-        }
         let path = cache_path(&dir, url);
-        if let Some(bytes) = disk_fresh(&path) {
-            let uri = data_uri(&bytes);
-            mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
-                key,
-                MemEntry {
-                    uri: uri.clone(),
-                    at: Instant::now(),
-                },
-            );
-            resolved.insert(url.clone(), Some(uri));
+        if let Some(asset) = disk_fresh(&path, url) {
+            resolved.insert(url.clone(), Some(asset));
             continue;
         }
-        let stale = disk_stale(&path).map(|b| data_uri(&b));
+        let stale = disk_stale(&path);
         pending.push((url.clone(), path, stale));
     }
 
     if !pending.is_empty() {
         let skip_fetch = network_down();
-        let results: Vec<FetchResult> =
-            stream::iter(pending.into_iter().map(|(url, path, stale)| {
-                let ctx = ctx.clone();
-                let skip = skip_fetch || is_cooling(&hash_url(&url));
-                async move {
-                    let res = if skip || network_down() {
-                        None
-                    } else {
-                        Some(fetch_avatar(&ctx, &url, size).await)
-                    };
-                    (url, path, stale, res)
-                }
-            }))
-            .buffered(CONCURRENCY)
-            .collect()
-            .await;
+        let results: Vec<FetchRaw> = stream::iter(pending.into_iter().map(|(url, path, stale)| {
+            let ctx = ctx.clone();
+            let skip = skip_fetch || is_cooling(&hash_url(&url));
+            async move {
+                let res = if skip || network_down() {
+                    None
+                } else {
+                    Some(fetch_avatar(&ctx, &url).await)
+                };
+                (url, path, stale, res)
+            }
+        }))
+        .buffered(CONCURRENCY)
+        .collect()
+        .await;
 
         let mut attempted = 0usize;
         let mut succeeded = 0usize;
         for (url, path, stale, res) in results {
             let key = hash_url(&url);
             match res {
-                Some(Ok(bytes)) => {
+                Some(Ok(raw)) => {
                     attempted += 1;
-                    succeeded += 1;
-                    store_disk(&path, &bytes);
-                    let uri = data_uri(&bytes);
-                    mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
-                        key,
-                        MemEntry {
-                            uri: uri.clone(),
-                            at: Instant::now(),
-                        },
-                    );
-                    resolved.insert(url, Some(uri));
+                    let processed = {
+                        let raw = raw.clone();
+                        tokio::task::spawn_blocking(move || process_raw(&raw))
+                            .await
+                            .ok()
+                            .flatten()
+                    };
+                    if let Some(image) = processed {
+                        succeeded += 1;
+                        store_disk(&path, &image);
+                        let asset = asset_from_rgba(image);
+                        mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
+                            key,
+                            MemEntry {
+                                asset: asset.clone(),
+                                at: Instant::now(),
+                            },
+                        );
+                        resolved.insert(url, Some(asset));
+                    } else {
+                        cool_down(&key);
+                        let asset = stale.and_then(|b| decode_asset(&b));
+                        if let Some(a) = &asset {
+                            mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
+                                key.clone(),
+                                MemEntry {
+                                    asset: a.clone(),
+                                    at: Instant::now(),
+                                },
+                            );
+                        }
+                        resolved.insert(url, asset);
+                    }
                 }
                 Some(Err(_)) => {
                     attempted += 1;
                     cool_down(&key);
-                    if let Some(stale_uri) = stale {
+                    let asset = stale.and_then(|b| decode_asset(&b));
+                    if let Some(a) = &asset {
                         mem().lock().unwrap_or_else(|e| e.into_inner()).insert(
                             key,
                             MemEntry {
-                                uri: stale_uri.clone(),
+                                asset: a.clone(),
                                 at: Instant::now(),
                             },
                         );
-                        resolved.insert(url, Some(stale_uri));
-                    } else {
-                        resolved.insert(url, None);
                     }
+                    resolved.insert(url, asset);
                 }
                 None => {
-                    resolved.insert(url, stale);
+                    resolved.insert(url, stale.and_then(|b| decode_asset(&b)));
                 }
             }
         }
@@ -267,98 +312,14 @@ pub async fn prepare(ctx: &PluginContext, urls: &mut [Option<String>]) {
         }
     }
 
-    for slot in urls.iter_mut() {
-        if let Some(url) = slot.as_ref()
-            && (url.starts_with("http://") || url.starts_with("https://"))
-            && let Some(hit) = resolved.get(url)
-        {
-            *slot = hit.clone();
-        }
-    }
-}
-
-/// V1 `avatar_theme_color`：按彩度加权取头像均色，明度收进窄带。
-/// 输入是 `data:image/jpeg;base64,...` 的缩略图。
-pub fn theme_color(uri: &str) -> Option<[u8; 3]> {
-    let b64 = uri.strip_prefix("data:image/")?.split_once(";base64,")?.1;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-    let img = image::load_from_memory(&bytes).ok()?.to_rgba8();
-    let (mut r, mut g, mut b, mut w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    let (mut pr, mut pg, mut pb, mut count) = (0u32, 0u32, 0u32, 0u32);
-    for p in img.pixels() {
-        if p[3] == 0 {
-            continue;
-        }
-        let chroma = (p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2])) as f64 / 255.0;
-        let weight = (p[3] as f64 / 255.0) * (chroma + 0.04);
-        r += p[0] as f64 * weight;
-        g += p[1] as f64 * weight;
-        b += p[2] as f64 * weight;
-        w += weight;
-        pr += p[0] as u32;
-        pg += p[1] as u32;
-        pb += p[2] as u32;
-        count += 1;
-    }
-    if w <= 0.0 || count == 0 {
-        return None;
-    }
-    let tinted = [
-        (r / w).round() as u8,
-        (g / w).round() as u8,
-        (b / w).round() as u8,
-    ];
-    // 明度收进 V1 的 0.36..0.50 窄带，避免白底头像的色相被 HSL 压扁。
-    let plain = [(pr / count) as u8, (pg / count) as u8, (pb / count) as u8];
-    let l = hsl_lightness(plain).clamp(0.36, 0.50);
-    let (h, s, _) = hsl(tinted);
-    Some(from_hsl(h, s, l))
-}
-
-fn hsl(rgb: [u8; 3]) -> (f64, f64, f64) {
-    let (r, g, b) = (
-        rgb[0] as f64 / 255.0,
-        rgb[1] as f64 / 255.0,
-        rgb[2] as f64 / 255.0,
-    );
-    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
-    let l = (max + min) / 2.0;
-    let d = max - min;
-    if d.abs() < f64::EPSILON {
-        return (0.0, 0.0, l);
-    }
-    let s = if l > 0.5 {
-        d / (2.0 - max - min)
-    } else {
-        d / (max + min)
-    };
-    let h = if max == r {
-        60.0 * (((g - b) / d) % 6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    ((h + 360.0) % 360.0, s, l)
-}
-
-fn hsl_lightness(rgb: [u8; 3]) -> f64 {
-    hsl(rgb).2
-}
-
-fn from_hsl(h: f64, s: f64, l: f64) -> [u8; 3] {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let hp = (h % 360.0) / 60.0;
-    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = l - c / 2.0;
-    let enc = |v: f64| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
-    [enc(r), enc(g), enc(b)]
+    urls.iter()
+        .map(|slot| {
+            let url = slot.as_deref()?;
+            if url.starts_with("http://") || url.starts_with("https://") {
+                resolved.get(url).cloned().flatten()
+            } else {
+                None
+            }
+        })
+        .collect()
 }

@@ -5,21 +5,23 @@ mod chart;
 mod parse;
 mod push;
 mod report;
+mod v167_bar;
 
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{
     EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext, Target,
     configured_prefixes, strip_command_prefix,
 };
+use chart::CardArtifact;
 use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use parse::{
     DEFAULT_DAYS, beijing_date, bj_midnight_ts, parse_command_args, parse_hhmm,
     parse_natural_request, today_start_ts, yesterday_window,
 };
 use push::{
-    MineViewCtx, PushInput, bans_board_view, deliver_push, guilds_board_view,
+    BoardView, MineViewCtx, PushInput, bans_board_view, deliver_push, guilds_board_view,
     mine_guilds_board_view, prepare_board_view, render_board_view, render_trend_view,
-    render_types_card, send_chart_html, trend_view, users_board_view,
+    render_types_card, send_card_artifact, trend_view, users_board_view,
 };
 use report::{ReportCtx, build_text_report, clip_text, mine_rank_line};
 use serde_json::{Map, Value, json};
@@ -325,6 +327,16 @@ fn actor_uid(event: &EventEnvelope) -> String {
     }
 }
 
+fn board_card(ctx: &PluginContext, cfg: &Value, view: &BoardView) -> Option<CardArtifact> {
+    match render_board_view(cfg, view) {
+        Ok(card) => Some(card),
+        Err(error) => {
+            ctx.log("warn", &format!("stats board render failed: {error}"));
+            None
+        }
+    }
+}
+
 /// 聊天内出图（可选）或纯文本；出图成功不再补等价文本。
 async fn reply_with_card_or_text(
     ctx: &PluginContext,
@@ -332,11 +344,11 @@ async fn reply_with_card_or_text(
     event: &EventEnvelope,
     _title: &str,
     text: &str,
-    card: Option<(String, u32)>,
+    card: Option<CardArtifact>,
 ) -> Result<(), ProtoError> {
     // 图像是排行榜交互的默认输出。manifest 负责给新安装配置写入 true，
     // 这里也使用同样的默认值，避免旧配置没有该字段时悄悄降级成纯文本。
-    if let Some((html, height)) = card
+    if let Some(card) = card
         && cfg_bool(cfg, "chat_charts", true)
         && cfg_bool(cfg, "chart_enabled", true)
     {
@@ -348,7 +360,7 @@ async fn reply_with_card_or_text(
                 );
                 let rel = format!("cache/{slot}.png");
                 let op = format!("stats-{slot}");
-                if send_chart_html(ctx, &t, cfg, &html, height, &rel, &op).await {
+                if send_card_artifact(ctx, &t, cfg, &card, &rel, &op).await {
                     return Ok(());
                 }
                 ctx.log(
@@ -433,8 +445,8 @@ async fn build_command_reply(
     let text = build_text_report(&rctx, &stats, &news);
     let card = {
         let mut view = users_board_view(&title, &stats, "count", "发言", count, &actor_uid(event));
-        prepare_board_view(ctx, &mut view).await;
-        Some(render_board_view(cfg, &view))
+        prepare_board_view(ctx, cfg, &mut view).await;
+        board_card(ctx, cfg, &view)
     };
     reply_with_card_or_text(ctx, cfg, event, &title, &text, card).await
 }
@@ -572,7 +584,7 @@ async fn build_natural_reply(
         include_days: false,
     };
     let text = build_text_report(&rctx, &stats, &[]);
-    let card: Option<(String, u32)> = if cfg_bool(cfg, "chat_charts", true)
+    let card: Option<CardArtifact> = if cfg_bool(cfg, "chat_charts", true)
         && cfg_bool(cfg, "chart_enabled", true)
     {
         if req.chart == "trend" {
@@ -602,23 +614,24 @@ async fn build_natural_reply(
         } else if req.metric == "types" {
             Some(render_types_card(cfg, &title, &stats))
         } else if req.is_ban {
-            let mut view = bans_board_view(&title, &stats, req.metric, req.metric_label, limit);
-            prepare_board_view(ctx, &mut view).await;
-            Some(render_board_view(cfg, &view))
+            let mut view =
+                bans_board_view(&title, &stats, req.metric, req.metric_label, limit, &uid);
+            prepare_board_view(ctx, cfg, &mut view).await;
+            board_card(ctx, cfg, &view)
         } else if req.all_groups {
             let mut view = guilds_board_view(&title, &stats, req.metric, req.metric_label, limit);
-            prepare_board_view(ctx, &mut view).await;
-            Some(render_board_view(cfg, &view))
+            prepare_board_view(ctx, cfg, &mut view).await;
+            board_card(ctx, cfg, &view)
         } else if req.mine && req.scope == "user" {
             let mut view =
                 mine_guilds_board_view(&title, &stats, req.metric, req.metric_label, limit);
-            prepare_board_view(ctx, &mut view).await;
-            Some(render_board_view(cfg, &view))
+            prepare_board_view(ctx, cfg, &mut view).await;
+            board_card(ctx, cfg, &view)
         } else {
             let mut view =
                 users_board_view(&title, &stats, req.metric, req.metric_label, limit, &uid);
-            prepare_board_view(ctx, &mut view).await;
-            Some(render_board_view(cfg, &view))
+            prepare_board_view(ctx, cfg, &mut view).await;
+            board_card(ctx, cfg, &view)
         }
     } else {
         None

@@ -3,6 +3,25 @@
 //! 四套皮肤（v167 暖白纸墨默认 / Lumen 澄明 / 暖纸编辑 / 雾蓝精密）共用 Lumen Ink 卡片壳层、
 //! 480 版心与语义令牌；横条榜用 36px 头像 + 8px 细进度条 + 读数条 gauge 的现代信息层级。
 //! 头像由调用方下载并缩成 data URI 后嵌入；无头像时回退同色首字徽章。
+//!
+//! 水平柱状条排行榜不走本文件的卡片模块，由 `v167_bar` 原生直绘 v1.167.0 版式 PNG。
+
+use image::RgbaImage;
+use std::sync::Arc;
+
+/// 统计插件发图的两种产物：HTML 卡片（宿主 CDP 截图）与原生直绘 PNG。
+#[derive(Clone, Debug)]
+pub enum CardArtifact {
+    Html {
+        html: String,
+        height: u32,
+    },
+    Png {
+        bytes: Vec<u8>,
+        width: u32,
+        height: u32,
+    },
+}
 
 pub fn esc(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -70,12 +89,7 @@ pub struct Theme {
     pub line: &'static str,
     pub accent: &'static str,
     pub mint: &'static str,
-    pub gold: &'static str,
-    pub silver: &'static str,
-    pub bronze: &'static str,
     pub track: &'static str,
-    pub avatar_ring: &'static str,
-    pub title_font: &'static str,
 }
 
 pub const THEMES: [Theme; 4] = [
@@ -89,12 +103,7 @@ pub const THEMES: [Theme; 4] = [
         line: "#B3B0AC",
         accent: "#24389C",
         mint: "#006951",
-        gold: "#8A640A",
-        silver: "#687076",
-        bronze: "#8C5834",
         track: "#EBE8E2",
-        avatar_ring: "#B3B0AC",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
     },
     // Lumen Ink 兼容皮肤。统计榜的默认逻辑仍以 v1.167 为准。
     Theme {
@@ -106,12 +115,7 @@ pub const THEMES: [Theme; 4] = [
         line: "#E3E7F1",
         accent: "#5346C7",
         mint: "#0EA37A",
-        gold: "#A6760B",
-        silver: "#667083",
-        bronze: "#9A5932",
         track: "#EDF0F8",
-        avatar_ring: "#DCE1F0",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC','PingFang SC',sans-serif",
     },
     // 暖纸编辑。
     Theme {
@@ -123,12 +127,7 @@ pub const THEMES: [Theme; 4] = [
         line: "#E6E1D8",
         accent: "#1F6350",
         mint: "#2E8B6E",
-        gold: "#8A640A",
-        silver: "#687076",
-        bronze: "#8C5834",
         track: "#EFECE5",
-        avatar_ring: "#DEE5DF",
-        title_font: "'Noto Serif CJK SC','Noto Sans CJK SC','Source Han Serif SC',serif",
     },
     // 雾蓝精密（墨石高对比）。
     Theme {
@@ -140,12 +139,7 @@ pub const THEMES: [Theme; 4] = [
         line: "#DCE6EF",
         accent: "#2563A6",
         mint: "#0C8C82",
-        gold: "#9C6C09",
-        silver: "#5E7182",
-        bronze: "#8E5533",
         track: "#E8EFF6",
-        avatar_ring: "#D5E2EE",
-        title_font: "'Noto Sans CJK SC','Noto Sans SC',sans-serif",
     },
 ];
 
@@ -231,24 +225,6 @@ fn relative_luminance(rgb: [u8; 3]) -> f64 {
     0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
 }
 
-fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
-    let (x, y) = (relative_luminance(a), relative_luminance(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
-fn ensure_contrast(fg: [u8; 3], bg: [u8; 3], min: f64) -> [u8; 3] {
-    if contrast_ratio(fg, bg) >= min {
-        return fg;
-    }
-    let dark = fg.map(|c| (c as f64 * 0.18).round() as u8);
-    let light = fg.map(|c| (c as f64 * 0.35 + 165.0).round() as u8);
-    if contrast_ratio(dark, bg) >= contrast_ratio(light, bg) {
-        dark
-    } else {
-        light
-    }
-}
-
 fn tone_luminance(tone: f64) -> f64 {
     let f = (tone + 16.0) / 116.0;
     if tone > 8.0 { f * f * f } else { tone / 903.3 }
@@ -270,45 +246,6 @@ fn at_luminance(h: f64, s: f64, target: f64) -> [u8; 3] {
 fn at_tone(rgb: [u8; 3], tone: f64) -> [u8; 3] {
     let (h, s, _) = to_hsl(rgb);
     at_luminance(h, s, tone_luminance(tone))
-}
-
-/// V1 v1.167.0 同一支色相的五个调子：轨道 T94 / 条 T84 / 把手 T40 / 墨 T30 / 徽章 T84。
-/// 色相与饱和度来自头像的彩度加权均色；灰白头像退回主色相 #24389C。
-/// 返回 `(bar, track, handle, name_ink, badge)`。
-pub fn row_palette(
-    idx: usize,
-    avatar_rgb: Option<[u8; 3]>,
-) -> (String, String, String, String, String) {
-    const FALLBACK_HUE: [u8; 3] = [36, 56, 156];
-    let bar = match avatar_rgb {
-        Some(base) => {
-            let chroma = (base[0].max(base[1]).max(base[2]) - base[0].min(base[1]).min(base[2]))
-                as f64
-                / 255.0;
-            if chroma < 0.02 {
-                at_luminance(to_hsl(FALLBACK_HUE).0, 0.18, tone_luminance(84.0))
-            } else {
-                let (h, s, _) = to_hsl(base);
-                at_luminance(h, s.clamp(0.36, 0.62), tone_luminance(84.0))
-            }
-        }
-        None => {
-            // 无头像时按行号给一支稳定的色相，仍走同一套 tone 归一，避免整榜灰成一片。
-            let h = (to_hsl(FALLBACK_HUE).0 + idx as f64 * 47.5) % 360.0;
-            at_luminance(h, 0.46, tone_luminance(84.0))
-        }
-    };
-    let track = at_tone(bar, 94.0);
-    let handle = at_tone(bar, 40.0);
-    let ink = ensure_contrast(at_tone(bar, 30.0), bar, 4.5);
-    let badge = at_tone(bar, 84.0);
-    (
-        rgb_to_hex(bar),
-        rgb_to_hex(track),
-        rgb_to_hex(handle),
-        rgb_to_hex(ink),
-        rgb_to_hex(badge),
-    )
 }
 
 /// V1 语义色：文本 / 图片 / 语音 / 视频 / 动画表情 / 表情。
@@ -410,17 +347,6 @@ fn kpi_gauge(kpis: &[(String, String, bool)]) -> String {
     format!("<div class=\"gauge\">{cells}</div>")
 }
 
-fn notes_line(notes: &[String]) -> String {
-    if notes.is_empty() {
-        return String::new();
-    }
-    let text = notes.iter().map(|n| esc(n)).collect::<Vec<_>>().join(" · ");
-    format!(
-        "<div class=\"notes\"><span class=\"notes-ico\">{}</span><span>{text}</span></div>",
-        acumen_cards::icon("info")
-    )
-}
-
 /// 页脚只放口径与范围等上下文元信息；品牌只在顶栏出现一次。
 fn card_close(foot_right: &str) -> String {
     let foot = if foot_right.trim().is_empty() {
@@ -436,14 +362,19 @@ fn card_close(foot_right: &str) -> String {
 
 #[derive(Clone)]
 pub struct BarRow {
+    #[allow(dead_code)]
     pub rank: usize,
     pub name: String,
     pub avatar_url: Option<String>,
     /// 头像彩度加权均色（V1 `avatar_theme_color`），用于生成同色相五行调子。
     pub theme_color: Option<[u8; 3]>,
+    /// 已裁圆的 100px 头像（V1 原生直绘用）。
+    pub avatar_img: Option<Arc<RgbaImage>>,
     pub value: f64,
+    #[allow(dead_code)]
     pub value_text: String,
     pub detail: String,
+    #[allow(dead_code)]
     pub share: String,
     pub is_me: bool,
 }
@@ -454,287 +385,6 @@ pub struct ChartInfo {
     pub subtitle: String,
     pub kpis: Vec<(String, String, bool)>,
     pub notes: Vec<String>,
-}
-
-/// V1 名次墨色：前三名固定奖牌色，其余弱化前景色。
-fn rank_color(rank: usize, theme: &Theme) -> &'static str {
-    match rank {
-        1 => theme.gold,
-        2 => theme.silver,
-        3 => theme.bronze,
-        _ => theme.sub,
-    }
-}
-
-/// V1 前三名头像外的奖牌圈与小皇冠（叠在头像之上）。
-fn avatar_medal(rank: usize, theme: &Theme) -> String {
-    if rank == 0 || rank > 3 {
-        return String::new();
-    }
-    let color = rank_color(rank, theme);
-    let crown = if rank == 1 {
-        format!("<path d='M6 4 L8 1.4 L10 3.2 L12 0.8 L14 4 Z' fill='{color}'/>")
-    } else {
-        String::new()
-    };
-    format!(
-        "<svg class='mdal' viewBox='0 0 32 32' aria-hidden='true'>\
-         <circle cx='16' cy='16' r='14.5' fill='none' stroke='{color}' stroke-width='1.5'/>\
-         <circle cx='16' cy='16' r='13' fill='none' stroke='{color}' stroke-width='2' opacity='.35'/>\
-         {crown}</svg>"
-    )
-}
-
-/// 横条排行榜（Lumen Ink 2027）：名次 → 36px 头像 → 姓名 / 明细 / 占比 + 8px 细进度条 + 数值。
-///
-/// 版心跟随共享卡片系统（默认 480，内容区 = 画布宽 - 外纸边距 24 - 卡片内边距与描边 42）。
-/// 细进度条按行取头像同色相调子；数值可跟随条末（`value_follows_bar`），
-/// 参考刻度（`chart_grid`）为 25/50/75% 的 1px 发丝线；头像仍可关（`chart_avatars`）。
-#[allow(clippy::too_many_arguments)]
-pub fn bar_ranking_html(
-    theme: &Theme,
-    info: &ChartInfo,
-    rows: &[BarRow],
-    width: u32,
-    grid: bool,
-    value_follows_bar: bool,
-    avatars: bool,
-    font_override: &str,
-) -> (String, u32) {
-    // 外纸 .shot 12×2 + 外卡 .card 内边距 20×2 + 描边 1×2 = 66。
-    let content_w = width.saturating_sub(66).max(240);
-    let rank_w = 24u32;
-    let rank_gap = 8u32;
-    let avatar = if avatars { 36u32 } else { 0 };
-    let avatar_gap = if avatars { 10u32 } else { 0 };
-    let main_w = content_w
-        .saturating_sub(rank_w + rank_gap + avatar + avatar_gap)
-        .max(120);
-    let row_pad_y = 10u32;
-    let val_font = 13.5f64;
-    let pct_font = 11.5f64;
-    let nm_font = 14.0f64;
-    let text_w = |s: &str, size: f64| -> f64 {
-        s.chars()
-            .map(|c| if c.is_ascii() { size * 0.58 } else { size })
-            .sum()
-    };
-    let max_val_w = rows
-        .iter()
-        .map(|r| text_w(&r.value_text, val_font))
-        .fold(0.0f64, f64::max)
-        .max(20.0);
-    let val_col = (max_val_w + 4.0).ceil() as u32;
-    let max_pct_w = rows
-        .iter()
-        .map(|r| text_w(&r.share, pct_font))
-        .fold(0.0f64, f64::max)
-        .max(20.0);
-    let pct_col = (max_pct_w + 2.0).ceil() as u32;
-    let val_gap = 8u32;
-    let track_w = if value_follows_bar {
-        main_w.saturating_sub(val_col + val_gap).max(60)
-    } else {
-        main_w
-    };
-    let max_val = rows.iter().map(|r| r.value).fold(0.0f64, f64::max).max(1.0);
-
-    // 高度估算（宿主 CDP 按实际高度整页截图；此处只服务缓存分档与测试）。
-    let lines_of = |s: &str, size: f64, max_w: f64| -> u32 {
-        if s.trim().is_empty() {
-            return 0;
-        }
-        ((text_w(s, size) / max_w.max(1.0)).ceil() as u32).max(1)
-    };
-    let title_size = if info.title.chars().count() > 16 {
-        25.0
-    } else {
-        28.0
-    };
-    let title_lines = lines_of(&info.title, title_size, content_w as f64).max(1);
-    let h1_h = (title_lines as f64 * title_size * 1.22).ceil() as u32;
-    let sub_h = if info.subtitle.trim().is_empty() {
-        0
-    } else {
-        6 + (lines_of(&info.subtitle, 14.0, content_w as f64).max(1) as f64 * 14.0 * 1.58).ceil()
-            as u32
-    };
-    let gauge_h = if info.kpis.is_empty() {
-        0
-    } else {
-        let cell_inner = (content_w as f64 / info.kpis.len() as f64 - 20.0).max(40.0);
-        let label_lines = info
-            .kpis
-            .iter()
-            .map(|(_, l, _)| lines_of(l, 11.0, cell_inner))
-            .max()
-            .unwrap_or(1)
-            .max(1);
-        14 + 56 + (label_lines.saturating_sub(1)) * 15
-    };
-    let notes_h = if info.notes.is_empty() {
-        0
-    } else {
-        let notes_text = info.notes.join(" · ");
-        let lines = lines_of(&notes_text, 12.0, (content_w.saturating_sub(20)) as f64).max(1);
-        10 + lines * 18
-    };
-    let row_item_h = 20 + 6 + 18 + row_pad_y * 2 + 1;
-    let rows_h = if rows.is_empty() {
-        14 + 84
-    } else {
-        14 + rows.len() as u32 * row_item_h - 1
-    };
-    let foot_h = 20 + 12 + 17;
-    let height = 24 + 2 + 36 + 34 + 18 + h1_h + sub_h + gauge_h + notes_h + rows_h + foot_h;
-
-    let css = format!(
-        ".hero h1{{font-family:{title_font}}}\
-        .notes{{display:flex;gap:6px;align-items:flex-start;margin-top:10px;font-size:12px;line-height:18px;color:var(--ink-muted);font-weight:500}}\
-        .notes-ico{{flex:none;width:14px;height:14px;margin-top:2px;color:var(--ink-faint)}}\
-        .notes-ico svg{{width:14px;height:14px;display:block}}\
-        .rows{{margin-top:14px}}\
-        .row{{display:flex;align-items:center;padding:{row_pad_y}px 0;border-bottom:1px solid var(--line-soft);min-height:{row_min}px}}\
-        .row:last-child{{border-bottom:0}}\
-        .rk{{width:{rank_w}px;flex:none;text-align:center;font-size:12px;font-weight:760;line-height:1;color:var(--ink-muted);font-variant-numeric:tabular-nums}}\
-        .rk.star{{color:var(--accent);font-size:14px}}\
-        .avw{{width:{avatar}px;height:{avatar}px;margin-left:{rank_gap}px;margin-right:{avatar_gap}px;position:relative;flex:none}}\
-        .av{{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:760;border:1px solid {ring};background:{surface}}}\
-        .mdal{{position:absolute;left:-5px;top:-5px;width:46px;height:46px;pointer-events:none}}\
-        .av img{{width:100%;height:100%;object-fit:cover;display:block}}\
-        .main{{flex:1;min-width:0}}\
-        .l1{{display:flex;align-items:baseline;gap:8px;min-width:0;height:20px;line-height:20px}}\
-        .nmwrap{{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:0 1 auto;max-width:70%}}\
-        .nm{{font-size:{nm_font}px;font-weight:720;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .row.me .nm{{color:var(--accent-strong)}}\
-        .me-tag{{flex:none;font-size:10px;line-height:15px;font-weight:760;padding:0 5px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container)}}\
-        .det{{flex:1 1 auto;min-width:0;font-size:11px;line-height:16px;font-weight:500;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}}\
-        .pct{{flex:none;font-size:{pct_font}px;font-weight:650;color:var(--ink-muted);font-variant-numeric:tabular-nums;text-align:right;min-width:{pct_col}px}}\
-        .val{{flex:none;font-size:{val_font}px;font-weight:780;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:{val_col}px;text-align:right}}\
-        .val.follows{{position:absolute;top:50%;transform:translateY(-50%);height:18px;line-height:18px;min-width:0;text-align:left}}\
-        .brow{{position:relative;display:flex;align-items:center;height:18px;margin-top:6px}}\
-        .track{{position:relative;height:8px;border-radius:999px;overflow:hidden;flex:none}}\
-        .fill{{position:absolute;left:0;top:0;bottom:0;border-radius:999px;z-index:1}}\
-        .tick{{position:absolute;top:0;bottom:0;width:1px;background:rgba(0,0,0,.07);z-index:2}}",
-        title_font = theme.title_font,
-        row_pad_y = row_pad_y,
-        row_min = 20 + 6 + 18,
-        rank_w = rank_w,
-        avatar = avatar,
-        rank_gap = rank_gap,
-        avatar_gap = avatar_gap,
-        ring = theme.avatar_ring,
-        surface = theme.surface,
-        nm_font = nm_font,
-        pct_font = pct_font,
-        val_font = val_font,
-        pct_col = pct_col,
-        val_col = val_col,
-    );
-
-    let mut body_rows = String::new();
-    for (i, r) in rows.iter().enumerate() {
-        let (bar, track, handle, _name_ink, badge) = row_palette(i, r.theme_color);
-        let ratio = (r.value / max_val).clamp(0.0, 1.0);
-        let fill_px = (track_w as f64 * ratio).max(6.0).min(track_w as f64);
-        let ticks = if grid {
-            "<span class='tick' style='left:25%'></span>\
-             <span class='tick' style='left:50%'></span>\
-             <span class='tick' style='left:75%'></span>"
-        } else {
-            ""
-        };
-        let av = if avatars {
-            let initial = r.name.chars().next().unwrap_or('?');
-            let inner = if let Some(src) = r.avatar_url.as_deref().filter(|s| !s.is_empty()) {
-                if src.starts_with("data:") {
-                    format!("<img src='{src}' alt=''/>")
-                } else {
-                    format!("<img src='{}' alt=''/>", esc(src))
-                }
-            } else {
-                format!(
-                    "<span style='background:{badge};color:{handle}'>{}</span>",
-                    esc(&initial.to_string())
-                )
-            };
-            format!(
-                "<div class='avw'><div class='av'>{inner}</div>{}</div>",
-                avatar_medal(r.rank, theme)
-            )
-        } else {
-            String::new()
-        };
-        let rk = if r.rank == 0 {
-            "<span class='rk star'>★</span>".to_string()
-        } else {
-            format!(
-                "<span class='rk' style='color:{}'>{}</span>",
-                rank_color(r.rank, theme),
-                r.rank
-            )
-        };
-        let me_tag = if r.is_me {
-            "<span class='me-tag'>我</span>"
-        } else {
-            ""
-        };
-        let nm = format!(
-            "<span class='nmwrap'><span class='nm'>{}</span>{me_tag}</span>",
-            esc(&r.name)
-        );
-        let detail = if r.detail.is_empty() {
-            String::new()
-        } else {
-            format!("<span class='det'>{}</span>", esc(&r.detail))
-        };
-        let val_inline = if value_follows_bar {
-            String::new()
-        } else {
-            format!("<span class='val'>{}</span>", esc(&r.value_text))
-        };
-        let l1 = format!(
-            "<div class='l1'>{nm}{detail}{val_inline}<span class='pct'>{}</span></div>",
-            esc(&r.share)
-        );
-        let grid_html = format!(
-            "<div class='track' style='width:{track_w}px;background:{track}'>{ticks}\
-             <div class='fill' style='width:{fill_px:.1}px;background:{bar}'></div></div>"
-        );
-        let brow = if value_follows_bar {
-            let val_left = (fill_px + 8.0).min((main_w.saturating_sub(val_col)) as f64);
-            format!(
-                "<div class='brow'>{grid_html}<span class='val follows' style='left:{val_left:.1}px'>{}</span></div>",
-                esc(&r.value_text)
-            )
-        } else {
-            format!("<div class='brow'>{grid_html}</div>")
-        };
-        body_rows.push_str(&format!(
-            "<div class='row{}'>{rk}{av}<div class='main'>{l1}{brow}</div></div>",
-            if r.is_me { " me" } else { "" }
-        ));
-    }
-    let kpis = kpi_gauge(&info.kpis);
-    let notes = notes_line(&info.notes);
-    let empty = if rows.is_empty() {
-        "<div class='empty'><b>该时段暂无记录</b><span>换个时间范围或稍后再看</span></div>"
-            .to_string()
-    } else {
-        String::new()
-    };
-    let html = format!(
-        "{}<style>{}</style>{}{}{}<div class='rows'>{}</div>{}{}",
-        doc_open(width, height, theme, font_override),
-        css,
-        card_hero(info),
-        kpis,
-        notes,
-        body_rows,
-        empty,
-        card_close("北京时间自然日口径 · 排除机器人自身"),
-    );
-    (html, height)
 }
 
 /// 消息类型构成条 + 六类语义色卡片，沿用共享卡片壳层与自适应版心。
@@ -1251,7 +901,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn themes_render_distinct_dual_axis_and_bars() {
+    fn themes_render_distinct_dual_axis_and_non_bar_cards() {
         let info = ChartInfo {
             title: "本群我的近7天发言走势".into(),
             subtitle: "占比 12.3%".into(),
@@ -1286,24 +936,6 @@ mod tests {
         assert!(mine_html.contains("（右轴）"));
         assert!(mine_html.contains("合计"));
         assert!(mine_html.contains("↑ 12%"));
-        let rows = vec![BarRow {
-            rank: 1,
-            name: "u1".into(),
-            avatar_url: None,
-            theme_color: None,
-            value: 1234.0,
-            value_text: "1,234".into(),
-            detail: "100 字".into(),
-            share: "42.1%".into(),
-            is_me: true,
-        }];
-        for theme in THEMES {
-            let (html, h) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
-            assert!(h >= 150, "height {h}");
-            assert!(html.contains("1,234"), "missing value");
-            assert!(html.contains("class='me-tag'"), "missing self marker");
-            assert!(html.contains("class='track'"), "missing v1.167 bar track");
-        }
         let words = vec![
             ("聊天".to_string(), 30),
             ("摸鱼".to_string(), 21),
@@ -1311,110 +943,49 @@ mod tests {
         ];
         let (wc, _) = wordcloud_html(&THEMES[1], "热词", "测试", &words, 480, "", "jieba 分词");
         assert!(wc.contains("聊天") && wc.contains("摸鱼"));
+        let types = [
+            ("text", "文本", 10i64),
+            ("image", "图片", 8),
+            ("voice", "语音", 2),
+        ];
+        let (ty, _) = type_cards_html(&THEMES[0], &info, &types, 480, "");
+        assert!(ty.contains("tstrip"));
+        assert!(!ty.contains("message-card"));
     }
 
     #[test]
-    fn v167_is_the_safe_default_and_card_signature_is_single() {
+    fn v167_is_the_safe_default_and_tokens_are_locked() {
         let theme = theme_of("unknown");
         assert_eq!(theme.name, "v167");
         assert_eq!(theme.paper, "#FCF9F5");
         assert_eq!(theme.track, "#EBE8E2");
-
-        let info = ChartInfo {
-            title: "本群今日发言排行榜".into(),
-            subtitle: "发言合计 10 · 参与 2 人".into(),
-            kpis: vec![("10".into(), "发言合计".into(), true)],
-            notes: vec!["口径说明".into()],
-        };
-        let rows = vec![BarRow {
-            rank: 1,
-            name: "测试用户".into(),
-            avatar_url: None,
-            theme_color: None,
-            value: 10.0,
-            value_text: "10".into(),
-            detail: "8 字 · 2 文本".into(),
-            share: "100%".into(),
-            is_me: false,
-        }];
-        let (html, _) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
-        // Lumen Ink 480 版心 + 36px 头像 + 8px 细进度条（非 50px 巨条 / 25px 小头像）
-        assert!(html.contains("body{width:480px}"));
-        assert!(html.contains("width:36px;height:36px"));
-        assert!(html.contains("height:8px;border-radius:999px"));
-        assert!(!html.contains("height:50px"));
-        assert!(html.contains("class='avw'"));
-        assert!(html.contains("class='track'"));
-        assert!(html.contains("class='fill'"));
-        assert!(html.contains("class='det'"));
-        assert!(html.contains("class=\"gauge\""));
-        assert!(html.contains("class=\"notes\""));
-        assert!(html.contains("STATS</span>"));
-        assert!(!html.contains("STATS · LUMEN"));
-        assert!(!html.contains("STATS · V167"));
-        let visible = html.split("<body").nth(1).unwrap_or("").to_string();
-        assert_eq!(visible.matches("知微").count(), 1, "品牌只在顶栏出现一次");
-        assert!(!html.contains("知微 Acumen"));
-        assert_eq!(html.matches("class=\"brand-tile\"").count(), 1);
-        assert!(!html.contains("class=\"foot-left\""));
-    }
-
-    #[test]
-    fn bar_geometry_tracks_shared_card_content_width() {
-        let theme = theme_of("v167");
-        let info = ChartInfo {
-            title: "排行".into(),
-            subtitle: String::new(),
-            kpis: vec![],
-            notes: vec![],
-        };
-        let rows: Vec<BarRow> = (1..=5)
-            .map(|i| BarRow {
-                rank: i,
-                name: format!("用户{i}"),
-                avatar_url: None,
-                theme_color: None,
-                value: (6 - i) as f64 * 100.0,
-                value_text: format!("{}", (6 - i) * 100),
-                detail: String::new(),
-                share: format!("{}%", (6 - i) * 5),
-                is_me: false,
-            })
-            .collect();
-        for width in [420u32, 480, 640] {
-            let (html, _) = bar_ranking_html(&theme, &info, &rows, width, true, true, true, "");
-            let content_w = width - 66;
-            let main_w = content_w - 24 - 8 - 36 - 10;
-            let max_val_w: f64 = 3.0 * 13.5 * 0.58; // "500"
-            let val_col = (max_val_w + 4.0).ceil() as u32;
-            let track_w = main_w.saturating_sub(val_col + 8);
-            assert!(
-                html.contains(&format!("width:{track_w}px;background:")),
-                "width {width}: expected track {track_w}px"
-            );
-            assert!(html.contains("body{width:"));
-            assert!(
-                html.contains(&format!("width:{width}px")),
-                "width {width}: body width missing"
-            );
-        }
+        assert_eq!(theme.ink, "#32302D");
+        assert_eq!(theme.accent, "#24389C");
     }
 }
 
 #[cfg(test)]
 mod design_dump {
     use super::*;
-    use base64::Engine as _;
+    use crate::push::BoardView;
+    use crate::v167_bar::BarUnit;
+    use crate::v167_bar::style::{avatar_theme_color, create_default_avatar, make_circular_avatar};
+    use image::{DynamicImage, Rgba, RgbaImage};
+    use serde_json::json;
     use std::fs;
 
-    fn avatar_uri(initial: &str, bg: &str, fg: &str) -> String {
-        let svg = format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><rect width='96' height='96' fill='{bg}'/><text x='48' y='63' font-size='44' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='{fg}'>{initial}</text></svg>"
-        );
-        format!(
-            "data:image/svg+xml;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(svg)
-        )
+    fn solid_avatar(rgb: [u8; 3]) -> Arc<RgbaImage> {
+        let mut img = RgbaImage::new(100, 100);
+        for p in img.pixels_mut() {
+            *p = Rgba([rgb[0], rgb[1], rgb[2], 255]);
+        }
+        let circ = make_circular_avatar(&DynamicImage::ImageRgba8(img), 100);
+        Arc::new(circ)
+    }
+
+    fn theme_of_img(img: &RgbaImage) -> [u8; 3] {
+        let c = avatar_theme_color(img);
+        [c.0, c.1, c.2]
     }
 
     #[test]
@@ -1451,37 +1022,36 @@ mod design_dump {
             "老陈",
             "星野",
         ];
-        let counts = [2140, 1893, 1502, 1210, 988, 845, 702, 615];
-        let colors = [
-            ("#5346C7", "#EEF0FF"),
-            ("#0EA37A", "#E6F8F2"),
-            ("#C2557A", "#FFF0F5"),
-            ("#B07A12", "#FFF7E5"),
-            ("#2F7FBF", "#EAF4FF"),
-            ("#7A5AD6", "#F2EEFF"),
-            ("#3E8E5A", "#ECF8EF"),
-            ("#C26B2E", "#FFF1E8"),
+        let counts = [2140i64, 1893, 1502, 1210, 988, 845, 702, 615];
+        let colors: [[u8; 3]; 8] = [
+            [0x53, 0x46, 0xC7],
+            [0x0E, 0xA3, 0x7A],
+            [0xC2, 0x55, 0x7A],
+            [0xB0, 0x7A, 0x12],
+            [0x2F, 0x7F, 0xBF],
+            [0x7A, 0x5A, 0xD6],
+            [0x3E, 0x8E, 0x5A],
+            [0xC2, 0x6B, 0x2E],
         ];
         let rows: Vec<BarRow> = names
             .iter()
             .zip(counts.iter())
             .zip(colors.iter())
             .enumerate()
-            .map(|(i, ((n, c), (bg, fg)))| BarRow {
-                rank: i + 1,
-                name: (*n).into(),
-                avatar_url: Some(avatar_uri(&n.chars().next().unwrap().to_string(), bg, fg)),
-                theme_color: None,
-                value: *c as f64,
-                value_text: fmt_num(*c),
-                detail: format!(
-                    "{} 字 · {} 文本 · {} 表情",
-                    fmt_num(c * 7),
-                    fmt_num(c * 5),
-                    fmt_num(c / 4)
-                ),
-                share: fmt_pct(*c, 12486),
-                is_me: i == 2,
+            .map(|(i, ((n, c), rgb))| {
+                let img = solid_avatar(*rgb);
+                BarRow {
+                    rank: i + 1,
+                    name: (*n).into(),
+                    avatar_url: None,
+                    theme_color: Some(theme_of_img(&img)),
+                    avatar_img: Some(img),
+                    value: *c as f64,
+                    value_text: fmt_num(*c),
+                    detail: String::new(),
+                    share: fmt_pct(*c, 12486),
+                    is_me: i == 2,
+                }
             })
             .collect();
         let labels: Vec<String> = (22..=28).map(|d| format!("2026-12-{d}")).collect();
@@ -1531,40 +1101,104 @@ mod design_dump {
         .into_iter()
         .map(|(w, c)| (w.to_string(), c))
         .collect();
+
+        // === V1 v1.167.0 原生横条榜 PNG 夹具 ===
+        let base_view = BoardView {
+            info: info.clone(),
+            rows: rows.clone(),
+            unit: BarUnit::Count,
+        };
+        let png = |cfg: serde_json::Value, view: &BoardView| -> (Vec<u8>, u32, u32) {
+            match crate::push::render_board_view(&cfg, view).expect("bar render") {
+                CardArtifact::Png {
+                    bytes,
+                    width,
+                    height,
+                } => (bytes, width, height),
+                CardArtifact::Html { .. } => panic!("bar must be native png"),
+            }
+        };
+        let (bar, bw, bh) = png(json!({}), &base_view);
+        fs::write(dir.join("v167-bar.png"), &bar).unwrap();
+        let (cols, cw, ch) = png(json!({"chart_value_follows_bar": false}), &base_view);
+        fs::write(dir.join("v167-bar-cols.png"), &cols).unwrap();
+        let (noav, nw, nh) = png(json!({"chart_avatars": false}), &base_view);
+        fs::write(dir.join("v167-bar-noav.png"), &noav).unwrap();
+
         let mut edge_rows = rows[..4].to_vec();
         edge_rows[0].name = "这是一个非常非常非常长的昵称用来验证截断".into();
-        edge_rows[1].avatar_url = None;
-        edge_rows[1].theme_color = Some([0x0e, 0xa3, 0x7a]);
+        edge_rows[1].name = "林间听雨".into();
+        edge_rows[1].avatar_img = Some(Arc::new(create_default_avatar(100)));
+        edge_rows[1].theme_color = None;
         edge_rows[2].is_me = false;
-        edge_rows[3].detail.clear();
+        edge_rows[3].detail = "120 条".into();
         edge_rows.push(BarRow {
             rank: 0,
             name: "未上榜的我".into(),
             avatar_url: None,
             theme_color: None,
+            avatar_img: Some(Arc::new(create_default_avatar(100))),
             value: 42.0,
             value_text: "42".into(),
-            detail: "低于榜首 1%".into(),
+            detail: "6 条".into(),
             share: "<1%".into(),
             is_me: true,
         });
-        let edge_info = ChartInfo {
-            title: "本群近7天发言排行榜".into(),
-            subtitle: "发言合计 12,486 · 参与 38 人 · 榜首 2,140".into(),
-            kpis: vec![],
-            notes: vec![],
+        let edge_view = BoardView {
+            info: ChartInfo {
+                title: "本群近7天发言字数排行榜".into(),
+                subtitle: String::new(),
+                kpis: vec![],
+                notes: vec![],
+            },
+            rows: edge_rows,
+            unit: BarUnit::Chars,
         };
+        let (edge, ew, eh) = png(json!({}), &edge_view);
+        fs::write(dir.join("v167-bar-chars.png"), &edge).unwrap();
+
+        let mut ban_rows = rows[..5].to_vec();
+        for (i, r) in ban_rows.iter_mut().enumerate() {
+            r.value = [259_200.0, 93_600.0, 7_200.0, 3_600.0, 55.0][i];
+            r.detail = ["3 次", "2 次", "1 次", "1 次", "共 2 次"][i].into();
+        }
+        let ban_view = BoardView {
+            info: ChartInfo {
+                title: "本群近7天累计禁言时长排行榜".into(),
+                subtitle: String::new(),
+                kpis: vec![],
+                notes: vec![
+                    "2 次提前解除，按实际时长算".into(),
+                    "另有 1 次时长未记录".into(),
+                ],
+            },
+            rows: ban_rows,
+            unit: BarUnit::Duration,
+        };
+        let (ban, banw, banh) = png(json!({}), &ban_view);
+        fs::write(dir.join("v167-bar-ban.png"), &ban).unwrap();
+
+        println!(
+            "v167 bar={}x{} {}B cols={}x{} {}B noav={}x{} {}B chars={}x{} {}B ban={}x{} {}B",
+            bw,
+            bh,
+            bar.len(),
+            cw,
+            ch,
+            cols.len(),
+            nw,
+            nh,
+            noav.len(),
+            ew,
+            eh,
+            edge.len(),
+            banw,
+            banh,
+            ban.len()
+        );
+
+        // === 其余卡片仍走 HTML 卡片模块（走势 / 消息类型 / 我的 / 热词） ===
         for theme in THEMES {
-            let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
-            fs::write(dir.join(format!("{}-bar.html", theme.name)), &bar).unwrap();
-            let (edge, _) =
-                bar_ranking_html(&theme, &edge_info, &edge_rows, 640, true, false, true, "");
-            fs::write(dir.join(format!("{}-bar-wide.html", theme.name)), &edge).unwrap();
-            let (noav, _) =
-                bar_ranking_html(&theme, &edge_info, &edge_rows, 480, false, true, false, "");
-            fs::write(dir.join(format!("{}-bar-noav.html", theme.name)), &noav).unwrap();
-            let (empty, _) = bar_ranking_html(&theme, &edge_info, &[], 480, true, true, true, "");
-            fs::write(dir.join(format!("{}-bar-empty.html", theme.name)), &empty).unwrap();
             let (line, lh) =
                 line_chart_html(&theme, &info, &labels, &series, &[], None, 480, 610, "", "");
             fs::write(dir.join(format!("{}-line.html", theme.name)), &line).unwrap();
@@ -1617,8 +1251,8 @@ mod design_dump {
             );
             fs::write(dir.join(format!("{}-wc.html", theme.name)), &wc).unwrap();
             println!(
-                "{} bar={} line={} types={} mine={} wc={}",
-                theme.name, bh, lh, th, mh, wh
+                "{} line={} types={} mine={} wc={}",
+                theme.name, lh, th, mh, wh
             );
         }
     }

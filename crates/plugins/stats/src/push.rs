@@ -3,15 +3,18 @@
 
 use crate::avatar;
 use crate::chart::{
-    BarRow, ChartInfo, Series, bar_ranking_html, fmt_duration, fmt_num, fmt_pct, line_chart_html,
+    BarRow, CardArtifact, ChartInfo, Series, fmt_duration, fmt_num, fmt_pct, line_chart_html,
     theme_of, type_cards_html, type_color, wordcloud_html,
 };
 use crate::parse::metric_unit;
 use crate::report::{ban_field, ban_notes, display_name, top_words, trend_val, val_of};
+use crate::v167_bar::style::{PRIMARY, create_default_avatar};
+use crate::v167_bar::{self, BarData as V167BarData, BarRenderConfig, BarUnit};
 use acumen_proto::ProtoError;
 use acumen_sdk::{PluginContext, Target};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 fn cfg_bool(cfg: &Value, key: &str, default: bool) -> bool {
     cfg.get(key).and_then(Value::as_bool).unwrap_or(default)
@@ -62,43 +65,20 @@ pub fn summary_val(summary: &Value, metric: &str) -> i64 {
     }
 }
 
-fn item_detail(item: &Value, metric: &str) -> String {
-    let g = |k: &str| item.get(k).and_then(Value::as_i64).unwrap_or(0);
-    match metric {
-        "chars" => format!(
-            "{} 条发言 · {} 文本消息",
-            fmt_num(g("count")),
-            fmt_num(g("text_count"))
-        ),
-        "text" | "text_count" => format!(
-            "{} 字 · {} 条发言",
-            fmt_num(g("chars")),
-            fmt_num(g("count"))
-        ),
-        "emoji" => format!(
-            "{} 条发言 · {} 字",
-            fmt_num(g("count")),
-            fmt_num(g("chars"))
-        ),
-        "image" | "voice" | "video" | "face" | "anim_emoji" | "anim" => {
-            format!(
-                "{} 条发言 · {} 字",
-                fmt_num(g("count")),
-                fmt_num(g("chars"))
-            )
-        }
-        _ => format!(
-            "{} 字 · {} 文本 · {} 表情",
-            fmt_num(g("chars")),
-            fmt_num(g("text_count")),
-            fmt_num(g("emoji"))
-        ),
-    }
-}
-
 pub struct BoardView {
     pub info: ChartInfo,
     pub rows: Vec<BarRow>,
+    pub unit: BarUnit,
+}
+
+/// V1 v1.167.0 文字类榜的「另一面」：字数榜写条数，条数榜写字数，其余榜不带。
+fn side_detail_of(metric: &str, item: &Value) -> String {
+    let get = |k: &str| item.get(k).and_then(Value::as_i64).unwrap_or(0);
+    match metric {
+        "chars" => format!("{} 条", fmt_num(get("count"))),
+        "text" | "text_count" => format!("{} 字", fmt_num(get("chars"))),
+        _ => String::new(),
+    }
 }
 
 fn mine_entry<'a>(detail: &'a Value, metric: &str, self_uid: &str) -> Option<&'a Value> {
@@ -182,12 +162,13 @@ pub fn users_board_view(
             value: v as f64,
             value_text: fmt_num(v),
             detail: if is_board {
-                format!("{label} {} 次", fmt_num(v))
+                String::new()
             } else {
-                item_detail(it, metric)
+                side_detail_of(metric, it)
             },
             share: fmt_pct(v, total),
             is_me,
+            avatar_img: None,
         });
     }
     if !self_uid.is_empty()
@@ -199,8 +180,6 @@ pub fn users_board_view(
             .and_then(Value::as_i64)
             .unwrap_or(0);
         if v > 0 {
-            let rank = mine.get("rank").and_then(Value::as_i64).unwrap_or(0);
-            let people = mine.get("people").and_then(Value::as_i64).unwrap_or(0);
             rows.push(BarRow {
                 rank: 0,
                 name: display_name(mine),
@@ -213,9 +192,10 @@ pub fn users_board_view(
                 theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
-                detail: format!("榜外 · 第 {rank} / {people} 人 · 占 {}", fmt_pct(v, total)),
+                detail: side_detail_of(metric, mine),
                 share: fmt_pct(v, total),
                 is_me: true,
+                avatar_img: None,
             });
         }
     }
@@ -263,7 +243,12 @@ pub fn users_board_view(
         ],
         notes: Vec::new(),
     };
-    BoardView { info, rows }
+    let unit = if metric == "chars" {
+        BarUnit::Chars
+    } else {
+        BarUnit::Count
+    };
+    BoardView { info, rows, unit }
 }
 
 /// 所有群：按群排行。
@@ -302,13 +287,10 @@ pub fn guilds_board_view(
                 theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
-                detail: format!(
-                    "{} 人 · {} 条发言",
-                    it.get("users").and_then(Value::as_i64).unwrap_or(0),
-                    fmt_num(it.get("count").and_then(Value::as_i64).unwrap_or(0))
-                ),
+                detail: String::new(),
                 share: fmt_pct(v, total),
                 is_me: false,
+                avatar_img: None,
             }
         })
         .collect();
@@ -344,7 +326,12 @@ pub fn guilds_board_view(
         ],
         notes: Vec::new(),
     };
-    BoardView { info, rows }
+    let unit = if metric == "chars" {
+        BarUnit::Chars
+    } else {
+        BarUnit::Count
+    };
+    BoardView { info, rows, unit }
 }
 
 /// 我的跨群参与榜：一行一个群，占比按该群内我的占比显示。
@@ -370,7 +357,7 @@ pub fn mine_guilds_board_view(
         .enumerate()
         .map(|(i, g)| {
             let v = val_of(g, "count");
-            let total = g.get("group_total").and_then(Value::as_i64).unwrap_or(0);
+            let _total = g.get("group_total").and_then(Value::as_i64).unwrap_or(0);
             let share = g.get("share").and_then(Value::as_f64).unwrap_or(0.0);
             BarRow {
                 rank: i + 1,
@@ -384,9 +371,10 @@ pub fn mine_guilds_board_view(
                 theme_color: None,
                 value: v as f64,
                 value_text: fmt_num(v),
-                detail: format!("该群共 {} {unit}", fmt_num(total)),
+                detail: String::new(),
                 share: format!("{share:.1}%"),
                 is_me: false,
+                avatar_img: None,
             }
         })
         .collect();
@@ -427,7 +415,11 @@ pub fn mine_guilds_board_view(
         ],
         notes: Vec::new(),
     };
-    BoardView { info, rows }
+    BoardView {
+        info,
+        rows,
+        unit: BarUnit::Count,
+    }
 }
 
 /// 禁言榜（被禁言人 / 管理员；次数 / 实际时长 / 单次最长 / 标称时长）。
@@ -437,6 +429,7 @@ pub fn bans_board_view(
     metric: &str,
     label: &str,
     top_n: usize,
+    self_uid: &str,
 ) -> BoardView {
     let detail = stats.get("detail").cloned().unwrap_or_else(|| json!({}));
     let bans = detail.get("bans").cloned().unwrap_or_else(|| json!({}));
@@ -477,12 +470,14 @@ pub fn bans_board_view(
                     fmt_num(v)
                 },
                 detail: match field {
-                    "times" => format!("累计 {} 人", fmt_num(v)),
+                    "times" => String::new(),
                     "longest" => format!("共 {times} 次"),
                     _ => format!("{times} 次"),
                 },
                 share: fmt_pct(v, total),
-                is_me: false,
+                is_me: !self_uid.is_empty()
+                    && r.get("user_id").and_then(Value::as_str) == Some(self_uid),
+                avatar_img: None,
             }
         })
         .collect();
@@ -525,42 +520,109 @@ pub fn bans_board_view(
         ],
         notes,
     };
-    BoardView { info, rows }
+    let unit = match field {
+        "times" => BarUnit::Count,
+        "longest" => BarUnit::Record,
+        _ => BarUnit::Duration,
+    };
+    BoardView { info, rows, unit }
 }
 
-pub async fn prepare_board_view(ctx: &PluginContext, view: &mut BoardView) {
-    let mut slots: Vec<Option<String>> =
-        view.rows.iter_mut().map(|r| r.avatar_url.take()).collect();
-    avatar::prepare(ctx, &mut slots).await;
-    for (r, slot) in view.rows.iter_mut().zip(slots) {
-        r.theme_color = slot.as_deref().and_then(avatar::theme_color);
-        r.avatar_url = slot;
+pub async fn prepare_board_view(ctx: &PluginContext, cfg: &Value, view: &mut BoardView) {
+    let avatars_on = cfg_bool(cfg, "chart_avatars", true);
+    let slots: Vec<Option<String>> = if avatars_on {
+        view.rows.iter().map(|r| r.avatar_url.clone()).collect()
+    } else {
+        vec![None; view.rows.len()]
+    };
+    let assets = if avatars_on {
+        avatar::prepare(ctx, &slots).await
+    } else {
+        vec![None; view.rows.len()]
+    };
+    let default_avatar = Arc::new(create_default_avatar(avatar::AVATAR_SIZE));
+    for (r, asset) in view.rows.iter_mut().zip(assets) {
+        match asset {
+            Some(asset) => {
+                r.theme_color = Some(asset.theme);
+                r.avatar_img = Some(asset.image);
+            }
+            None => {
+                r.theme_color = None;
+                r.avatar_img = Some(default_avatar.clone());
+            }
+        }
+        r.avatar_url = None;
     }
 }
 
-pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
-    let theme = theme_of(
-        cfg.get("chart_style")
-            .and_then(Value::as_str)
-            .unwrap_or("v167"),
-    );
+/// 横条排行榜：直接调用 v1.167.0 原生直绘，输出 PNG（不经过卡片模块与浏览器截图）。
+pub fn render_board_view(
+    cfg: &Value,
+    view: &BoardView,
+) -> Result<CardArtifact, v167_bar::ChartError> {
     let font = cfg
         .get("chart_font_family")
         .and_then(Value::as_str)
-        .unwrap_or("");
-    bar_ranking_html(
-        &theme,
-        &view.info,
-        &view.rows,
-        chart_width(cfg),
-        cfg_bool(cfg, "chart_grid", true),
-        cfg_bool(cfg, "chart_value_follows_bar", true),
-        cfg_bool(cfg, "chart_avatars", true),
-        font,
-    )
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let font_path = cfg
+        .get("chart_font_path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let render_cfg = BarRenderConfig {
+        font: crate::v167_bar::style::TextConfig {
+            font_path,
+            font_family: font,
+        },
+        grid: cfg_bool(cfg, "chart_grid", true),
+        value_follows_bar: cfg_bool(cfg, "chart_value_follows_bar", true),
+        avatars: cfg_bool(cfg, "chart_avatars", true),
+    };
+    let data: Vec<V167BarData> = view
+        .rows
+        .iter()
+        .map(|r| {
+            let label = if r.is_me && !r.name.starts_with('★') {
+                format!("★ {}", r.name)
+            } else {
+                r.name.clone()
+            };
+            let theme_color = r
+                .theme_color
+                .map(|c| crate::v167_bar::style::rgb(c[0], c[1], c[2]))
+                .unwrap_or(PRIMARY);
+            V167BarData {
+                label,
+                value: r.value.round() as i64,
+                avatar_img: r.avatar_img.clone(),
+                theme_color,
+                detail: if r.detail.trim().is_empty() {
+                    None
+                } else {
+                    Some(r.detail.clone())
+                },
+            }
+        })
+        .collect();
+    let png = v167_bar::render_bar_png(
+        &render_cfg,
+        &view.info.title,
+        data,
+        view.unit,
+        &view.info.notes,
+    )?;
+    Ok(CardArtifact::Png {
+        bytes: png.png,
+        width: png.width,
+        height: png.height,
+    })
 }
 
-pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u32) {
+pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> CardArtifact {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
@@ -588,7 +650,8 @@ pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u3
         kpis: vec![],
         notes: vec![],
     };
-    type_cards_html(&theme, &info, &arr, chart_width(cfg), font)
+    let (html, height) = type_cards_html(&theme, &info, &arr, chart_width(cfg), font);
+    CardArtifact::Html { html, height }
 }
 
 pub struct MineViewCtx<'a> {
@@ -991,7 +1054,7 @@ pub fn trend_view(
     }
 }
 
-pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
+pub fn render_trend_view(cfg: &Value, view: &TrendView) -> CardArtifact {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
@@ -1018,7 +1081,7 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
     } else {
         "北京时间自然日聚合 · 独立刻度双轴"
     };
-    line_chart_html(
+    let (html, height) = line_chart_html(
         &theme,
         &view.info,
         &view.labels,
@@ -1029,7 +1092,8 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
         height,
         font,
         note,
-    )
+    );
+    CardArtifact::Html { html, height }
 }
 
 pub fn render_wordcloud_card(
@@ -1037,7 +1101,7 @@ pub fn render_wordcloud_card(
     title: &str,
     words: &[(String, i64)],
     source_note: &str,
-) -> Option<(String, u32)> {
+) -> Option<CardArtifact> {
     if words.is_empty() {
         return None;
     }
@@ -1060,7 +1124,7 @@ pub fn render_wordcloud_card(
             top.join("、")
         }
     );
-    Some(wordcloud_html(
+    let (html, height) = wordcloud_html(
         &theme,
         &format!("{title} · 热词"),
         &subtitle,
@@ -1068,7 +1132,8 @@ pub fn render_wordcloud_card(
         chart_width(cfg),
         font,
         source_note,
-    ))
+    );
+    Some(CardArtifact::Html { html, height })
 }
 
 /// 词云语料：优先调用词云插件的 jieba 分词服务，不可用时回退内置二元词频。
@@ -1386,16 +1451,114 @@ async fn send_card(
     }
 }
 
-pub async fn send_chart_html(
+fn bytes_hash(bytes: &[u8]) -> String {
+    let mut a: u64 = 0xcbf29ce484222325;
+    let mut b: u64 = 0x9e3779b97f4a7c15;
+    for (i, byte) in bytes.iter().enumerate() {
+        a ^= *byte as u64;
+        a = a.wrapping_mul(1099511628211);
+        b ^= (*byte as u64).wrapping_add(i as u64);
+        b = b.wrapping_mul(0x100000001b3);
+    }
+    format!("{a:016x}{:08x}", (b >> 32) as u32 ^ bytes.len() as u32)
+}
+
+/// 发送原生直绘 PNG：直接落盘到内容寻址缓存并走 send_file，不经过宿主截图。
+async fn send_png_card(
+    ctx: &PluginContext,
+    target: &Target,
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    op: &str,
+) -> bool {
+    if bytes.len() > CARD_MAX_BYTES {
+        ctx.log(
+            "error",
+            &format!(
+                "{op}: 原生横条榜 PNG {} B 超过 {} B 上限",
+                bytes.len(),
+                CARD_MAX_BYTES
+            ),
+        );
+        return false;
+    }
+    let key = format!("v167-{}x{}-{}", width, height, bytes_hash(bytes));
+    let cache_dir = ctx.data_dir().join("out/cards");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let dest_rel = format!("out/cards/stats-{key}.png");
+    let dest = ctx.data_dir().join(&dest_rel);
+    if card_file_valid(&dest, true) {
+        let _ = std::fs::OpenOptions::new().append(true).open(&dest);
+    } else {
+        let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
+        if let Err(e) = std::fs::write(&tmp, bytes) {
+            ctx.log("warn", &format!("{op}: 写入原生横条榜失败：{e}"));
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        if let Err(e) = std::fs::rename(&tmp, &dest) {
+            let _ = std::fs::remove_file(&tmp);
+            ctx.log("warn", &format!("{op}: 保存原生横条榜失败：{e}"));
+            return false;
+        }
+        prune_card_cache(&cache_dir);
+        ctx.log(
+            "info",
+            &format!(
+                "{op}: V1 横条榜原生直绘 {width}×{height} PNG {}B",
+                bytes.len()
+            ),
+        );
+    }
+    match ctx
+        .send_file_explicit(
+            target,
+            &dest_rel,
+            "统计报告.png",
+            "image/png",
+            true,
+            None,
+            op,
+        )
+        .await
+    {
+        Ok(_) => true,
+        Err(error) => {
+            ctx.log(
+                "warn",
+                &format!(
+                    "{op}: 横条榜发送失败（已生成图片）：{}: {}",
+                    error.code, error.message
+                ),
+            );
+            false
+        }
+    }
+}
+
+pub async fn send_card_artifact(
     ctx: &PluginContext,
     target: &Target,
     cfg: &Value,
-    html: &str,
-    height: u32,
+    card: &CardArtifact,
     rel: &str,
     op: &str,
 ) -> bool {
-    send_card(ctx, target, cfg, html, height, rel, op).await
+    match card {
+        CardArtifact::Html { html, height } => {
+            send_card(ctx, target, cfg, html, *height, rel, op).await
+        }
+        CardArtifact::Png {
+            bytes,
+            width,
+            height,
+        } => send_png_card(ctx, target, bytes, *width, *height, op).await,
+    }
 }
 
 pub struct PushInput<'a> {
@@ -1445,10 +1608,13 @@ pub async fn deliver_push(input: PushInput<'_>) -> Result<bool, ProtoError> {
             .await?;
         return Ok(false);
     }
-    let mut cards: Vec<(String, u32)> = Vec::new();
+    let mut cards: Vec<CardArtifact> = Vec::new();
     let mut view = users_board_view(title, stats, "count", "发言", limit, "");
-    prepare_board_view(ctx, &mut view).await;
-    cards.push(render_board_view(cfg, &view));
+    prepare_board_view(ctx, cfg, &mut view).await;
+    match render_board_view(cfg, &view) {
+        Ok(card) => cards.push(card),
+        Err(error) => ctx.log("warn", &format!("stats push board render failed: {error}")),
+    }
     let hourly = matches!(
         kind,
         "morning_recap" | "noon_brief" | "daily_push" | "daily_report" | "daily"
@@ -1485,11 +1651,11 @@ pub async fn deliver_push(input: PushInput<'_>) -> Result<bool, ProtoError> {
             .await?;
     }
     let mut sent_any = false;
-    for (i, (html, height)) in cards.iter().enumerate() {
+    for (i, card) in cards.iter().enumerate() {
         let rel = format!("cache/push-{key}-{i}.png");
         let op = format!("stats-img-{key}-{i}");
         let _ = now_ms_u64();
-        if send_card(ctx, target, cfg, html, *height, &rel, &op).await {
+        if send_card_artifact(ctx, target, cfg, card, &rel, &op).await {
             sent_any = true;
         } else {
             break;
