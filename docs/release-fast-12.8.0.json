@@ -1,0 +1,25 @@
+{
+  "version": "12.8.0",
+  "prev": "12.7.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 2,
+      "built": 0,
+      "build_secs": 0.0,
+      "elapsed_secs": 0.174
+    },
+    "matrix": 1.731,
+    "tuf": 1.894,
+    "pack": 6.867,
+    "cloud": 61.579,
+    "deploy": 3.189
+  },
+  "total_secs": 75.435,
+  "changed_packages": [
+    "webshot.apkg"
+  ]
+}
