@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、宿主命令、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",
@@ -626,6 +626,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "OAI 2.5.0：供应商管理对齐 Magpie 工作流——预置厂商一键接入、保存即拉取模型、测试延迟、改名/移除保护（引用中的默认模型与房间会提示并清理）、默认模型面板切换；与插件配置页双向引导，密钥只存 0600 文件且全程不回显。",
+  "release_notes": "OAI 2.5.1：图片卡片移除重复的底部品牌图标，保留单一顶部品牌标识，减少视觉干扰并维持共享设计系统的一致层级。",
   "version_epoch": 1
 }
