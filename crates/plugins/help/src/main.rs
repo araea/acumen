@@ -245,13 +245,12 @@ fn shell(
 <div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker_en}</span></div></div><span class="stamp-pill">{stamp}</span></div>
 <div class="hero"><h1{title_class}>{title}</h1>{subtitle_html}</div>
 {body}
-<div class="foot"><div class="foot-left">{small}<span><b>知微 Acumen</b> · 帮助</span></div><div class="foot-right">{foot_right}</div></div>
+<div class="foot"><div class="foot-left"><span><b>知微 Acumen</b> · 帮助</span></div><div class="foot-right">{foot_right}</div></div>
 </div></div></body></html>"#,
         css = design_css(),
         defs = acumen_cards::brand_defs(),
         theme = theme,
         brand = brand_svg("brand-tile"),
-        small = brand_svg("foot-mark"),
         kicker_en = esc(kicker_en),
         stamp = stamp(),
         title = esc(title),

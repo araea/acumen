@@ -1135,7 +1135,7 @@ impl Plugin for Stats {
             push_limit,
             cfg.get("chart_style")
                 .and_then(Value::as_str)
-                .unwrap_or("lumen")
+                .unwrap_or("v167")
         );
         Ok(json!({
             "panel": "stats_console", "enabled": cfg_bool(&cfg, "enabled", true),

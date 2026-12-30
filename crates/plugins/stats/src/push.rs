@@ -38,7 +38,8 @@ fn now_ms_u64() -> u64 {
 }
 
 pub fn chart_width(cfg: &Value) -> u32 {
-    cfg_u64(cfg, "chart_width", 480).clamp(480, 560) as u32
+    // v1.167 的榜单以 760px 版心出图，保证姓名、数值、占比和明细列各自稳定。
+    cfg_u64(cfg, "chart_width", 760).clamp(600, 960) as u32
 }
 
 pub fn summary_val(summary: &Value, metric: &str) -> i64 {
@@ -541,7 +542,7 @@ pub fn render_board_view(cfg: &Value, view: &BoardView) -> (String, u32) {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("lumen"),
+            .unwrap_or("v167"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -563,7 +564,7 @@ pub fn render_types_card(cfg: &Value, title: &str, stats: &Value) -> (String, u3
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("lumen"),
+            .unwrap_or("v167"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -994,7 +995,7 @@ pub fn render_trend_view(cfg: &Value, view: &TrendView) -> (String, u32) {
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("lumen"),
+            .unwrap_or("v167"),
     );
     let font = cfg
         .get("chart_font_family")
@@ -1043,7 +1044,7 @@ pub fn render_wordcloud_card(
     let theme = theme_of(
         cfg.get("chart_style")
             .and_then(Value::as_str)
-            .unwrap_or("lumen"),
+            .unwrap_or("v167"),
     );
     let font = cfg
         .get("chart_font_family")

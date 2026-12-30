@@ -1150,7 +1150,7 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
 <div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker}</span></div></div>{right_top}</div>
 <div class="hero"><h1 class="{title_cls}">{title}</h1>{sub_html}</div>
 {body}
-<div class="foot"><div class="foot-left">{foot_brand}<span><b>知微 Acumen</b></span></div><div class="foot-right">{right_foot}</div></div>
+<div class="foot"><div class="foot-left"><span><b>知微 Acumen</b></span></div><div class="foot-right">{right_foot}</div></div>
 </div></div></body></html>"#,
         css = design_css(),
         dark_cls = if dark { "dark" } else { "" },
@@ -1162,7 +1162,6 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
         title = esc(&n.title),
         sub_html = sub_html,
         body = notice_body_html(n),
-        foot_brand = brand_tile("foot-mark"),
         right_foot = right_foot,
     )
 }
