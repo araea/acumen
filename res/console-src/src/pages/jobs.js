@@ -2,11 +2,46 @@
 import { h, Fragment, useState, useEffect, useMemo, useRef } from '../core/runtime.js';
 import { useStore, setS, getS, toast, confirmDialog, withBusy } from '../core/store.js';
 import { refreshState, pluginById, connections, connLive } from '../core/data.js';
+import { go } from '../core/router.js';
 import { api } from '../core/api.js';
 import { cnDateTime, fmtNum, humanDuration, fmtWhen, fmtEvery, fmtUptime, relTime, copyText } from '../core/util.js';
 import { receiptReason, receiptDiagnostic, receiptPreviewText, receiptTarget, receiptStatusLabel, featureDisplayName, failedReasonGroups } from '../domain/receipts.js';
 import { Icon } from '../ui/icons.js';
 import { Btn, IconBtn, Chip, Dot, Empty, PageHead, SectionHead, Segmented, Loading, Alert, Spinner, SearchBox } from '../ui/primitives.js';
+
+/* 任务页与运行状态共用视图切换：从底部导航「任务」进入也能直达待处理回执。 */
+function TaskViewNav({ view }) {
+  const data = useStore((s) => s.data);
+  const rs = (data && data.receipts_summary) || {};
+  const receipts = Number(rs.failed || 0) + Number(rs.unresolved || 0);
+  const activeJobs = Number((data && data.jobs && data.jobs.active) || 0);
+  return h('nav', { class: 'task-view-nav', 'aria-label': '任务视图' },
+    h(Segmented, {
+      block: true, label: '任务视图', value: view,
+      onChange: (k) => { if (k !== view) go(k === 'recovery' ? 'recovery' : 'jobs'); },
+      items: [
+        { k: 'jobs', label: '后台任务', icon: 'clock', n: activeJobs },
+        { k: 'recovery', label: '待处理回执', icon: 'pulse', n: receipts },
+      ],
+    })
+  );
+}
+
+function ReceiptEntry({ data }) {
+  const rs = (data && data.receipts_summary) || {};
+  const failed = Number(rs.failed || 0), unresolved = Number(rs.unresolved || 0), total = failed + unresolved;
+  const note = total
+    ? ((failed ? failed + ' 条未送达' : '') + (failed && unresolved ? ' · ' : '') + (unresolved ? unresolved + ' 条待确认' : ''))
+    : '没有未送达或待确认的回执';
+  return h('button', { class: 'card receipt-entry card-pressable' + (total ? ' has-alerts' : ''), type: 'button', onClick: () => go('recovery'), 'aria-label': '打开待处理回执' },
+    h('span', { class: 'tile tone-' + (failed ? 'chat' : unresolved ? 'feed' : 'group') }, h(Icon, { name: 'pulse' })),
+    h('span', { class: 'row-main' },
+      h('span', { class: 'row-title' }, h('span', null, '待处理回执'), total ? h(Chip, { tone: failed ? 'err' : 'warn', dot: true, cls: 'chip-xs' }, total + ' 条') : h(Chip, { tone: 'ok', dot: true, cls: 'chip-xs' }, '正常')),
+      h('span', { class: 'row-sub' }, note + ' · 核对、重试与忽略失败消息')
+    ),
+    h(Icon, { name: 'chevron-right', cls: 'row-chev' })
+  );
+}
 
 /* ==================== 后台任务 ==================== */
 const JOB_PAGE = 24;
@@ -79,7 +114,9 @@ export function JobsPage() {
   const activeN = Number(counts.queued || 0) + Number(counts.running || 0);
   const metricCells = [['queued', '排队'], ['running', '运行中'], ['done', '已完成'], ['failed', '失败'], ['cancelled', '已取消'], ['expired', '已过期']].map(([k, label]) => [k, label, Number(counts[k] || 0)]);
   return h('div', { class: 'stack jobs-page' },
-    h(PageHead, { title: '后台任务', sub: '慢模型、媒体处理等需要等待的事情会排在这里；失败可重新尝试，重启也不会丢', actions: h(IconBtn, { icon: 'refresh', label: '刷新任务', onClick: () => loadJobs(false) }) }),
+    h(PageHead, { title: '任务', sub: '后台任务队列，以及发送回执的核对与恢复', actions: h(IconBtn, { icon: 'refresh', label: '刷新任务', onClick: () => loadJobs(false) }) }),
+    h(TaskViewNav, { view: 'jobs' }),
+    h(ReceiptEntry, { data }),
     h('div', { class: 'stat-strip card', role: 'tablist', 'aria-label': '按状态筛选任务' },
       metricCells.map(([k, label, n]) => h('button', { key: k, type: 'button', role: 'tab', 'aria-selected': (jobs.filter === k || (jobs.filter === 'active' && (k === 'queued' || k === 'running'))) ? 'true' : 'false', class: 'stat-cell' + ((jobs.filter === k || (jobs.filter === 'active' && (k === 'queued' || k === 'running'))) ? ' on' : ''), onClick: () => setS({ jobs: { ...getS().jobs, filter: k, limit: JOB_PAGE } }) },
         h('b', { class: 'num' }, String(n)), h('span', null, label))))
@@ -321,6 +358,7 @@ export function RecoveryPage() {
       h(Btn, { variant: 'outline', size: 'sm', icon: 'refresh', busy: !!busy, onClick: async () => { await loadRecovery(true); await refreshState(); toast('已刷新运行状态', 'ok'); } }, '刷新'),
       h(Btn, { variant: 'ghost', size: 'sm', icon: 'sliders', onClick: async () => { try { const d = await api('/api/doctor'); patch({ doctorLive: d }); toast('诊断已刷新', 'ok'); } catch (e) { toast('诊断失败：' + (e.message || e), 'err'); } } }, '重新诊断')
     ) }),
+    h(TaskViewNav, { view: 'recovery' }),
     (rv.failed === null && rv.receipts === null && !rv.error) ? h(Loading, { text: '正在读取回执与定时任务…' }) : null,
     rv.error ? h(Alert, { tone: 'err', icon: 'warn' }, rv.error) : null,
     rv.failed !== null || rv.receipts !== null ? h(Verdict, { data, rv }) : null,

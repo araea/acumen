@@ -65,8 +65,12 @@ export const pluginById = (data, id) => ((data && data.plugins) || []).find((p) 
 export const catalogById = (data, id) => ((data && data.catalog) || []).find((e) => e.id === id) || null;
 export const featureOf = (pkg, featureId) => ((pkg && pkg.features) || []).find((f) => f.id === featureId) || null;
 
+const updateEntriesCache = new WeakMap();
+const EMPTY_ENTRIES = [];
 export function updateEntries(data) {
-  if (!data) return [];
+  if (!data) return EMPTY_ENTRIES;
+  const cached = updateEntriesCache.get(data);
+  if (cached) return cached;
   const installed = new Map((data.plugins || []).map((p) => [p.id, p]));
   const out = [];
   for (const entry of data.catalog || []) {
@@ -74,6 +78,7 @@ export function updateEntries(data) {
     if (pkg) { if (newerEntry(entry, pkg)) out.push({ kind: 'update', pkg, entry }); }
     else out.push({ kind: 'available', pkg: null, entry });
   }
+  updateEntriesCache.set(data, out);
   return out;
 }
 
@@ -110,7 +115,12 @@ export function platformKey(c) {
   return p || 'other';
 }
 
+const totalsCache = new WeakMap();
+const EMPTY_TOTALS = { plugins: 0, feats: 0, enabled: 0, running: 0, errors: 0, conns: 0, live: 0, failed: 0, unresolved: 0, workerErrors: 0, updateCount: 0, consoleNew: false, coreNew: false };
 export function totals(data) {
+  if (!data) return EMPTY_TOTALS;
+  const cached = totalsCache.get(data);
+  if (cached) return cached;
   const plugins = (data && data.plugins) || [];
   let feats = 0, enabled = 0, errors = 0, running = 0;
   for (const p of plugins) for (const f of p.features || []) {
@@ -129,7 +139,9 @@ export function totals(data) {
     if (remote.console && remote.console.version && data.console_version && remote.console.version !== data.console_version) consoleNew = true;
     if (remote.core && remote.core.version && data.host && remote.core.version !== data.host.version) coreNew = true;
   }
-  return { plugins: plugins.length, feats, enabled, running, errors, conns: conns.length, live, failed, unresolved, workerErrors: workerErrors.length, updateCount, consoleNew, coreNew };
+  const out = { plugins: plugins.length, feats, enabled, running, errors, conns: conns.length, live, failed, unresolved, workerErrors: workerErrors.length, updateCount, consoleNew, coreNew };
+  totalsCache.set(data, out);
+  return out;
 }
 
 export function healthTone(data) {

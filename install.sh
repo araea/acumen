@@ -15,7 +15,7 @@ main() (
     umask 077
 
     # ================= 发布常量（新版本只需改这里） =================
-    DEFAULT_VERSION="12.9.0"
+    DEFAULT_VERSION="12.11.0"
     DEFAULT_TUF_REPO="https://120.26.241.127/bot-updates/acumen-v3"
     GITHUB_RELEASE_BASE="https://github.com/araea/acumen/releases/download"
     OFFICIAL_REPO="araea/acumen"
@@ -43,6 +43,7 @@ TRUSTJSON_EOF
     NO_SERVICE=0
     NO_START=0
     NO_BOTS="${ACUMEN_SKIP_BOTS:-0}"
+    WITH_PLUGINS="${ACUMEN_WITH_PLUGINS:-0}"
     DRY_RUN="${ACUMEN_DRY_RUN:-0}"
     SKIP_CONSOLE=0
     QQ_URL="${ACUMEN_QQ_SATORI_URL:-http://127.0.0.1:3001}"
@@ -83,10 +84,12 @@ TRUSTJSON_EOF
   --console-port <端口>    指定 Web 控制台端口（默认自动避开已占用端口）
   --satori-qq-url <URL>    QQ Satori 地址（默认 http://127.0.0.1:3001）
   --satori-wx-url <URL>    微信 Satori 地址（默认 http://127.0.0.1:5601）
+  --with-plugins           同时安装发布包内全部插件（默认仅安装核心与控制台，更快）
+  --core-only              仅安装核心与控制台（默认行为，可覆盖环境变量）
   --no-bots                跳过 QQ/微信模块探测与账号写入
   --skip-deps              跳过 pkg 依赖安装（仍检查必需命令是否存在）
   --no-root                不配置 root 开机守护与系统电池白名单
-  --no-service             不生成/管理 runit 服务（只装文件与插件）
+  --no-service             不生成/管理 runit 服务（只装文件与控制台）
   --no-start               安装后不启动服务（自检改为离线 doctor 与配置校验）
   --trust-root <文件>      自定义信任根 trust-root.json（bootstrap 公钥必须与官方一致）
   --ready-timeout <秒>     安装后启动自检超时（默认 60 秒）
@@ -155,6 +158,8 @@ HELP_EOF
             --no-service) NO_SERVICE=1; shift ;;
             --no-start) NO_START=1; shift ;;
             --no-bots) NO_BOTS=1; shift ;;
+            --with-plugins|--plugins) WITH_PLUGINS=1; shift ;;
+            --core-only) WITH_PLUGINS=0; shift ;;
             --skip-console) SKIP_CONSOLE=1; shift ;;
             --dry-run) DRY_RUN=1; shift ;;
             -h|--help) usage; exit 0 ;;
@@ -247,6 +252,11 @@ HELP_EOF
         say "  目标版本：$VERSION"
         say "  runit 服务：$SERVICE（目录 $SVC）"
         say "  插件更新源：${TUF_REPOS[*]}"
+        if [ "$WITH_PLUGINS" = "1" ]; then
+            say "  插件安装：随核心安装发布包内全部插件（--with-plugins）"
+        else
+            say "  插件安装：仅安装核心与控制台（默认），插件安装后可在控制台「发现新功能」按需安装"
+        fi
         if [ -n "$OFFLINE_DIR" ]; then
             say "  安装方式：本地离线目录 $OFFLINE_DIR"
         elif [ -n "$OFFLINE_TAR" ]; then
@@ -811,13 +821,14 @@ PY
         fi
         safe_rmdir "$APKG_STAGE" || true
         mkdir -p -- "$APKG_STAGE" || return 1
-        local idx=0 f base
-        while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            base=$(basename -- "$f")
-            idx=$((idx + 1))
-            ln -sf -- "$f" "$APKG_STAGE/$(printf '%03d' "$idx")_${base}" || return 1
-        done < <(python3 - "$PAYLOAD_DIR" <<'PY'
+        local idx=0 skipped=0 f base
+        if [ "$WITH_PLUGINS" = "1" ]; then
+            while IFS= read -r f; do
+                [ -n "$f" ] || continue
+                base=$(basename -- "$f")
+                idx=$((idx + 1))
+                ln -sf -- "$f" "$APKG_STAGE/$(printf '%03d' "$idx")_${base}" || return 1
+            done < <(python3 - "$PAYLOAD_DIR" <<'PY'
 import os, sys
 d = sys.argv[1]
 found = []
@@ -836,6 +847,20 @@ for x in found:
     print(x)
 PY
 )
+        else
+            skipped=$(python3 - "$PAYLOAD_DIR" <<'PY'
+import os, sys
+d = sys.argv[1]
+pkg_dir = os.path.join(d, "packages")
+count = 0
+if os.path.isdir(pkg_dir):
+    count = sum(1 for f in os.listdir(pkg_dir) if f.endswith(".apkg") and os.path.isfile(os.path.join(pkg_dir, f)))
+if not count:
+    count = sum(1 for f in os.listdir(d) if f.endswith(".apkg") and os.path.isfile(os.path.join(d, f)))
+print(count)
+PY
+)
+        fi
         CONSOLE_SRC=""
         local cd_cand
         for cd_cand in "$PAYLOAD_DIR/console-assets" "$PAYLOAD_DIR/console" "$PAYLOAD_DIR/assets"; do
@@ -849,7 +874,11 @@ PY
                 return 1
             fi
         fi
-        ok "安装包已就绪（宿主版本 $STAGE_VER，插件包 $idx 个）"
+        if [ "$WITH_PLUGINS" = "1" ]; then
+            ok "安装包已就绪（宿主版本 $STAGE_VER，插件包 $idx 个）"
+        else
+            ok "核心包已就绪（宿主版本 $STAGE_VER，跳过随包插件 ${skipped:-0} 个）"
+        fi
         return 0
     }
 
@@ -994,11 +1023,13 @@ PY
                 fi
             done < <(url_for_archive_in_root "$kind" "$base" "$repo_arc")
             if [ "$rok" = "1" ] && safe_extract_tar "$hdir/repo.tar.gz" "$hdir/repo-ex"; then
-                local idx=0 f
-                while IFS= read -r f; do
-                    idx=$((idx + 1))
-                    ln -sf "$f" "$APKG_STAGE/$(printf '%03d' "$idx")_$(basename "$f")"
-                done < <(find "$hdir/repo-ex" -type f -name '*.apkg' | sort)
+                if [ "$WITH_PLUGINS" = "1" ]; then
+                    local idx=0 f
+                    while IFS= read -r f; do
+                        idx=$((idx + 1))
+                        ln -sf "$f" "$APKG_STAGE/$(printf '%03d' "$idx")_$(basename "$f")"
+                    done < <(find "$hdir/repo-ex" -type f -name '*.apkg' | sort)
+                fi
             fi
         fi
         ok "安装包已就绪（宿主版本 $STAGE_VER）"
@@ -1016,19 +1047,30 @@ PY
                 warn "这个来源拿不到发布清单 SHA256SUMS，换下一个来源…"
                 continue
             fi
-            arc=$(python3 - "$sums_file" <<'PY'
+            arc=$(python3 - "$sums_file" "$WITH_PLUGINS" <<'PY'
 import re, sys
-off = []
+want_core = sys.argv[2] != "1"
+off, core = [], []
 for l in open(sys.argv[1]):
     m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$", l.strip())
-    if m and "offline" in m.group(2) and m.group(2).endswith(".tar.gz"):
-        off.append(m.group(2))
-off.sort()
-print(off[0] if off else "")
+    if not m:
+        continue
+    k = m.group(2)
+    if not k.endswith(".tar.gz"):
+        continue
+    if "offline" in k:
+        off.append(k)
+    elif "core" in k:
+        core.append(k)
+off.sort(); core.sort()
+if want_core:
+    print(core[0] if core else (off[0] if off else ""))
+else:
+    print(off[0] if off else "")
 PY
 )
             if [ -z "$arc" ]; then
-                say "  来源没有整包离线 tar，尝试宿主压缩包与仓库包…"
+                say "  来源没有可用的核心/离线 tar，尝试宿主压缩包与仓库包…"
                 if download_host_gz_and_repo "$kind" "$base" "$sums_file"; then
                     return 0
                 fi
@@ -1045,7 +1087,11 @@ PY
                 [ -n "$u" ] || continue
                 dlf="$tmp/download-offline.tar.gz"
                 rm -f -- "$dlf" 2>/dev/null || true
-                say "  正在下载离线安装包（自动核对 SHA-256，低速或失败自动换源）…"
+                if [ "$WITH_PLUGINS" = "1" ]; then
+                    say "  正在下载离线安装包（含插件，自动核对 SHA-256，低速或失败自动换源）…"
+                else
+                    say "  正在下载核心安装包（自动核对 SHA-256，低速或失败自动换源）…"
+                fi
                 if curl_get "$u" "$dlf" 2147483648 "${ACUMEN_SPEED_LIMIT:-32768}" "${ACUMEN_SPEED_TIME:-20}" "${ACUMEN_MAX_TIME:-900}"; then
                     real_sha="$(sha256_file "$dlf")"
                     if [ "$real_sha" != "$asha" ]; then
@@ -1238,7 +1284,7 @@ PY
 
     apkg_total=$(wc -l < "$PKG_LIST_FILE" 2>/dev/null | tr -d ' ')
     apkg_total="${apkg_total:-0}"
-    if [ "$apkg_total" -gt 0 ]; then
+    if [ "$WITH_PLUGINS" = "1" ] && [ "$apkg_total" -gt 0 ]; then
         step "4/7 正在批量验签并安装 $apkg_total 个插件包…"
         if ! timeout 300 "$ROOT/bin/acumen" install --batch "$PKG_LIST_FILE" --root "$ROOT" </dev/null 9>&- >"$tmp/install.out" 2>"$tmp/install.err"; then
             warn "宿主拒绝了本次插件包安装（验签失败、包损坏或平台不符）。原因摘录："
@@ -1260,6 +1306,8 @@ PY
         then
             fail "插件批量安装后核对发现包缺失或版本不符，立即回滚。"
         fi
+    elif [ "$WITH_PLUGINS" != "1" ]; then
+        ok "核心模式：本次仅安装/更新宿主与控制台，已跳过随包插件（已有插件保持不变）"
     else
         warn "离线包内没有 .apkg 插件包，本次只安装/更新宿主与控制台（已有插件保持不变）。"
     fi
@@ -2148,6 +2196,8 @@ cmd_help() {
   acumen open          先看状态再打开控制台
   acumen logs [功能] [-f]  查看日志，自动隐藏口令与 token（-f 持续跟随）
   acumen doctor        输出环境与插件诊断 JSON
+  acumen install --batch <目录|清单>  批量安装/更新本地插件包
+  acumen remove --batch <目录|清单>   批量卸载插件（也可 acumen remove id1 id2）
   acumen update [check|apply]  检查 / 应用插件在线更新
   acumen config ...    管理 config.toml 配置（统一校验并自动备份）
 
@@ -2862,6 +2912,11 @@ PY
 
     # ================= 最终大白话使用说明 =================
     FIN_VER=$("$ROOT/bin/acumen" version </dev/null 9>&- 2>/dev/null | awk '{print $NF}')
+    if [ "$WITH_PLUGINS" = "1" ]; then
+        PLUGIN_MODE_NOTE="本次已随核心安装发布包内插件；之后可在控制台「发现新功能」按需安装或批量管理。"
+    else
+        PLUGIN_MODE_NOTE="本次仅安装核心与 Web 控制台（未安装随包插件，安装更快）。需要插件时：打开控制台 →「发现新功能」→ 安装或「批量管理」；或运行 acumen update check && acumen update apply；离线批量安装 acumen install --batch <目录|清单>，批量卸载 acumen remove --batch <清单>。"
+    fi
     cat <<DONE_EOF
 
 ============================================================
@@ -2888,6 +2943,7 @@ PY
   · 一键打开：点桌面快捷方式「acumen-控制台」，或运行 acumen console（或：$CTL_FILE console）
   · 手动查看：本机地址与登录口令保存在 $ROOT/state/console-url.txt
     （这是带密码的钥匙，切勿发给别人；终端和日志输出默认不回显口令）
+  · 插件按需安装：$PLUGIN_MODE_NOTE
 
 【3. 怎么接 QQ 和微信（装好模块就自动连）】
   · QQ：安装并启用「知弦 satori-qq」模块；默认自动跟随模块端口（3001）与令牌，无需手填。

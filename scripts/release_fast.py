@@ -354,6 +354,8 @@ def apply_cloud_caddy(version: str):
     """把仓库内 dist/40-bot-updates.caddy 特化配置原子同步到阿里云并校验热重载。"""
     local = ROOT / "dist/40-bot-updates.caddy"
     if not local.is_file():
+        local = ROOT / "scripts/cloud-caddy/40-bot-updates.caddy"
+    if not local.is_file():
         return "missing-local"
     local_sha = sha256_file(local)
     remote_sha = subprocess.run(
@@ -380,7 +382,7 @@ systemctl is-active --quiet caddy
     return "updated"
 
 def upload_extras(version: str, release: Path):
-    files = ["install.sh", "notes.md", "SHA256SUMS", f"SHA256SUMS-{version}.txt", f"acumen-v3-{version}-offline.tar.gz"]
+    files = ["install.sh", "notes.md", "SHA256SUMS", f"SHA256SUMS-{version}.txt", f"acumen-v3-{version}-core.tar.gz", f"acumen-v3-{version}-offline.tar.gz"]
     present = [release / f for f in files if (release / f).is_file()]
     checksums = "".join(f"{sha256_file(p)}  {p.name}\n" for p in present).encode()
     import io, shlex, tarfile

@@ -1,0 +1,78 @@
+# 5.0.0 cloud edge specialization: versioned satori module assets are immutable;
+# latest symlink endpoints remain no-cache so module update checks see new releases.
+@satoriImmutable path_regexp satoriImmutable ^/bot-updates/(satori-qq|satori-wx)/(?:[0-9]+-[0-9][0-9.]*|v[0-9][0-9.]*)/(update\.json|signed\.json|SatoriQQ-module\.zip|satori-wx-server-v[0-9.]+\.zip|CHANGELOG\.md)$
+handle @satoriImmutable {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "public, max-age=31536000, immutable"
+		Content-Security-Policy "default-src none; frame-ancestors none"
+	}
+	file_server
+}
+
+# Only published bot assets. Never proxy an arbitrary GitHub path.
+@botReleases path_regexp botReleases ^/bot-updates/(acumen|satori-qq|satori-wx)/(latest|[0-9v][0-9.-]*)/(update\.json|signed\.json|install\.sh|acumen-termux-aarch64\.gz|SatoriQQ-module\.zip|satori-wx-server-v[0-9.]+\.zip|CHANGELOG\.md)$
+handle @botReleases {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "no-cache"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}
+
+# Acumen 2.0 isolated plugin repo and verified console assets (read-only static).
+@acumenV2 path_regexp acumenV2 ^/bot-updates/acumen-v2/(metadata/[A-Za-z0-9._-]+\.json|targets/[0-9a-f]{64}\.[A-Za-z0-9._-]+\.apkg|console/[0-9A-Za-z._-]+/(index\.html|app\.css|app\.js|tokens\.css|manifest\.webmanifest|icon\.svg|bundle\.json))$
+handle @acumenV2 {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "no-cache"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}
+
+# 6.8.0 cloud edge specialization: immutable content-addressed targets and versioned
+# console/core assets may be cached for a year; metadata and latest markers stay no-cache.
+# console/<ver>/*.gz are build-time gzip sidecars produced by `acumen assets pack`; serve
+# them directly (precompressed gzip) to avoid per-request compression CPU on the edge.
+@acumenV3Immutable path_regexp acumenV3Immutable ^/bot-updates/acumen-v3/(targets/[0-9a-f]{64}\.[A-Za-z0-9._-]+\.apkg|console/[0-9A-Za-z._-]+/[A-Za-z0-9._-]+|core/[0-9A-Za-z._-]+/(core\.json|acumen-[0-9A-Za-z._-]+\.gz))$
+handle @acumenV3Immutable {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "public, max-age=31536000, immutable"
+		Content-Security-Policy "default-src none; frame-ancestors none"
+	}
+	file_server {
+		precompressed zstd gzip
+	}
+}
+
+# 12.6.0 cloud edge specialization: versioned extras are immutable and cached for a year;
+# install.sh / notes.md / SHA256SUMS / metadata / latest markers stay no-cache.
+@acumenV3ExtrasImmutable path_regexp acumenV3ExtrasImmutable ^/bot-updates/acumen-v3/(acumen-v3-[0-9][0-9A-Za-z._-]*-(?:offline|core)\.tar\.gz|SHA256SUMS-[0-9][0-9A-Za-z._-]*\.txt)$
+handle @acumenV3ExtrasImmutable {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "public, max-age=31536000, immutable"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}
+
+# Acumen 3.0 isolated plugin repo and verified console assets (read-only static).
+@acumenV3 path_regexp acumenV3 ^/bot-updates/acumen-v3/(install\.sh|notes\.md|SHA256SUMS(?:-[0-9A-Za-z._-]+)?(?:\.txt)?|acumen-v3-[0-9A-Za-z._-]+-(?:offline|core)\.tar\.gz|metadata/[A-Za-z0-9._-]+\.json|targets/[0-9a-f]{64}\.[A-Za-z0-9._-]+\.apkg|console/latest\.json|console/[0-9A-Za-z._-]+/[A-Za-z0-9._-]+|core/latest\.json|core/[0-9A-Za-z._-]+/(core\.json|acumen-[0-9A-Za-z._-]+\.gz))$
+handle @acumenV3 {
+	uri strip_prefix /bot-updates
+	root * /var/www/bot-updates
+	header {
+		Cache-Control "no-cache"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}

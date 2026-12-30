@@ -435,26 +435,55 @@ pub(crate) fn install_bytes_inner(
         }
     }
     let defaults = schema_defaults(&manifest.config);
+    // 配置版本升级时的默认值迁移：仅当用户当前值仍等于旧版默认值（未自定义）时，
+    // 才迁移到新版默认值；用户主动改过的值保持不变。
+    let migrate_defaults = old
+        .as_ref()
+        .is_some_and(|prev| manifest.config_version > prev.manifest.config_version);
+    let old_defaults: BTreeMap<String, serde_json::Value> = if migrate_defaults {
+        old.as_ref()
+            .map(|prev| {
+                prev.manifest
+                    .config
+                    .iter()
+                    .filter(|field| !field.default.is_null())
+                    .map(|field| (field.key.clone(), field.default.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
     let mut config_seeded = Vec::new();
     for feature in &own_features {
         let mut table = config.plugin_table(feature);
-        let before = table.len();
+        let mut changed = !config.plugins.contains_key(feature);
         if let Some(obj) = defaults.as_object() {
             for (key, value) in obj {
                 if value.is_null() {
                     continue;
                 }
-                if !table.contains_key(key)
-                    && let Some(t) = json_to_toml(value)
+                if !table.contains_key(key) {
+                    if let Some(t) = json_to_toml(value) {
+                        table.insert(key.clone(), t);
+                        changed = true;
+                    }
+                } else if migrate_defaults
+                    && let Some(old_default) = old_defaults.get(key)
+                    && old_default != value
+                    && json_to_toml(old_default).as_ref() == table.get(key)
+                    && let Some(new_default) = json_to_toml(value)
                 {
-                    table.insert(key.clone(), t);
+                    table.insert(key.clone(), new_default);
+                    changed = true;
                 }
             }
         }
         if !table.contains_key("enabled") {
             table.insert("enabled".into(), toml::Value::Boolean(true));
+            changed = true;
         }
-        if !config.plugins.contains_key(feature) || table.len() != before {
+        if changed {
             config.set_plugin_config(feature, table);
             config_seeded.push(feature.clone());
         }
@@ -544,7 +573,7 @@ fn json_to_toml(value: &serde_json::Value) -> Option<toml::Value> {
     })
 }
 
-pub fn uninstall(
+fn remove_package(
     instance: &Instance,
     state: &mut InstalledState,
     config: &mut HostConfig,
@@ -569,17 +598,64 @@ pub fn uninstall(
         return Err(format!("package {package_id} is not installed"));
     };
     state.generation += 1;
-    state.save(instance)?;
     for feature in pkg.manifest.feature_ids() {
         config.set_plugin_enabled(&feature, false);
     }
-    config.save(&instance.config_path())?;
     let dir = instance.packages_dir().join(&package_id);
     let _ = std::fs::remove_dir_all(&dir);
     Ok(format!(
         "uninstalled {package_id} {} (data and config preserved)",
         pkg.version
     ))
+}
+
+pub fn uninstall(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    id: &str,
+) -> Result<String, String> {
+    let message = remove_package(instance, state, config, id)?;
+    state.save(instance)?;
+    config.save(&instance.config_path())?;
+    Ok(message)
+}
+
+/// 批量卸载：所有成功项共用一次状态与配置落盘，避免逐包原子写造成的 O(n²) I/O。
+/// 单个 ID 失败不会中断其他项；返回逐项结果，保持与单包卸载相同的配置/数据保留语义。
+pub fn uninstall_batch(
+    instance: &Instance,
+    state: &mut InstalledState,
+    config: &mut HostConfig,
+    ids: &[String],
+) -> Result<Vec<(String, Result<String, String>)>, String> {
+    let mut unique: Vec<String> = Vec::new();
+    for id in ids {
+        let id = id.trim();
+        if !id.is_empty() && !unique.iter().any(|x| x == id) {
+            unique.push(id.to_string());
+        }
+    }
+    let mut results = Vec::with_capacity(unique.len());
+    let mut changed = false;
+    for id in unique {
+        match remove_package(instance, state, config, &id) {
+            Ok(message) => {
+                changed = true;
+                results.push((id, Ok(message)));
+            }
+            Err(error) => results.push((id, Err(error))),
+        }
+    }
+    if changed {
+        if let Err(error) = state.save(instance) {
+            return Err(error);
+        }
+        if let Err(error) = config.save(&instance.config_path()) {
+            return Err(error);
+        }
+    }
+    Ok(results)
 }
 
 pub fn rollback_package(

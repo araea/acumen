@@ -74,7 +74,7 @@ impl Default for Config {
             max_duration_seconds: 0,
             allow_fake_ip_dns: false,
             cookie: String::new(),
-            platforms: vec!["bilibili".into()],
+            platforms: Platform::IDS.iter().map(|id| (*id).to_string()).collect(),
         }
     }
 }
@@ -1670,6 +1670,47 @@ mod tests {
             let wait = task_interval_seconds(&cfg);
             assert!((2..=600).contains(&wait));
         }
+    }
+
+    #[test]
+    fn default_enables_every_supported_platform() {
+        let cfg = Config::from_value(&json!({}));
+        assert_eq!(cfg.platforms.len(), Platform::IDS.len());
+        assert!(
+            cfg.platforms
+                .iter()
+                .all(|id| Platform::from_config(id).is_some())
+        );
+        for raw in [
+            "https://www.bilibili.com/video/BV1GJ411x7h7",
+            "https://v.douyin.com/abc/",
+            "https://v.kuaishou.com/xyz",
+            "https://www.xiaohongshu.com/explore/123456",
+            "https://weibo.com/tv/show/1034:123456",
+            "https://www.ixigua.com/123456/",
+            "https://m.toutiao.com/is/PoD5aqbVYMc/",
+            "https://www.acfun.cn/v/ac123456",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://www.tiktok.com/@u/video/123456",
+            "https://www.instagram.com/reel/abc123/",
+            "https://x.com/u/status/123456",
+            "https://www.facebook.com/watch/?v=123456",
+            "https://vimeo.com/123456",
+            "https://www.dailymotion.com/video/x123",
+            "https://www.reddit.com/r/a/comments/abc/title/",
+            "https://bsky.app/profile/a.bsky.social/post/abc",
+            "https://www.twitch.tv/videos/123",
+            "https://www.nicovideo.jp/watch/sm123",
+            "https://streamable.com/abc",
+            "https://www.loom.com/share/0123456789abcdef0123456789abcdef",
+            "https://www.snapchat.com/spotlight/abc",
+        ] {
+            assert!(cfg.claims(raw), "default config should claim {raw}");
+        }
+        let mut custom = cfg.clone();
+        custom.platforms = vec!["bilibili".into()];
+        assert!(custom.claims("https://www.bilibili.com/video/BV1GJ411x7h7"));
+        assert!(!custom.claims("https://youtu.be/dQw4w9WgXcQ"));
     }
 
     #[test]

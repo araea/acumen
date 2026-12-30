@@ -406,8 +406,8 @@ function patchVnode(parent, oldV, newV, svg) {
 function diffChildren(parent, oldCh, newCh, svg, endAnchor) {
   const oldLen = oldCh.length, newLen = newCh.length;
   if (!newLen && !oldLen) return;
-  // 快速路径：同位置同类型且无 key 变化
-  if (oldLen === newLen && !oldCh.__keyed && !newCh.__keyed && sameShape(oldCh, newCh)) {
+  // 快速路径：同长度、同位置同类型同 key（含稳定 keyed 列表）直接原位修补，跳过 Map/Set 与重排。
+  if (oldLen === newLen && sameSequence(oldCh, newCh)) {
     for (let i = 0; i < newLen; i++) newCh[i] = patchVnode(parent, oldCh[i], newCh[i], svg);
     return;
   }
@@ -450,11 +450,10 @@ function diffChildren(parent, oldCh, newCh, svg, endAnchor) {
   for (let i = 0; i < newLen; i++) newCh[i] = out[i];
 }
 
-function sameShape(a, b) {
-  if (a.__keyed || b.__keyed) return false;
+function sameSequence(a, b) {
   for (let i = 0; i < a.length; i++) {
-    if (a[i].t !== b[i].t) return false;
-    if (a[i].k != null || b[i].k != null) return false;
+    if (a[i] === b[i]) return false;
+    if (a[i].t !== b[i].t || a[i].k !== b[i].k) return false;
   }
   return true;
 }

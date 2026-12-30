@@ -150,7 +150,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
         "install" => cmd_install(rest),
         "status" => cmd_status(rest),
         "list" => cmd_list(rest),
-        "remove" => cmd_remove(rest),
+        "remove" | "uninstall" => cmd_remove(rest),
         "rollback" => cmd_rollback(rest),
         "init" => cmd_init(rest),
         "doctor" => cmd_doctor(rest),
@@ -355,15 +355,137 @@ fn cmd_list(rest: &[String]) -> Result<u32, String> {
     Ok(0)
 }
 
+fn package_id_from_apkg(path: &std::path::Path) -> Result<String, String> {
+    use std::io::Read as _;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| format!("open package {}: {e}", path.display()))?;
+    let mut head = [0u8; 12];
+    file.read_exact(&mut head)
+        .map_err(|e| format!("read package header {}: {e}", path.display()))?;
+    let hlen = u32::from_be_bytes([head[8], head[9], head[10], head[11]]) as usize;
+    if hlen == 0 || hlen > 16 * 1024 * 1024 {
+        return Err(format!("bad package header size in {}", path.display()));
+    }
+    let mut buf = vec![0u8; hlen];
+    file.read_exact(&mut buf)
+        .map_err(|e| format!("read package manifest {}: {e}", path.display()))?;
+    let value: serde_json::Value = serde_json::from_slice(&buf)
+        .map_err(|e| format!("parse package manifest {}: {e}", path.display()))?;
+    let manifest = value.get("manifest").unwrap_or(&value);
+    manifest
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| format!("package manifest has no id: {}", path.display()))
+}
+
+fn read_batch_remove_ids(target: &str) -> Result<Vec<String>, String> {
+    let path = std::path::Path::new(target);
+    let mut ids = Vec::new();
+    if path.is_dir() {
+        let mut entries: Vec<_> = std::fs::read_dir(path)
+            .map_err(|e| format!("read batch dir {}: {e}", path.display()))?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("apkg"))
+            .collect();
+        entries.sort();
+        for entry in entries {
+            ids.push(package_id_from_apkg(&entry)?);
+        }
+        return Ok(ids);
+    }
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("read batch list {}: {e}", path.display()))?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.ends_with(".apkg") {
+            ids.push(package_id_from_apkg(std::path::Path::new(line))?);
+        } else {
+            for part in line.split(',') {
+                let part = part.trim();
+                if !part.is_empty() {
+                    ids.push(part.to_string());
+                }
+            }
+        }
+    }
+    Ok(ids)
+}
+
 fn cmd_remove(rest: &[String]) -> Result<u32, String> {
-    let id = positional(rest).ok_or("remove 需要 <包 ID>")?;
+    let mut ids: Vec<String> = Vec::new();
+    let mut batch = false;
+    let mut i = 0;
+    while i < rest.len() {
+        let arg = &rest[i];
+        if arg == "--batch" {
+            let target = rest
+                .get(i + 1)
+                .ok_or("remove --batch 需要 <目录或清单文件>")?;
+            ids.extend(read_batch_remove_ids(target)?);
+            batch = true;
+            i += 2;
+            continue;
+        }
+        if arg == "--root" {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with("--") {
+            i += 1;
+            continue;
+        }
+        for part in arg.split(',') {
+            let part = part.trim();
+            if !part.is_empty() {
+                ids.push(part.to_string());
+            }
+        }
+        i += 1;
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for id in ids {
+        if !unique.iter().any(|x| x == &id) {
+            unique.push(id);
+        }
+    }
+    if unique.is_empty() {
+        return Err("remove 需要 <包 ID>... 或 --batch <目录|清单>".into());
+    }
     let inst = resolve_instance(rest)?;
     let _lock = inst.lock()?;
     let mut cfg = config::HostConfig::load(&inst.config_path())?;
     let mut state = pkg::InstalledState::load(&inst)?;
-    let msg = pkg::uninstall(&inst, &mut state, &mut cfg, id)?;
-    println!("{msg}");
-    Ok(0)
+    if unique.len() == 1 && !batch {
+        let msg = pkg::uninstall(&inst, &mut state, &mut cfg, &unique[0])?;
+        println!("{msg}");
+        return Ok(0);
+    }
+    let results = pkg::uninstall_batch(&inst, &mut state, &mut cfg, &unique)?;
+    let mut rows = Vec::with_capacity(results.len());
+    let mut failed = 0usize;
+    for (id, result) in results {
+        match result {
+            Ok(message) => rows.push(serde_json::json!({"id": id, "ok": true, "message": message})),
+            Err(error) => {
+                failed += 1;
+                rows.push(serde_json::json!({"id": id, "ok": false, "error": error}));
+            }
+        }
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "count": rows.len(), "removed": rows.len() - failed, "failed": failed, "results": rows
+        }))
+        .unwrap_or_default()
+    );
+    Ok(if failed > 0 { 1 } else { 0 })
 }
 
 fn cmd_rollback(rest: &[String]) -> Result<u32, String> {

@@ -1,13 +1,14 @@
-/* Lumen 组件层：按钮、输入、卡片、标签、开关、分段、列表、空态、骨架。 */
+/* Lumen 2027 组件层：按钮、输入、卡片、标签、开关、分段、列表、空态、骨架。
+   所有尺寸、状态层、焦点环与层级都从 tokens.css 的语义令牌派生。 */
 
 /* ---------- 按钮 ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 40px; padding: 0 16px; border-radius: var(--r-btn);
+  height: var(--control-h); padding: 0 var(--control-pad-x); border-radius: var(--r-btn);
   font-size: var(--fs-body); font-weight: 650; line-height: 1; white-space: nowrap;
   border: 1px solid transparent; background: transparent; color: var(--ink);
-  transition: background-color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out),
-    color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), transform var(--dur-1) var(--ease-spring);
+  transition: background-color var(--dur-fast) var(--ease-emphasized), border-color var(--dur-fast) var(--ease-emphasized),
+    color var(--dur-fast) var(--ease-emphasized), box-shadow var(--dur-fast) var(--ease-emphasized), transform var(--dur-1) var(--ease-expressive);
   user-select: none; -webkit-user-select: none; position: relative;
 }
 .btn:active:not(:disabled) { transform: scale(.965); }
@@ -16,31 +17,31 @@
 .btn-primary { background: var(--accent); color: var(--accent-ink); box-shadow: var(--shadow-accent); }
 .btn-primary:hover { background: var(--accent-hover); }
 .btn-tonal { background: var(--surface-2); color: var(--ink); }
-.btn-tonal:hover { background: var(--surface-3); }
+.btn-tonal:hover { background: color-mix(in oklab, var(--surface-3) 72%, var(--state-layer-press)); }
 .btn-outline { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
-.btn-outline:hover { background: var(--surface-2); border-color: var(--line-3); }
+.btn-outline:hover { background: var(--state-layer); border-color: var(--line-3); }
 .btn-ghost { background: transparent; color: var(--ink-2); }
-.btn-ghost:hover { background: var(--surface-2); color: var(--ink); }
+.btn-ghost:hover { background: var(--state-layer); color: var(--ink); }
 .btn-danger { background: var(--err); color: var(--surface); }
 .btn-danger:hover { filter: brightness(.94); }
 .btn-danger-soft { background: var(--err-soft); color: var(--err-soft-ink); }
 .btn-danger-soft:hover { filter: brightness(.97); }
 .btn-onfill { background: var(--inverse); color: var(--inverse-ink); }
 .btn-onfill:hover { opacity: .9; }
-.btn-sm { height: 32px; padding: 0 12px; font-size: var(--fs-sm); border-radius: 10px; gap: 6px; }
+.btn-sm { height: var(--control-h-sm); padding: 0 12px; font-size: var(--fs-sm); border-radius: 10px; gap: 6px; }
 .btn-sm .ico { width: 16px; height: 16px; }
-.btn-lg { height: 46px; padding: 0 20px; font-size: 0.9375rem; border-radius: 14px; }
+.btn-lg { height: var(--control-h-lg); padding: 0 20px; font-size: 0.9375rem; border-radius: 14px; }
 .btn-block { width: 100%; }
 .btn-icon { width: 40px; padding: 0; }
 .btn .spinner { width: 16px; height: 16px; }
 
 .icon-btn {
-  width: 40px; height: 40px; flex: none; display: inline-grid; place-items: center; border-radius: 12px;
+  width: var(--control-h); height: var(--control-h); flex: none; display: inline-grid; place-items: center; border-radius: 12px;
   color: var(--ink-2); position: relative;
   transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2), transform var(--dur-1) var(--ease-spring);
 }
-.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
-.icon-btn:active { transform: scale(.9); }
+.icon-btn:hover { background: var(--state-layer); color: var(--ink); }
+.icon-btn:active { transform: scale(.9); background: var(--state-layer-press); }
 .icon-btn.on { background: var(--accent-soft); color: var(--accent-soft-ink); }
 .icon-btn.danger:hover { background: var(--err-soft); color: var(--err-soft-ink); }
 .icon-btn[disabled] { opacity: .4; pointer-events: none; }
@@ -56,7 +57,7 @@
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
 .card-pad { padding: var(--s-4); }
 .card-pressable { transition: border-color var(--dur-2), box-shadow var(--dur-2), transform var(--dur-2) var(--ease-spring); }
-.card-pressable:hover { border-color: var(--line-2); box-shadow: var(--shadow-1); }
+.card-pressable:hover { border-color: var(--line-2); box-shadow: var(--elev-1); }
 .card-pressable:active { transform: scale(.994); }
 .card-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; }
 .card-title { font-size: var(--fs-h3); font-weight: 700; letter-spacing: -.01em; }
@@ -84,7 +85,7 @@
   font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; flex: none;
   transition: background-color var(--dur-2), border-color var(--dur-2), color var(--dur-2), transform var(--dur-1) var(--ease-spring);
 }
-.chip-btn:hover { background: var(--surface-2); color: var(--ink); }
+.chip-btn:hover { background: var(--state-layer); color: var(--ink); }
 .chip-btn:active { transform: scale(.96); }
 .chip-btn.on { background: var(--inverse); border-color: var(--inverse); color: var(--inverse-ink); }
 .chip-btn .n { font-size: var(--fs-xs); opacity: .72; font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -109,7 +110,7 @@
 }
 .switch::after {
   content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .06);
+  background: var(--switch-thumb); box-shadow: 0 1px 2px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .06);
   transition: transform var(--dur-4) var(--ease-spring);
 }
 .switch[aria-checked="true"] { background: var(--accent); }
@@ -130,7 +131,7 @@
   font-size: var(--fs-sm); font-weight: 650; color: var(--ink-2); white-space: nowrap;
   transition: color var(--dur-2) var(--ease-out);
 }
-.seg-item:hover { color: var(--ink); }
+.seg-item:hover { color: var(--ink); background: var(--state-layer); }
 .seg-item.on { color: var(--ink); }
 .seg-item .ico { width: 16px; height: 16px; }
 .seg-item .n { font-size: var(--fs-xs); opacity: .7; font-variant-numeric: tabular-nums; }
@@ -194,8 +195,8 @@
   position: relative; color: inherit; transition: background-color var(--dur-2) var(--ease-out);
 }
 .list-row + .list-row::before { content: ''; position: absolute; left: 66px; right: 14px; top: 0; height: 1px; background: var(--line); pointer-events: none; }
-.list-row:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
-.list-row:active { background: var(--surface-2); }
+.list-row:hover { background: var(--state-layer); }
+.list-row:active { background: var(--state-layer-press); }
 .list-row.flat-sep + .list-row::before { left: 14px; }
 .tile { width: 40px; height: 40px; border-radius: 12px; flex: none; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2); }
 .tile .ico { width: 21px; height: 21px; }
@@ -252,3 +253,25 @@
 mark { background: color-mix(in srgb, var(--accent) 26%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 mark.hit-0 { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 [data-cap="legacy"] mark { background: var(--accent-soft); color: var(--accent-soft-ink); }
+
+
+/* Lumen 2027 · 可访问性与降级契约：统一焦点环、强制配色与减少透明。 */
+:where(.btn, .icon-btn, .chip-btn, .nav-item, .dock-item, .list-row, .metric, .stat-cell):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .appbar, .dock, .palette, .sheet-foot, .batch-bar {
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    background: var(--glass) !important;
+  }
+}
+@media (forced-colors: active) {
+  .btn, .icon-btn, .card, .chip, .input, .textarea, .select, .switch, .seg, .chip-btn {
+    border: 1px solid ButtonText;
+  }
+  .dock-ind, .btn-primary, .switch[aria-checked="true"] { forced-color-adjust: none; }
+  :where(.btn, .icon-btn, .chip-btn, .nav-item, .dock-item, .list-row):focus-visible {
+    outline: 3px solid Highlight; outline-offset: 2px;
+  }
+}

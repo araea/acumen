@@ -19,7 +19,7 @@ export const PAGE_META = {
   settings: { title: '设置', parent: 'settings' },
   memory: { title: '记忆', parent: 'memory' },
   jobs: { title: '任务', parent: 'jobs' },
-  recovery: { title: '运行状态', parent: 'jobs', back: 'jobs' },
+  recovery: { title: '待处理回执', parent: 'jobs', back: 'jobs' },
 };
 export const isMainTab = (tab) => MAIN_TABS.includes(tab);
 

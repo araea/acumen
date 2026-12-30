@@ -138,6 +138,7 @@ def main():
         ("notes.md", REL / "notes.md", False),
         ("SHA256SUMS", REL / "SHA256SUMS", False),
         (f"SHA256SUMS-{V}.txt", REL / f"SHA256SUMS-{V}.txt", True),
+        (f"acumen-v3-{V}-core.tar.gz", REL / f"acumen-v3-{V}-core.tar.gz", True),
         (f"acumen-v3-{V}-offline.tar.gz", REL / f"acumen-v3-{V}-offline.tar.gz", True),
     ]:
         if not local.exists():

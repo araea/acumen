@@ -1,28 +1,27 @@
-# Acumen
+# 知微 Acumen
 
-Android Termux 上运行的群聊机器人宿主。
+Android Termux 上运行的群聊机器人宿主。默认只安装核心与 Web 控制台，插件按需安装。
 
-## 使用
+## 安装与使用
 
 ```sh
 curl -fsSL https://120.26.241.127/bot-updates/acumen-v3/install.sh | bash
 acumen console
 ```
 
-- [配置示例](config.example.toml)
-- [插件目录](crates/plugins/)
-- [控制台源码](res/console-src/)
-- [发布脚本](scripts/release_fast.py)
+- 需要随包插件时加 `--with-plugins`。
+- 网页控制台「发现新功能」支持按需安装与批量管理。
+- 本地批量安装：`acumen install --batch <目录|清单>`
+- 批量卸载：`acumen remove --batch <目录|清单>` 或 `acumen remove <id>...`
+- 在线批量更新：`acumen update check && acumen update apply`
 
-## 功能
+## 代码结构
 
-- 宿主、权限、调度、存储与协议：[crates/host](crates/host/)
-- 发送前媒体物化（远端链接统一下载、校验、上传与 TTL 缓存）：[crates/host/src/outbound_media.rs](crates/host/src/outbound_media.rs)
-- 插件协议与 SDK：[crates/proto](crates/proto/)、[crates/sdk](crates/sdk/)
-- QQ/Satori 适配：[crates/adapter](crates/adapter/)
-- OAI：[crates/plugins/oai](crates/plugins/oai/)
-- Ambient：[crates/plugins/ambient](crates/plugins/ambient/)
-- 网页截图：[crates/plugins/webshot](crates/plugins/webshot/)
-- 入群欢迎：[crates/plugins/welcome](crates/plugins/welcome/)
+- 宿主、权限、调度、存储、协议编排与控制台：[crates/host](crates/host/)
+- 协议与 SDK：[crates/proto](crates/proto/)、[crates/sdk](crates/sdk/)
+- QQ / Satori 适配：[crates/adapter](crates/adapter/)
+- 插件示例：[crates/plugins/echo](crates/plugins/echo/)
+- 控制台源码与设计系统：[res/console-src](res/console-src/)
+- 构建与发布脚本：[scripts](scripts/)
 
-实现以源码、manifest 和配置定义为准。
+实现以源码、manifest 与配置定义为准；配置示例见 [config.example.toml](config.example.toml)。

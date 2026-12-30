@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接：B 站原生 API、抖音/快手/今日头条原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",
@@ -30,7 +30,7 @@
       "prefix": true
     }
   ],
-  "help_text": "普通消息、QQ 小程序/分享卡、引用消息与合并转发里的视频作品页或分享短链会自动取片（按 platforms 配置与 max_videos_per_message 限制），支持裸短链与同条多链接；也可发「取片 <链接>」或引用含链接的消息手动取片（不受 platforms 限制）。支持 B 站、抖音、快手、今日头条、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。B 站优先走原生 API（分 P/番剧、mp4 分片或 DASH 选流与 FFmpeg 无转码合流，失败回退 yt-dlp），抖音/快手/今日头条读公开落地页（今日头条走移动端 RENDER_DATA + 字节 VOD 直链并保留 yt-dlp 回退），其余由 yt-dlp（可用 ACUMEN_YTDLP_BIN 指定路径）与 ffmpeg 完成且只经每单本地出网闸；同一群同作品 10 分钟去重、他人转发 30 秒合并。体积上限实际下发按宿主单文件上限 64 MiB 裁剪。",
+  "help_text": "普通消息、QQ 小程序/分享卡、引用消息与合并转发里的视频作品页或分享短链会自动取片（默认启用全部 22 个平台，可在 platforms 配置里一键全选/清空或勾选需要的平台；按 max_videos_per_message 限制），支持裸短链与同条多链接；也可发「取片 <链接>」或引用含链接的消息手动取片（不受 platforms 限制）。支持 B 站、抖音、快手、今日头条、小红书、微博、西瓜、AcFun、YouTube、TikTok、Instagram、X、Facebook、Vimeo、Dailymotion、Reddit、Bluesky、Twitch、Niconico、Streamable、Loom、Snapchat。B 站优先走原生 API（分 P/番剧、mp4 分片或 DASH 选流与 FFmpeg 无转码合流，失败回退 yt-dlp），抖音/快手/今日头条读公开落地页（今日头条走移动端 RENDER_DATA + 字节 VOD 直链并保留 yt-dlp 回退），其余由 yt-dlp（可用 ACUMEN_YTDLP_BIN 指定路径）与 ffmpeg 完成且只经每单本地出网闸；同一群同作品 10 分钟去重、他人转发 30 秒合并。体积上限实际下发按宿主单文件上限 64 MiB 裁剪。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -169,9 +169,78 @@
       "kind": "list",
       "default": [
         "bilibili",
-        "toutiao"
+        "douyin",
+        "kuaishou",
+        "xiaohongshu",
+        "weibo",
+        "xigua",
+        "toutiao",
+        "acfun",
+        "youtube",
+        "tiktok",
+        "instagram",
+        "twitter",
+        "facebook",
+        "vimeo",
+        "dailymotion",
+        "reddit",
+        "bluesky",
+        "twitch",
+        "niconico",
+        "streamable",
+        "loom",
+        "snapchat"
       ],
-      "description": "自动识别哪些平台的链接；手动取片与点歌服务不受此限制。平台代号：bilibili、douyin、kuaishou、toutiao、xiaohongshu、weibo、xigua、acfun、youtube、tiktok、instagram、twitter、facebook、vimeo、dailymotion、reddit、bluesky、twitch、niconico、streamable、loom、snapchat"
+      "description": "自动识别哪些平台的链接；默认全部开启，可一键全选或清空后勾选需要的平台。手动取片与点歌服务不受此限制。",
+      "widget": "choice-chips",
+      "choices": [
+        "bilibili",
+        "douyin",
+        "kuaishou",
+        "xiaohongshu",
+        "weibo",
+        "xigua",
+        "toutiao",
+        "acfun",
+        "youtube",
+        "tiktok",
+        "instagram",
+        "twitter",
+        "facebook",
+        "vimeo",
+        "dailymotion",
+        "reddit",
+        "bluesky",
+        "twitch",
+        "niconico",
+        "streamable",
+        "loom",
+        "snapchat"
+      ],
+      "choice_labels": {
+        "bilibili": "哔哩哔哩",
+        "douyin": "抖音",
+        "kuaishou": "快手",
+        "xiaohongshu": "小红书",
+        "weibo": "微博",
+        "xigua": "西瓜视频",
+        "toutiao": "今日头条",
+        "acfun": "AcFun",
+        "youtube": "YouTube",
+        "tiktok": "TikTok",
+        "instagram": "Instagram",
+        "twitter": "X / Twitter",
+        "facebook": "Facebook",
+        "vimeo": "Vimeo",
+        "dailymotion": "Dailymotion",
+        "reddit": "Reddit",
+        "bluesky": "Bluesky",
+        "twitch": "Twitch",
+        "niconico": "Niconico",
+        "streamable": "Streamable",
+        "loom": "Loom",
+        "snapchat": "Snapchat Spotlight"
+      }
     }
   ],
   "subscriptions": [
@@ -200,8 +269,8 @@
   "panels": [],
   "resources": [],
   "entry": "bin/acumen-video-parse",
-  "config_version": 1,
+  "config_version": 2,
   "state_schema": 1,
-  "release_notes": "1.3.0：B 站 Cookie 与点歌插件双向联动（同 sync_group），可一键从点歌拉取或把当前 Cookie 推送过去，仍不回显密钥。保留今日头条原生解析、移动端 RENDER_DATA 与 VOD 直链、主备镜像回退及 yt-dlp 兜底。",
+  "release_notes": "1.4.0：启用平台改为可一键勾选的全平台开关（支持全选/清空），默认开启全部 22 个平台的视频解析；保留 B 站 Cookie 双向联动、原生解析与 yt-dlp 兜底。",
   "version_epoch": 1
 }

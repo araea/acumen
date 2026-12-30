@@ -4,6 +4,7 @@
 输入：scripts/build_matrix.py 产出的矩阵目录（含 acumen ELF、packages/*.apkg、console-assets/、repo/、build-meta.json）。
 输出（默认 dist/release-<version>/）：
   acumen-<version>-<os>-<arch>.gz          宿主裸二进制 gzip（install.sh fallback 使用）
+  acumen-v3-<version>-core.tar.gz         核心包（acumen + console-assets/ + build-meta.json，默认一键安装）
   acumen-v3-<version>-offline.tar.gz      离线整包（acumen + packages/*.apkg + console-assets/ + build-meta.json）
   acumen-v3-<version>-repo.tar.gz         TUF 仓库快照 tar（含全部 .apkg target）
   acumen-sdk-<sdk_ver>.tar.gz             外部插件开发 SDK 源码包（sdk/ + proto/ 同层相邻，path 依赖开箱可用）
@@ -53,6 +54,22 @@ def _host_gz(args):
         with gzip.GzipFile(filename="", mode="wb", fileobj=fout, mtime=0, compresslevel=9) as gz:
             shutil.copyfileobj(fin, gz)
     return str(host_gz)
+
+
+def _core_tar(args):
+    matrix, meta_p, out, version = args
+    host_src = matrix / "acumen"
+    core_tar = out / f"acumen-v3-{version}-core.tar.gz"
+    top = f"acumen-v3-{version}-core"
+    raw, gz, tar = _open_deterministic_tgz(core_tar)
+    try:
+        add_path(tar, host_src, f"{top}/acumen", mode=0o755)
+        if meta_p.exists():
+            add_path(tar, meta_p, f"{top}/build-meta.json", mode=0o644)
+        add_path(tar, matrix / "console-assets", f"{top}/console-assets")
+    finally:
+        _close_deterministic_tgz(raw, gz, tar)
+    return str(core_tar)
 
 
 def _offline_tar(args):
@@ -151,10 +168,11 @@ def main():
     plat = meta.get("platform", {})
     plat_os, plat_arch = plat.get("os", "android"), plat.get("arch", "aarch64")
 
-    # 2–5. 四路归档并行压缩（进程级并行，受 8 核 CPU 限制）
+    # 2–6. 五路归档并行压缩（进程级并行，受 8 核 CPU 限制）
     from concurrent.futures import ProcessPoolExecutor
     jobs = [
         (_host_gz, (host_src, out, version, plat_os, plat_arch)),
+        (_core_tar, (matrix, meta_p, out, version)),
         (_offline_tar, (matrix, meta_p, out, version)),
         (_repo_tar, (matrix, out, version)),
         (_sdk_tar, (ROOT, out, sdk_ver)),
@@ -166,12 +184,13 @@ def main():
             results.append(f.result())
     by_name = {Path(p).name: Path(p) for p in results}
     host_gz = by_name[f"acumen-{version}-{plat_os}-{plat_arch}.gz"]
+    core_tar = by_name[f"acumen-v3-{version}-core.tar.gz"]
     offline_tar = by_name[f"acumen-v3-{version}-offline.tar.gz"]
     repo_tar = by_name[f"acumen-v3-{version}-repo.tar.gz"]
     sdk_tar = by_name[f"acumen-sdk-{sdk_ver}.tar.gz"]
 
     # 6. SHA256SUMS
-    archives = [host_gz, offline_tar, repo_tar, sdk_tar]
+    archives = [host_gz, core_tar, offline_tar, repo_tar, sdk_tar]
     sums_p = out / f"SHA256SUMS-{version}.txt"
     sums_p.write_text("".join(f"{sha256_file(p)}  {p.name}\n" for p in archives), encoding="utf-8")
     shutil.copy2(sums_p, out / "SHA256SUMS")

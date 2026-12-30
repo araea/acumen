@@ -164,6 +164,7 @@ export function widgetType(field, val, feature) {
   if (k === 'list') {
     if (w === 'templates') return 'templates';
     const arr = Array.isArray(val) ? val : [];
+    if (w === 'choice-chips') return 'choice-chips';
     if (w === 'targets') return 'targets';
     if (w === 'groups') return 'groups';
     if (w === 'users') return 'users';

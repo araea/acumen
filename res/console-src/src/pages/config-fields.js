@@ -162,12 +162,32 @@ function CtlTemplates({ field, value, set, disabled, feature }) {
 
 function CtlChoiceChips({ field, value, set, disabled }) {
   const arr = Array.isArray(value) ? value.map(String) : [];
-  const choices = field.choices || [];
-  return h('div', { class: 'cf-seg cf-seg-wrap', role: 'group', 'aria-label': fieldLabel(field) },
-    choices.map((c) => {
-      const on = arr.includes(String(c));
-      return h('button', { key: String(c), type: 'button', 'aria-pressed': on ? 'true' : 'false', class: 'cf-seg-btn' + (on ? ' on' : ''), disabled, onClick: () => set(on ? arr.filter((x) => x !== String(c)) : [...arr, String(c)]) }, choiceLabel(field, c));
-    })
+  const choices = (field.choices || []).map(String);
+  const choiceSet = new Set(choices);
+  const selected = new Set(arr.filter((x) => choiceSet.has(x)));
+  const allOn = choices.length > 0 && choices.every((c) => selected.has(c));
+  const toggle = (c) => set(selected.has(c) ? arr.filter((x) => x !== c) : [...arr.filter((x) => choiceSet.has(x)), c]);
+  return h('div', { class: 'cf-choice' },
+    h('div', { class: 'cf-choice-head' },
+      h('span', { class: 'cf-choice-count' }, '已选 ', h('b', { class: 'num' }, String(selected.size)), ' / ' + choices.length + ' 个平台'),
+      h('div', { class: 'cf-choice-actions' },
+        h('button', { type: 'button', class: 'cf-choice-act', disabled, onClick: () => set(allOn ? [] : choices.slice()) }, allOn ? '清空' : '全选'),
+        selected.size > 0 && !allOn ? h('button', { type: 'button', class: 'cf-choice-act', disabled, onClick: () => set([]) }, '清空') : null
+      )
+    ),
+    h('div', { class: 'cf-choice-grid', role: 'group', 'aria-label': fieldLabel(field) },
+      choices.map((c) => {
+        const on = selected.has(c);
+        return h('button', {
+          key: c, type: 'button', role: 'checkbox', 'aria-checked': on ? 'true' : 'false',
+          class: 'cf-choice-chip' + (on ? ' on' : ''), disabled, title: choiceLabel(field, c),
+          onClick: () => toggle(c),
+        },
+          h('span', { class: 'cf-choice-mark', 'aria-hidden': 'true' }, on ? h(Icon, { name: 'check', cls: 'ico-sm' }) : null),
+          h('span', { class: 'cf-choice-name' }, choiceLabel(field, c))
+        );
+      })
+    )
   );
 }
 

@@ -701,9 +701,7 @@ impl App {
             return Vec::new();
         }
         let _txn: TxnTicket = self.txn.enter().await;
-        let mut results: Vec<(String, Result<String, String>)> = Vec::new();
-        let mut any = false;
-        let loaded = {
+        let (results, cfg, state) = {
             let _file_lock = match self.instance.lock() {
                 Ok(lock) => lock,
                 Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
@@ -716,19 +714,13 @@ impl App {
                 Ok(v) => v,
                 Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
             };
-            for id in &unique {
-                match crate::pkg::uninstall(&self.instance, &mut state, &mut cfg, id) {
-                    Ok(msg) => {
-                        any = true;
-                        results.push((id.clone(), Ok(msg)));
-                    }
-                    Err(e) => results.push((id.clone(), Err(e))),
-                }
+            match crate::pkg::uninstall_batch(&self.instance, &mut state, &mut cfg, &unique) {
+                Ok(batch) => (batch, cfg, state),
+                Err(e) => return unique.into_iter().map(|id| (id, Err(e.clone()))).collect(),
             }
-            (cfg, state)
         };
+        let any = results.iter().any(|(_, r)| r.is_ok());
         if any {
-            let (cfg, state) = loaded;
             if let Err(e) = self.rebuild_and_reconcile(cfg, state).await {
                 return results
                     .into_iter()

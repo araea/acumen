@@ -22,7 +22,7 @@
   border-radius: 13px; color: var(--ink-2); font-size: var(--fs-body); font-weight: 620; white-space: nowrap;
   transition: background-color var(--dur-2) var(--ease-out), color var(--dur-2), transform var(--dur-1) var(--ease-spring);
 }
-.nav-item:hover { background: var(--surface-2); color: var(--ink); }
+.nav-item:hover { background: var(--state-layer); color: var(--ink); }
 .nav-item:active { transform: scale(.97); }
 .nav-item .nav-ico { width: 21px; height: 21px; flex: none; transition: color var(--dur-2); }
 .nav-item .nav-label { display: none; flex: 1 1 auto; text-align: left; overflow: hidden; text-overflow: ellipsis; }
@@ -91,7 +91,7 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   display: flex; align-items: center; gap: 0; height: var(--dock-h); padding: var(--dock-pad);
   border-radius: 32px; background: color-mix(in oklab, var(--glass) 84%, transparent);
   -webkit-backdrop-filter: blur(24px) saturate(1.7); backdrop-filter: blur(24px) saturate(1.7);
-  border: 1px solid var(--glass-line); box-shadow: var(--shadow-dock);
+  border: 1px solid var(--glass-line); box-shadow: var(--elev-4);
   max-width: calc(100vw - 20px);
   transition: transform var(--dur-4) var(--ease-spring-soft), opacity var(--dur-3);
 }
@@ -110,7 +110,7 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   transition: color var(--dur-3) var(--ease-out), transform var(--dur-1) var(--ease-spring);
 }
 .dock-item .ico { width: 24px; height: 24px; stroke-width: 1.9; transition: transform var(--dur-4) var(--ease-spring); }
-.dock-item:hover { color: var(--ink); }
+.dock-item:hover { color: var(--ink); background: var(--state-layer); }
 .dock-item.on { color: var(--accent-ink); }
 .dock-item.on .ico { transform: none; }
 .dock-item:active .ico { transform: scale(.86); }
@@ -147,8 +147,8 @@ html[data-scrolled="1"] .appbar::after { opacity: 1; }
   overflow: hidden;
 }
 .toast .ico { width: 18px; height: 18px; flex: none; }
-.toast-err .toast-ico { color: #ffb4ad; }
-.toast-ok .toast-ico { color: #8ff0c8; }
+.toast-err .toast-ico { color: var(--toast-err-ink); }
+.toast-ok .toast-ico { color: var(--toast-ok-ink); }
 .toast-msg { flex: 1 1 auto; min-width: 0; }
 .toast-act { flex: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; padding: 4px 2px; color: inherit; border-radius: 6px; }
 .toast-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: currentColor; opacity: .35; animation: toastBar linear forwards; }
