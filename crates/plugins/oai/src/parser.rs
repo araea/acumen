@@ -165,10 +165,12 @@ pub fn parse_global(raw: &str) -> Option<Global> {
     if head.starts_with("##:") {
         return Some(Global::AutoFill);
     }
-    if head == "oai" {
+    // oai 是主指令，必须显式使用全局指令前缀。无前缀的自然语言
+    // 只应交给 ambient/其他插件，避免 oai 抢占普通聊天。
+    if prefixed && head == "oai" {
         return Some(Global::Help);
     }
-    if let Some(rest) = head.strip_prefix("oai") {
+    if prefixed && let Some(rest) = head.strip_prefix("oai") {
         if !rest.starts_with(char::is_whitespace) {
             return None;
         }
@@ -606,9 +608,9 @@ mod tests {
 
     #[test]
     fn global_commands_accept_online_prefix_and_legacy_slash() {
-        assert_eq!(parse_global("oai"), Some(Global::Help));
+        assert_eq!(parse_global("oai"), None);
         assert_eq!(parse_global("!oai"), Some(Global::Help));
-        assert_eq!(parse_global("oai 帮助"), Some(Global::Help));
+        assert_eq!(parse_global("oai 帮助"), None);
         assert_eq!(parse_global("!oai help"), Some(Global::Help));
         assert_eq!(
             parse_global("！oai　用　默认"),
@@ -637,7 +639,7 @@ mod tests {
         assert_eq!(parse_global("!-*"), Some(Global::ClearAllPublic));
         assert_eq!(parse_global("!-*!"), Some(Global::ClearEverything));
         assert_eq!(
-            parse_global("oai 用mock/mock-chat"),
+            parse_global("!oai 用mock/mock-chat"),
             Some(Global::Connect {
                 name: None,
                 base: None,
@@ -647,7 +649,7 @@ mod tests {
             })
         );
         assert_eq!(
-            parse_global("oai 清除 mock"),
+            parse_global("!oai 清除 mock"),
             Some(Global::Connect {
                 name: Some("mock".into()),
                 base: None,
@@ -657,7 +659,7 @@ mod tests {
             })
         );
         assert!(matches!(
-            parse_global("oai 乱七八糟"),
+            parse_global("!oai 乱七八糟"),
             Some(Global::Unknown(_))
         ));
         assert_eq!(parse_global("oai是什么"), None);

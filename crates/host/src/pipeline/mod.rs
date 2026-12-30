@@ -196,16 +196,26 @@ impl App {
             self.record_ban_notice(event);
         }
         if event.topic == "message.created" {
-            if let Some(group) = &event.group_id
-                && !self
+            let globally_blocked = event.group_id.as_deref().is_some_and(|group| {
+                !self
                     .config
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
                     .global_filter
                     .allows_target(&event.platform, group)
-            {
-                flow.outcome = "filtered".into();
-                return EventResult::default();
+            });
+            if globally_blocked {
+                // 全局过滤仍然禁止普通功能，但入群欢迎需要接收验证答案，
+                // 否则黑名单群会连欢迎验证也一起失效。只保留 welcome 路由，
+                // 并继续走正常命令/匹配流程以支持其 matcher。
+                event.skip_features = self
+                    .index()
+                    .features
+                    .keys()
+                    .filter(|feature| feature.as_str() != "welcome")
+                    .cloned()
+                    .collect();
+                flow.outcome = "filtered_except_welcome".into();
             }
             match self.record_message(event) {
                 Ok(true) => {}
