@@ -2373,7 +2373,6 @@ pub(crate) async fn run_chat_job(
         }
         tool_defs.extend(agent::definitions());
     }
-    let max_steps = cfg.chat_max_searches.max(1);
     let mut tool_rounds = 0u32;
     let mut tools_degraded = false;
     let mut empty_recovery = context::EmptyReplyRecovery::new(None, thinking.clone());
@@ -2513,9 +2512,13 @@ pub(crate) async fn run_chat_job(
             final_text = Some(text);
             break;
         }
-        if !use_tools || tool_rounds >= max_steps {
-            // 模型在步数上限仍请求工具：其附带文字只是过程说明，不能当作最终答复发送。
-            final_text = Some("模型请求的工具调用步数已达上限，请补充问题或稍后再试。".into());
+        if !use_tools || tools_degraded {
+            // 工具不可用却返回工具调用：绝不把过程文字当答复；有正文才作为兜底。
+            final_text = Some(if text.is_empty() {
+                "❌ 模型请求了工具调用，但当前房间未启用工具。".into()
+            } else {
+                text
+            });
             break;
         }
         conversation.push(state::assistant_tool_message(&turn, &turn.tool_calls));

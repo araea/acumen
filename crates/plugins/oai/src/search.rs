@@ -13,7 +13,6 @@ struct Backend {
 pub struct SearchConfig {
     pub enabled: bool,
     pub providers: Vec<String>,
-    pub max_uses: usize,
     pub timeout_seconds: u64,
     pub results: usize,
     pub image_enabled: bool,
@@ -27,7 +26,6 @@ impl Default for SearchConfig {
         Self {
             enabled: true,
             providers: vec!["auto".into()],
-            max_uses: 4,
             timeout_seconds: 20,
             results: 8,
             image_enabled: true,
@@ -44,9 +42,6 @@ impl SearchConfig {
         if let Some(search) = v.get("search") {
             if let Some(b) = search.get("enabled").and_then(Value::as_bool) {
                 cfg.enabled = b;
-            }
-            if let Some(n) = search.get("max_uses").and_then(Value::as_u64) {
-                cfg.max_uses = n.clamp(1, 20) as usize;
             }
             if let Some(n) = search.get("timeout_seconds").and_then(Value::as_u64) {
                 cfg.timeout_seconds = n.clamp(5, 120);
@@ -208,27 +203,17 @@ impl SearchConfig {
 }
 
 pub struct Session {
-    pub uses: usize,
-    pub max_uses: usize,
     pub cache: HashMap<String, (String, Vec<char>)>,
 }
 
 impl Session {
-    pub fn new(cfg: &SearchConfig) -> Self {
+    pub fn new(_cfg: &SearchConfig) -> Self {
         Self {
-            uses: 0,
-            max_uses: cfg.max_uses,
             cache: HashMap::new(),
         }
     }
+    /// 联网工具不设次数上限：保留接口以兼容各工具调用点。
     pub(crate) fn take(&mut self) -> Result<(), String> {
-        if self.uses >= self.max_uses {
-            return Err(format!(
-                "本轮联网工具调用已达上限（{} 次），请基于已有信息作答或直接说明需要换轮再查",
-                self.max_uses
-            ));
-        }
-        self.uses += 1;
         Ok(())
     }
 }

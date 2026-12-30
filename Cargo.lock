@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ambient"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.14.1"
+version = "12.14.2"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.6.1"
+version = "2.6.2"
 dependencies = [
  "acumen-cards",
  "acumen-proto",

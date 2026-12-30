@@ -39,14 +39,21 @@
 
 无思考且 `finish_reason == "stop"` 的空回复视为合法沉默（例如 ambient 自主决定不插话），不重试。
 
-## 4. 上下文与性能
+## 4. 无人工上限的工具循环
+
+- 房间对话、`oai.agent_run` 服务与 `delegate` 子助手均不设工具调用步数/轮数上限：循环持续到模型给出最终答复、被用户取消（`!` / 新消息替换）或宿主任务截止时间到达。
+- 删除每轮 `satori_read` 200 次、`satori_api`/`satori_action` 300 次、`delegate`/`acumen_command` 30 次、`view_image` 24 张、`sticker` 20 次、联网搜索 `max_uses` 等人工计数上限。
+- `chat.max_searches`、`search.max_uses`、ambient 的 `tool_steps` / `tool_action_budget` 均保留配置键兼容但不再生效；`max_tool_calls=0` 仅作为显式禁用工具开关。
+- 用户仍可随时用取消/新消息打断长任务，宿主 24 小时任务截止时间作为兜底。
+
+## 5. 上下文与性能
 
 - 请求序列化使用借用切片单次落盘（`CompleteOptions` + `WireRequest`），不再深拷贝整个对话与工具定义；
 - 上下文预算使用 `context::json_chars` / `content_chars` 免分配估算；压缩循环使用累计计数，消除
   O(n²) 的重算与字符串克隆；
 - 工具结果不截断；长上下文压缩只在超过预算时触发。
 
-## 5. 验证
+## 6. 验证
 
 ```sh
 cargo test --locked --offline -p acumen-oai
@@ -56,5 +63,6 @@ python3 scripts/verify_oai_agent.py
 
 `verify_oai_agent.py` 全程离屏运行（临时实例 + mock-satori + 本地伪模型接口），覆盖：
 思考+工具后纯思考截断（必须恢复并回复最终结果）、过程文字+工具调用不得入群、持续纯思考只发
-失败提示、ambient `oai.agent_run` 路径同样不外泄思考，并断言请求体中工具调用消息的
+失败提示、ambient `oai.agent_run` 路径同样不外泄思考（并忽略 tool_steps/tool_action_budget 限制）、
+房间在 `max_searches=24` 下连续 30 轮工具调用仍完成并回复最终答案，且断言请求体中工具调用消息的
 `content` / `reasoning_content` 字段契约。

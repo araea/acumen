@@ -327,7 +327,6 @@ pub struct OaiCfg {
     pub search_enabled: bool,
     pub model_filter: ModelFilter,
     pub chat_max_messages: u32,
-    pub chat_max_searches: u32,
     pub chat_max_images: u32,
     pub image_models: Vec<String>,
     pub mj_mode: String,
@@ -369,7 +368,6 @@ impl Default for OaiCfg {
             search_enabled: true,
             model_filter: ModelFilter::default(),
             chat_max_messages: 100,
-            chat_max_searches: 128,
             chat_max_images: 4,
             image_models: vec![
                 "gpt-image-2.6",
@@ -494,9 +492,6 @@ impl OaiCfg {
         if let Some(chat) = v.get("chat").and_then(Value::as_object) {
             if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) {
                 cfg.chat_max_messages = n.min(1000) as u32;
-            }
-            if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) {
-                cfg.chat_max_searches = n.clamp(1, 10_000) as u32;
             }
             if let Some(n) = chat.get("max_images").and_then(Value::as_u64) {
                 cfg.chat_max_images = n.min(4) as u32;
@@ -1476,7 +1471,6 @@ mod config_truth_unit_tests {
         let default = OaiCfg::from_value(&json!({}));
         assert!(default.host_shell_enabled);
         assert_eq!(default.host_shell_timeout_seconds, 30);
-        assert_eq!(default.chat_max_searches, 128);
         assert_eq!(default.chat_max_messages, 100);
         let cfg = OaiCfg::from_value(&json!({
             "host_shell_enabled": false,
@@ -1486,20 +1480,18 @@ mod config_truth_unit_tests {
         assert_eq!(cfg.host_shell_timeout_seconds, 86_400);
         let long = OaiCfg::from_value(&json!({
             "host_shell_timeout_seconds": 7200,
-            "chat": {"max_searches": 5000, "max_messages": 500}
+            "chat": {"max_messages": 500}
         }));
         assert_eq!(long.host_shell_timeout_seconds, 7200);
-        assert_eq!(long.chat_max_searches, 5000);
         assert_eq!(long.chat_max_messages, 500);
     }
 
     #[test]
     fn chat_limits_and_stall_timeout_follow_config() {
         let cfg = OaiCfg::from_value(
-            &json!({"chat": {"max_messages": 3, "max_searches": 2, "max_images": 1}, "request_stall_seconds": 7}),
+            &json!({"chat": {"max_messages": 3, "max_images": 1}, "request_stall_seconds": 7}),
         );
         assert_eq!(cfg.chat_max_messages, 3);
-        assert_eq!(cfg.chat_max_searches, 2);
         assert_eq!(cfg.chat_max_images, 1);
         assert_eq!(cfg.chat_request_timeout_ms(None), 7_000);
         let off = OaiCfg::from_value(&json!({"request_stall_seconds": 0}));

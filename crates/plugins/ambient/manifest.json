@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "display_name": "搭话 Agent · 世界人格",
   "summary": "像普通群友一样偶尔接话的世界人格 Agent：判定打分后才开口，被 @、叫名字或指令点名立即回应。复用 OAI Agent 房间的统一工具运行时，再叠加角色档案、情绪、高峰省电、复盘学习、扫群、长期回忆、共享表情与受控群管等搭话特化能力。",
   "tagline": "群里那个偶尔接话的人格",
@@ -521,22 +521,22 @@
     },
     {
       "key": "tool_steps",
-      "label": "工具调用最多步数",
+      "label": "工具调用步数（已弃用）",
       "kind": "int",
-      "default": 4,
+      "default": 0,
       "section": "多模态与工具",
-      "description": "一次发言内最多几轮工具调用-模型往返（1-8）。",
-      "min": 1,
+      "description": "已废弃：工具调用步数不再设上限，此配置保留兼容并被忽略，任务会持续执行到模型给出最终答复或被取消。",
+      "min": 0,
       "max": 8,
       "unit": "步"
     },
     {
       "key": "tool_action_budget",
-      "label": "每日动作预算",
+      "label": "每日动作预算（已弃用）",
       "kind": "int",
-      "default": 12,
+      "default": 0,
       "section": "多模态与工具",
-      "description": "每天最多执行多少次写动作/指令代办等工具调用；0 表示不限。读查询不扣额度。",
+      "description": "已废弃：不再限制每日工具动作次数，此配置保留兼容并被忽略。",
       "min": 0,
       "max": 100,
       "unit": "次"

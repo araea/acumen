@@ -176,8 +176,6 @@ struct Cfg {
     images_enabled: bool,
     image_limit: usize,
     tools_enabled: bool,
-    tool_steps: u32,
-    tool_action_budget: u32,
     quote_probability: f64,
     assist_questions: bool,
     assist_newcomers: bool,
@@ -246,8 +244,6 @@ impl Default for Cfg {
             images_enabled: true,
             image_limit: 3,
             tools_enabled: true,
-            tool_steps: 4,
-            tool_action_budget: 12,
             quote_probability: 0.15,
             assist_questions: true,
             assist_newcomers: false,
@@ -412,12 +408,6 @@ impl Cfg {
         }
         if let Some(b) = v.get("tools_enabled").and_then(Value::as_bool) {
             cfg.tools_enabled = b;
-        }
-        if let Some(n) = v.get("tool_steps").and_then(Value::as_u64) {
-            cfg.tool_steps = n.clamp(1, 8) as u32;
-        }
-        if let Some(n) = v.get("tool_action_budget").and_then(Value::as_u64) {
-            cfg.tool_action_budget = n.clamp(0, 100) as u32;
         }
         if let Some(f) = v.get("quote_probability").and_then(Value::as_f64) {
             cfg.quote_probability = f.clamp(0.0, 1.0);
@@ -1712,18 +1702,8 @@ async fn speak(
     } else {
         0
     };
-    let remaining_budget = if cfg.tool_action_budget > 0 {
-        Some(cfg.tool_action_budget.saturating_sub(budget_used))
-    } else {
-        None
-    };
     // 即使关闭工具，也走 OAI Agent 房间运行时，让人格、房间基座和错误处理保持一致。
-    // Some(0) 明确禁止本轮执行工具，同时允许模型完成普通文本回复。
-    let max_tool_calls = if cfg.tools_enabled {
-        remaining_budget
-    } else {
-        Some(0)
-    };
+    // 工具步数与每日动作次数均不再设上限；关闭工具时用 max_tool_calls=0 显式禁用本轮工具。
     let (platform, login_id, self_id, channel_id, user_id, trigger_message_id) = event
         .map(|e| {
             (
@@ -1748,9 +1728,8 @@ async fn speak(
                 "model": reply_model,
                 "thinking": cfg.thinking,
                 "messages": conversation,
-                "max_steps": cfg.tool_steps.max(1),
                 "max_tokens": 600,
-                "max_tool_calls": max_tool_calls,
+                "max_tool_calls": if cfg.tools_enabled { Value::Null } else { json!(0) },
                 "temperature": cfg.temperature,
                 "platform": platform,
                 "login_id": login_id,

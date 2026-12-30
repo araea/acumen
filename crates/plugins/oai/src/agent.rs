@@ -123,15 +123,9 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         }
     }
 
-    let max_steps = params
-        .get("max_steps")
-        .and_then(Value::as_u64)
-        .unwrap_or(512)
-        .clamp(1, 100_000) as usize;
-    let max_tool_calls = params
-        .get("max_tool_calls")
-        .and_then(Value::as_u64)
-        .map(|n| n.min(1_000_000) as usize);
+    // 工具循环不设步数/次数硬上限：任务一直运行到模型给出最终答复、被取消或宿主截止时间到达。
+    // max_tool_calls=0 保留为“本轮禁用工具”的显式开关，其余值不再作为次数上限。
+    let tools_disabled = params.get("max_tool_calls").and_then(Value::as_u64) == Some(0);
     let max_tokens = params
         .get("max_tokens")
         .and_then(Value::as_u64)
@@ -161,7 +155,6 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let mut search_session = crate::search::Session::new(&search_cfg);
     let tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
     let mut tool_calls_count = 0usize;
-    let mut quota_exhausted = max_tool_calls == Some(0);
     let mut final_text = String::new();
     let mut first_error: Option<String> = None;
     let mut retries = 0u32;
@@ -182,7 +175,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             conversation.push(message.clone());
             crate::transcript::append(ctx, &session, "steering", json!({"message": message}));
         }
-        let allow_tools = step < max_steps && !quota_exhausted && !tool_defs.is_empty();
+        let allow_tools = !tools_disabled && !tool_defs.is_empty();
         let opts = crate::state::CompleteOptions {
             model: &model,
             messages: &conversation,
@@ -213,7 +206,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                         "tool_calls": tool_calls_count,
                         "room": room.map(|r| r.name.clone()).unwrap_or_default(),
                         "model": model,
-                        "quota_exhausted": quota_exhausted,
+                        "tools_disabled": tools_disabled,
                         "error": error,
                         "retries": retries,
                         "compactions": compacted,
@@ -258,9 +251,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                     }
                     continue;
                 }
-                stop_reason = if quota_exhausted {
-                    "tool_budget_exhausted"
-                } else if tool_calls_count > 0 {
+                stop_reason = if tool_calls_count > 0 {
                     "model_empty_response_after_tools"
                 } else {
                     "model_empty_response"
@@ -272,19 +263,18 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         }
         if !allow_tools {
             // Never surface preamble/process text that accompanies an unexecutable tool call.
-            stop_reason = if quota_exhausted {
-                "tool_budget_exhausted"
+            stop_reason = if tools_disabled {
+                "tools_disabled"
             } else {
-                "tool_step_limit"
+                "tools_unavailable"
             };
             break;
         }
-        step += 1;
         conversation.push(crate::state::assistant_tool_message(
             &turn,
             &turn.tool_calls,
         ));
-        let mut hit_quota = false;
+        step += 1;
         for call in turn.tool_calls.iter() {
             let id = call
                 .get("id")
@@ -300,15 +290,6 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 Some(other) => other.clone(),
                 None => json!({}),
             };
-            if max_tool_calls.is_some_and(|limit| tool_calls_count >= limit) {
-                conversation.push(json!({
-                    "role": "tool",
-                    "tool_call_id": id,
-                    "content": "今日群聊工具动作额度已用完，请直接用已有信息回答或保持沉默。"
-                }));
-                hit_quota = true;
-                continue;
-            }
             tool_calls_count = tool_calls_count.saturating_add(1);
             let result = execute_service_tool(
                 ctx,
@@ -345,9 +326,6 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
             }
         }
-        if hit_quota {
-            quota_exhausted = true;
-        }
         recovery.reset();
     }
     if final_text.trim().is_empty() {
@@ -355,12 +333,9 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             return Err(error);
         }
         // A tool-only turn is a valid autonomous outcome.  The caller may deliberately choose
-        // silence after the tool changed state or after its daily budget was consumed.  Keep the
-        // count so the caller can persist quota even though there is no message to send.
+        // silence after the tool changed state; keep the count for reporting.
         if stop_reason == "completed" {
-            stop_reason = if quota_exhausted {
-                "tool_budget_exhausted"
-            } else if tool_calls_count > 0 {
+            stop_reason = if tool_calls_count > 0 {
                 "model_empty_response_after_tools"
             } else {
                 "model_empty_response"
@@ -373,7 +348,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             "tool_calls": tool_calls_count,
             "room": room.map(|r| r.name.clone()).unwrap_or_default(),
             "model": model,
-            "quota_exhausted": quota_exhausted,
+            "tools_disabled": tools_disabled,
             "retries": retries,
             "compactions": compacted,
             "stop_reason": stop_reason,
@@ -386,7 +361,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         "tool_calls": tool_calls_count,
         "room": room.map(|r| r.name.clone()).unwrap_or_default(),
         "model": model,
-        "quota_exhausted": quota_exhausted,
+        "tools_disabled": tools_disabled,
         "retries": retries,
         "compactions": compacted,
         "stop_reason": stop_reason,
@@ -688,7 +663,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "satori_api",
-            "调用 Satori 协议与平台专有能力的统一入口（QQ 141 项、微信 33 项全部可调）：action=list 看目录（keyword/kind 过滤，含参数说明）、describe 查单个方法/动作、call 真正执行（method + params；标准方法与 QQ 专有动作如 message_search/message_context/chat_screenshot/group_file_*/essence/special_title/card/ocr/pskey/…都可直接写裸名字，无需 internal/ 前缀）、fetch 取回 http(s) 资源到工作区、logins 查看全部登录账号与在线状态。可用 login_id 或 platform（red/wechat）跨账号调用；timeout_seconds 最长 120。读操作不占动作额度，写/管理动作受权限与范围保护。",
+            "调用 Satori 协议与平台专有能力的统一入口（QQ 141 项、微信 33 项全部可调）：action=list 看目录（keyword/kind 过滤，含参数说明）、describe 查单个方法/动作、call 真正执行（method + params；标准方法与 QQ 专有动作如 message_search/message_context/chat_screenshot/group_file_*/essence/special_title/card/ocr/pskey/…都可直接写裸名字，无需 internal/ 前缀）、fetch 取回 http(s) 资源到工作区、logins 查看全部登录账号与在线状态。可用 login_id 或 platform（red/wechat）跨账号调用；timeout_seconds 最长 120。读写操作不限次数，写/管理动作受权限与范围保护。",
             json!({"type":"object","properties":{"action":{"type":"string","enum":["list","describe","call","fetch","logins"]},"method":{"type":"string"},"params":{"type":"object"},"keyword":{"type":"string"},"kind":{"type":"string"},"limit":{"type":"integer"},"resource":{"type":"string"},"name":{"type":"string"},"login_id":{"type":"string"},"platform":{"type":"string"},"adapter":{"type":"string"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":120}}}),
         ),
         fn_tool(
@@ -698,7 +673,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "satori_memo",
-            "更新本群熟人记忆：给群友写一句印象/称呼（people），记群里的一件旧事/梗（notes），或忘记某些人/旧事/自己说错的话。不占动作额度。",
+            "更新本群熟人记忆：给群友写一句印象/称呼（people），记群里的一件旧事/梗（notes），或忘记某些人/旧事/自己说错的话。",
             json!({"type":"object","properties":{"people":{"type":"array","items":{"type":"object","properties":{"user_id":{"type":"string"},"note":{"type":"string"},"address":{"type":"string"}},"required":["user_id"]}},"notes":{"type":"array","items":{"type":"string"}},"forget_people":{"type":"array","items":{"type":"string"}},"forget_notes":{"type":"array","items":{"type":"string"}},"forget_claims":{"type":"array","items":{"type":"string"}}}}),
         ),
         fn_tool(
@@ -723,7 +698,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "delegate",
-            "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、查数据库、跑宿主命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。每轮最多 12 次，不限时长、不限工具输出长度。",
+            "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、查数据库、跑宿主命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。不限次数、不限时长、不限工具输出长度。",
             json!({"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}),
         ),
         fn_tool(
@@ -824,9 +799,6 @@ async fn satori_read(
     args: &Value,
     state: &mut ToolState,
 ) -> Result<String, String> {
-    if state.satori_reads >= 200 {
-        return Err("本轮读取次数已达上限（200）".into());
-    }
     state.satori_reads += 1;
     let mid = arg_str(args, "message_id");
     if mid.is_empty() {
@@ -1533,9 +1505,6 @@ async fn satori_api_tool(
             ))
         }
         "call" => {
-            if state.satori_actions >= 300 {
-                return Err("本轮动作次数已达上限（300）".into());
-            }
             let method = arg_str(args, "method");
             if method.is_empty() {
                 return Err("method 不能为空".into());
@@ -1619,9 +1588,6 @@ async fn satori_action(
     args: &Value,
     state: &mut ToolState,
 ) -> Result<String, String> {
-    if state.satori_actions >= 300 {
-        return Err("本轮动作次数已达上限（300）".into());
-    }
     state.satori_actions += 1;
     let req = args.get("request").cloned().unwrap_or(json!({}));
     let action = req.get("action").and_then(Value::as_str).unwrap_or("");
@@ -2166,9 +2132,6 @@ async fn view_image(
     args: &Value,
     state: &mut ToolState,
 ) -> Result<String, String> {
-    if state.images_viewed >= 24 {
-        return Err("每一轮最多看 24 张图".into());
-    }
     let source = arg_str(args, "source");
     if source.is_empty() {
         return Err("source 不能为空".into());
@@ -2437,10 +2400,9 @@ async fn run_subagent(
     };
     let mut final_text = String::new();
     let mut recovery = crate::context::EmptyReplyRecovery::new(None, None);
-    let mut step = 0usize;
     loop {
-        if step >= 256 {
-            break;
+        if ctx.is_cancelled() {
+            return Err("子助手已取消".into());
         }
         let opts = crate::state::CompleteOptions {
             model,
@@ -2471,7 +2433,6 @@ async fn run_subagent(
             final_text = text;
             break;
         }
-        step += 1;
         conversation.push(crate::state::assistant_tool_message(
             &turn,
             &turn.tool_calls,
@@ -2588,9 +2549,6 @@ pub async fn delegate_tool(
     if state.depth > 0 {
         return Err("子助手不能再委派".into());
     }
-    if state.satori_actions >= 30 {
-        return Err("本轮工具调用已达上限".into());
-    }
     state.satori_actions += 1;
     let task = arg_str(args, "task");
     if task.is_empty() {
@@ -2669,9 +2627,6 @@ pub async fn execute(
         "satori_memo" => satori_memo(ctx, job, args).await,
         "view_image" => view_image(ctx, args, state).await,
         "acumen_command" => {
-            if state.satori_actions >= 30 {
-                return Err("本轮动作次数已达上限".into());
-            }
             state.satori_actions += 1;
             let command = arg_str(args, "command");
             if command.is_empty() {

@@ -7,7 +7,9 @@
                  修复后必须触发恢复重试并在群里收到最终答复，而不是英文思考过程。
   场景B（房间）：模型同时返回过程说明文字 + 工具调用；群聊只能收到最终答复。
   场景C（房间）：模型持续只返回思考；群聊必须收到明确失败提示，绝不发送思考内容。
-  场景D（ambient）：复用 oai.agent_run 的搭话路径；同样不得发送思考过程，必须回复最终结果。
+  场景D（ambient）：复用 oai.agent_run 的搭话路径；同样不得发送思考过程，必须回复最终结果；
+                 即使配置了 tool_steps=1 / tool_action_budget=1 也必须连续多轮工具后正常完成。
+  场景E（房间）：即使 max_searches=24，连续 30 轮工具调用也不得出现“步数已达上限”，必须完成并回复最终答案。
 """
 import json
 import os
@@ -98,7 +100,7 @@ def message_text(message):
     return ""
 
 
-MARKERS = ["场景A", "场景B", "场景C", "场景D"]
+MARKERS = ["场景A", "场景B", "场景C", "场景D", "场景E"]
 
 
 def detect_marker(messages):
@@ -238,6 +240,16 @@ class FakeLLM(ThreadingHTTPServer):
                 return completion(
                     {
                         "role": "assistant",
+                        "content": None,
+                        "reasoning_content": "ambient 第二轮工具调用",
+                        "tool_calls": [tool_call("call_d2")],
+                    },
+                    "tool_calls",
+                )
+            if idx == 2:
+                return completion(
+                    {
+                        "role": "assistant",
                         "content": "",
                         "reasoning_content": REASON_D_CUT,
                     },
@@ -245,6 +257,24 @@ class FakeLLM(ThreadingHTTPServer):
                 )
             return completion(
                 {"role": "assistant", "content": "场景D最终答案：在的，怎么了？"},
+                "stop",
+            )
+        if marker == "场景E":
+            if idx < 30:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "reasoning_content": f"场景E 第 {idx + 1} 轮工具调用",
+                        "tool_calls": [tool_call(f"call_e_{idx}")],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {
+                    "role": "assistant",
+                    "content": "场景E最终答案：连续30轮工具后完成。",
+                },
                 "stop",
             )
         return completion({"role": "assistant", "content": "ok"}, "stop")
@@ -328,7 +358,7 @@ models = ["fake-model"]
 enabled = false
 
 [plugins.oai.chat]
-max_searches = 12
+max_searches = 24
 max_messages = 40
 
 [plugins.ambient]
@@ -338,7 +368,8 @@ reply_model = "fake/fake-model"
 gate_model = "fake/fake-model"
 thinking = "low"
 tools_enabled = true
-tool_steps = 4
+tool_steps = 1
+tool_action_budget = 1
 reflect_enabled = false
 life_enabled = false
 mood_enabled = false
@@ -478,11 +509,19 @@ enabled = false
         out_c = " ".join(str(item.get("content", "")) for item in outbox("90001"))
         assert "场景C内部思考" not in out_c, out_c
 
-        # 场景 D：ambient 复用 oai.agent_run，同样不泄露思考并回复最终结果
+        # 场景 D：ambient 复用 oai.agent_run，同样不泄露思考并回复最终结果；
+        # 配置 tool_steps=1 / tool_action_budget=1 也必须被忽略，可连续执行多轮工具。
         emit("90002", "20002", "/搭话 场景D 在吗")
         wait_outbox("90002", "场景D最终答案")
         out_d = " ".join(str(item.get("content", "")) for item in outbox("90002"))
         assert "ambient 内部思考" not in out_d, out_d
+
+        # 场景 E：房间配置 max_searches=24，也必须支持 30 轮以上连续工具调用并给出最终答复
+        emit("90001", "20001", "nnn 场景E 连续查三十次")
+        wait_outbox("90001", "场景E最终答案", timeout=40)
+        out_e = " ".join(str(item.get("content", "")) for item in outbox("90001"))
+        assert "步数已达上限" not in out_e, out_e
+        assert "额度已用完" not in out_e, out_e
 
         with llm.lock:
             requests = list(llm.requests)
@@ -513,12 +552,20 @@ enabled = false
         assert "reasoning_effort" not in c_reqs[3], c_reqs[3].get("reasoning_effort")
 
         d_reqs = by_marker.get("场景D", [])
-        assert len(d_reqs) >= 3, f"expected ambient recovery, got {len(d_reqs)}"
+        assert len(d_reqs) >= 4, f"expected ambient multi-tool + recovery, got {len(d_reqs)}"
         assert d_reqs[0].get("max_tokens") == 600, d_reqs[0].get("max_tokens")
-        assert (d_reqs[2].get("max_tokens") or 0) > 600, d_reqs[2].get("max_tokens")
+        assert (d_reqs[3].get("max_tokens") or 0) > 600, d_reqs[3].get("max_tokens")
         d_tool_msg = find_assistant_with_call(d_reqs[1].get("messages"), "call_d1")
         assert d_tool_msg is not None and not str(d_tool_msg.get("content") or "")
         assert d_tool_msg.get("reasoning_content") == REASON_D
+        d_tool_msg2 = find_assistant_with_call(d_reqs[2].get("messages"), "call_d2")
+        assert d_tool_msg2 is not None and not str(d_tool_msg2.get("content") or "")
+
+        e_reqs = by_marker.get("场景E", [])
+        assert len(e_reqs) >= 31, f"expected 30 tool rounds + final, got {len(e_reqs)}"
+        assert "max_steps" not in e_reqs[0], "room request should not carry step limits"
+        e_tool_msg = find_assistant_with_call(e_reqs[1].get("messages"), "call_e_0")
+        assert e_tool_msg is not None, "missing first scenario E tool call"
 
         summary = {
             "ok": True,

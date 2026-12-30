@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、完整宿主 shell（输出不截断、长时任务、任意 cwd/env/stdin）、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",
@@ -187,14 +187,14 @@
     },
     {
       "key": "chat",
-      "label": "对话上下文与工具限制",
+      "label": "对话上下文",
       "kind": "table",
       "default": {
         "max_messages": 100,
-        "max_searches": 128,
+        "max_searches": 0,
         "max_images": 4
       },
-      "description": "子键 max_messages：每次对话带入模型的最近历史消息条数（默认 100，范围 0-1000，0 表示不带历史）；max_searches：单轮工具循环的最大步数（默认 128，范围 1-10000，调大允许更多轮 Agent 工具调用）；max_images：单轮最多带入模型的图片张数（默认 4，范围 0-4，0 表示不带图片）。联网搜索与网页读取的次数上限另由 search.max_uses 控制。",
+      "description": "子键 max_messages：每次对话带入模型的最近历史消息条数（默认 100，范围 0-1000，0 表示不带历史）；max_images：单轮最多带入模型的图片张数（默认 4，范围 0-4，0 表示不带图片）；max_searches 已废弃并保留兼容，工具调用步数不再设上限，任务会持续执行到模型给出最终答复或被取消。",
       "section": "请求与对话"
     },
     {
@@ -206,14 +206,14 @@
         "providers": [
           "auto"
         ],
-        "max_uses": 4,
+        "max_uses": 0,
         "timeout_seconds": 20,
         "results": 8,
         "image_enabled": true,
         "image_attach": 2,
         "image_timeout_seconds": 90
       },
-      "description": "联网工具配置（房间工具档位需为 web 或 full 才会挂载搜索与图片搜索工具）。子键：enabled 是否启用；providers 后端顺序（auto 自动挑选，或 deepseek/tavily/brave/serper/exa/bocha/searxng/bing/duckduckgo）；max_uses 单轮联网搜索、图片搜索与网页读取次数上限（默认 4）；results 单次返回条数（默认 8，图片搜索也用作默认条数）；timeout_seconds 单次请求超时（默认 20 秒）；image_enabled 是否启用 DeepSeek 图片搜索（默认开）；image_attach 图片搜索结果自动附给模型看的张数（0-4，默认 2，0 只看文字结果）；image_timeout_seconds 图片搜图/上传超时（10-180 秒，默认 90）；backends 各后端密钥表（如 {\"tavily\": {\"api_key\": \"...\"}}，自动脱敏；DeepSeek 官方密钥也可自动复用）。",
+      "description": "联网工具配置（房间工具档位需为 web 或 full 才会挂载搜索与图片搜索工具）。子键：enabled 是否启用；providers 后端顺序（auto 自动挑选，或 deepseek/tavily/brave/serper/exa/bocha/searxng/bing/duckduckgo）；max_uses 已废弃并保留兼容，联网搜索/抓取不再限制单轮次数；results 单次返回条数（默认 8，图片搜索也用作默认条数）；timeout_seconds 单次请求超时（默认 20 秒）；image_enabled 是否启用 DeepSeek 图片搜索（默认开）；image_attach 图片搜索结果自动附给模型看的张数（0-4，默认 2，0 只看文字结果）；image_timeout_seconds 图片搜图/上传超时（10-180 秒，默认 90）；backends 各后端密钥表（如 {\"tavily\": {\"api_key\": \"...\"}}，自动脱敏；DeepSeek 官方密钥也可自动复用）。",
       "section": "请求与对话",
       "advanced": true
     },

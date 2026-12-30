@@ -959,7 +959,7 @@ pub async fn sticker_brief(ctx: &PluginContext, limit: usize) -> String {
             let uses = entry.get("uses").and_then(Value::as_u64).unwrap_or(0);
             out.push_str(&format!("- #{id} {label}（用过 {uses} 次）\n"));
         }
-        out.push_str("想贴图时用 sticker 工具 send（id 或 keyword），或在 satori_action 的 send parts 里写 {\"type\":\"sticker\",\"id\":编号}；看到群里的图想收藏用 sticker save（message_id，index 从 0 数），不写 note 时系统会自动让视觉模型补全标签，写了 note 则以你写的为准；可用 note 给旧表情改名。贴图本身就是一句回复，不必再配文字；一轮最多贴一张。\n");
+        out.push_str("想贴图时用 sticker 工具 send（id 或 keyword），或在 satori_action 的 send parts 里写 {\"type\":\"sticker\",\"id\":编号}；看到群里的图想收藏用 sticker save（message_id，index 从 0 数），不写 note 时系统会自动让视觉模型补全标签，写了 note 则以你写的为准；可用 note 给旧表情改名。贴图本身就是一句回复，不必再配文字。\n");
     }
     out
 }
@@ -1105,9 +1105,6 @@ pub async fn sticker_tool(
 ) -> Result<String, String> {
     let action = arg_str(args, "action");
     if action != "list" {
-        if state.stickers >= 20 {
-            return Err("本轮表情操作次数已达上限（20）".into());
-        }
         state.stickers += 1;
     }
     match action {
