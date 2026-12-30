@@ -3,7 +3,7 @@ use crate::config::HostConfig;
 use crate::event::InboundEvent;
 use crate::instance::Instance;
 use crate::pkg::InstalledState;
-use acumen_proto::{Manifest, SubscriptionDecl, validate_config};
+use acumen_proto::{Manifest, SubscriptionDecl, normalize_config};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -19,6 +19,8 @@ pub struct FeatureEntry {
     pub enabled: bool,
     pub config: Value,
     pub config_errors: Vec<String>,
+    /// 运行时容错规范化产生的提醒（越界值已夹取 / 非法枚举已回退默认值等），不阻止插件启用。
+    pub config_warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -336,7 +338,9 @@ impl Index {
             for feature in &feature_ids {
                 let table = config.plugin_table(feature);
                 let raw = toml_to_json(&toml::Value::Table(table));
-                let report = validate_config(&manifest.config, &raw);
+                // 运行时容错：单个外观参数越界/失效只夹取或回退默认值并记 warning，
+                // 不让整个 feature 因配置漂移被禁用。
+                let report = normalize_config(&manifest.config, &raw);
                 let enabled = config.plugin_enabled(feature) && report.ok;
                 if enabled {
                     enabled_features.push(feature.clone());
@@ -356,6 +360,7 @@ impl Index {
                             .iter()
                             .map(|e| format!("{}: {}", e.key, e.message))
                             .collect(),
+                        config_warnings: report.warnings.clone(),
                     },
                 );
             }

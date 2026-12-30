@@ -457,19 +457,15 @@ pub(crate) fn install_bytes_inner(
     let mut config_seeded = Vec::new();
     for feature in &own_features {
         let mut table = config.plugin_table(feature);
-        let mut changed = !config.plugins.contains_key(feature);
-        if let Some(obj) = defaults.as_object() {
+        let mut changed = false;
+        // 默认值不物化到 config.toml：缺省键在运行时由 manifest schema 补齐，
+        // 以后调整默认值/范围无需迁移配置；这里只在配置版本升级时迁移仍等于旧默认值的旧键。
+        if migrate_defaults && let Some(obj) = defaults.as_object() {
             for (key, value) in obj {
                 if value.is_null() {
                     continue;
                 }
-                if !table.contains_key(key) {
-                    if let Some(t) = json_to_toml(value) {
-                        table.insert(key.clone(), t);
-                        changed = true;
-                    }
-                } else if migrate_defaults
-                    && let Some(old_default) = old_defaults.get(key)
+                if let Some(old_default) = old_defaults.get(key)
                     && old_default != value
                     && json_to_toml(old_default).as_ref() == table.get(key)
                     && let Some(new_default) = json_to_toml(value)
@@ -478,10 +474,6 @@ pub(crate) fn install_bytes_inner(
                     changed = true;
                 }
             }
-        }
-        if !table.contains_key("enabled") {
-            table.insert("enabled".into(), toml::Value::Boolean(true));
-            changed = true;
         }
         if changed {
             config.set_plugin_config(feature, table);

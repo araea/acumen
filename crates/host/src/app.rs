@@ -524,25 +524,32 @@ impl App {
 
 /// 合成写回 TOML 的最终表：未建模的历史键默认保留（避免普通保存丢失非 schema 键），
 /// 但显式列入 `remove_keys` 的键必须真正删除，不能被旧值兜底加回。
-fn finalize_saved_table(
-    existing_table: toml::Table,
-    map: toml::Table,
-    saved: &serde_json::Value,
-    remove_keys: &[String],
-) -> toml::Table {
-    let mut table = toml::Table::new();
-    for (k, v) in existing_table {
-        if !map.contains_key(&k)
-            && saved.get(k.as_str()).is_none()
-            && !remove_keys.iter().any(|r| r == &k)
-        {
-            table.insert(k, v);
+/// 生成持久化表：只保留用户显式覆盖项（与 schema 默认值不同的字段）与未知扩展键；
+/// 默认值继续由 manifest 提供，未来调整默认值无需迁移已落盘的旧默认。
+pub(crate) fn compact_plugin_config(
+    fields: &[acumen_proto::ConfigField],
+    full: &serde_json::Value,
+) -> serde_json::Value {
+    let Some(obj) = full.as_object() else {
+        return full.clone();
+    };
+    let schema: std::collections::HashMap<&str, &serde_json::Value> = fields
+        .iter()
+        .map(|f| (f.key.as_str(), &f.default))
+        .collect();
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        if let Some(default) = schema.get(k.as_str()) {
+            if !default.is_null() && v == *default {
+                continue;
+            }
+            if v.is_null() {
+                continue;
+            }
         }
+        out.insert(k.clone(), v.clone());
     }
-    for (k, v) in map {
-        table.insert(k, v);
-    }
-    table
+    serde_json::Value::Object(out)
 }
 
 fn merge_plugin_json(
@@ -823,12 +830,15 @@ impl App {
             let _file_lock = self.instance.lock()?;
             let mut cfg = HostConfig::load(&self.instance.config_path())?;
             let existing_table = cfg.plugin_table(feature);
-            let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table.clone()));
-            let mut merged = merge_plugin_json(&existing, &input);
+            let existing = crate::index::toml_to_json(&toml::Value::Table(existing_table));
+            // 先对既有配置做容错规范化，避免历史遗留的越界/失效值阻断本次保存。
+            let normalized = acumen_proto::normalize_config(&entry.manifest.config, &existing);
+            let base = normalized.config;
+            let mut merged = merge_plugin_json(&base, &input);
             if let Some(m) = merged.as_object_mut() {
                 for k in replace_keys {
                     if let Some(v) = input.get(k)
-                        && let Some(slot) = merge_json_replace(existing.get(k), v, k)
+                        && let Some(slot) = merge_json_replace(base.get(k), v, k)
                     {
                         m.insert(k.clone(), slot);
                     }
@@ -837,20 +847,17 @@ impl App {
                     m.remove(k);
                 }
             }
-            let report = acumen_proto::validate_config(&entry.manifest.config, &merged);
+            let mut report = acumen_proto::validate_config(&entry.manifest.config, &merged);
+            report.warnings.extend(normalized.warnings.iter().cloned());
             if !report.ok {
                 return Ok(report);
             }
             let _ = crate::configapi::backup_config(&self.instance, &format!("plugin-{feature}"));
-            let Some(toml_value) = json_to_toml_value(&report.config) else {
+            let saved = compact_plugin_config(&entry.manifest.config, &report.config);
+            let Some(toml_value) = json_to_toml_value(&saved) else {
                 return Err("配置无法写入 TOML".into());
             };
-            let table = match toml_value {
-                toml::Value::Table(map) => {
-                    finalize_saved_table(existing_table, map, &report.config, remove_keys)
-                }
-                _ => toml::Table::new(),
-            };
+            let table = toml_value.as_table().cloned().unwrap_or_default();
             cfg.set_plugin_config(feature, table);
             cfg.save(&self.instance.config_path())?;
             let state = InstalledState::load(&self.instance)?;
@@ -883,27 +890,67 @@ impl App {
 
 #[cfg(test)]
 mod saved_table_tests {
-    use super::finalize_saved_table;
+    use super::compact_plugin_config;
+    use acumen_proto::ConfigField;
+    use serde_json::json;
+
+    fn fields() -> Vec<ConfigField> {
+        vec![
+            ConfigField {
+                key: "width".into(),
+                kind: "int".into(),
+                default: json!(480),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "style".into(),
+                kind: "enum".into(),
+                default: json!("v167"),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "targets".into(),
+                kind: "list".into(),
+                default: json!([]),
+                ..Default::default()
+            },
+            ConfigField {
+                key: "custom_required".into(),
+                kind: "string".into(),
+                default: serde_json::Value::Null,
+                ..Default::default()
+            },
+        ]
+    }
 
     #[test]
-    fn remove_keys_are_not_resurrected_from_existing_table() {
-        let existing: toml::Table =
-            toml::from_str("legacy = 1\nkeep = 2\nuntouched = 3\n").unwrap();
-        let map: toml::Table = toml::from_str("keep = 20\nfresh = 4\n").unwrap();
-        let saved = serde_json::json!({"keep": 20, "fresh": 4});
-        let out = finalize_saved_table(existing, map, &saved, &["legacy".to_string()]);
-        assert!(!out.contains_key("legacy"));
-        assert_eq!(out.get("keep").and_then(toml::Value::as_integer), Some(20));
-        assert_eq!(out.get("fresh").and_then(toml::Value::as_integer), Some(4));
-        assert_eq!(
-            out.get("untouched").and_then(toml::Value::as_integer),
-            Some(3)
+    fn compact_keeps_only_explicit_overrides_and_unknown_keys() {
+        let full = json!({
+            "width": 480,
+            "style": "v167",
+            "targets": [],
+            "custom_required": "",
+            "enabled": true,
+            "legacy_extra": 7
+        });
+        let saved = compact_plugin_config(&fields(), &full);
+        let obj = saved.as_object().unwrap();
+        assert!(
+            !obj.contains_key("width"),
+            "default should not be persisted"
         );
-
-        // 不传 remove_keys 时未建模键保持旧行为（保留）
-        let existing: toml::Table = toml::from_str("legacy = 1\n").unwrap();
-        let map: toml::Table = toml::from_str("fresh = 2\n").unwrap();
-        let out = finalize_saved_table(existing, map, &serde_json::json!({"fresh": 2}), &[]);
-        assert_eq!(out.get("legacy").and_then(toml::Value::as_integer), Some(1));
+        assert!(
+            !obj.contains_key("style"),
+            "default should not be persisted"
+        );
+        assert!(!obj.contains_key("targets"), "empty list equals default");
+        assert_eq!(obj.get("custom_required"), Some(&json!("")));
+        assert_eq!(obj.get("enabled"), Some(&json!(true)));
+        assert_eq!(obj.get("legacy_extra"), Some(&json!(7)));
+        let changed = compact_plugin_config(&fields(), &json!({"width": 640, "style": "mist"}));
+        assert_eq!(changed.get("width"), Some(&json!(640)));
+        assert_eq!(changed.get("style"), Some(&json!("mist")));
+        let back = compact_plugin_config(&fields(), &json!({"width": 480, "style": "v167"}));
+        assert!(back.as_object().unwrap().is_empty());
     }
 }

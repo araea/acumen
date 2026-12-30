@@ -458,6 +458,7 @@ function FeatureForm({ pkg, feature, bodyRef, scrolled }) {
 
   return h('div', { class: 'cfg-form', 'data-feature-form': fid },
     (feature.config_errors || []).length ? h(Alert, { tone: 'err', icon: 'warn' }, '配置校验有误：' + feature.config_errors.join('；')) : null,
+    (feature.config_warnings || []).length ? h(Alert, { tone: 'warn', icon: 'info' }, '配置已容错修正：' + feature.config_warnings.join('；')) : null,
     pkg.id === 'welcome' ? h(WelcomeGallery, { pkgId: pkg.id, feature: fid }) : null,
     masterField ? h('div', { class: 'cf-master card' }, h(FieldCtl, { pkgId, feature: fid, field: Object.assign({}, masterField, { label: masterField.label === '启用' || masterField.label === '开启' ? '启用 ' + (pkg.display_name || pkg.id) : masterField.label }), path: ['enabled'], schema })) : null,
     masterField ? h(MasterNote, { pkgId, feature: fid }) : null,

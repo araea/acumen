@@ -121,6 +121,16 @@ pub fn redact_value(fields: &[ConfigField], config: &Value) -> Value {
 }
 
 pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
+    validate_config_mode(fields, input, false)
+}
+
+/// 运行时容错校验：单个字段类型不符、枚举失效或数值越界时回退默认值 / 夹取到边界并记 warning，
+/// 不让一个外观参数漂移把整个插件判为不可用；仅缺少必需字段且无默认值时才判失败。
+pub fn normalize_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
+    validate_config_mode(fields, input, true)
+}
+
+fn validate_config_mode(fields: &[ConfigField], input: &Value, lenient: bool) -> ConfigReport {
     let mut report = ConfigReport {
         ok: true,
         ..Default::default()
@@ -152,7 +162,7 @@ pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
                 continue;
             }
         }
-        let value = obj.get(&f.key).cloned().unwrap_or(Value::Null);
+        let mut value = obj.get(&f.key).cloned().unwrap_or(Value::Null);
         let invalid = match f.kind.as_str() {
             "bool" => !value.is_boolean(),
             "int" => !value.is_i64() && !value.is_u64(),
@@ -167,31 +177,75 @@ pub fn validate_config(fields: &[ConfigField], input: &Value) -> ConfigReport {
             _ => false,
         };
         if invalid {
-            report.errors.push(FieldError {
-                key: f.key.clone(),
-                message: format!("expected {}", f.kind),
-            });
-            report.ok = false;
-            continue;
+            if lenient && !f.default.is_null() {
+                report.warnings.push(format!(
+                    "{}: invalid {} value, reset to default",
+                    f.key, f.kind
+                ));
+                value = f.default.clone();
+                obj.insert(f.key.clone(), value.clone());
+            } else {
+                report.errors.push(FieldError {
+                    key: f.key.clone(),
+                    message: format!("expected {}", f.kind),
+                });
+                report.ok = false;
+                continue;
+            }
         }
         if let Some(n) = value.as_f64() {
-            if let Some(min) = f.min
-                && n < min
-            {
-                report.errors.push(FieldError {
-                    key: f.key.clone(),
-                    message: format!("must be >= {min}"),
-                });
-                report.ok = false;
-            }
-            if let Some(max) = f.max
-                && n > max
-            {
-                report.errors.push(FieldError {
-                    key: f.key.clone(),
-                    message: format!("must be <= {max}"),
-                });
-                report.ok = false;
+            let below = f.min.is_some_and(|min| n < min);
+            let above = f.max.is_some_and(|max| n > max);
+            if below || above {
+                if lenient {
+                    let lo = f.min.unwrap_or(f64::NEG_INFINITY);
+                    let hi = f.max.unwrap_or(f64::INFINITY);
+                    let clamped = n.clamp(lo, hi);
+                    let replacement = if f.kind == "int" {
+                        Value::from(clamped.round() as i64)
+                    } else {
+                        serde_json::Number::from_f64(clamped)
+                            .map(Value::Number)
+                            .unwrap_or(Value::Null)
+                    };
+                    if replacement.is_null() {
+                        report.errors.push(FieldError {
+                            key: f.key.clone(),
+                            message: format!("invalid {} value", f.kind),
+                        });
+                        report.ok = false;
+                    } else {
+                        report.warnings.push(format!(
+                            "{}: {} out of range [{}, {}], clamped to {}",
+                            f.key,
+                            n,
+                            f.min.map(|v| v.to_string()).unwrap_or_default(),
+                            f.max.map(|v| v.to_string()).unwrap_or_default(),
+                            clamped
+                        ));
+                        value = replacement.clone();
+                        obj.insert(f.key.clone(), replacement);
+                    }
+                } else {
+                    if let Some(min) = f.min
+                        && n < min
+                    {
+                        report.errors.push(FieldError {
+                            key: f.key.clone(),
+                            message: format!("must be >= {min}"),
+                        });
+                        report.ok = false;
+                    }
+                    if let Some(max) = f.max
+                        && n > max
+                    {
+                        report.errors.push(FieldError {
+                            key: f.key.clone(),
+                            message: format!("must be <= {max}"),
+                        });
+                        report.ok = false;
+                    }
+                }
             }
         }
         if !f.default.is_null() && value != f.default {
@@ -287,5 +341,52 @@ mod tests {
         let bad = validate_config(&fields(), &json!({"min_times": 1}));
         assert!(!bad.ok);
         assert_eq!(bad.errors[0].key, "min_times");
+    }
+
+    #[test]
+    fn normalize_clamps_numeric_and_resets_invalid_enum_instead_of_disabling() {
+        let mut fields = fields();
+        fields.push(ConfigField {
+            key: "width".into(),
+            kind: "int".into(),
+            min: Some(420.0),
+            max: Some(960.0),
+            default: json!(480),
+            ..Default::default()
+        });
+        fields.push(ConfigField {
+            key: "style".into(),
+            kind: "enum".into(),
+            choices: vec!["a".into(), "b".into()],
+            default: json!("a"),
+            ..Default::default()
+        });
+        let report = normalize_config(
+            &fields,
+            &json!({"min_times": 99, "width": 100, "style": "legacy"}),
+        );
+        assert!(report.ok, "{:?}", report.errors);
+        assert_eq!(report.config["min_times"], 10);
+        assert_eq!(report.config["width"], 420);
+        assert_eq!(report.config["style"], "a");
+        assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+        let high = normalize_config(&fields, &json!({"width": 5000}));
+        assert!(high.ok);
+        assert_eq!(high.config["width"], 960);
+        // 严格模式仍拒绝越界值（用于控制台输入校验与 CLI 检查）
+        assert!(!validate_config(&fields, &json!({"width": 100})).ok);
+    }
+
+    #[test]
+    fn normalize_still_fails_on_missing_required_without_default() {
+        let fields = vec![ConfigField {
+            key: "token".into(),
+            kind: "secret".into(),
+            required: true,
+            ..Default::default()
+        }];
+        let report = normalize_config(&fields, &json!({}));
+        assert!(!report.ok);
+        assert_eq!(report.missing_required, vec!["token".to_string()]);
     }
 }

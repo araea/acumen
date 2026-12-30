@@ -45,6 +45,9 @@ pub(crate) async fn api_state(
                             .map(|e| acumen_proto::redact_value(&pkg.manifest.config, &e.config))
                             .unwrap_or_else(|| json!({}));
                         let errors = entry.map(|e| e.config_errors.clone()).unwrap_or_default();
+                        let warnings = entry
+                            .map(|e| e.config_warnings.clone())
+                            .unwrap_or_default();
                         let status = app.supervisor.status_for(feature);
                         json!({
                             "id": feature,
@@ -53,6 +56,7 @@ pub(crate) async fn api_state(
                             "pid": status.get("pid"),
                             "config": config_redacted,
                             "config_errors": errors,
+                            "config_warnings": warnings,
                         })
                     })
                     .collect();

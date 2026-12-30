@@ -45,6 +45,7 @@ pub(crate) fn features_list(
                 "id": f.feature, "package_id": f.package_id, "version": f.version,
                 "enabled": f.enabled && cfg.plugin_enabled(&f.feature),
                 "config_errors": f.config_errors,
+                "config_warnings": f.config_warnings,
                 "display_name": f.manifest.display_name,
                 "commands": f.manifest.commands.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
                 "provides": f.manifest.provides, "uses": f.manifest.uses,
