@@ -313,18 +313,28 @@ fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
     if total <= limit || messages.len() <= 4 {
         return false;
     }
-    let system = messages.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("system")).cloned();
+    let system = messages
+        .iter()
+        .find(|m| m.get("role").and_then(Value::as_str) == Some("system"))
+        .cloned();
     let mut kept: Vec<Value> = messages.iter().rev().take(18).cloned().collect();
     kept.reverse();
     if let Some(system) = system
-        && !kept.iter().any(|m| m.get("role") == system.get("role") && m.get("content") == system.get("content"))
+        && !kept.iter().any(|m| {
+            m.get("role") == system.get("role") && m.get("content") == system.get("content")
+        })
     {
         kept.insert(0, system);
     }
     while kept.iter().map(|m| m.to_string().len()).sum::<usize>() > limit && kept.len() > 3 {
         let idx = kept
             .iter()
-            .position(|m| matches!(m.get("role").and_then(Value::as_str), Some("tool") | Some("assistant")))
+            .position(|m| {
+                matches!(
+                    m.get("role").and_then(Value::as_str),
+                    Some("tool") | Some("assistant")
+                )
+            })
             .unwrap_or(1);
         kept.remove(idx);
     }
@@ -2679,10 +2689,17 @@ mod tests {
     #[test]
     fn context_projection_preserves_system_and_recent_turns() {
         let mut messages = vec![json!({"role":"system","content":"contract"})];
-        for i in 0..40 { messages.push(json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": "x".repeat(2_000)})); }
+        for i in 0..40 {
+            messages.push(json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": "x".repeat(2_000)}));
+        }
         assert!(compact_service_context(&mut messages, 16_000));
         assert_eq!(messages[0]["role"], "system");
-        assert!(messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("context projection")));
+        assert!(messages.iter().any(|m| {
+            m["content"]
+                .as_str()
+                .unwrap_or("")
+                .contains("context projection")
+        }));
     }
 
     #[test]
