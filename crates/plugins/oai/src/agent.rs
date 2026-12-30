@@ -112,6 +112,14 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         .and_then(Value::as_u64)
         .unwrap_or(600)
         .clamp(64, 16_000);
+    // Keep the provider context bounded.  Pi treats the transcript as durable state and only
+    // projects the useful tail into each request.  The service endpoint receives arbitrary
+    // callers, so this guard is both a latency optimization and a hard memory safety boundary.
+    let context_chars = params
+        .get("context_chars")
+        .and_then(Value::as_u64)
+        .unwrap_or(120_000)
+        .clamp(16_000, 500_000) as usize;
     let restricted_scope = profile == "ambient"
         || params
             .get("restricted_scope")
@@ -131,10 +139,16 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let mut quota_exhausted = max_tool_calls == Some(0);
     let mut final_text = String::new();
     let mut first_error: Option<String> = None;
+    let mut retries = 0u32;
+    let mut compacted = 0u32;
+    let mut stop_reason = "completed";
 
     for step in 0..=max_steps {
         if ctx.is_cancelled() {
             return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
+        }
+        if compact_service_context(&mut conversation, context_chars) {
+            compacted = compacted.saturating_add(1);
         }
         let mut request =
             json!({"model": model, "messages": conversation, "max_tokens": max_tokens});
@@ -147,7 +161,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         if step < max_steps && !quota_exhausted && !tool_defs.is_empty() {
             request["tools"] = Value::Array(tool_defs.clone());
         }
-        let value = match crate::state::complete(ctx, request).await {
+        let value = match complete_with_retry(ctx, request, &mut retries).await {
             Ok(value) => value,
             Err(error) => {
                 if first_error.is_none() {
@@ -157,6 +171,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                     // Some OpenAI-compatible gateways answer the post-tool turn with an empty
                     // content string.  That is a legitimate silent autonomous turn, not a
                     // failed tool execution.  Return the count so the caller can persist budget.
+                    stop_reason = "model_error_after_tools";
                     return Ok(json!({
                         "ok": false,
                         "empty": true,
@@ -165,7 +180,10 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                         "room": room.map(|r| r.name.clone()).unwrap_or_default(),
                         "model": model,
                         "quota_exhausted": quota_exhausted,
-                        "error": error
+                        "error": error,
+                        "retries": retries,
+                        "compactions": compacted,
+                        "stop_reason": stop_reason
                     }));
                 }
                 if final_text.is_empty() {
@@ -260,6 +278,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         // A tool-only turn is a valid autonomous outcome.  The caller may deliberately choose
         // silence after the tool changed state or after its daily budget was consumed.  Keep the
         // count so the caller can persist quota even though there is no message to send.
+        stop_reason = "tool_budget_exhausted";
         return Ok(json!({
             "ok": false,
             "empty": true,
@@ -267,7 +286,10 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             "tool_calls": tool_calls_count,
             "room": room.map(|r| r.name.clone()).unwrap_or_default(),
             "model": model,
-            "quota_exhausted": quota_exhausted
+            "quota_exhausted": quota_exhausted,
+            "retries": retries,
+            "compactions": compacted,
+            "stop_reason": stop_reason
         }));
     }
     Ok(json!({
@@ -276,8 +298,61 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         "tool_calls": tool_calls_count,
         "room": room.map(|r| r.name.clone()).unwrap_or_default(),
         "model": model,
-        "quota_exhausted": quota_exhausted
+        "quota_exhausted": quota_exhausted,
+        "retries": retries,
+        "compactions": compacted,
+        "stop_reason": stop_reason
     }))
+}
+
+/// Project a transcript into a bounded request while retaining the system contract and the
+/// latest turns.  Tool output is intentionally clipped more aggressively than user/assistant
+/// messages because it is usually recoverable by calling the tool again.
+fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
+    let total: usize = messages.iter().map(|m| m.to_string().len()).sum();
+    if total <= limit || messages.len() <= 4 {
+        return false;
+    }
+    let system = messages.iter().find(|m| m.get("role").and_then(Value::as_str) == Some("system")).cloned();
+    let mut kept: Vec<Value> = messages.iter().rev().take(18).cloned().collect();
+    kept.reverse();
+    if let Some(system) = system
+        && !kept.iter().any(|m| m.get("role") == system.get("role") && m.get("content") == system.get("content"))
+    {
+        kept.insert(0, system);
+    }
+    while kept.iter().map(|m| m.to_string().len()).sum::<usize>() > limit && kept.len() > 3 {
+        let idx = kept
+            .iter()
+            .position(|m| matches!(m.get("role").and_then(Value::as_str), Some("tool") | Some("assistant")))
+            .unwrap_or(1);
+        kept.remove(idx);
+    }
+    kept.insert(1.min(kept.len()), json!({"role":"system","content":"[Pi context projection] 较早的工具轨迹已压缩。需要缺失细节时重新调用工具，不要猜测。"}));
+    *messages = kept;
+    true
+}
+
+async fn complete_with_retry(
+    ctx: &PluginContext,
+    request: Value,
+    retries: &mut u32,
+) -> Result<Value, String> {
+    let mut last = None;
+    for attempt in 0..=2u32 {
+        match crate::state::complete(ctx, request.clone()).await {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                last = Some(error);
+                if attempt < 2 {
+                    *retries = retries.saturating_add(1);
+                    tokio::time::sleep(std::time::Duration::from_millis(150 * (1u64 << attempt)))
+                        .await;
+                }
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| "模型请求失败".into()))
 }
 
 fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
@@ -2566,8 +2641,8 @@ pub async fn execute(
 
 #[cfg(test)]
 mod tests {
-    use super::definitions_for_profile;
-    use serde_json::Value;
+    use super::{compact_service_context, definitions_for_profile};
+    use serde_json::{Value, json};
 
     fn names(profile: &str) -> Vec<String> {
         definitions_for_profile(profile)
@@ -2599,5 +2674,21 @@ mod tests {
         assert!(safe.iter().any(|name| name == "satori_history"));
         assert!(!safe.iter().any(|name| name == "satori_action"));
         assert!(!safe.iter().any(|name| name == "bash"));
+    }
+
+    #[test]
+    fn context_projection_preserves_system_and_recent_turns() {
+        let mut messages = vec![json!({"role":"system","content":"contract"})];
+        for i in 0..40 { messages.push(json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": "x".repeat(2_000)})); }
+        assert!(compact_service_context(&mut messages, 16_000));
+        assert_eq!(messages[0]["role"], "system");
+        assert!(messages.iter().any(|m| m["content"].as_str().unwrap_or("").contains("context projection")));
+    }
+
+    #[test]
+    fn context_projection_is_noop_under_budget() {
+        let mut messages = vec![json!({"role":"user","content":"hello"})];
+        assert!(!compact_service_context(&mut messages, 16_000));
+        assert_eq!(messages.len(), 1);
     }
 }
