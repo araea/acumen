@@ -1,0 +1,25 @@
+{
+  "version": "12.14.1",
+  "prev": "12.14.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 2,
+      "built": 0,
+      "build_secs": 0.0,
+      "elapsed_secs": 0.114
+    },
+    "matrix": 1.997,
+    "tuf": 1.88,
+    "pack": 6.656,
+    "cloud": 74.133,
+    "deploy": 2.509
+  },
+  "total_secs": 87.291,
+  "changed_packages": [
+    "oai.apkg"
+  ]
+}
