@@ -637,7 +637,7 @@ fn main() {{
 
 ## 协议与测试
 
-跨语言协议规范与样例见仓库 docs/PROTOCOL.md；可用 acumen dev 配合模拟端到端验证。
+跨语言协议规范与样例以 crates/proto 与 crates/sdk 源码为准；可用 acumen dev 配合模拟端到端验证。
 "#,
         dir = target.display(),
         entry_name = entry_name

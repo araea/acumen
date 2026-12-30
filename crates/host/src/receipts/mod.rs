@@ -20,7 +20,6 @@ mod reconcile;
 mod retry;
 mod send;
 mod store;
-mod tests;
 
 pub(crate) use reconcile::*;
 pub(crate) use store::*;

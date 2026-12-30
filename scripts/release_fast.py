@@ -493,7 +493,7 @@ def cmd_release(args):
         timings["matrix"] = round(time.perf_counter() - t, 3)
         print(f"[release] matrix {timings['matrix']}s -> {matrix} (reused {len(reused)} unchanged packages)")
 
-    notes_path = Path(args.notes_file) if args.notes_file else ROOT / f"docs/notes-{ver}.md"
+    notes_path = Path(args.notes_file) if args.notes_file else ROOT / "README.md"
     notes_title = ver
     if notes_path.is_file():
         notes_title = next((ln.lstrip("# ").strip() for ln in notes_path.read_text(encoding="utf-8").splitlines() if ln.strip()), ver)
