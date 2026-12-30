@@ -115,7 +115,16 @@ dependencies = [
 
 [[package]]
 name = "acumen-cards"
-version = "1.0.0"
+version = "2.0.0"
+dependencies = [
+ "fontdb",
+ "harfrust",
+ "png",
+ "resvg",
+ "skrifa",
+ "tiny-skia",
+ "usvg",
+]
 
 [[package]]
 name = "acumen-channel-info"
@@ -232,7 +241,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.17.1"
+version = "12.18.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -372,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.7.1"
+version = "2.8.0"
 dependencies = [
  "acumen-cards",
  "acumen-proto",

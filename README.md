@@ -22,6 +22,7 @@ acumen console
 - QQ / Satori 适配：[crates/adapter](crates/adapter/)
 - 插件示例：[crates/plugins/echo](crates/plugins/echo/)
 - 控制台源码与设计系统：[res/console-src](res/console-src/)
+- 卡片设计系统（Lumen Folio 2030 契约）：[docs/CARD_FOLIO_2030.md](docs/CARD_FOLIO_2030.md)
 - 构建与发布脚本：[scripts](scripts/)
 
 实现以源码、manifest 与配置定义为准；配置示例见 [config.example.toml](config.example.toml)。

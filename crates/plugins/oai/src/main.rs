@@ -115,7 +115,7 @@ async fn send_card_file(
     }
 }
 
-/// 尝试把提示渲染成 M3E 卡片图发送；成功或结果不明（避免补发重复内容）返回 true，其余回退纯文本。
+/// 尝试把提示渲染成 Lumen Folio 2030 刊本卡片图（原生直绘）发送；成功或结果不明（避免补发重复内容）返回 true，其余回退纯文本。
 async fn deliver_notice(
     ctx: &PluginContext,
     event: &EventEnvelope,
@@ -124,7 +124,7 @@ async fn deliver_notice(
     force: bool,
 ) -> bool {
     let cfg = OaiCfg::from_value(&ctx.config());
-    if !cfg.image_enabled || !ctx.has_permission("screenshot") {
+    if !cfg.image_enabled {
         return false;
     }
     if !force && !card::should_render_notice_text(true, fallback, cfg.plain_text_max_chars) {
@@ -1882,9 +1882,7 @@ async fn try_job_error_card(
     text: &str,
 ) -> Result<Option<&'static str>, ProtoError> {
     let cfg = OaiCfg::from_value(&ctx.config());
-    if !card::should_render_notice_text(cfg.image_enabled, text, cfg.plain_text_max_chars)
-        || !ctx.has_permission("screenshot")
-    {
+    if !card::should_render_notice_text(cfg.image_enabled, text, cfg.plain_text_max_chars) {
         return Ok(None);
     }
     let mut notice = card::Notice::from_plain(text);
@@ -2658,9 +2656,7 @@ pub(crate) async fn run_chat_job(
     }
     // 长回复按配置渲染成卡片图；出图成功只发图不补等价文本，失败回退文字。
     let mut card_sent = false;
-    if card::should_render(cfg.image_enabled, &text, cfg.plain_text_max_chars)
-        && ctx.has_permission("screenshot")
-    {
+    if card::should_render(cfg.image_enabled, &text, cfg.plain_text_max_chars) {
         let footer = if cfg.show_trace_footer {
             let elapsed = (chrono::Utc::now().timestamp_millis() - job.created_at as i64).max(0);
             format!("模型 {} · {} ms", model, elapsed)

@@ -1,7 +1,11 @@
-//! 知微统一卡片设计系统（Lumen Ink / 澄明墨光 2027）。
+//! 知微统一卡片设计系统。
 //!
-//! 所有聊天卡片（OAI 回复、帮助、统计、资讯等）共享同一份 480px 版心、
-//! 语义令牌、组件语法与品牌签名；各插件只提供自己的版式 CSS 与内容生成器。
+//! - `folio`：Lumen Folio 2030 原生设计系统（令牌 / 排字 / 光栅 / 组件 / 审计），
+//!   由 OAI 回复卡片使用，不依赖浏览器与 CSS 排版；
+//! - `CARD_CSS`：Lumen Ink 2027 的 CSS 版式层，保留给其余仍走 HTML 截图的插件
+//!   （help / ai-news / gles / stats 走势图等），与 `folio` 的语义令牌同源。
+
+pub mod folio;
 
 pub const CARD_CSS: &str = include_str!("../assets/lumen-card.css");
 
