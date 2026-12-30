@@ -192,21 +192,23 @@ impl App {
         event: &mut InboundEvent,
         flow: &mut FlowBuilder,
     ) -> EventResult {
+        // 全局过滤覆盖所有群事件，而不只是聊天消息。否则黑名单群仍会触发
+        // 入群欢迎、退群送别、群禁言等 notice/request 插件路由。
+        if let Some(group) = event.group_id.as_deref()
+            && !self
+                .config
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .global_filter
+                .allows_target(&event.platform, group)
+        {
+            flow.outcome = "filtered".into();
+            return EventResult::default();
+        }
         if event.topic == "notice.group_ban" {
             self.record_ban_notice(event);
         }
         if event.topic == "message.created" {
-            if let Some(group) = &event.group_id
-                && !self
-                    .config
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .global_filter
-                    .allows_target(&event.platform, group)
-            {
-                flow.outcome = "filtered".into();
-                return EventResult::default();
-            }
             match self.record_message(event) {
                 Ok(true) => {}
                 Ok(false) => {
