@@ -1,0 +1,25 @@
+{
+  "version": "12.13.1",
+  "prev": "12.13.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 0,
+      "built": 2,
+      "build_secs": 75.689,
+      "elapsed_secs": 75.803
+    },
+    "matrix": 1.607,
+    "tuf": 1.552,
+    "pack": 5.36,
+    "cloud": 71.197,
+    "deploy": 2.308
+  },
+  "total_secs": 157.841,
+  "changed_packages": [
+    "stats.apkg"
+  ]
+}
