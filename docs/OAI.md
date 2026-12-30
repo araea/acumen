@@ -10,3 +10,12 @@ OAI 能力在 `crates/plugins/oai`：`state.rs` 管理房间/供应商/模型，
 - `ambient`、`safe`、`full` 继续使用独立工具白名单，上下文治理不会扩大权限边界。
 
 这套接口也为后续 steering、分支会话和持久化 transcript 预留了稳定的运行指标字段。
+
+## 会话控制接口
+
+`oai.agent_run` 支持传入 `session_id`。每次调用会把 start、message、steering、model、tool 事件追加到 `data/agent/sessions/<session_id>.jsonl`。JSONL 采用追加写入，异常中断时保留已完成事件，恢复时忽略损坏的最后一行。
+
+- `oai.agent_steer` 接收 `session_id` 和 `text`。运行中的下一轮模型调用前会原子消费该指令，并以 `[steering]` 用户消息加入上下文。
+- `oai.agent_branch` 接收 `from_session_id` 和 `session_id`，复制父会话消息快照，后续事件只写入新会话。
+- `oai.agent_transcript` 按会话读取结构化消息，可用于后台恢复、审计和调试。
+- `agent_run` 不带 `messages` 时会从 `session_id` 的 transcript 恢复消息。传入 `branch_from` 会先创建分支快照。

@@ -25,6 +25,14 @@ pub struct ToolState {
 /// `profile=ambient` keeps the current conversation scope while sharing the complete OAI tool
 /// catalog that is safe for a non-owner autonomous agent.
 pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, String> {
+    let session = crate::transcript::session_id(params);
+    if let Some(from) = params
+        .get("branch_from")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        let _ = crate::transcript::branch(ctx, from, &session);
+    }
     let cfg = OaiCfg::from_value(&ctx.config());
     let profile = params
         .get("profile")
@@ -77,9 +85,26 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         .get("messages")
         .and_then(Value::as_array)
         .cloned()
-        .ok_or_else(|| "Agent 需要 messages 数组".to_string())?;
+        .map_or_else(
+            || crate::transcript::messages(ctx, &session),
+            |v| v.to_vec(),
+        );
     if conversation.is_empty() {
         return Err("Agent messages 不能为空".into());
+    }
+    crate::transcript::append(
+        ctx,
+        &session,
+        "start",
+        json!({"profile": profile, "model": model}),
+    );
+    for message in &conversation {
+        crate::transcript::append(
+            ctx,
+            &session,
+            "message",
+            json!({"message": message, "source": "input"}),
+        );
     }
     if let Some(room) = room.filter(|a| !a.system_prompt.trim().is_empty()) {
         let base = format!(
@@ -150,6 +175,11 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         if compact_service_context(&mut conversation, context_chars) {
             compacted = compacted.saturating_add(1);
         }
+        if let Some(instruction) = crate::transcript::take_steering(ctx, &session) {
+            let message = json!({"role":"user", "content": format!("[steering] {instruction}")});
+            conversation.push(message.clone());
+            crate::transcript::append(ctx, &session, "steering", json!({"message": message}));
+        }
         let mut request =
             json!({"model": model, "messages": conversation, "max_tokens": max_tokens});
         if let Some(level) = &thinking {
@@ -192,6 +222,12 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 break;
             }
         };
+        crate::transcript::append(
+            ctx,
+            &session,
+            "model",
+            json!({"step": step, "response": value}),
+        );
         let text = value
             .get("text")
             .and_then(Value::as_str)
@@ -250,6 +286,12 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             )
             .await;
             let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            crate::transcript::append(
+                ctx,
+                &session,
+                "tool",
+                json!({"name": name, "arguments": args, "result": clip(&content, 8_000)}),
+            );
             conversation.push(json!({
                 "role": "tool",
                 "tool_call_id": id,
@@ -289,7 +331,8 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             "quota_exhausted": quota_exhausted,
             "retries": retries,
             "compactions": compacted,
-            "stop_reason": stop_reason
+            "stop_reason": stop_reason,
+            "session_id": session
         }));
     }
     Ok(json!({
@@ -301,7 +344,8 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         "quota_exhausted": quota_exhausted,
         "retries": retries,
         "compactions": compacted,
-        "stop_reason": stop_reason
+        "stop_reason": stop_reason,
+        "session_id": session
     }))
 }
 

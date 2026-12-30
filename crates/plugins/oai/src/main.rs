@@ -27,6 +27,7 @@ mod search;
 mod social;
 mod speech;
 mod state;
+mod transcript;
 
 async fn reply_text(ctx: &PluginContext, event: &EventEnvelope, text: &str) {
     let quote = if event.message_id.is_empty() {
@@ -4206,6 +4207,52 @@ impl Plugin for Oai {
                         .collect()
                 };
                 Ok(json!({"tools": tools, "profile": profile}))
+            }
+            "agent_steer" => {
+                let id = params
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let text = params.get("text").and_then(Value::as_str).unwrap_or("");
+                if id.trim().is_empty() || text.trim().is_empty() {
+                    return Err(ProtoError::new(
+                        "invalid_params",
+                        "session_id 和 text 不能为空",
+                    ));
+                }
+                transcript::write_steering(ctx, id, text)
+                    .map_err(|e| ProtoError::new("write_failed", e))?;
+                Ok(json!({"ok": true, "session_id": id}))
+            }
+            "agent_transcript" => {
+                let id = params
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if id.trim().is_empty() {
+                    return Err(ProtoError::new("invalid_params", "session_id 不能为空"));
+                }
+                Ok(json!({"session_id": id, "messages": transcript::messages(ctx, id)}))
+            }
+            "agent_branch" => {
+                let from = params
+                    .get("from_session_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let to = params
+                    .get("session_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if from.trim().is_empty() || to.trim().is_empty() {
+                    return Err(ProtoError::new(
+                        "invalid_params",
+                        "from_session_id 和 session_id 不能为空",
+                    ));
+                }
+                let count = transcript::branch(ctx, from, to);
+                Ok(
+                    json!({"ok": true, "from_session_id": from, "session_id": to, "messages": count}),
+                )
             }
             "agent_run" => agent::run_service(ctx, &params)
                 .await
