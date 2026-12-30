@@ -10,7 +10,7 @@ acumen console
 ```
 
 - [配置示例](config.example.toml)
-- [插件清单](crates/plugins/README.md)
+- [插件目录](crates/plugins/)
 - [控制台源码](res/console-src/)
 - [发布脚本](scripts/release_fast.py)
 
