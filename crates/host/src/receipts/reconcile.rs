@@ -1539,22 +1539,41 @@ pub(crate) async fn process_retry_batch(
                     Err(error) => Err(error),
                 }
             }
-            "content" => match app
-                .satori
-                .send_content(
-                    &grant.login_id,
-                    &target.channel,
-                    target.group_id.as_deref(),
-                    target.user_id.as_deref(),
-                    &payload.text,
-                    payload.reply_to.as_deref(),
-                    &retry_idem,
-                )
-                .await
-            {
-                Ok(ids) => Ok((ids, payload.text.clone())),
-                Err(error) => Err(error),
-            },
+            "content" => {
+                let login_id = if target.login_id.is_empty() {
+                    grant.login_id.as_str()
+                } else {
+                    target.login_id.as_str()
+                };
+                match crate::outbound_media::materialize_content(app, login_id, &payload.text).await
+                {
+                    Ok(rendered) => match app
+                        .satori
+                        .send_content(
+                            login_id,
+                            &target.channel,
+                            target.group_id.as_deref(),
+                            target.user_id.as_deref(),
+                            &rendered,
+                            payload.reply_to.as_deref(),
+                            &retry_idem,
+                        )
+                        .await
+                    {
+                        Ok(ids) => Ok((ids, payload.text.clone())),
+                        Err(error) => Err(error),
+                    },
+                    Err(error) => Err(crate::satori::SatoriError::new(
+                        acumen_contract::ErrorCategory::PlatformError,
+                        if error.code.is_empty() {
+                            "media_materialize_failed"
+                        } else {
+                            error.code.as_str()
+                        },
+                        error.message,
+                    )),
+                }
+            }
             _ => match app
                 .satori
                 .send(
@@ -2307,6 +2326,22 @@ pub async fn send_message(
         return Ok(existing);
     }
     let receipt_id = receipt_id_tmp;
+    let wire_text = if content.is_some() {
+        match crate::outbound_media::materialize_content(app, &grant.login_id, &text).await {
+            Ok(rendered) => rendered,
+            Err(error) => {
+                let detail = if error.message.starts_with("媒体转存失败") {
+                    error.message
+                } else {
+                    format!("媒体转存失败: {}", error.message)
+                };
+                let _ = mark(app, &receipt_id, "failed", &[], &detail, true, 0);
+                return Err(ProtoError::new("send_failed", detail));
+            }
+        }
+    } else {
+        text.clone()
+    };
     let send_started = now_ms() as i64;
     app.outbox
         .mark_dispatch_started(&receipt_id, send_started)
@@ -2356,7 +2391,7 @@ pub async fn send_message(
                 &target.channel,
                 target.group_id.as_deref(),
                 target.user_id.as_deref(),
-                &text,
+                &wire_text,
                 reply_to.as_deref(),
                 &send_idem,
             )

@@ -100,7 +100,7 @@ fn mime_for_bytes(head: &[u8], name: &str) -> String {
     acumen_media_core::mime_for_name(name).to_string()
 }
 
-fn proto_from_adapter(error: crate::satori::SatoriError) -> ProtoError {
+pub(crate) fn proto_from_adapter(error: crate::satori::SatoriError) -> ProtoError {
     let code = match error.category {
         acumen_contract::ErrorCategory::Unsupported => "unsupported",
         acumen_contract::ErrorCategory::InvalidTarget => "bad_params",
@@ -356,6 +356,17 @@ async fn hash_file(path: &std::path::Path) -> std::io::Result<(String, u64)> {
     Ok((hex::encode(hasher.finalize()), total))
 }
 
+fn is_connection_endpoint(conn: &crate::satori::Connection, raw_url: &str) -> bool {
+    let Ok(target) = url::Url::parse(raw_url) else {
+        return false;
+    };
+    url::Url::parse(&conn.endpoint).ok().is_some_and(|base| {
+        base.host_str() == target.host_str()
+            && base.port_or_known_default().unwrap_or(80)
+                == target.port_or_known_default().unwrap_or(80)
+    })
+}
+
 pub(crate) async fn fetch_media_stream(
     app: &Arc<App>,
     conn: Option<&crate::satori::Connection>,
@@ -365,7 +376,7 @@ pub(crate) async fn fetch_media_stream(
     trusted_local: bool,
     mime_hint: &mut Option<String>,
 ) -> Result<(), ProtoError> {
-    let mut req = crate::http::builder()
+    let client = crate::http::builder()
         .timeout(Duration::from_secs(120))
         .redirect(if trusted_local {
             reqwest::redirect::Policy::limited(4)
@@ -373,68 +384,101 @@ pub(crate) async fn fetch_media_stream(
             reqwest::redirect::Policy::none()
         })
         .build()
-        .map_err(|e| ProtoError::new("http", e.to_string()))?
-        .get(raw_url);
-    if let Some(conn) = conn {
-        req = req
-            .header("Satori-Platform", &conn.platform)
-            .header("Satori-User-ID", &conn.self_id);
-        if !conn.token.is_empty() {
-            req = req.bearer_auth(&conn.token);
+        .map_err(|e| ProtoError::new("http", e.to_string()))?;
+    let mut current = raw_url.to_string();
+    let max_hops = if trusted_local { 1 } else { 5 };
+    for hop in 0..max_hops {
+        let mut req = client.get(&current);
+        if let Some(conn) = conn
+            && is_connection_endpoint(conn, &current)
+        {
+            // 认证头只能发给本实例的 Satori 端点，绝不能把适配器令牌泄露给第三方媒体站。
+            req = req
+                .header("Satori-Platform", &conn.platform)
+                .header("Satori-User-ID", &conn.self_id);
+            if !conn.token.is_empty() {
+                req = req.bearer_auth(&conn.token);
+            }
         }
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| ProtoError::new("http", format!("media fetch failed: {e}")))?;
-    let status = resp.status();
-    if !status.is_success() {
-        return Err(ProtoError::new(
-            "http",
-            format!("media fetch HTTP {}", status.as_u16()),
-        ));
-    }
-    if resp.content_length().is_some_and(|l| l > max_bytes) {
-        return Err(ProtoError::new(
-            "too_large",
-            "media content-length exceeds limit",
-        ));
-    }
-    if let Some(ct) = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        && !ct.is_empty()
-        && !ct.starts_with("application/json")
-    {
-        *mime_hint = Some(ct.split(';').next().unwrap_or(ct).trim().to_string());
-    }
-    use futures_util::StreamExt;
-    use tokio::io::AsyncWriteExt;
-    let mut file = tokio::fs::File::create(dest)
-        .await
-        .map_err(|e| ProtoError::new("io", format!("create media temp: {e}")))?;
-    let mut stream = resp.bytes_stream();
-    let mut written = 0u64;
-    while let Some(chunk) = stream.next().await {
-        let chunk =
-            chunk.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
-        written += chunk.len() as u64;
-        if written > max_bytes {
-            drop(file);
-            let _ = tokio::fs::remove_file(dest).await;
-            return Err(ProtoError::new("too_large", "media body exceeds limit"));
-        }
-        file.write_all(&chunk)
+        let resp = req
+            .send()
             .await
-            .map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
+            .map_err(|e| ProtoError::new("http", format!("media fetch failed: {e}")))?;
+        let status = resp.status();
+        if !trusted_local && status.is_redirection() {
+            let location = resp
+                .headers()
+                .get("location")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or("")
+                .trim();
+            if location.is_empty() {
+                return Err(ProtoError::new(
+                    "http",
+                    format!("media fetch redirect {} without location", status.as_u16()),
+                ));
+            }
+            let base = url::Url::parse(&current)
+                .map_err(|e| ProtoError::new("http", format!("bad media url: {e}")))?;
+            let next = base
+                .join(location)
+                .or_else(|_| url::Url::parse(location))
+                .map_err(|e| ProtoError::new("http", format!("bad redirect: {e}")))?;
+            current = validate_url(next.as_str()).await?.to_string();
+            if hop + 1 >= max_hops {
+                break;
+            }
+            continue;
+        }
+        if !status.is_success() {
+            return Err(ProtoError::new(
+                "http",
+                format!("media fetch HTTP {}", status.as_u16()),
+            ));
+        }
+        if resp.content_length().is_some_and(|l| l > max_bytes) {
+            return Err(ProtoError::new(
+                "too_large",
+                "media content-length exceeds limit",
+            ));
+        }
+        if let Some(ct) = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            && !ct.is_empty()
+            && !ct.starts_with("application/json")
+        {
+            *mime_hint = Some(ct.split(';').next().unwrap_or(ct).trim().to_string());
+        }
+        use futures_util::StreamExt;
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::File::create(dest)
+            .await
+            .map_err(|e| ProtoError::new("io", format!("create media temp: {e}")))?;
+        let mut stream = resp.bytes_stream();
+        let mut written = 0u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk =
+                chunk.map_err(|e| ProtoError::new("http", format!("media read failed: {e}")))?;
+            written += chunk.len() as u64;
+            if written > max_bytes {
+                drop(file);
+                let _ = tokio::fs::remove_file(dest).await;
+                return Err(ProtoError::new("too_large", "media body exceeds limit"));
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| ProtoError::new("io", format!("write media: {e}")))?;
+        }
+        file.flush()
+            .await
+            .map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
+        drop(file);
+        let _ = app;
+        return Ok(());
     }
-    file.flush()
-        .await
-        .map_err(|e| ProtoError::new("io", format!("flush media: {e}")))?;
-    drop(file);
-    let _ = app;
-    Ok(())
+    Err(ProtoError::new("http", "media fetch too many redirects"))
 }
 
 pub(crate) fn safe_path_join(
@@ -756,5 +800,45 @@ pub(crate) async fn notify(
             "notify_timeout",
             "notification command timed out",
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_credentials_only_attach_to_adapter_endpoint() {
+        let conn = crate::satori::Connection {
+            connection_id: 1,
+            login_id: "red:1".into(),
+            platform: "red".into(),
+            adapter: "satori-qq".into(),
+            self_id: "1".into(),
+            endpoint: "http://127.0.0.1:5700".into(),
+            token: "secret".into(),
+            online: true,
+            events_live: true,
+            connected_at: 0,
+            last_pong: 0,
+            session_id: String::new(),
+            session_epoch: 0,
+            profile: Default::default(),
+            platform_profile: None,
+            capability: None,
+            capabilities_stale: false,
+        };
+        assert!(is_connection_endpoint(
+            &conn,
+            "http://127.0.0.1:5700/v1/internal/red/1/_tmp/a"
+        ));
+        assert!(!is_connection_endpoint(
+            &conn,
+            "http://wxapp.tc.qq.com/262/20304/stodownload"
+        ));
+        assert!(!is_connection_endpoint(
+            &conn,
+            "https://127.0.0.1:6000/v1/internal/red/1/_tmp/a"
+        ));
     }
 }

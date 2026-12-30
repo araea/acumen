@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.8.0"
+version = "12.9.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-repeater"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",

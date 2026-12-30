@@ -204,6 +204,12 @@ fn fingerprint(event: &EventEnvelope, allow_media: bool) -> Option<String> {
     Some(parts.join("|"))
 }
 
+fn timer_id(event_id: &str) -> String {
+    // 宿主 schedule_once 限制 timer id <= 80 字节；事件 ID 含登录/会话纪元可能超长，
+    // 固定取 64 位哈希，既稳定去重又保证延迟复读真正走定时器而不是退回即时发送。
+    format!("repeat:{:016x}", hash_u64(event_id))
+}
+
 fn delay_ms(cfg: &Value, seed: &str) -> u64 {
     let delay = cfg.get("delay").cloned().unwrap_or(Value::Null);
     let mode = delay.get("mode").and_then(Value::as_str).unwrap_or("off");
@@ -388,8 +394,8 @@ impl Plugin for Repeater {
                         if wait > 0 {
                             let event_value = serde_json::to_value(&event).unwrap_or(Value::Null);
                             let payload = json!({"action": action, "sig": sig, "generation": guard_gen, "event": event_value});
-                            let timer_id = format!("repeat:{}", event.event_id);
-                            if let Err(error) = ctx.schedule_once(&timer_id, wait, payload).await {
+                            let timer = timer_id(&event.event_id);
+                            if let Err(error) = ctx.schedule_once(&timer, wait, payload).await {
                                 ctx.log(
                                     "warn",
                                     &format!("schedule delayed repeat failed: {error}"),
@@ -699,6 +705,31 @@ async fn send_repeat(
         .call_timeout("send_message", Value::Object(params), 45_000)
         .await?;
     serde_json::from_value(value).map_err(|e| ProtoError::new("bad_result", e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timer_id_is_short_stable_and_unique() {
+        let long_event = "wechat:wxid_8zxjsghrk8vz41:1798584398933:message-created:41846:90eaada8cea98d348f27ad718f6c99f7:1798584398";
+        let id = timer_id(long_event);
+        assert!(id.len() <= 80, "timer id too long: {}", id.len());
+        assert!(id.starts_with("repeat:"));
+        assert_eq!(id, timer_id(long_event));
+        assert_ne!(id, timer_id("other-event"));
+    }
+
+    #[test]
+    fn media_key_prefers_stable_identifiers() {
+        let data = json!({"src": "http://wxapp.tc.qq.com/a?x=1&y=2"});
+        assert_eq!(media_key("image", &data), "img:http://wxapp.tc.qq.com/a");
+        let stable = json!({"file": "abc", "src": "http://x/y"});
+        assert_eq!(media_key("image", &stable), "img:abc");
+        let mface = json!({"emoji_id": "e1", "emoji_package_id": "p1"});
+        assert_eq!(media_key("mface", &mface), "mface:p1:e1");
+    }
 }
 
 fn main() {

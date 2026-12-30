@@ -547,6 +547,127 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn local_tag_name(name: &str) -> String {
+    name.rsplit(':').next().unwrap_or(name).to_ascii_lowercase()
+}
+
+fn tag_end_index(bytes: &[u8], mut i: usize) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'>' {
+            return Some(i + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn media_src_values(content: &str) -> Vec<String> {
+    let bytes = content.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let Some(end) = tag_end_index(bytes, i + 1) else {
+            break;
+        };
+        let mut start = i + 1;
+        while start < end && bytes[start].is_ascii_whitespace() {
+            start += 1;
+        }
+        if start >= end || matches!(bytes[start], b'/' | b'!' | b'?') {
+            i = end;
+            continue;
+        }
+        let mut name_end = start;
+        while name_end < end
+            && !bytes[name_end].is_ascii_whitespace()
+            && !matches!(bytes[name_end], b'/' | b'>')
+        {
+            name_end += 1;
+        }
+        let tag = local_tag_name(&content[start..name_end]);
+        let tag_start = i;
+        let tag_body = &content[tag_start..end];
+        i = end;
+        if !matches!(
+            tag.as_str(),
+            "img" | "image" | "video" | "audio" | "file" | "record"
+        ) {
+            continue;
+        }
+        let mut j = name_end - tag_start;
+        let body_bytes = tag_body.as_bytes();
+        while j + 2 < body_bytes.len() {
+            let rest = &tag_body[j..];
+            let Some(rel) = rest.find("src") else { break };
+            let pos = j + rel;
+            let before_ok = pos == 0
+                || !(body_bytes[pos - 1].is_ascii_alphanumeric()
+                    || matches!(body_bytes[pos - 1], b'_' | b'-' | b':'));
+            let mut k = pos + 3;
+            while k < body_bytes.len() && body_bytes[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            let after_src = k < body_bytes.len() && body_bytes[k] == b'=';
+            if !before_ok || !after_src {
+                j = pos + 3;
+                continue;
+            }
+            k += 1;
+            while k < body_bytes.len() && body_bytes[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k >= body_bytes.len() {
+                break;
+            }
+            let value = if body_bytes[k] == b'"' || body_bytes[k] == b'\'' {
+                let quote = body_bytes[k];
+                k += 1;
+                let vstart = k;
+                while k < body_bytes.len() && body_bytes[k] != quote {
+                    k += 1;
+                }
+                &tag_body[vstart..k]
+            } else {
+                let vstart = k;
+                while k < body_bytes.len()
+                    && !body_bytes[k].is_ascii_whitespace()
+                    && !matches!(body_bytes[k], b'/' | b'>')
+                {
+                    k += 1;
+                }
+                &tag_body[vstart..k]
+            };
+            let decoded = value
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'");
+            out.push(decoded);
+            break;
+        }
+    }
+    out
+}
+
+fn content_has_unresolved_media(content: &str) -> bool {
+    media_src_values(content).into_iter().any(|src| {
+        let lower = src.trim().to_ascii_lowercase();
+        !lower.is_empty() && !lower.starts_with("internal:") && !lower.starts_with("data:")
+    })
+}
+
 fn qq_media_style(content: &str, st: &MockState, seq: u64) -> String {
     if !(content.contains("<video")
         || content.contains("<file")
@@ -729,6 +850,19 @@ async fn v1_message_create(
                 .map(str::to_string)
         })
         .unwrap_or_default();
+    if wechat && content_has_unresolved_media(&content) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "contract":"satori-link/v1",
+                "code":"media_unresolved",
+                "message":"remote URLs cannot be fetched: upload the file with upload.create, or send it inline as a data: URI",
+                "category":"invalid_target",
+                "retry_class":"never"
+            })),
+        )
+            .into_response();
+    }
     let platform = headers
         .get("satori-platform")
         .and_then(|v| v.to_str().ok())
@@ -1527,6 +1661,7 @@ async fn mock_state(State(st): State<Arc<MockState>>) -> impl IntoResponse {
         "events": st.events.load(Ordering::Relaxed),
         "sn": st.sn.load(Ordering::Relaxed),
         "outbox_count": st.outbox.lock().unwrap().len(),
+        "upload_count": st.upload_seq.load(Ordering::Relaxed),
         "list_calls": st.list_calls.load(Ordering::Relaxed),
         "get_calls": st.get_calls.load(Ordering::Relaxed),
         "deleted_count": st.deleted.lock().unwrap().len(),
@@ -1897,4 +2032,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("mock-satori listening on {listen}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wechat_media_guard_rejects_remote_but_allows_uploaded_and_data_uri() {
+        assert!(content_has_unresolved_media(
+            "<img src=\"http://wxapp.tc.qq.com/262/x?a=1&amp;b=2\"/>"
+        ));
+        assert!(content_has_unresolved_media(
+            "<message forward=\"true\"><message><img src='https://x/a.png'/></message></message>"
+        ));
+        assert!(!content_has_unresolved_media(
+            "<img src=\"internal:wechat/wxid_bot/_tmp/up-1\" name=\"a.png\"/>"
+        ));
+        assert!(!content_has_unresolved_media(
+            "<img src=\"data:image/png;base64,AAAA\"/>"
+        ));
+        assert!(!content_has_unresolved_media(
+            "<a src=\"https://example.com\"/>纯文字"
+        ));
+    }
 }

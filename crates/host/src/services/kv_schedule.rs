@@ -261,9 +261,15 @@ pub(crate) fn schedule_once(
     let id = params
         .get("id")
         .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 80)
-        .ok_or_else(|| ProtoError::new("bad_params", "timer id required"))?
-        .to_string();
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ProtoError::new("bad_params", "timer id required"))?;
+    if id.len() > 80 {
+        return Err(ProtoError::new(
+            "bad_params",
+            format!("timer id too long ({} > 80 bytes)", id.len()),
+        ));
+    }
+    let id = id.to_string();
     let delay_ms = params
         .get("delay_ms")
         .and_then(Value::as_u64)

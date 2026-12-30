@@ -23,6 +23,7 @@ mod instance;
 mod jobs;
 mod logstore;
 mod matcher;
+mod outbound_media;
 mod pipeline;
 mod pkg;
 mod receipts;

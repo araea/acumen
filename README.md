@@ -17,6 +17,7 @@ acumen console
 ## 功能
 
 - 宿主、权限、调度、存储与协议：[crates/host](crates/host/)
+- 发送前媒体物化（远端链接统一下载、校验、上传与 TTL 缓存）：[crates/host/src/outbound_media.rs](crates/host/src/outbound_media.rs)
 - 插件协议与 SDK：[crates/proto](crates/proto/)、[crates/sdk](crates/sdk/)
 - QQ/Satori 适配：[crates/adapter](crates/adapter/)
 - OAI：[crates/plugins/oai](crates/plugins/oai/)

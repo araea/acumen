@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "repeater",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "display_name": "复读机",
-  "summary": "群聊跟读复读与打断控制，支持概率和间隔设置",
+  "summary": "群聊跟读复读与打断控制，支持图片表情跨平台转发与延迟停顿",
   "tagline": "跟上群里的接力复读",
   "section": "chat",
   "rank": 30,
@@ -14,7 +14,7 @@
     "打断"
   ],
   "commands": [],
-  "help_text": "无需指令。连续相同消息达到阈值后按概率跟读一次，跨重启记住跟过的内容。",
+  "help_text": "无需指令。连续相同消息达到阈值后按概率跟读一次，跨重启记住跟过的内容；停顿按配置定时触发，图片与表情在发送前由宿主按目标账号统一上传，微信等只接受已上传媒体的平台也能稳定复读。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -175,7 +175,7 @@
   "entry": "bin/acumen-repeater",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "群聊复读机：跟随队形与概率打断",
+  "release_notes": "1.2.0：修复微信图片复读被 media_unresolved 拒绝——宿主发送前统一把远端媒体物化为目标账号上传句柄，并带 TTL 缓存与并发单飞；修复长事件 ID 超过定时器上限导致延迟停顿失效的问题，延迟复读现在真正按配置定时触发。",
   "provides": [],
   "uses": [],
   "version_epoch": 1
