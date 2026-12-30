@@ -72,7 +72,7 @@ impl Default for Config {
             interval_max_seconds: 0,
             timeout_seconds: 300,
             max_duration_seconds: 0,
-            allow_fake_ip_dns: false,
+            allow_fake_ip_dns: true,
             cookie: String::new(),
             platforms: Platform::IDS.iter().map(|id| (*id).to_string()).collect(),
         }
@@ -1735,6 +1735,86 @@ mod tests {
         let mut off = cfg.clone();
         off.enabled = false;
         assert!(!off.claims("https://www.bilibili.com/video/BV1GJ411x7h7"));
+    }
+
+    #[test]
+    fn default_config_adapts_to_fake_ip_vpn_dns() {
+        let cfg = Config::from_value(&json!({}));
+        assert!(cfg.allow_fake_ip_dns);
+        let manifest: Value =
+            serde_json::from_str(include_str!("../manifest.json")).expect("manifest");
+        assert_eq!(manifest["config_version"], 3);
+        let field = manifest["config"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["key"] == "allow_fake_ip_dns")
+            .expect("allow_fake_ip_dns field");
+        assert_eq!(field["default"], true);
+    }
+
+    #[test]
+    fn qq_miniapp_and_share_cards_still_yield_bilibili_candidates() {
+        let miniapp = r#"{"prompt":"[QQ小程序]基米这个铠甲合体","app":"com.tencent.miniapp_01","meta":{"detail_1":{"preview":"https:\/\/pic.ugcimg.cn\/a.jpg","title":"哔哩哔哩","url":"m.q.qq.com\/a\/s\/f4c0170f2a68032181fb85589d2e2fee","qqdocurl":"https:\/\/b23.tv\/4oe9ywK"}}}"#;
+        let news = r#"{"app":"com.tencent.tuwen.lua","meta":{"news":{"preview":"https://pic.ugcimg.cn/a.jpg","jumpUrl":"https://b23.tv/E4YUnqh","tag":"外部分享"}}}"#;
+        let cfg = Config::from_value(&json!({}));
+        for payload in [miniapp, news] {
+            let segments = json!([{"type": "json", "data": {"data": payload}}]);
+            let links = extract::message_links("", &segments);
+            let candidates = candidates_from_links(links, &cfg, true);
+            assert_eq!(candidates.len(), 1, "payload={payload}");
+            assert_eq!(candidates[0].route.platform, Platform::Bilibili);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "live network smoke: ACUMEN_LIVE_TEST=1 cargo test -p acumen-video-parse live_b23_share_link -- --ignored --nocapture"]
+    async fn live_b23_share_link_resolves_and_fetches_mp4() {
+        if std::env::var("ACUMEN_LIVE_TEST").ok().as_deref() != Some("1") {
+            eprintln!("skipped: set ACUMEN_LIVE_TEST=1");
+            return;
+        }
+        let raw = std::env::var("ACUMEN_LIVE_BILI_LINK")
+            .unwrap_or_else(|_| "https://b23.tv/5auXAAj".into());
+        let network = egress::Network(true);
+        let parsed = Url::parse(&raw).expect("valid live link");
+        let route = links::route(&parsed).expect("live link route");
+        let candidate = Candidate { route, url: parsed };
+        let resolved = resolve(network, candidate)
+            .await
+            .expect("resolve short link");
+        assert_eq!(resolved.platform, Platform::Bilibili);
+        let reference = links::reference(&resolved.url).expect("short link lands on a video page");
+        let video = bilibili::info(network, &reference, "", API_TIMEOUT)
+            .await
+            .expect("bilibili info");
+        let variants = bilibili::plan(network, &video, 64, HOST_FILE_CAP, "", API_TIMEOUT)
+            .await
+            .expect("bilibili playurl");
+        assert!(!variants.is_empty());
+        assert!(!video.title.trim().is_empty());
+        if std::env::var("ACUMEN_LIVE_DOWNLOAD").ok().as_deref() == Some("1") {
+            let dir = std::env::temp_dir().join(format!(
+                "acumen-video-live-{}-{}",
+                std::process::id(),
+                SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let source = Source {
+                title: video.title.clone(),
+                duration: video.duration,
+                ua: bilibili::UA,
+                referer: Some(bilibili::REFERER),
+                variants,
+            };
+            let artifact = download_source(network, &source, &dir, HOST_FILE_CAP, &resolved.id)
+                .await
+                .expect("download mp4");
+            assert!(artifact.size > 0 && artifact.size <= HOST_FILE_CAP);
+            assert!(has_mp4_header(&artifact.path).await.expect("mp4 header"));
+            let _ = std::fs::remove_dir_all(&dir);
+            eprintln!("live ok: {} ({} bytes)", video.title, artifact.size);
+        }
     }
 
     #[test]

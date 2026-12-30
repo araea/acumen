@@ -124,13 +124,47 @@ fn fake_ip(ip: IpAddr) -> bool {
     matches!(ip, IpAddr::V4(v4) if matches!(v4.octets(), [198, 18 | 19, ..]))
 }
 
+/// 过滤 DNS 返回的地址，只保留可连接的公共地址；允许时额外保留域名解析得到的
+/// Fake-IP 池（198.18.0.0/15）。URL 里的字面 Fake-IP/内网地址永远拒绝。
+fn classify_addrs(
+    host: &str,
+    addrs: Vec<SocketAddr>,
+    allow_fake: bool,
+) -> Result<Vec<SocketAddr>, &'static str> {
+    if addrs.is_empty() {
+        return Err("DNS 没有返回可用地址（请检查网络或 DNS）");
+    }
+    let literal_host = host.parse::<IpAddr>().is_ok();
+    let allow_fake = allow_fake && !literal_host && public_name(host);
+    let mut accepted = Vec::with_capacity(addrs.len());
+    let mut saw_fake = false;
+    for addr in addrs {
+        if public_ip(addr.ip()) || (allow_fake && fake_ip(addr.ip())) {
+            accepted.push(addr);
+        } else if fake_ip(addr.ip()) {
+            saw_fake = true;
+        }
+    }
+    if !accepted.is_empty() {
+        return Ok(accepted);
+    }
+    if saw_fake && !allow_fake {
+        if literal_host {
+            return Err("字面 Fake-IP 地址不受支持");
+        }
+        return Err(
+            "DNS 返回了 Fake-IP（198.18.0.0/15，常见于本机 VPN/TUN）；请开启「允许 Fake-IP DNS」",
+        );
+    }
+    Err("不是公共地址")
+}
+
 async fn public_addrs(host: &str, port: u16, network: Network) -> std::io::Result<Vec<SocketAddr>> {
-    let denied = || std::io::Error::other("不是公共地址");
     let addrs = if let Ok(ip) = host.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
     } else {
         if !public_name(host) {
-            return Err(denied());
+            return Err(std::io::Error::other("不是公共地址"));
         }
         tokio::net::lookup_host((host, port))
             .await?
@@ -138,20 +172,11 @@ async fn public_addrs(host: &str, port: u16, network: Network) -> std::io::Resul
     };
     if test_bypass() {
         if addrs.is_empty() {
-            return Err(denied());
+            return Err(std::io::Error::other("DNS 没有返回可用地址"));
         }
         return Ok(addrs);
     }
-    // 仅放行受信任系统 DNS 返回的 Fake-IP 池，URL 中的字面地址仍然拒绝。
-    let allow_fake = network.0 && public_name(host) && host.parse::<IpAddr>().is_err();
-    if addrs.is_empty()
-        || addrs
-            .iter()
-            .any(|addr| !(public_ip(addr.ip()) || allow_fake && fake_ip(addr.ip())))
-    {
-        return Err(denied());
-    }
-    Ok(addrs)
+    classify_addrs(host, addrs, network.0).map_err(std::io::Error::other)
 }
 
 impl Resolve for Network {
@@ -394,5 +419,36 @@ mod tests {
         assert!(!public_shape(
             &Url::parse("http://127.0.0.1:4483/video.mp4").unwrap()
         ));
+    }
+
+    #[test]
+    fn fake_ip_dns_is_allowed_for_domains_and_never_for_literal_addresses() {
+        let fake = vec!["198.18.0.23:443".parse().unwrap()];
+        // VPN/TUN 的 Fake-IP 池：默认策略允许域名解析结果通过。
+        let allowed = classify_addrs("b23.tv", fake.clone(), true).unwrap();
+        assert_eq!(allowed, fake);
+        // 关闭选项时给出可操作的诊断，而不是含糊的“不是公共地址”。
+        let err = classify_addrs("b23.tv", fake.clone(), false).unwrap_err();
+        assert!(
+            err.contains("Fake-IP") && err.contains("198.18.0.0/15"),
+            "{err}"
+        );
+        // URL 里字面写 Fake-IP 永远拒绝，哪怕开了开关。
+        let err = classify_addrs("198.18.0.23", fake, true).unwrap_err();
+        assert!(err.contains("字面 Fake-IP"), "{err}");
+        assert!(classify_addrs("127.0.0.1", vec!["127.0.0.1:443".parse().unwrap()], true).is_err());
+        assert!(classify_addrs("b23.tv", Vec::new(), true).is_err());
+    }
+
+    #[test]
+    fn mixed_dns_answers_drop_internal_entries_and_keep_public_ones() {
+        let addrs = vec![
+            "1.1.1.1:443".parse().unwrap(),
+            "10.0.0.9:443".parse().unwrap(),
+            "[2606:4700::1111]:443".parse().unwrap(),
+        ];
+        let kept = classify_addrs("api.bilibili.com", addrs.clone(), false).unwrap();
+        assert_eq!(kept.len(), 2);
+        assert!(kept.iter().all(|addr| public_ip(addr.ip())));
     }
 }

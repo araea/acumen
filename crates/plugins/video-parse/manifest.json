@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "video_parse",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "display_name": "视频解析",
   "summary": "自动识别群里公开视频作品链接：B 站原生 API、抖音/快手/今日头条原生解析，其余与回退走 yt-dlp；公共地址出网闸、体积与时长上限、去重与静默发送",
   "tagline": "视频链接自动变成能看的片子",
@@ -150,10 +150,10 @@
     },
     {
       "key": "allow_fake_ip_dns",
-      "label": "允许 Fake-IP DNS",
+      "label": "允许 Fake-IP DNS（默认开启）",
       "kind": "bool",
-      "default": false,
-      "description": "仅在信任的本机 VPN/TUN 用 198.18.0.0/15 作为 Fake-IP DNS 池时打开；仍禁内网与字面 Fake-IP"
+      "default": true,
+      "description": "默认开启：本机 VPN/TUN 用 198.18.0.0/15 作为 Fake-IP DNS 池时仍可正常解析 B 站分享短链与小程序卡片；始终禁止内网地址与 URL 中字面的 Fake-IP，仅在需要额外收紧时关闭。"
     },
     {
       "key": "cookie",
@@ -269,8 +269,8 @@
   "panels": [],
   "resources": [],
   "entry": "bin/acumen-video-parse",
-  "config_version": 2,
+  "config_version": 3,
   "state_schema": 1,
-  "release_notes": "1.4.0：启用平台改为可一键勾选的全平台开关（支持全选/清空），默认开启全部 22 个平台的视频解析；保留 B 站 Cookie 双向联动、原生解析与 yt-dlp 兜底。",
+  "release_notes": "1.5.0：修复本机 VPN/TUN 使用 Fake-IP DNS（198.18.0.0/15）时 B 站分享短链与 QQ 小程序/分享卡解析全部报「不是公共地址」的问题；默认放行域名解析得到的 Fake-IP 池并给出可操作诊断，仍拒绝内网与字面 Fake-IP 地址。保留全平台开关、B 站 Cookie 双向联动、原生解析与 yt-dlp 兜底。",
   "version_epoch": 1
 }
