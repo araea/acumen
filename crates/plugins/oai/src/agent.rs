@@ -126,25 +126,25 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let max_steps = params
         .get("max_steps")
         .and_then(Value::as_u64)
-        .unwrap_or(8)
-        .clamp(1, 32) as usize;
+        .unwrap_or(512)
+        .clamp(1, 100_000) as usize;
     let max_tool_calls = params
         .get("max_tool_calls")
         .and_then(Value::as_u64)
-        .map(|n| n.min(128) as usize);
+        .map(|n| n.min(1_000_000) as usize);
     let max_tokens = params
         .get("max_tokens")
         .and_then(Value::as_u64)
-        .unwrap_or(600)
-        .clamp(64, 16_000);
-    // Keep the provider context bounded.  Pi treats the transcript as durable state and only
-    // projects the useful tail into each request.  The service endpoint receives arbitrary
-    // callers, so this guard is both a latency optimization and a hard memory safety boundary.
+        .unwrap_or(8192)
+        .clamp(64, 1_000_000);
+    // Durable transcript: keep full tool results in the projection.  The default budget is
+    // deliberately generous (8M chars) so normal long-running tasks are never trimmed; the
+    // context_chars parameter still allows callers to bound extreme histories.
     let context_chars = params
         .get("context_chars")
         .and_then(Value::as_u64)
-        .unwrap_or(120_000)
-        .clamp(16_000, 500_000) as usize;
+        .unwrap_or(8_000_000)
+        .clamp(16_000, 64_000_000) as usize;
     let restricted_scope = profile == "ambient"
         || params
             .get("restricted_scope")
@@ -249,7 +249,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             "tool_calls": calls
         }));
         let mut hit_quota = false;
-        for call in calls.iter().take(8) {
+        for call in calls.iter() {
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
@@ -300,7 +300,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             if !tool_state.pending_images.is_empty() {
                 let mut parts =
                     vec![json!({"type": "text", "text": "（工具附上的图片，直接查看）"})];
-                for url in tool_state.pending_images.drain(..).take(4) {
+                for url in tool_state.pending_images.drain(..) {
                     parts.push(json!({"type": "image_url", "image_url": {"url": url}}));
                 }
                 conversation.push(json!({"role": "user", "content": parts}));
@@ -350,8 +350,8 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
 }
 
 /// Project a transcript into a bounded request while retaining the system contract and the
-/// latest turns.  Tool output is intentionally clipped more aggressively than user/assistant
-/// messages because it is usually recoverable by calling the tool again.
+/// latest turns.  The default budget is intentionally huge (8M chars) so long tool outputs stay
+/// intact; only extreme transcripts are projected to the useful tail.
 fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
     let total: usize = messages.iter().map(|m| m.to_string().len()).sum();
     if total <= limit || messages.len() <= 4 {
@@ -578,14 +578,9 @@ async fn execute_service_tool(
 fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or("").trim()
 }
-fn clip(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        let mut out: String = text.chars().take(max).collect();
-        out.push_str("\n…（内容过长已截断）");
-        out
-    }
+/// 保留旧调用签名：工具结果完整返回，不再按长度截断。
+fn clip(text: &str, _max: usize) -> String {
+    text.to_string()
 }
 fn group_of(job: &JobEnvelope) -> String {
     job.group_id
@@ -679,7 +674,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "delegate",
-            "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、查数据库、跑命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。每轮最多 12 次，每次最多 180 秒。",
+            "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、查数据库、跑宿主命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。每轮最多 12 次，不限时长、不限工具输出长度。",
             json!({"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}),
         ),
         fn_tool(
@@ -2392,7 +2387,7 @@ async fn run_subagent(
         ..Default::default()
     };
     let mut final_text = String::new();
-    for _step in 0..6 {
+    for _step in 0..256 {
         let mut params = json!({"model": model, "messages": conversation, "tools": defs});
         params["temperature"] = json!(0.3);
         let value = crate::state::complete(ctx, params).await?;
@@ -2412,7 +2407,7 @@ async fn run_subagent(
             break;
         }
         conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
-        for call in calls.iter().take(6) {
+        for call in calls.iter() {
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
@@ -2531,15 +2526,7 @@ pub async fn delegate_tool(
     if task.is_empty() {
         return Err("task 不能为空".into());
     }
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(180),
-        run_subagent(ctx, cfg, model, task, state.depth),
-    )
-    .await
-    {
-        Ok(res) => res,
-        Err(_) => Err("子助手超过 180 秒已停止，请缩小任务范围".into()),
-    }
+    run_subagent(ctx, cfg, model, task, state.depth).await
 }
 
 async fn plugin_admin_tool(
@@ -2751,5 +2738,39 @@ mod tests {
         let mut messages = vec![json!({"role":"user","content":"hello"})];
         assert!(!compact_service_context(&mut messages, 16_000));
         assert_eq!(messages.len(), 1);
+    }
+
+    #[test]
+    fn tool_results_are_never_clipped_by_length() {
+        let big = "行数据".repeat(40_000); // 120k chars，旧版 8k/24k 会截断
+        assert_eq!(super::clip(&big, 8_000), big);
+        let mut messages = vec![
+            json!({"role":"system","content":"contract"}),
+            json!({"role":"assistant","content":"running"}),
+            json!({"role":"tool","tool_call_id":"t1","content": big}),
+            json!({"role":"user","content":"continue"}),
+        ];
+        // 默认服务上下文预算（8M 字符）下，长工具输出完整保留、不压缩。
+        assert!(!compact_service_context(&mut messages, 8_000_000));
+        assert_eq!(messages.len(), 4);
+        assert_eq!(
+            messages[2]["content"].as_str().unwrap().chars().count(),
+            120_000
+        );
+    }
+
+    #[test]
+    fn subagent_and_service_defaults_are_generous() {
+        let defs = definitions_for_profile("full");
+        let delegate = defs
+            .iter()
+            .find(|d| d.pointer("/function/name").and_then(Value::as_str) == Some("delegate"))
+            .unwrap();
+        let desc = delegate
+            .pointer("/function/description")
+            .and_then(Value::as_str)
+            .unwrap();
+        assert!(desc.contains("不限时长"), "{desc}");
+        assert!(!desc.contains("180 秒"));
     }
 }

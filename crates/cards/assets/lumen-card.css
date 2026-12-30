@@ -4,6 +4,7 @@
    - 令牌三层：原始色 → 语义角色 → 组件别名；明暗两套全部 ≥ WCAG 2.2 AA。
    - 结构：纸面 .shot → 外卡 .card（28/12 微切角）→ 内块（16 圆角，1px 线，无阴影）。
    - 变体只走 data-tone / data-variant / data-state，不再堆修饰类。
+   - 品牌只出现一次：顶栏 .top 承载品牌磁贴与名称，页脚 .foot 仅保留上下文元信息。
    ========================================================================== */
 
 :root {
@@ -399,16 +400,13 @@ table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; backgro
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl td.num, .tbl th.num { text-align: right; white-space: nowrap; font-weight: 700; }
 
-/* —— 页脚 —— */
+/* —— 页脚：只承载上下文元信息（口径 / 模型 / 耗时 / 范围），品牌只在顶栏出现一次 —— */
 .foot {
-  margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line-soft);
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
   font-size: 12px; line-height: 1.4; color: var(--ink-faint);
 }
-.foot-left { display: flex; align-items: center; gap: 7px; flex: none; }
-.foot-mark { width: 16px; height: 16px; flex: none; border-radius: 5px; }
-.foot-left b { color: var(--ink-muted); font-weight: 800; white-space: nowrap; }
-.foot-right { text-align: right; font-size: 12px; line-height: 1.45; color: var(--ink-muted); font-weight: 600; flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.foot-right { text-align: right; font-size: 12px; line-height: 1.45; color: var(--ink-faint); font-weight: 600; flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 
 /* —— 通用面板 / 行 / 引导块（帮助、详情与未来卡片共用） —— */
 .lead {

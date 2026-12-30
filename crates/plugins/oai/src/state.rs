@@ -368,8 +368,8 @@ impl Default for OaiCfg {
             admins: Vec::new(),
             search_enabled: true,
             model_filter: ModelFilter::default(),
-            chat_max_messages: 40,
-            chat_max_searches: 24,
+            chat_max_messages: 100,
+            chat_max_searches: 128,
             chat_max_images: 4,
             image_models: vec![
                 "gpt-image-2.6",
@@ -492,10 +492,10 @@ impl OaiCfg {
         cfg.model_filter = ModelFilter::from_value(v.get("model_filter"));
         if let Some(chat) = v.get("chat").and_then(Value::as_object) {
             if let Some(n) = chat.get("max_messages").and_then(Value::as_u64) {
-                cfg.chat_max_messages = n.min(100) as u32;
+                cfg.chat_max_messages = n.min(1000) as u32;
             }
             if let Some(n) = chat.get("max_searches").and_then(Value::as_u64) {
-                cfg.chat_max_searches = n.clamp(1, 100) as u32;
+                cfg.chat_max_searches = n.clamp(1, 10_000) as u32;
             }
             if let Some(n) = chat.get("max_images").and_then(Value::as_u64) {
                 cfg.chat_max_images = n.min(4) as u32;
@@ -574,7 +574,7 @@ impl OaiCfg {
             cfg.host_shell_enabled = b;
         }
         if let Some(n) = v.get("host_shell_timeout_seconds").and_then(Value::as_u64) {
-            cfg.host_shell_timeout_seconds = n.clamp(3, 300);
+            cfg.host_shell_timeout_seconds = n.clamp(3, 86_400);
         }
         if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) {
             cfg.attachment_inbox = b;
@@ -1161,13 +1161,21 @@ mod config_truth_unit_tests {
         let default = OaiCfg::from_value(&json!({}));
         assert!(default.host_shell_enabled);
         assert_eq!(default.host_shell_timeout_seconds, 30);
-        assert_eq!(default.chat_max_searches, 24);
+        assert_eq!(default.chat_max_searches, 128);
+        assert_eq!(default.chat_max_messages, 100);
         let cfg = OaiCfg::from_value(&json!({
             "host_shell_enabled": false,
-            "host_shell_timeout_seconds": 9999
+            "host_shell_timeout_seconds": 999_999
         }));
         assert!(!cfg.host_shell_enabled);
-        assert_eq!(cfg.host_shell_timeout_seconds, 300);
+        assert_eq!(cfg.host_shell_timeout_seconds, 86_400);
+        let long = OaiCfg::from_value(&json!({
+            "host_shell_timeout_seconds": 7200,
+            "chat": {"max_searches": 5000, "max_messages": 500}
+        }));
+        assert_eq!(long.host_shell_timeout_seconds, 7200);
+        assert_eq!(long.chat_max_searches, 5000);
+        assert_eq!(long.chat_max_messages, 500);
     }
 
     #[test]

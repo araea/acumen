@@ -38,8 +38,8 @@ fn now_ms_u64() -> u64 {
 }
 
 pub fn chart_width(cfg: &Value) -> u32 {
-    // v1.167 的榜单以 760px 版心出图，保证姓名、数值、占比和明细列各自稳定。
-    cfg_u64(cfg, "chart_width", 760).clamp(600, 960) as u32
+    // 与 Lumen Ink 共享卡片系统同一版心：默认 480，手机端等效字号稳定可读。
+    cfg_u64(cfg, "chart_width", 480).clamp(420, 640) as u32
 }
 
 pub fn summary_val(summary: &Value, metric: &str) -> i64 {

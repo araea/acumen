@@ -295,7 +295,7 @@ fn validate_job_params(
         .get("deadline_ms")
         .and_then(Value::as_u64)
         .unwrap_or(120_000)
-        .clamp(100, 1_800_000);
+        .clamp(100, 86_400_000);
     let max_attempts = params
         .get("max_attempts")
         .and_then(Value::as_u64)
@@ -538,7 +538,7 @@ pub fn retry_job(app: &Arc<App>, id: &str, deadline_ms: Option<u64>) -> Result<V
         return Ok(job);
     }
     let now = crate::util::now_ms();
-    let deadline = (now + deadline_ms.unwrap_or(300_000).clamp(100, 1_800_000)) as i64;
+    let deadline = (now + deadline_ms.unwrap_or(300_000).clamp(100, 86_400_000)) as i64;
     app.db.execute(
         "UPDATE jobs SET status = 'queued', attempts = 0, next_run_at = ?, deadline_at = ?, error = '', result = '', lease_until = 0, worker_id = 0, finished_at = 0, updated_at = ? WHERE id = ?",
         &[SqlVal::Int(now as i64), SqlVal::Int(deadline), SqlVal::Int(now as i64), SqlVal::Text(id.to_string())],
@@ -999,7 +999,7 @@ async fn run_job(app: Arc<App>, id: &str) {
             },
         );
     let remaining = deadline_at.saturating_sub(crate::util::now_ms()).max(100);
-    let timeout_ms = remaining.min(1_800_000);
+    let timeout_ms = remaining.min(86_400_000);
     let started = crate::util::now_ms();
     let result = worker
         .call_tracked(

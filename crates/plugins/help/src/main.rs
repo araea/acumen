@@ -239,13 +239,21 @@ fn shell(
     } else {
         format!(r#"<p class="sub">{}</p>"#, esc(subtitle))
     };
+    let foot_html = if foot_right.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<div class="foot"><div class="foot-right">{}</div></div>"#,
+            esc(foot_right)
+        )
+    };
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>{css}</style></head>
 <body class="md-text{theme}">{defs}<div class="shot"><div class="card">
 <div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker_en}</span></div></div><span class="stamp-pill">{stamp}</span></div>
 <div class="hero"><h1{title_class}>{title}</h1>{subtitle_html}</div>
 {body}
-<div class="foot"><div class="foot-left"><span><b>知微 Acumen</b> · 帮助</span></div><div class="foot-right">{foot_right}</div></div>
+{foot_html}
 </div></div></body></html>"#,
         css = design_css(),
         defs = acumen_cards::brand_defs(),
@@ -257,7 +265,7 @@ fn shell(
         title_class = title_class,
         subtitle_html = subtitle_html,
         body = body,
-        foot_right = esc(foot_right),
+        foot_html = foot_html,
     )
 }
 
@@ -898,6 +906,10 @@ mod tests {
         assert!(html.contains("网页截图"));
         assert!(html.contains("链接自动截图"));
         assert!(html.contains("width=480") || html.contains("width: 480px"));
+        // 品牌只在顶栏出现一次，页脚只保留上下文提示。
+        assert_eq!(html.matches("class=\"brand-name\">知微").count(), 1);
+        assert!(!html.contains("知微 Acumen"));
+        assert!(!html.contains("foot-left"));
     }
 
     #[test]

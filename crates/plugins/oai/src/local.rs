@@ -1,13 +1,20 @@
-//! 智能体房间的文件工具：只在 data/oai/workspace 内读写，拒绝绝对路径、.. 与符号链接。
+//! 智能体房间的文件工具：工作区文件工具限制在 data/oai/workspace（相对路径，拒绝 .. 与符号链接）；
+//! 宿主 shell（bash）与任务循环不做长度截断，工具结果完整回传，超大输出经临时文件通道保全。
 use acumen_sdk::PluginContext;
 use regex::RegexBuilder;
 use serde_json::{Value, json};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-const MAX_READ_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_WRITE_BYTES: usize = 256 * 1024;
-const MAX_OUTPUT_CHARS: usize = 24_000;
+const MAX_READ_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_WRITE_BYTES: usize = 16 * 1024 * 1024;
+/// 单次工具结果的安全上限（16M 字符）；正常长输出不会触达，触达时提示改用 bash 分段读。
+const MAX_OUTPUT_CHARS: usize = 16 * 1024 * 1024;
+/// bash 单流输出直接回传模型的上限（16 MiB）；超过后完整内容留在磁盘并给出可读路径。
+const MAX_SHELL_STREAM_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SHELL_PREVIEW_BYTES: usize = 64 * 1024;
+const MAX_SHELL_TIMEOUT_SECS: u64 = 86_400;
+const MAX_COMMAND_CHARS: usize = 128_000;
 
 pub fn definitions(terminal: bool, host_shell: bool) -> Value {
     let mut defs = json!([
@@ -18,12 +25,12 @@ pub fn definitions(terminal: bool, host_shell: bool) -> Value {
         }},
         {"type": "function", "function": {
             "name": "read_file",
-            "description": "读取房间工作区里的文本文件。大文件可用 offset（起始行，1 开始）和 limit（行数，最多 400）分段读。",
+            "description": "读取房间工作区里的文本文件（最大 64 MB）。大文件可用 offset（起始行，1 开始）和 limit（行数，最多 20000）分段读。",
             "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["path"]}
         }},
         {"type": "function", "function": {
             "name": "write_file",
-            "description": "在工作区里创建或覆盖一个文本文件（最多 256 KB）；目录会自动创建。",
+            "description": "在工作区里创建或覆盖一个文本文件（最多 16 MB）；目录会自动创建。",
             "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}
         }},
         {"type": "function", "function": {
@@ -43,12 +50,12 @@ pub fn definitions(terminal: bool, host_shell: bool) -> Value {
         }},
         {"type": "function", "function": {
             "name": "glob",
-            "description": "按通配符在工作区找文件（支持 **），返回相对路径，最多 400 条。",
+            "description": "按通配符在工作区找文件（支持 **），返回相对路径，最多 10000 条。",
             "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}, "required": ["pattern"]}
         }},
         {"type": "function", "function": {
             "name": "grep",
-            "description": "在工作区目录或文件里按正则搜索内容（可 literal/ignore_case/glob/context），返回 路径:行号: 内容，最多 400 处。",
+            "description": "在工作区目录或文件里按正则搜索内容（可 literal/ignore_case/glob/context），返回 路径:行号: 内容，最多 10000 处。",
             "parameters": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}, "glob": {"type": "string"}, "ignore_case": {"type": "boolean"}, "literal": {"type": "boolean"}, "context": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["pattern"]}
         }},
         {"type": "function", "function": {
@@ -60,15 +67,15 @@ pub fn definitions(terminal: bool, host_shell: bool) -> Value {
     if host_shell && let Some(arr) = defs.as_array_mut() {
         arr.push(json!({"type": "function", "function": {
                 "name": "bash",
-                "description": "以真实宿主 shell 在实例根目录执行命令（完整智能体能力，不是沙箱）：默认 cwd 为实例根目录，可访问 data/acumen.db 等实例文件与系统命令（sh/bash/python3/sqlite3/curl/jq 等）；环境变量 ACUMEN_ROOT、ACUMEN_DATA、ACUMEN_DB、ACUMEN_SEARCH_DB、ACUMEN_STATE 已注入。适合查数据库（sqlite3 或 python3 sqlite3 模块）、统计日志、备份/转换文件、运行脚本；timeout_seconds 1-300 默认 30；输出上限 256 KiB/流。",
-                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤16000 字）"}, "cwd": {"type": "string", "description": "可选：实例根目录下的相对工作目录"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
+                "description": "以真实宿主 shell 执行任意命令（完整能力，不是沙箱，等同你在终端里操作）：输出不截断——stdout/stderr 完整回传（单流超过 16 MiB 时完整写入临时文件并给出文件路径，可用 sed/head/tail/python 分段读）；默认 cwd 为实例根目录，可传任意绝对路径或相对路径目录；默认继承宿主环境变量，并注入 ACUMEN_ROOT、ACUMEN_DATA、ACUMEN_DB、ACUMEN_SEARCH_DB、ACUMEN_STATE、ACUMEN_PLUGIN_DATA、ACUMEN_FEATURE；可用 env 追加环境变量、stdin 传入标准输入、shell 指定解释器（默认自动选 bash/sh）；timeout_seconds 1-86400 默认 30。可运行 sqlite3/python3/node/curl/git/grep/awk/sed/bash 等任意命令与脚本、读写本机任意可达文件、截屏/转码/备份/部署。",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令或完整脚本（≤128000 字）"}, "cwd": {"type": "string", "description": "可选：工作目录（绝对路径或相对实例根目录，默认实例根目录）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 86400, "description": "命令超时秒数（1-86400，默认 30）"}, "stdin": {"type": "string", "description": "可选：作为标准输入传给命令的文本"}, "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "可选：追加的环境变量表"}, "shell": {"type": "string", "description": "可选：指定 shell/解释器路径（默认自动选择 bash 或 sh）"}}, "required": ["command"]}
             }}));
     }
     if terminal && let Some(arr) = defs.as_array_mut() {
         arr.push(json!({"type": "function", "function": {
                 "name": "run_terminal",
-                "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与数据库。要访问本机数据库或实例文件请改用 bash。单次最多 300 秒。",
-                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤4000 字）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 300}}, "required": ["command"]}
+                "description": "在隔离沙箱里运行一条 shell 命令：只读系统工具（sh/toybox），可读写工作区 /work 与私有 /tmp，看不到宿主家目录、配置与数据库。要访问本机数据库或实例文件请改用 bash。timeout_seconds 1-86400（默认配置值）。",
+                "parameters": {"type": "object", "properties": {"command": {"type": "string", "description": "要执行的 shell 命令（≤128000 字）"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 86400}}, "required": ["command"]}
             }}));
     }
     defs
@@ -132,13 +139,60 @@ async fn db_tool(ctx: &PluginContext, args: &Value) -> Result<String, String> {
         .await
         .map_err(|e| format!("数据库查询失败：{} {}", e.code, e.message))?;
     let out = value.to_string();
-    let mut text = clip(&out, 18_000);
+    let mut text = out;
     if value.get("truncated").and_then(Value::as_bool) == Some(true) {
         text.push_str(&format!(
             "\n（结果已按 limit={limit} 截断；请加 WHERE/LIMIT 或缩小查询范围）"
         ));
     }
     Ok(text)
+}
+
+fn safe_spill_path_for(rel: &str, data_dir: &str) -> Result<PathBuf, String> {
+    let rel = rel.trim();
+    if rel.is_empty() || Path::new(rel).is_absolute() || rel.split('/').any(|p| p == "..") {
+        return Err("临时输出路径不合法".into());
+    }
+    Ok(Path::new(data_dir).join(rel))
+}
+
+fn safe_spill_path(ctx: &PluginContext, rel: &str) -> Result<PathBuf, String> {
+    safe_spill_path_for(rel, &ctx.data_dir().to_string_lossy())
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// 读取一条输出的完整内容：宿主内联部分直接返回；经临时文件的按完整字节读回并清理；
+/// 超过 16 MiB 的巨型输出保留文件，回传开头预览与精确路径（可用 bash 继续分段读，绝不丢数据）。
+fn read_shell_stream(ctx: &PluginContext, value: &Value, key: &str) -> Result<String, String> {
+    let file_key = format!("{key}_file");
+    let Some(rel) = value
+        .get(&file_key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return Ok(value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string());
+    };
+    let path = safe_spill_path(ctx, rel)?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取命令输出 {rel} 失败：{e}"))?;
+    let total = bytes.len();
+    if (total as u64) <= MAX_SHELL_STREAM_BYTES {
+        let _ = std::fs::remove_file(&path);
+        return Ok(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    let preview =
+        String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_SHELL_PREVIEW_BYTES)]).into_owned();
+    let shown = path.display().to_string();
+    Ok(format!(
+        "{preview}\n…（{key} 共 {total} 字节，完整输出已保存到 {shown}，可用 bash 分段读取，例如 sed -n '1,200p' {}）",
+        shell_quote(&shown)
+    ))
 }
 
 async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String> {
@@ -158,18 +212,18 @@ async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String>
     if command.is_empty() {
         return Err("command 不能为空".into());
     }
-    if command.chars().count() > 16_000 {
-        return Err("command 超过 16000 字".into());
+    if command.chars().count() > MAX_COMMAND_CHARS {
+        return Err(format!("command 超过 {MAX_COMMAND_CHARS} 字"));
     }
     let cfg_timeout = raw_cfg
         .get("host_shell_timeout_seconds")
         .and_then(Value::as_u64)
         .unwrap_or(30)
-        .clamp(3, 300);
+        .clamp(3, MAX_SHELL_TIMEOUT_SECS);
     let timeout_secs = args
         .get("timeout_seconds")
         .and_then(Value::as_u64)
-        .map(|v| v.clamp(1, 300))
+        .map(|v| v.clamp(1, MAX_SHELL_TIMEOUT_SECS))
         .unwrap_or(cfg_timeout);
     let mut params = json!({"command": command, "timeout_seconds": timeout_secs});
     if let Some(cwd) = args
@@ -181,6 +235,17 @@ async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String>
     }
     if let Some(env) = args.get("env").and_then(Value::as_object) {
         params["env"] = Value::Object(env.clone());
+    }
+    if let Some(stdin) = args.get("stdin").and_then(Value::as_str) {
+        params["stdin"] = json!(stdin);
+    }
+    if let Some(shell) = args
+        .get("shell")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params["shell"] = json!(shell);
     }
     let value = ctx
         .call_timeout("exec_command", params, timeout_secs * 1000 + 6_000)
@@ -195,13 +260,14 @@ async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String>
         .and_then(Value::as_i64)
         .map(|n| n.to_string())
         .unwrap_or_else(|| "null".into());
-    let stdout = value.get("stdout").and_then(Value::as_str).unwrap_or("");
-    let stderr = value.get("stderr").and_then(Value::as_str).unwrap_or("");
+    let stdout = read_shell_stream(ctx, &value, "stdout")?;
+    let stderr = read_shell_stream(ctx, &value, "stderr")?;
     let duration = value
         .get("duration_ms")
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let cwd = value.get("cwd").and_then(Value::as_str).unwrap_or("");
+    let shell = value.get("shell").and_then(Value::as_str).unwrap_or("");
     let mut out = String::new();
     if timed_out {
         out.push_str(&format!("命令超过 {timeout_secs} 秒，已终止\n"));
@@ -216,15 +282,15 @@ async fn host_shell(ctx: &PluginContext, args: &Value) -> Result<String, String>
         out.push_str(stderr.trim_end());
         out.push('\n');
     }
-    if value
-        .get("truncated")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        out.push_str("[输出超过 256 KiB，已截断]\n");
-    }
-    out.push_str(&format!("[耗时 {duration}ms · 工作目录 {cwd}]"));
-    Ok(clip(&out, MAX_OUTPUT_CHARS))
+    out.push_str(&format!(
+        "[耗时 {duration}ms · 工作目录 {cwd}{}]",
+        if shell.is_empty() {
+            String::new()
+        } else {
+            format!(" · {shell}")
+        }
+    ));
+    Ok(out)
 }
 
 fn workspace_root(ctx: &PluginContext) -> Result<PathBuf, String> {
@@ -327,7 +393,7 @@ fn list(root: &Path, args: &Value) -> Result<String, String> {
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
     let total = rows.len();
-    rows.truncate(200);
+    rows.truncate(5000);
     if rows.is_empty() {
         return Ok(format!(
             "目录 {} 是空的",
@@ -375,8 +441,8 @@ fn read(root: &Path, args: &Value) -> Result<String, String> {
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
-        .unwrap_or(200)
-        .clamp(1, 400) as usize;
+        .unwrap_or(2000)
+        .clamp(1, 20_000) as usize;
     let picked: Vec<&str> = lines
         .iter()
         .skip(offset.saturating_sub(1))
@@ -577,11 +643,11 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
         .get("terminal_timeout_seconds")
         .and_then(Value::as_u64)
         .unwrap_or(10)
-        .clamp(3, 300);
+        .clamp(3, MAX_SHELL_TIMEOUT_SECS);
     let timeout_secs = args
         .get("timeout_seconds")
         .and_then(Value::as_u64)
-        .map(|v| v.clamp(1, 300))
+        .map(|v| v.clamp(1, MAX_SHELL_TIMEOUT_SECS))
         .unwrap_or(cfg_timeout);
     let command = args
         .get("command")
@@ -592,8 +658,8 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
     if command.is_empty() {
         return Err("command 不能为空".into());
     }
-    if command.chars().count() > 4000 {
-        return Err("command 超过 4000 字".into());
+    if command.chars().count() > MAX_COMMAND_CHARS {
+        return Err(format!("command 超过 {MAX_COMMAND_CHARS} 字"));
     }
     let proot = find_proot().ok_or("宿主机缺少 proot，终端沙箱不可用（拒绝无沙箱执行）")?;
     let (root, workspace) = ensure_sandbox(ctx)?;
@@ -656,11 +722,8 @@ async fn run_terminal(ctx: &PluginContext, args: &Value) -> Result<String, Strin
         text.push_str(&err);
     }
     let code = output.status.code().unwrap_or(-1);
-    let mut report = format!("退出码 {code}\n{}", text.trim_end());
-    if report.chars().count() > 24_000 {
-        report = report.chars().take(24_000).collect::<String>() + "\n...（输出过长，已截断）";
-    }
-    Ok(report)
+    let report = format!("退出码 {code}\n{}", text.trim_end());
+    Ok(clip(&report, MAX_OUTPUT_CHARS))
 }
 
 fn edit_file(root: &Path, args: &Value) -> Result<String, String> {
@@ -854,7 +917,7 @@ fn glob_files(root: &Path, args: &Value) -> Result<String, String> {
     matched.sort();
     matched.dedup();
     let total = matched.len();
-    matched.truncate(400);
+    matched.truncate(10_000);
     if matched.is_empty() {
         return Ok(format!("没有匹配 {pattern} 的文件"));
     }
@@ -904,8 +967,8 @@ fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
-        .unwrap_or(400)
-        .clamp(1, 400) as usize;
+        .unwrap_or(2000)
+        .clamp(1, 10_000) as usize;
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
     if meta.is_dir() {
         walk_files(root, &base, &mut targets, 0);
@@ -952,7 +1015,7 @@ fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
             }
             matched += 1;
             file_hit = true;
-            if out.len() >= 400 {
+            if out.len() >= 10_000 {
                 break;
             }
             let from = idx
@@ -961,7 +1024,7 @@ fn grep_files(root: &Path, args: &Value) -> Result<String, String> {
             let to = (idx + context).min(lines.len().saturating_sub(1));
             for (j, line) in lines.iter().enumerate().skip(from).take(to - from + 1) {
                 let mark = if j == idx { ':' } else { '-' };
-                out.push(format!("{rel}:{}{mark} {}", j + 1, clip(line, 400)));
+                out.push(format!("{rel}:{}{mark} {}", j + 1, clip(line, 4000)));
             }
             printed_until.insert(rel.clone(), to + 1);
             if matched >= limit {
@@ -1012,5 +1075,71 @@ pub async fn execute(ctx: &PluginContext, name: &str, args: &Value) -> Result<St
         "bash" | "shell" => host_shell(ctx, args).await,
         "db_query" | "database" | "sql_query" => db_tool(ctx, args).await,
         other => Err(format!("未知工具：{other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool<'a>(defs: &'a Value, name: &str) -> &'a Value {
+        defs.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d.pointer("/function/name").and_then(Value::as_str) == Some(name))
+            .unwrap()
+    }
+
+    #[test]
+    fn full_shell_tool_advertises_unbounded_capabilities() {
+        let defs = definitions(true, true);
+        let bash = tool(&defs, "bash");
+        let params = bash.pointer("/function/parameters/properties").unwrap();
+        assert_eq!(
+            params
+                .pointer("/timeout_seconds/maximum")
+                .and_then(Value::as_u64),
+            Some(86_400)
+        );
+        for key in ["cwd", "stdin", "env", "shell", "command"] {
+            assert!(params.get(key).is_some(), "missing bash param {key}");
+        }
+        let desc = bash
+            .pointer("/function/description")
+            .and_then(Value::as_str)
+            .unwrap();
+        assert!(desc.contains("不截断"));
+        assert!(!desc.contains("256 KiB"));
+        let read = tool(&defs, "read_file");
+        let rdesc = read
+            .pointer("/function/description")
+            .and_then(Value::as_str)
+            .unwrap();
+        assert!(rdesc.contains("64 MB"));
+        let term = tool(&defs, "run_terminal");
+        assert_eq!(
+            term.pointer("/function/parameters/properties/timeout_seconds/maximum")
+                .and_then(Value::as_u64),
+            Some(86_400)
+        );
+        let no_shell = definitions(false, false);
+        assert!(
+            no_shell
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|d| d.pointer("/function/name").and_then(Value::as_str) != Some("bash"))
+        );
+    }
+
+    #[test]
+    fn spill_paths_stay_inside_plugin_data() {
+        let rel = safe_spill_path_for("../secret", "/data/x");
+        assert!(rel.is_err());
+        let rel = safe_spill_path_for("/etc/passwd", "/data/x");
+        assert!(rel.is_err());
+        let rel = safe_spill_path_for("tmp/exec-1.out", "/data/x").unwrap();
+        assert_eq!(rel, PathBuf::from("/data/x/tmp/exec-1.out"));
+        assert_eq!(shell_quote("a'b"), "'a'\\''b'");
     }
 }

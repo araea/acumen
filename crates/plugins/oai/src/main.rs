@@ -1520,7 +1520,7 @@ fn full_agent_prompt_block(
         format!("私聊 {channel_id}")
     };
     format!(
-        "## 全量智能体工具（已开启）\n当前时间：{now_bj}（北京时间）\n当前账号：{platform} / {login_id}；当前会话：{scope}\n实例根目录：{root}；主数据库：{root}/data/acumen.db；全文索引：{root}/data/search.db\n你可以真正调用工具去查、去执行，不要凭空猜测：\n- 查聊天记录/回忆旧事：satori_history（本会话分页/按人/关键词，scope=all 可跨群跨私聊跨账号）、history_search（全文检索全部旧消息，scope=all 可全局）、satori_api 里的 QQ 原生 message_search / message_context / chat_screenshot 等。\n- Satori 协议与平台专有能力：satori_api（action=list 看目录与参数、describe 看单个、call 执行、logins 看全部账号）。QQ 141 项、微信 33 项能力都在目录里；call 的 method 直接写裸名字即可（自动路由 internal/ 动作），可用 login_id/platform 切换账号，timeout_seconds 最长 120。\n- 本机数据库与命令：db_query（只读 SQL 查 data/acumen.db 与 search.db 的 messages/jobs/kv/receipts/search 等，action=schema 看表结构，params 绑定 ?）、bash（真实宿主 shell，默认工作目录=实例根目录，可运行 sqlite3/python3/curl/grep 等，可读写实例文件；不是沙箱）、run_terminal（隔离 proot 沙箱）、read_file/write_file/edit/glob/grep（工作区）。\n- 其它工具：satori_context、satori_read、satori_group、satori_action、satori_memo、acumen_command、schedule、note、sticker、delegate、acumen_plugins、view_image、web_search、web_fetch、image_search。\n需要事实、记录、群资料或执行动作时，先调用工具拿到真实结果再回答；不确定就查，绝不编造。"
+        "## 全量智能体工具（已开启）\n当前时间：{now_bj}（北京时间）\n当前账号：{platform} / {login_id}；当前会话：{scope}\n实例根目录：{root}；主数据库：{root}/data/acumen.db；全文索引：{root}/data/search.db\n你可以真正调用工具去查、去执行，不要凭空猜测：\n- 查聊天记录/回忆旧事：satori_history（本会话分页/按人/关键词，scope=all 可跨群跨私聊跨账号）、history_search（全文检索全部旧消息，scope=all 可全局）、satori_api 里的 QQ 原生 message_search / message_context / chat_screenshot 等。\n- Satori 协议与平台专有能力：satori_api（action=list 看目录与参数、describe 看单个、call 执行、logins 看全部账号）。QQ 141 项、微信 33 项能力都在目录里；call 的 method 直接写裸名字即可（自动路由 internal/ 动作），可用 login_id/platform 切换账号，timeout_seconds 最长 120。\n- 本机数据库与命令：db_query（只读 SQL 查 data/acumen.db 与 search.db 的 messages/jobs/kv/receipts/search 等，action=schema 看表结构，params 绑定 ?）、bash（真实宿主 shell，完整能力且不截断：默认工作目录=实例根目录，可传任意 cwd/env/stdin，可运行 sqlite3/python3/curl/grep/git 等任意命令与脚本，可读写本机任意可达文件，单次超时最长 24 小时；不是沙箱）、run_terminal（隔离 proot 沙箱）、read_file/write_file/edit/glob/grep（工作区）。工具返回结果不会被长度截断，长任务可连续调用多步直到完成。\n- 其它工具：satori_context、satori_read、satori_group、satori_action、satori_memo、acumen_command、schedule、note、sticker、delegate、acumen_plugins、view_image、web_search、web_fetch、image_search。\n需要事实、记录、群资料或执行动作时，先调用工具拿到真实结果再回答；不确定就查，绝不编造。"
     )
 }
 
@@ -1781,7 +1781,7 @@ async fn submit_chat(
         },
     });
     let opts = json!({
-        "deadline_ms": 600_000,
+        "deadline_ms": 86_400_000,
         "max_attempts": 2,
         "priority": 5,
         "op_key": room_key,
@@ -1997,7 +1997,7 @@ async fn compact_conversation(
                 .count()
         })
         .sum();
-    if total_chars < 60_000 || conversation.len() <= 8 {
+    if total_chars < 2_000_000 || conversation.len() <= 8 {
         return conversation;
     }
     let system: Vec<Value> = conversation
@@ -2013,7 +2013,7 @@ async fn compact_conversation(
     if rest.len() <= 6 {
         return conversation;
     }
-    // 从后往前保留约 14000 字（含最近几轮工具调用），其余较早内容压缩。
+    // 从后往前保留最近约 1,000,000 字（含最近几轮工具调用），其余较早内容才压缩。
     let mut keep = 0usize;
     let mut kept_chars = 0usize;
     for m in rest.iter().rev() {
@@ -2027,7 +2027,7 @@ async fn compact_conversation(
             .unwrap_or_default()
             .chars()
             .count();
-        if keep >= 4 && kept_chars + chars > 24_000 {
+        if keep >= 4 && kept_chars + chars > 1_000_000 {
             break;
         }
         kept_chars += chars;
@@ -2061,9 +2061,9 @@ async fn compact_conversation(
         };
         transcript.push_str(&format!(
             "[{label}] {}\n",
-            text.chars().take(1200).collect::<String>()
+            text.chars().take(16_000).collect::<String>()
         ));
-        if transcript.chars().count() > 32_000 {
+        if transcript.chars().count() > 2_000_000 {
             break;
         }
     }
@@ -2071,7 +2071,7 @@ async fn compact_conversation(
     let compact_params = json!({
         "model": model,
         "thinking": thinking.unwrap_or("off"),
-        "max_tokens": 1200,
+        "max_tokens": 8192,
         "messages": [
             {"role": "system", "content": "你是对话压缩助手。把较早的对话压缩成一份紧凑、可继续执行的交接摘要：保留已确认的事实、用户偏好与要求、做过的操作与结果、未完成事项与关键文件路径；不要编造，不要客套。用简短分段或要点输出。"},
             {"role": "user", "content": format!("请压缩以下较早对话：\n{}", transcript)}
@@ -2084,7 +2084,7 @@ async fn compact_conversation(
             .unwrap_or("")
             .trim()
             .chars()
-            .take(6000)
+            .take(64_000)
             .collect();
     }
     if summary.is_empty() {
@@ -2562,7 +2562,7 @@ pub(crate) async fn run_chat_job(
             conversation.push(json!({
                 "role": "tool",
                 "tool_call_id": id,
-                "content": content.chars().take(24_000).collect::<String>(),
+                "content": content,
             }));
             if !tool_state.pending_images.is_empty() {
                 let mut parts: Vec<Value> =

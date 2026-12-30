@@ -8,12 +8,18 @@ use super::*;
 use acumen_storage::QueryRows;
 use serde_json::Map;
 use std::path::PathBuf;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 const MAX_SQL_CHARS: usize = 20_000;
-const MAX_CMD_CHARS: usize = 16_000;
-const MAX_OUTPUT_BYTES: usize = 256 * 1024;
+const MAX_CMD_CHARS: usize = 128_000;
+/// 单次响应能安全塞进协议帧（1 MiB JSON）的内联输出预算；超过后走临时文件通道，完整保留不截断。
+const MAX_INLINE_OUTPUT_BYTES: usize = 256 * 1024;
+const MAX_FRAME_SAFE_JSON: usize = 900_000;
+/// 与任务上限一致：最长 24 小时，不再人为压到 5 分钟。
+const MAX_EXEC_TIMEOUT_SECS: u64 = 86_400;
 const MAX_ROW_TEXT_CHARS: usize = 8_000;
+static EXEC_SPILL_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn sql_params(raw: Option<&Value>) -> Result<Vec<SqlVal>, ProtoError> {
     let Some(value) = raw else {
@@ -225,22 +231,18 @@ fn find_shell() -> String {
     "sh".to_string()
 }
 
+/// shell 能做的一切：cwd 接受绝对路径或相对实例根目录的路径（只要目录存在）。
 fn resolve_cwd(root: &std::path::Path, raw: &str) -> Result<PathBuf, ProtoError> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(root.to_path_buf());
     }
     let p = std::path::Path::new(raw);
-    if p.is_absolute()
-        || p.components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return Err(ProtoError::new(
-            "bad_params",
-            "cwd must be a relative path inside the instance root",
-        ));
-    }
-    let full = root.join(p);
+    let full = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        root.join(p)
+    };
     if !full.is_dir() {
         return Err(ProtoError::new(
             "not_found",
@@ -250,26 +252,42 @@ fn resolve_cwd(root: &std::path::Path, raw: &str) -> Result<PathBuf, ProtoError>
     Ok(full)
 }
 
-async fn read_capped<R: AsyncRead + Unpin>(mut reader: R, cap: usize) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let mut truncated = false;
-    let mut chunk = [0u8; 8192];
+/// 把子进程管道完整写入临时文件，不做任何字节截断。
+async fn drain_to_file<R: AsyncRead + Unpin>(mut reader: R, path: PathBuf) -> (PathBuf, u64, bool) {
+    let mut file = match tokio::fs::File::create(&path).await {
+        Ok(f) => f,
+        Err(_) => return (path, 0, true),
+    };
+    let mut total = 0u64;
+    let mut failed = false;
+    let mut chunk = [0u8; 64 * 1024];
     loop {
         match reader.read(&mut chunk).await {
             Ok(0) => break,
             Ok(n) => {
-                if out.len() < cap {
-                    let take = (cap - out.len()).min(n);
-                    out.extend_from_slice(&chunk[..take]);
+                if file.write_all(&chunk[..n]).await.is_err() {
+                    failed = true;
+                    break;
                 }
-                if out.len() >= cap {
-                    truncated = true;
-                }
+                total += n as u64;
             }
-            Err(_) => break,
+            Err(_) => {
+                failed = true;
+                break;
+            }
         }
     }
-    (out, truncated)
+    let _ = file.flush().await;
+    (path, total, failed)
+}
+
+fn spill_file_name(tag: &str) -> String {
+    let seq = EXEC_SPILL_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!(
+        "exec-{}-{}-{seq}.{tag}",
+        crate::util::now_ms(),
+        std::process::id()
+    )
 }
 
 pub(crate) async fn exec_command(
@@ -294,7 +312,7 @@ pub(crate) async fn exec_command(
         .get("timeout_seconds")
         .and_then(Value::as_u64)
         .unwrap_or(30)
-        .clamp(1, 300);
+        .clamp(1, MAX_EXEC_TIMEOUT_SECS);
     let root = app.instance.root.clone();
     let cwd = resolve_cwd(
         &root,
@@ -307,11 +325,24 @@ pub(crate) async fn exec_command(
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(find_shell);
+    let plugin_data = app.instance.plugin_data_dir(&worker.feature);
+    let tmp_dir = plugin_data.join("tmp");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let stdout_path = tmp_dir.join(spill_file_name("out"));
+    let stderr_path = tmp_dir.join(spill_file_name("err"));
+    let stdin_data = params
+        .get("stdin")
+        .and_then(Value::as_str)
+        .map(|s| s.as_bytes().to_vec());
     let mut cmd = tokio::process::Command::new(&shell);
     cmd.arg("-c")
         .arg(command)
         .current_dir(&cwd)
-        .stdin(std::process::Stdio::null())
+        .stdin(if stdin_data.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
@@ -320,10 +351,7 @@ pub(crate) async fn exec_command(
         .env("ACUMEN_DB", root.join("data/acumen.db"))
         .env("ACUMEN_SEARCH_DB", root.join("data/search.db"))
         .env("ACUMEN_STATE", root.join("state"))
-        .env(
-            "ACUMEN_PLUGIN_DATA",
-            root.join("data/plugins").join(&worker.feature),
-        )
+        .env("ACUMEN_PLUGIN_DATA", &plugin_data)
         .env("ACUMEN_FEATURE", &worker.feature)
         .env("PYTHONIOENCODING", "utf-8");
     if let Some(extra) = params.get("env").and_then(Value::as_object) {
@@ -346,18 +374,27 @@ pub(crate) async fn exec_command(
         )
     })?;
     let pid = child.id().unwrap_or(0);
+    let stdin_task = match (child.stdin.take(), stdin_data) {
+        (Some(mut stdin), Some(data)) => Some(tokio::spawn(async move {
+            let _ = stdin.write_all(&data).await;
+            let _ = stdin.shutdown().await;
+        })),
+        _ => None,
+    };
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let stdout_task = tokio::spawn(async move {
+    let stdout_for_task = stdout_path.clone();
+    let stderr_for_task = stderr_path.clone();
+    let mut stdout_task = tokio::spawn(async move {
         match stdout {
-            Some(stream) => read_capped(stream, MAX_OUTPUT_BYTES).await,
-            None => (Vec::new(), false),
+            Some(stream) => drain_to_file(stream, stdout_for_task.clone()).await,
+            None => (stdout_for_task, 0, false),
         }
     });
-    let stderr_task = tokio::spawn(async move {
+    let mut stderr_task = tokio::spawn(async move {
         match stderr {
-            Some(stream) => read_capped(stream, MAX_OUTPUT_BYTES).await,
-            None => (Vec::new(), false),
+            Some(stream) => drain_to_file(stream, stderr_for_task.clone()).await,
+            None => (stderr_for_task, 0, false),
         }
     });
     let wait = tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await;
@@ -384,28 +421,38 @@ pub(crate) async fn exec_command(
             None
         }
     };
-    let (stdout_bytes, stdout_truncated) =
-        tokio::time::timeout(Duration::from_millis(800), stdout_task)
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .unwrap_or((Vec::new(), true));
-    let (stderr_bytes, stderr_truncated) =
-        tokio::time::timeout(Duration::from_millis(800), stderr_task)
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .unwrap_or((Vec::new(), true));
-    let stdout_text = String::from_utf8_lossy(&stdout_bytes).to_string();
-    let stderr_text = String::from_utf8_lossy(&stderr_bytes).to_string();
-    Ok(json!({
+    if let Some(task) = stdin_task {
+        let _ = tokio::time::timeout(Duration::from_millis(300), task).await;
+    }
+    let (out_path, out_bytes, out_err) =
+        match tokio::time::timeout(Duration::from_millis(1500), &mut stdout_task).await {
+            Ok(Ok(v)) => v,
+            _ => {
+                stdout_task.abort();
+                let n = std::fs::metadata(&stdout_path)
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                (stdout_path.clone(), n, true)
+            }
+        };
+    let (err_path, err_bytes, err_err) =
+        match tokio::time::timeout(Duration::from_millis(1500), &mut stderr_task).await {
+            Ok(Ok(v)) => v,
+            _ => {
+                stderr_task.abort();
+                let n = std::fs::metadata(&stderr_path)
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                (stderr_path.clone(), n, true)
+            }
+        };
+    let base = json!({
         "ok": !timed_out && status.is_some_and(|s| s.success()),
         "exit_code": status.and_then(|s| s.code()),
-        "stdout": stdout_text,
-        "stderr": stderr_text,
-        "truncated": stdout_truncated || stderr_truncated,
-        "stdout_truncated": stdout_truncated,
-        "stderr_truncated": stderr_truncated,
+        "stdout_bytes": out_bytes,
+        "stderr_bytes": err_bytes,
+        "stdout_read_error": out_err || err_err,
+        "truncated": false,
         "timed_out": timed_out,
         "timeout_seconds": timeout_secs,
         "duration_ms": started.elapsed().as_millis() as u64,
@@ -413,5 +460,89 @@ pub(crate) async fn exec_command(
         "shell": shell,
         "feature": worker.feature,
         "actor_user_id": grant.actor.user_id,
-    }))
+    });
+    let mut inline = base.clone();
+    let inline_budget_ok = (out_bytes as usize) + (err_bytes as usize) <= MAX_INLINE_OUTPUT_BYTES;
+    if inline_budget_ok {
+        let read_lossy = |p: &std::path::Path, n: u64| -> String {
+            if n == 0 {
+                return String::new();
+            }
+            std::fs::read(p)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default()
+        };
+        let stdout_text = read_lossy(&out_path, out_bytes);
+        let stderr_text = read_lossy(&err_path, err_bytes);
+        inline["stdout"] = json!(stdout_text);
+        inline["stderr"] = json!(stderr_text);
+        let fits_frame = serde_json::to_vec(&inline)
+            .map(|b| b.len() <= MAX_FRAME_SAFE_JSON)
+            .unwrap_or(false);
+        if fits_frame {
+            let _ = std::fs::remove_file(&out_path);
+            let _ = std::fs::remove_file(&err_path);
+            return Ok(inline);
+        }
+    }
+    // 输出超过内联预算：完整留在插件数据目录 tmp/ 下，由插件读回后清理；绝不截断。
+    let mut spilled = base;
+    let rel_of = |p: &std::path::Path| -> Option<String> {
+        p.strip_prefix(&plugin_data)
+            .ok()
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+    };
+    if out_bytes > 0
+        && let Some(rel) = rel_of(&out_path)
+    {
+        spilled["stdout_file"] = json!(rel);
+    } else {
+        let _ = std::fs::remove_file(&out_path);
+    }
+    if err_bytes > 0
+        && let Some(rel) = rel_of(&err_path)
+    {
+        spilled["stderr_file"] = json!(rel);
+    } else {
+        let _ = std::fs::remove_file(&err_path);
+    }
+    spilled["stdout"] = json!("");
+    spilled["stderr"] = json!("");
+    spilled["spilled"] = json!(true);
+    Ok(spilled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cwd_accepts_absolute_and_relative_dirs() {
+        let base = std::env::temp_dir().join(format!("acumen-cwd-test-{}", std::process::id()));
+        let sub = base.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let root = base.clone();
+        assert_eq!(resolve_cwd(&root, "/").unwrap(), PathBuf::from("/"));
+        assert_eq!(resolve_cwd(&root, "sub").unwrap(), sub);
+        assert_eq!(resolve_cwd(&root, "").unwrap(), root);
+        assert!(resolve_cwd(&root, sub.to_str().unwrap()).is_ok());
+        assert!(resolve_cwd(&root, "does-not-exist-xyz").is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn drain_to_file_keeps_full_output_without_truncation() {
+        let dir = std::env::temp_dir().join(format!("acumen-exec-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("out.bin");
+        let data = vec![b'x'; 700_000];
+        let (p, n, failed) = drain_to_file(std::io::Cursor::new(data.clone()), path.clone()).await;
+        assert_eq!(p, path);
+        assert_eq!(n as usize, data.len());
+        assert!(!failed);
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(MAX_EXEC_TIMEOUT_SECS, 86_400);
+        assert!(MAX_INLINE_OUTPUT_BYTES < MAX_FRAME_SAFE_JSON);
+    }
 }

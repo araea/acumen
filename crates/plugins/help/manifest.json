@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "help",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "display_name": "帮助",
   "summary": "按分区列出已启用插件的说明、指令索引、详情与关键词搜索",
   "tagline": "插件说明与全部指令",
@@ -110,6 +110,6 @@
   "entry": "bin/acumen-help",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "帮助 1.2.2：图片卡片沿用共享设计系统，移除重复的底部品牌图标，保留单一顶部品牌标识并保持信息层级清爽。",
+  "release_notes": "帮助 1.2.3：图片卡片页脚移除重复的「知微」品牌文案，只保留顶栏单一品牌与右侧上下文提示，减少视觉干扰。",
   "version_epoch": 1
 }

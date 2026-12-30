@@ -1,7 +1,7 @@
 //! 统计卡片渲染器：纯 HTML/CSS/SVG，零外部资源，2× Chromium 截图输出。
 //!
-//! 三套实测设计方向：Lumen 澄明（默认）/ 暖纸编辑 / 雾蓝精密。
-//! 横条五列口径延续 V1 的「名次 → 头像 → 横条 → 数值 → 占比」与亮度归一色族：
+//! 四套皮肤（v167 暖白纸墨默认 / Lumen 澄明 / 暖纸编辑 / 雾蓝精密）共用 Lumen Ink 卡片壳层、
+//! 480 版心与语义令牌；横条榜用 36px 头像 + 8px 细进度条 + 读数条 gauge 的现代信息层级。
 //! 头像由调用方下载并缩成 data URI 后嵌入；无头像时回退同色首字徽章。
 
 pub fn esc(text: &str) -> String {
@@ -341,10 +341,15 @@ fn doc_open(width: u32, _height: u32, theme: &Theme, font_override: &str) -> Str
         let safe = font_override.replace(['\'', '"', '<', '>'], "");
         format!("body{{font-family:'{safe}',var(--font-sans)}}")
     };
-    // v1.167 的纸墨令牌覆盖共享卡片壳层，保证榜单仍然落在原版暖白纸面上。
+    // 主题纸墨映射到共享 Lumen Ink 语义令牌：纸面、卡片、内块与墨色全部走令牌，
+    // 组件（标题 / 读数条 / 页脚）与其它知微卡片保持同一套语法。
     // 主题名只参与内部皮肤选择，不把实现名暴露在图片里。
+    let line_soft = {
+        let [r, g, b] = hex_to_rgb(theme.ink);
+        format!("rgba({r},{g},{b},.10)")
+    };
     let theme_vars = format!(
-        ":root{{--bg:{paper};--surface:{surface};--surface-low:{surface};--surface-mid:{track};--surface-high:{track};--ink:{ink};--ink-muted:{sub};--ink-faint:{sub};--line:{line};--line-soft:{line};--accent:{accent};--accent-strong:{accent};--accent-soft:{track};--accent-container:{track};--on-accent-container:{ink};--accent-line:{line};}}",
+        ":root{{--bg:{paper};--surface:{surface};--surface-low:{track};--surface-mid:{track};--surface-high:{track};--ink:{ink};--ink-muted:{sub};--ink-faint:{sub};--line:{line};--line-soft:{line_soft};--accent:{accent};--accent-strong:{accent};--accent-soft:{track};--accent-container:{track};--on-accent-container:{ink};--accent-line:{line_soft};}}",
         paper = theme.paper,
         surface = theme.surface,
         track = theme.track,
@@ -352,6 +357,7 @@ fn doc_open(width: u32, _height: u32, theme: &Theme, font_override: &str) -> Str
         sub = theme.sub,
         line = theme.line,
         accent = theme.accent,
+        line_soft = line_soft,
     );
     let stamp = chrono::Utc::now()
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
@@ -404,12 +410,28 @@ fn kpi_gauge(kpis: &[(String, String, bool)]) -> String {
     format!("<div class=\"gauge\">{cells}</div>")
 }
 
-fn card_close(foot_right: &str) -> String {
+fn notes_line(notes: &[String]) -> String {
+    if notes.is_empty() {
+        return String::new();
+    }
+    let text = notes.iter().map(|n| esc(n)).collect::<Vec<_>>().join(" · ");
     format!(
-        "<div class=\"foot\"><div class=\"foot-left\"><span><b>知微 Acumen</b> · 统计</span></div><div class=\"foot-right\">{right}</div></div>\
-         </div></div></body></html>",
-        right = esc(foot_right),
+        "<div class=\"notes\"><span class=\"notes-ico\">{}</span><span>{text}</span></div>",
+        acumen_cards::icon("info")
     )
+}
+
+/// 页脚只放口径与范围等上下文元信息；品牌只在顶栏出现一次。
+fn card_close(foot_right: &str) -> String {
+    let foot = if foot_right.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"foot\"><div class=\"foot-right\">{}</div></div>",
+            esc(foot_right)
+        )
+    };
+    format!("{foot}</div></div></body></html>")
 }
 
 #[derive(Clone)]
@@ -451,9 +473,9 @@ fn avatar_medal(rank: usize, theme: &Theme) -> String {
     }
     let color = rank_color(rank, theme);
     let crown = if rank == 1 {
-        "<path d='M6 4 L8 1.4 L10 3.2 L12 0.8 L14 4 Z' fill='#fff' opacity='.95'/>"
+        format!("<path d='M6 4 L8 1.4 L10 3.2 L12 0.8 L14 4 Z' fill='{color}'/>")
     } else {
-        ""
+        String::new()
     };
     format!(
         "<svg class='mdal' viewBox='0 0 32 32' aria-hidden='true'>\
@@ -463,12 +485,11 @@ fn avatar_medal(rank: usize, theme: &Theme) -> String {
     )
 }
 
-/// V1 v1.167.0 横条排行榜：名次 → 头像 → 横条 → 数值 → 占比，姓名写在实色条内。
+/// 横条排行榜（Lumen Ink 2027）：名次 → 36px 头像 → 姓名 / 明细 / 占比 + 8px 细进度条 + 数值。
 ///
-/// 几何与配色照搬 `v1.167.0:src/plugins/stats/chart/renderer.rs::draw_bar_chart`
-/// 与 `utils.rs`（CSS 像素 = V1 源码像素 / 2，配合 2× Chromium 出图）：
-/// 行高 50、行距 10、头像 25、头像缝 3、条最短 75、轨道 425、圆角 5、
-/// 把手 2×53（两侧纸缝 1.5）、7 道 1px 构图线、字号 15/11/10/16/9。
+/// 版心跟随共享卡片系统（默认 480，内容区 = 画布宽 - 外纸边距 24 - 卡片内边距与描边 42）。
+/// 细进度条按行取头像同色相调子；数值可跟随条末（`value_follows_bar`），
+/// 参考刻度（`chart_grid`）为 25/50/75% 的 1px 发丝线；头像仍可关（`chart_avatars`）。
 #[allow(clippy::too_many_arguments)]
 pub fn bar_ranking_html(
     theme: &Theme,
@@ -480,179 +501,148 @@ pub fn bar_ranking_html(
     avatars: bool,
     font_override: &str,
 ) -> (String, u32) {
-    let pad = 24u32;
-    let row_h = 50u32;
-    let row_gap = 10u32;
-    let pitch = row_h + row_gap;
-    let avatar = 25u32;
-    let avatar_gap = 3u32;
-    let rank_gap = 6u32;
-    let bar_min = 75.0f64;
-    let bar_radius = 5u32;
-    let handle_w = 2.0f64;
-    let handle_gap = 1.5f64;
-    let handle_overhang = 1.5f64;
-    let text_inset = 5.0f64;
-    let pct_gap = 4.0f64;
-
+    // 外纸 .shot 12×2 + 外卡 .card 内边距 20×2 + 描边 1×2 = 66。
+    let content_w = width.saturating_sub(66).max(240);
+    let rank_w = 24u32;
+    let rank_gap = 8u32;
+    let avatar = if avatars { 36u32 } else { 0 };
+    let avatar_gap = if avatars { 10u32 } else { 0 };
+    let main_w = content_w
+        .saturating_sub(rank_w + rank_gap + avatar + avatar_gap)
+        .max(120);
+    let row_pad_y = 10u32;
+    let val_font = 13.5f64;
+    let pct_font = 11.5f64;
+    let nm_font = 14.0f64;
     let text_w = |s: &str, size: f64| -> f64 {
         s.chars()
-            .map(|c| if c.is_ascii() { size * 0.56 } else { size })
+            .map(|c| if c.is_ascii() { size * 0.58 } else { size })
             .sum()
     };
-    let digits = rows.len().to_string().len().max(1);
-    let rank_col_w = (11.0 * 0.6 * digits as f64).ceil() as u32;
     let max_val_w = rows
         .iter()
-        .map(|r| text_w(&r.value_text, 15.0))
+        .map(|r| text_w(&r.value_text, val_font))
         .fold(0.0f64, f64::max)
-        .max(24.0);
+        .max(20.0);
+    let val_col = (max_val_w + 4.0).ceil() as u32;
     let max_pct_w = rows
         .iter()
-        .map(|r| text_w(&r.share, 10.0))
+        .map(|r| text_w(&r.share, pct_font))
         .fold(0.0f64, f64::max)
-        .max(18.0);
-    let max_detail_w = rows
-        .iter()
-        .map(|r| text_w(&r.detail, 9.0).min(110.0))
-        .fold(0.0f64, f64::max);
-    let numbers_w = if value_follows_bar {
-        (handle_gap + text_inset + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil()
-            as u32
+        .max(20.0);
+    let pct_col = (max_pct_w + 2.0).ceil() as u32;
+    let val_gap = 8u32;
+    let track_w = if value_follows_bar {
+        main_w.saturating_sub(val_col + val_gap).max(60)
     } else {
-        (7.0 + max_val_w + pct_gap + max_pct_w + pct_gap + max_detail_w).ceil() as u32
+        main_w
     };
-    let fixed = pad * 2 + rank_col_w + rank_gap + avatar + avatar_gap + numbers_w + 8;
-    let track_w = (width as i64 - fixed as i64).max(200) as u32;
-    let scale_w = (track_w as f64 - bar_min).max(1.0);
     let max_val = rows.iter().map(|r| r.value).fold(0.0f64, f64::max).max(1.0);
 
-    let kpi_h = if info.kpis.is_empty() { 0 } else { 50 };
-    let notes_text_len: usize = info.notes.iter().map(|n| n.chars().count()).sum::<usize>()
-        + info.notes.len().saturating_sub(1) * 3;
-    let notes_lines = if info.notes.is_empty() {
+    // 高度估算（宿主 CDP 按实际高度整页截图；此处只服务缓存分档与测试）。
+    let lines_of = |s: &str, size: f64, max_w: f64| -> u32 {
+        if s.trim().is_empty() {
+            return 0;
+        }
+        ((text_w(s, size) / max_w.max(1.0)).ceil() as u32).max(1)
+    };
+    let title_size = if info.title.chars().count() > 16 {
+        25.0
+    } else {
+        28.0
+    };
+    let title_lines = lines_of(&info.title, title_size, content_w as f64).max(1);
+    let h1_h = (title_lines as f64 * title_size * 1.22).ceil() as u32;
+    let sub_h = if info.subtitle.trim().is_empty() {
         0
     } else {
-        ((notes_text_len * 9) / 640).max(1) as u32
+        6 + (lines_of(&info.subtitle, 14.0, content_w as f64).max(1) as f64 * 14.0 * 1.58).ceil()
+            as u32
     };
-    let notes_h = if notes_lines == 0 {
+    let gauge_h = if info.kpis.is_empty() {
         0
     } else {
-        8 + notes_lines * 14
+        let cell_inner = (content_w as f64 / info.kpis.len() as f64 - 20.0).max(40.0);
+        let label_lines = info
+            .kpis
+            .iter()
+            .map(|(_, l, _)| lines_of(l, 11.0, cell_inner))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        14 + 56 + (label_lines.saturating_sub(1)) * 15
     };
+    let notes_h = if info.notes.is_empty() {
+        0
+    } else {
+        let notes_text = info.notes.join(" · ");
+        let lines = lines_of(&notes_text, 12.0, (content_w.saturating_sub(20)) as f64).max(1);
+        10 + lines * 18
+    };
+    let row_item_h = 20 + 6 + 18 + row_pad_y * 2 + 1;
     let rows_h = if rows.is_empty() {
-        96
+        14 + 84
     } else {
-        12 + (rows.len() as u32) * pitch - row_gap
+        14 + rows.len() as u32 * row_item_h - 1
     };
-    let head_h = 24 + 20 + 6 + 12 + 12 + kpi_h;
-    let height = head_h + notes_h + rows_h + 20 + 24;
+    let foot_h = 20 + 12 + 17;
+    let height = 24 + 2 + 36 + 34 + 18 + h1_h + sub_h + gauge_h + notes_h + rows_h + foot_h;
 
     let css = format!(
-        ".wrap{{padding:24px}}\
-        .head{{display:block;text-align:center}}\
-        .title{{font-family:{title_font};font-size:16px;font-weight:760;line-height:20px;color:{ink}}}\
-        .hero{{margin-top:18px;text-align:center}}\
-        .hero h1{{font-family:{title_font};font-size:27px;font-weight:750;line-height:1.25;letter-spacing:.2px;color:{ink}}}\
-        .hero .sub{{margin-top:6px;font-size:13px;line-height:1.45;color:{sub};text-align:center}}\
-        .sub{{margin-top:6px;font-size:9px;line-height:12px;color:{sub};text-align:center}}\
-        .cells{{display:grid;grid-template-columns:repeat(4,1fr);background:{surface};border-radius:6px;\
-        margin-top:12px;overflow:hidden}}\
-        .cell{{padding:8px 10px;border-right:1px solid {line}}}\
-        .cell:last-child{{border-right:none}}\
-        .cv{{font-size:15px;line-height:20px;font-weight:760;color:{ink};white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .cl{{font-size:9px;line-height:12px;color:{sub};margin-top:2px}}\
-        .cn{{font-size:8px;color:{sub};margin-top:1px}}\
-        .rows{{margin-top:12px}}\
-        .row{{display:flex;align-items:center;height:{row_h}px;margin-bottom:{row_gap}px;position:relative}}\
-        .row:last-child{{margin-bottom:0}}\
-        .rk{{width:{rank_col_w}px;text-align:right;font-size:11px;font-weight:700;flex:none;line-height:1}}\
-        .avw{{width:{avatar}px;height:{avatar}px;margin-left:{rank_gap}px;margin-right:{avatar_gap}px;\
-        position:relative;flex:none}}\
-        .av{{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;\
-        justify-content:center;font-size:12px;font-weight:750;color:#fff;border:1px solid {ring}}}\
-        .mdal{{position:absolute;left:-4px;top:-4px;width:33px;height:33px;pointer-events:none}}\
+        ".hero h1{{font-family:{title_font}}}\
+        .notes{{display:flex;gap:6px;align-items:flex-start;margin-top:10px;font-size:12px;line-height:18px;color:var(--ink-muted);font-weight:500}}\
+        .notes-ico{{flex:none;width:14px;height:14px;margin-top:2px;color:var(--ink-faint)}}\
+        .notes-ico svg{{width:14px;height:14px;display:block}}\
+        .rows{{margin-top:14px}}\
+        .row{{display:flex;align-items:center;padding:{row_pad_y}px 0;border-bottom:1px solid var(--line-soft);min-height:{row_min}px}}\
+        .row:last-child{{border-bottom:0}}\
+        .rk{{width:{rank_w}px;flex:none;text-align:center;font-size:12px;font-weight:760;line-height:1;color:var(--ink-muted);font-variant-numeric:tabular-nums}}\
+        .rk.star{{color:var(--accent);font-size:14px}}\
+        .avw{{width:{avatar}px;height:{avatar}px;margin-left:{rank_gap}px;margin-right:{avatar_gap}px;position:relative;flex:none}}\
+        .av{{width:100%;height:100%;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:760;border:1px solid {ring};background:{surface}}}\
+        .mdal{{position:absolute;left:-5px;top:-5px;width:46px;height:46px;pointer-events:none}}\
         .av img{{width:100%;height:100%;object-fit:cover;display:block}}\
-        .track{{position:relative;height:{row_h}px;border-radius:{bar_radius}px;overflow:visible;width:{track_w}px;flex:none}}\
-        .bar{{position:absolute;left:0;top:0;height:{row_h}px;border-radius:{bar_radius}px 0 0 {bar_radius}px}}\
-        .nm{{position:absolute;left:{text_inset}px;top:0;height:{row_h}px;display:flex;align-items:center;\
-        font-size:15px;font-weight:680;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
-        .grid{{position:absolute;top:0;height:{row_h}px;width:1px;background:rgba(0,0,0,.05);z-index:0}}\
-        .grid.over{{z-index:3}}\
-        .gap{{position:absolute;top:0;height:{row_h}px;background:{paper};z-index:4}}\
-        .handle{{position:absolute;top:-{handle_overhang}px;height:{row_h_plus}px;\
-        width:{handle_w}px;border-radius:1px;z-index:5}}\
-        .nums{{position:absolute;top:0;height:{row_h}px;display:flex;align-items:center;gap:{pct_gap}px;\
-        white-space:nowrap;z-index:6}}\
-        .val{{font-size:15px;font-weight:740;white-space:nowrap}}\
-        .pct{{font-size:10px;font-weight:600;white-space:nowrap}}\
-        .det{{font-size:9px;color:{sub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}}\
-        .colnums{{width:{numbers_w}px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:{pct_gap}px}}\
-        .notes{{margin-top:8px;font-size:9px;color:{sub};line-height:14px;text-align:center}}\
-        .foot{{margin-top:8px;font-size:9px;line-height:12px;color:{sub};display:flex;justify-content:space-between;gap:12px}}",
+        .main{{flex:1;min-width:0}}\
+        .l1{{display:flex;align-items:baseline;gap:8px;min-width:0;height:20px;line-height:20px}}\
+        .nmwrap{{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:0 1 auto;max-width:70%}}\
+        .nm{{font-size:{nm_font}px;font-weight:720;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}\
+        .row.me .nm{{color:var(--accent-strong)}}\
+        .me-tag{{flex:none;font-size:10px;line-height:15px;font-weight:760;padding:0 5px;border-radius:999px;background:var(--accent-container);color:var(--on-accent-container)}}\
+        .det{{flex:1 1 auto;min-width:0;font-size:11px;line-height:16px;font-weight:500;color:var(--ink-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}}\
+        .pct{{flex:none;font-size:{pct_font}px;font-weight:650;color:var(--ink-muted);font-variant-numeric:tabular-nums;text-align:right;min-width:{pct_col}px}}\
+        .val{{flex:none;font-size:{val_font}px;font-weight:780;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;min-width:{val_col}px;text-align:right}}\
+        .val.follows{{position:absolute;top:50%;transform:translateY(-50%);height:18px;line-height:18px;min-width:0;text-align:left}}\
+        .brow{{position:relative;display:flex;align-items:center;height:18px;margin-top:6px}}\
+        .track{{position:relative;height:8px;border-radius:999px;overflow:hidden;flex:none}}\
+        .fill{{position:absolute;left:0;top:0;bottom:0;border-radius:999px;z-index:1}}\
+        .tick{{position:absolute;top:0;bottom:0;width:1px;background:rgba(0,0,0,.07);z-index:2}}",
         title_font = theme.title_font,
-        ink = theme.ink,
-        sub = theme.sub,
-        surface = theme.surface,
-        line = theme.line,
-        ring = theme.avatar_ring,
-        paper = theme.paper,
-        row_h = row_h,
-        row_gap = row_gap,
-        rank_col_w = rank_col_w,
+        row_pad_y = row_pad_y,
+        row_min = 20 + 6 + 18,
+        rank_w = rank_w,
         avatar = avatar,
         rank_gap = rank_gap,
         avatar_gap = avatar_gap,
-        bar_radius = bar_radius,
-        track_w = track_w,
-        text_inset = text_inset,
-        handle_w = handle_w,
-        handle_overhang = handle_overhang,
-        row_h_plus = row_h as f64 + handle_overhang * 2.0,
-        numbers_w = numbers_w,
-        pct_gap = pct_gap,
+        ring = theme.avatar_ring,
+        surface = theme.surface,
+        nm_font = nm_font,
+        pct_font = pct_font,
+        val_font = val_font,
+        pct_col = pct_col,
+        val_col = val_col,
     );
-    let paper_rgb = hex_to_rgb(theme.paper);
+
     let mut body_rows = String::new();
     for (i, r) in rows.iter().enumerate() {
-        let (bar, track, handle, name_ink, badge) = row_palette(i, r.theme_color);
-        let ground = if value_follows_bar {
-            hex_to_rgb(&track)
-        } else {
-            paper_rgb
-        };
-        let value_ink = ensure_contrast(hex_to_rgb(&name_ink), ground, 4.5);
-        let mut mixed = [0u8; 3];
-        for c in 0..3 {
-            mixed[c] = (value_ink[c] as f64 * 0.38 + ground[c] as f64 * 0.62).round() as u8;
-        }
-        let pct_ink = ensure_contrast(mixed, ground, 4.5);
+        let (bar, track, handle, _name_ink, badge) = row_palette(i, r.theme_color);
         let ratio = (r.value / max_val).clamp(0.0, 1.0);
-        let bar_end = (bar_min + scale_w * ratio).min(track_w as f64 - handle_w - handle_gap);
-        let fill_end = bar_end - handle_w - handle_gap;
-        let handle_left = bar_end - handle_w;
-        let grid_lines = if grid {
-            let mut g = String::new();
-            for k in 0..7 {
-                let x = bar_min + scale_w * k as f64 / 7.0;
-                g.push_str(&format!(
-                    "<span class='grid over' style='left:{x:.1}px'></span>"
-                ));
-            }
-            g
+        let fill_px = (track_w as f64 * ratio).max(6.0).min(track_w as f64);
+        let ticks = if grid {
+            "<span class='tick' style='left:25%'></span>\
+             <span class='tick' style='left:50%'></span>\
+             <span class='tick' style='left:75%'></span>"
         } else {
-            String::new()
-        };
-        let h = if bar_end > 0.0 {
-            format!(
-                "<span class='gap' style='left:{:.1}px;width:{:.1}px'></span>\
-                 <span class='handle' style='left:{:.1}px;background:{handle}'></span>",
-                handle_left - handle_gap,
-                handle_w + handle_gap * 2.0,
-                handle_left,
-            )
-        } else {
-            String::new()
+            ""
         };
         let av = if avatars {
             let initial = r.name.chars().next().unwrap_or('?');
@@ -676,7 +666,7 @@ pub fn bar_ranking_html(
             String::new()
         };
         let rk = if r.rank == 0 {
-            format!("<span class='rk' style='color:{}'>★</span>", theme.accent)
+            "<span class='rk star'>★</span>".to_string()
         } else {
             format!(
                 "<span class='rk' style='color:{}'>{}</span>",
@@ -684,86 +674,52 @@ pub fn bar_ranking_html(
                 r.rank
             )
         };
-        let name_max = (fill_end - text_inset * 2.0 - handle_gap).max(24.0);
+        let me_tag = if r.is_me {
+            "<span class='me-tag'>我</span>"
+        } else {
+            ""
+        };
         let nm = format!(
-            "<span class='nm' style='color:{name_ink};max-width:{name_max:.1}px'>{}{}</span>",
-            esc(&r.name),
-            if r.is_me { " ★" } else { "" }
+            "<span class='nmwrap'><span class='nm'>{}</span>{me_tag}</span>",
+            esc(&r.name)
         );
-        let detail_span = if r.detail.is_empty() {
+        let detail = if r.detail.is_empty() {
             String::new()
         } else {
-            format!(
-                "<span class='det'>{}</span>",
-                esc(&r.detail.chars().take(28).collect::<String>())
-            )
+            format!("<span class='det'>{}</span>", esc(&r.detail))
         };
-        let numbers = format!(
-            "<span class='val' style='color:{}'>{}</span><span class='pct' style='color:{}'>{}</span>{detail_span}",
-            rgb_to_hex(value_ink),
-            esc(&r.value_text),
-            rgb_to_hex(pct_ink),
+        let val_inline = if value_follows_bar {
+            String::new()
+        } else {
+            format!("<span class='val'>{}</span>", esc(&r.value_text))
+        };
+        let l1 = format!(
+            "<div class='l1'>{nm}{detail}{val_inline}<span class='pct'>{}</span></div>",
             esc(&r.share)
         );
-        let nums = if value_follows_bar {
+        let grid_html = format!(
+            "<div class='track' style='width:{track_w}px;background:{track}'>{ticks}\
+             <div class='fill' style='width:{fill_px:.1}px;background:{bar}'></div></div>"
+        );
+        let brow = if value_follows_bar {
+            let val_left = (fill_px + 8.0).min((main_w.saturating_sub(val_col)) as f64);
             format!(
-                "<span class='nums' style='left:{:.1}px'>{numbers}</span>",
-                bar_end + handle_gap + 2.0
+                "<div class='brow'>{grid_html}<span class='val follows' style='left:{val_left:.1}px'>{}</span></div>",
+                esc(&r.value_text)
             )
         } else {
-            String::new()
-        };
-        let colnums = if value_follows_bar {
-            String::new()
-        } else {
-            format!("<span class='colnums'>{numbers}</span>")
+            format!("<div class='brow'>{grid_html}</div>")
         };
         body_rows.push_str(&format!(
-            "<div class='row'>{rk}{av}<div class='track' style='background:{track}'>\
-             {grid_lines}<div class='bar' style='width:{fill_end:.1}px;background:{bar}'></div>{h}{nm}{nums}\
-             </div>{colnums}</div>",
-            rk = rk,
-            av = av,
-            track = track,
-            grid_lines = grid_lines,
-            fill_end = fill_end,
-            bar = bar,
-            h = h,
-            nm = nm,
-            nums = nums,
-            colnums = colnums,
+            "<div class='row{}'>{rk}{av}<div class='main'>{l1}{brow}</div></div>",
+            if r.is_me { " me" } else { "" }
         ));
     }
-    let kpis = if info.kpis.is_empty() {
-        String::new()
-    } else {
-        let cells: String = info
-            .kpis
-            .iter()
-            .map(|(v, l, _)| {
-                format!(
-                    "<div class='cell'><div class='cv'>{}</div><div class='cl'>{}</div></div>",
-                    esc(v),
-                    esc(l)
-                )
-            })
-            .collect();
-        format!("<div class='cells'>{cells}</div>")
-    };
-    let notes = if info.notes.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "<div class='notes'>{}</div>",
-            info.notes
-                .iter()
-                .map(|n| esc(n))
-                .collect::<Vec<_>>()
-                .join(" · ")
-        )
-    };
+    let kpis = kpi_gauge(&info.kpis);
+    let notes = notes_line(&info.notes);
     let empty = if rows.is_empty() {
-        "<div class='empty'>该时段暂无记录</div>".into()
+        "<div class='empty'><b>该时段暂无记录</b><span>换个时间范围或稍后再看</span></div>"
+            .to_string()
     } else {
         String::new()
     };
@@ -1144,14 +1100,11 @@ pub fn line_chart_html(
          <div class='chartbox'><svg width='{svg_w:.0}' height='{svg_h_attr:.0}' viewBox='0 0 {svg_w:.0} {svg_h_attr:.0}' xmlns='http://www.w3.org/2000/svg'>{svg}</svg></div>{}",
         doc_open(width, height, theme, font_override),
         card_hero(info),
-        card_close(&format!(
-            "{}",
-            if footer_note.trim().is_empty() {
-                "北京时间自然日聚合 · 独立刻度双轴"
-            } else {
-                footer_note
-            }
-        )),
+        card_close(if footer_note.trim().is_empty() {
+            "北京时间自然日聚合 · 独立刻度双轴"
+        } else {
+            footer_note
+        }),
     );
     (html, height)
 }
@@ -1348,7 +1301,7 @@ mod tests {
             let (html, h) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
             assert!(h >= 150, "height {h}");
             assert!(html.contains("1,234"), "missing value");
-            assert!(html.contains("★"), "missing self marker");
+            assert!(html.contains("class='me-tag'"), "missing self marker");
             assert!(html.contains("class='track'"), "missing v1.167 bar track");
         }
         let words = vec![
@@ -1370,8 +1323,8 @@ mod tests {
         let info = ChartInfo {
             title: "本群今日发言排行榜".into(),
             subtitle: "发言合计 10 · 参与 2 人".into(),
-            kpis: vec![],
-            notes: vec![],
+            kpis: vec![("10".into(), "发言合计".into(), true)],
+            notes: vec!["口径说明".into()],
         };
         let rows = vec![BarRow {
             rank: 1,
@@ -1384,14 +1337,67 @@ mod tests {
             share: "100%".into(),
             is_me: false,
         }];
-        let (html, _) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
-        assert!(html.contains("height:50px"));
+        let (html, _) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
+        // Lumen Ink 480 版心 + 36px 头像 + 8px 细进度条（非 50px 巨条 / 25px 小头像）
+        assert!(html.contains("body{width:480px}"));
+        assert!(html.contains("width:36px;height:36px"));
+        assert!(html.contains("height:8px;border-radius:999px"));
+        assert!(!html.contains("height:50px"));
+        assert!(html.contains("class='avw'"));
         assert!(html.contains("class='track'"));
-        assert!(html.contains("class='handle'"));
+        assert!(html.contains("class='fill'"));
+        assert!(html.contains("class='det'"));
+        assert!(html.contains("class=\"gauge\""));
+        assert!(html.contains("class=\"notes\""));
         assert!(html.contains("STATS</span>"));
         assert!(!html.contains("STATS · LUMEN"));
+        assert!(!html.contains("STATS · V167"));
+        let visible = html.split("<body").nth(1).unwrap_or("").to_string();
+        assert_eq!(visible.matches("知微").count(), 1, "品牌只在顶栏出现一次");
+        assert!(!html.contains("知微 Acumen"));
         assert_eq!(html.matches("class=\"brand-tile\"").count(), 1);
-        assert!(!html.contains("class=\"foot-mark\""));
+        assert!(!html.contains("class=\"foot-left\""));
+    }
+
+    #[test]
+    fn bar_geometry_tracks_shared_card_content_width() {
+        let theme = theme_of("v167");
+        let info = ChartInfo {
+            title: "排行".into(),
+            subtitle: String::new(),
+            kpis: vec![],
+            notes: vec![],
+        };
+        let rows: Vec<BarRow> = (1..=5)
+            .map(|i| BarRow {
+                rank: i,
+                name: format!("用户{i}"),
+                avatar_url: None,
+                theme_color: None,
+                value: (6 - i) as f64 * 100.0,
+                value_text: format!("{}", (6 - i) * 100),
+                detail: String::new(),
+                share: format!("{}%", (6 - i) * 5),
+                is_me: false,
+            })
+            .collect();
+        for width in [420u32, 480, 640] {
+            let (html, _) = bar_ranking_html(&theme, &info, &rows, width, true, true, true, "");
+            let content_w = width - 66;
+            let main_w = content_w - 24 - 8 - 36 - 10;
+            let max_val_w: f64 = 3.0 * 13.5 * 0.58; // "500"
+            let val_col = (max_val_w + 4.0).ceil() as u32;
+            let track_w = main_w.saturating_sub(val_col + 8);
+            assert!(
+                html.contains(&format!("width:{track_w}px;background:")),
+                "width {width}: expected track {track_w}px"
+            );
+            assert!(html.contains("body{width:"));
+            assert!(
+                html.contains(&format!("width:{width}px")),
+                "width {width}: body width missing"
+            );
+        }
     }
 }
 
@@ -1525,13 +1531,44 @@ mod design_dump {
         .into_iter()
         .map(|(w, c)| (w.to_string(), c))
         .collect();
+        let mut edge_rows = rows[..4].to_vec();
+        edge_rows[0].name = "这是一个非常非常非常长的昵称用来验证截断".into();
+        edge_rows[1].avatar_url = None;
+        edge_rows[1].theme_color = Some([0x0e, 0xa3, 0x7a]);
+        edge_rows[2].is_me = false;
+        edge_rows[3].detail.clear();
+        edge_rows.push(BarRow {
+            rank: 0,
+            name: "未上榜的我".into(),
+            avatar_url: None,
+            theme_color: None,
+            value: 42.0,
+            value_text: "42".into(),
+            detail: "低于榜首 1%".into(),
+            share: "<1%".into(),
+            is_me: true,
+        });
+        let edge_info = ChartInfo {
+            title: "本群近7天发言排行榜".into(),
+            subtitle: "发言合计 12,486 · 参与 38 人 · 榜首 2,140".into(),
+            kpis: vec![],
+            notes: vec![],
+        };
         for theme in THEMES {
-            let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 760, true, true, true, "");
+            let (bar, bh) = bar_ranking_html(&theme, &info, &rows, 480, true, true, true, "");
             fs::write(dir.join(format!("{}-bar.html", theme.name)), &bar).unwrap();
+            let (edge, _) =
+                bar_ranking_html(&theme, &edge_info, &edge_rows, 640, true, false, true, "");
+            fs::write(dir.join(format!("{}-bar-wide.html", theme.name)), &edge).unwrap();
+            let (noav, _) =
+                bar_ranking_html(&theme, &edge_info, &edge_rows, 480, false, true, false, "");
+            fs::write(dir.join(format!("{}-bar-noav.html", theme.name)), &noav).unwrap();
+            let (empty, _) = bar_ranking_html(&theme, &edge_info, &[], 480, true, true, true, "");
+            fs::write(dir.join(format!("{}-bar-empty.html", theme.name)), &empty).unwrap();
             let (line, lh) =
-                line_chart_html(&theme, &info, &labels, &series, &[], None, 760, 610, "", "");
+                line_chart_html(&theme, &info, &labels, &series, &[], None, 480, 610, "", "");
             fs::write(dir.join(format!("{}-line.html", theme.name)), &line).unwrap();
-            let (ty, th) = type_cards_html(&theme, &info, &types, 760, "");
+            let (ty, th) = type_cards_html(&theme, &info, &types, 480, "");
             fs::write(dir.join(format!("{}-types.html", theme.name)), &ty).unwrap();
             let (mine, mh) = line_chart_html(
                 &theme,
@@ -1563,7 +1600,7 @@ mod design_dump {
                     ("第 3 / 38".into(), "本群排名 · 占 12.3%".into()),
                 ],
                 Some("较上周同期 +18%"),
-                760,
+                480,
                 670,
                 "",
                 "北京时间自然日对齐 · 独立刻度双轴",
@@ -1574,7 +1611,7 @@ mod design_dump {
                 "本群近7天发言 · 热词",
                 "26 个热词 · 高频：周末、摸鱼、原神",
                 &words,
-                760,
+                480,
                 "",
                 "jieba 分词 · 停用词过滤",
             );

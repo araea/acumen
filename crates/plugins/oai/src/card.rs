@@ -308,11 +308,7 @@ impl Notice {
         let (title, mut body) = if first.chars().count() <= 36 && !rest.trim().is_empty() {
             let t = clean_prefix_emoji(&first);
             (
-                if t.is_empty() {
-                    "知微提示".into()
-                } else {
-                    t
-                },
+                if t.is_empty() { "提示".into() } else { t },
                 rest.trim().to_string(),
             )
         } else {
@@ -320,7 +316,7 @@ impl Notice {
                 Tone::Error => "操作未完成",
                 Tone::Warn => "需要注意",
                 Tone::Success => "已完成",
-                _ => "知微提示",
+                _ => "提示",
             };
             (fallback_title.to_string(), cleaned.to_string())
         };
@@ -330,7 +326,6 @@ impl Notice {
             .to_string();
         let mut n = Self::base(&title, "", "ACUMEN · NOTICE");
         n.cacheable = false;
-        n.hint = "知微提示".into();
         n.blocks.push(match tone {
             Tone::Error | Tone::Warn => Block::Callout {
                 tone,
@@ -1144,13 +1139,19 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
     } else {
         String::new()
     };
+    // 品牌只在顶栏出现一次；页脚仅承载上下文元信息，空页脚不占版面。
+    let foot_html = if right_foot.trim().is_empty() {
+        String::new()
+    } else {
+        format!(r#"<div class="foot"><div class="foot-right">{right_foot}</div></div>"#)
+    };
     format!(
         r#"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=480"><style>{css}</style></head>
 <body class="{dark_cls}">{defs}<div class="shot"><div class="card">
 <div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker}</span></div></div>{right_top}</div>
 <div class="hero"><h1 class="{title_cls}">{title}</h1>{sub_html}</div>
 {body}
-<div class="foot"><div class="foot-left"><span><b>知微 Acumen</b></span></div><div class="foot-right">{right_foot}</div></div>
+{foot_html}
 </div></div></body></html>"#,
         css = design_css(),
         dark_cls = if dark { "dark" } else { "" },
@@ -1162,7 +1163,7 @@ pub fn notice_html(n: &Notice, dark: bool, trace_footer: bool) -> String {
         title = esc(&n.title),
         sub_html = sub_html,
         body = notice_body_html(n),
-        right_foot = right_foot,
+        foot_html = foot_html,
     )
 }
 
@@ -1864,6 +1865,14 @@ mod tests {
         assert!(html.contains("cmd-grid"));
         assert!(html.contains("class=\"dark\""));
         assert!(!html.contains("<script>bad</script>"));
+        // 品牌只在顶栏出现一次，页脚不再重复「知微」。
+        assert_eq!(html.matches("class=\"brand-name\">知微").count(), 1);
+        assert!(!html.contains("知微 Acumen"));
+        assert!(!html.contains("foot-left"));
+        let plain = Notice::base("短句", "", "TIP");
+        let plain_html = notice_html(&plain, false, false);
+        assert!(plain_html.contains("class=\"brand-name\">知微"));
+        assert!(!plain_html.contains("class=\"foot\""));
     }
 
     #[test]
