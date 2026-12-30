@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、完整宿主 shell（输出不截断、长时任务、任意 cwd/env/stdin）、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
   "tagline": "给群聊开几间 AI 房间",

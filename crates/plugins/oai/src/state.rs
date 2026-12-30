@@ -412,6 +412,7 @@ impl Default for OaiCfg {
 }
 
 impl OaiCfg {
+    #[allow(dead_code)]
     pub fn from_value(v: &Value) -> Self {
         let mut cfg = Self::default();
         if let Some(b) = v.get("enabled").and_then(Value::as_bool) {
@@ -933,31 +934,250 @@ pub fn resolve_endpoint(
     })
 }
 
+/// Parsed assistant turn from an OpenAI-compatible Chat Completions response.
+///
+/// `text` is the only field that may ever be shown to users.  `reasoning` is hidden
+/// chain-of-thought / tool planning returned by thinking models: it is preserved so
+/// tool-call turns can pass `reasoning_content` back to providers that require it, but
+/// it must never be treated as a reply, a subtitle, or a fallback answer.
+#[derive(Debug, Clone, Default)]
+pub struct AssistantTurn {
+    pub text: String,
+    pub reasoning: String,
+    pub tool_calls: Vec<Value>,
+    pub finish_reason: String,
+    pub model: String,
+    pub usage: Value,
+}
+
+impl AssistantTurn {
+    pub fn has_tool_calls(&self) -> bool {
+        !self.tool_calls.is_empty()
+    }
+    /// A turn with neither tools nor visible text is an incomplete reply (often a
+    /// thinking-only generation truncated by the output budget), never a silent answer.
+    pub fn is_empty_final(&self) -> bool {
+        !self.has_tool_calls() && self.text.trim().is_empty()
+    }
+    pub fn to_value(&self) -> Value {
+        json!({
+            "text": self.text,
+            "reasoning": self.reasoning,
+            "tool_calls": self.tool_calls,
+            "finish_reason": self.finish_reason,
+            "empty": self.is_empty_final(),
+            "model": self.model,
+            "usage": self.usage,
+        })
+    }
+    #[allow(dead_code)]
+    pub fn from_value(v: &Value) -> Self {
+        Self {
+            text: v
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            reasoning: v
+                .get("reasoning")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            tool_calls: v
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+            finish_reason: v
+                .get("finish_reason")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            model: v
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            usage: v.get("usage").cloned().unwrap_or(Value::Null),
+        }
+    }
+}
+
+/// Borrowed request description so agent loops serialize the conversation and tool
+/// definitions straight into the HTTP body without cloning them into intermediate JSON.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CompleteOptions<'a> {
+    pub model: &'a str,
+    pub messages: &'a [Value],
+    pub tools: Option<&'a [Value]>,
+    pub thinking: Option<&'a str>,
+    pub temperature: Option<f64>,
+    pub max_tokens: Option<u64>,
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct WireRequest<'a> {
+    model: &'a str,
+    messages: &'a [Value],
+    stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a [Value]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u64>,
+}
+
+/// Extract user-visible message content.  Reasoning fields are deliberately excluded.
+pub fn extract_content(message: &Value) -> Option<String> {
+    let content = message.get("content")?;
+    let text = match content {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|p| {
+                p.get("text")
+                    .and_then(Value::as_str)
+                    .or_else(|| p.get("content").and_then(Value::as_str))
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn text_from_parts_or_string(value: &Value) -> Option<String> {
+    match value {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(parts) => Some(
+            parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str).or_else(|| p.as_str()))
+                .collect::<Vec<_>>()
+                .join(""),
+        ),
+        _ => None,
+    }
+}
+
+/// Extract hidden reasoning text without mixing it into visible content.
+pub fn extract_reasoning(message: &Value) -> String {
+    for key in ["reasoning_content", "reasoning", "thinking"] {
+        if let Some(value) = message.get(key)
+            && let Some(text) = text_from_parts_or_string(value)
+            && !text.trim().is_empty()
+        {
+            return text;
+        }
+    }
+    String::new()
+}
+
+/// Visible content of a raw Chat Completions response (never reasoning).
+#[allow(dead_code)]
 pub fn extract_text(value: &Value) -> Option<String> {
     let message = value.pointer("/choices/0/message")?;
-    let content = message.get("content").and_then(|c| {
-        c.as_str().map(str::to_string).or_else(|| {
-            c.as_array().map(|parts| {
-                parts
-                    .iter()
-                    .filter_map(|p| p.get("text").and_then(Value::as_str))
-                    .collect::<Vec<_>>()
-                    .join("")
-            })
-        })
+    extract_content(message)
+}
+
+/// Parse a raw Chat Completions response into the canonical turn contract.
+pub fn parse_completion(parsed: &Value, model: String) -> Result<AssistantTurn, String> {
+    let message = parsed
+        .pointer("/choices/0/message")
+        .ok_or_else(|| "模型响应里没有可读文本".to_string())?;
+    let text = extract_content(message).unwrap_or_default();
+    let reasoning = extract_reasoning(message);
+    let tool_calls = message
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let finish_reason = parsed
+        .pointer("/choices/0/finish_reason")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Ok(AssistantTurn {
+        text,
+        reasoning,
+        tool_calls,
+        finish_reason,
+        model,
+        usage: parsed.get("usage").cloned().unwrap_or(Value::Null),
+    })
+}
+
+/// Build the assistant message carrying tool calls.  Only real `content` is placed in
+/// `content`; reasoning goes into `reasoning_content` for providers that require it
+/// (DeepSeek thinking-mode tool calls), so it can never leak as a visible reply.
+pub fn assistant_tool_message(turn: &AssistantTurn, calls: &[Value]) -> Value {
+    let mut message = json!({
+        "role": "assistant",
+        "content": if turn.text.trim().is_empty() { Value::Null } else { json!(turn.text) },
+        "tool_calls": calls,
     });
-    let content = content.filter(|s| !s.trim().is_empty());
-    if content.is_some() {
-        return content;
+    if !turn.reasoning.trim().is_empty() {
+        message["reasoning_content"] = json!(turn.reasoning);
     }
     message
-        .get("reasoning_content")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .filter(|s| !s.trim().is_empty())
+}
+
+/// Whether a model transport error is worth retrying (skip obvious configuration / client errors).
+pub fn is_retryable_model_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    const FATAL: [&str; 9] = [
+        "密钥无效",
+        "还没配",
+        "http 400",
+        "http 401",
+        "http 403",
+        "http 404",
+        "http 422",
+        "模型响应不是 json",
+        "没有可读文本",
+    ];
+    !FATAL.iter().any(|needle| lower.contains(needle))
 }
 
 pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, String> {
+    let model = params
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let messages = params
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let tools = params
+        .get("tools")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .filter(|a| !a.is_empty());
+    let opts = CompleteOptions {
+        model: &model,
+        messages,
+        tools,
+        thinking: params.get("thinking").and_then(Value::as_str),
+        temperature: params.get("temperature").and_then(Value::as_f64),
+        max_tokens: params.get("max_tokens").and_then(Value::as_u64),
+        timeout_ms: params.get("timeout_ms").and_then(Value::as_u64),
+    };
+    let turn = complete_request(ctx, &opts).await?;
+    Ok(turn.to_value())
+}
+
+/// Transport core for Chat Completions.  Serializes borrowed messages/tools in a single pass
+/// (no intermediate clone of the whole conversation) and returns the canonical `AssistantTurn`.
+pub async fn complete_request(
+    ctx: &PluginContext,
+    req: &CompleteOptions<'_>,
+) -> Result<AssistantTurn, String> {
     let config_val = ctx.config();
     let cfg = OaiCfg::from_value(&config_val);
     if !cfg.enabled {
@@ -967,55 +1187,38 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
         let _g = store_lock().lock().unwrap_or_else(|e| e.into_inner());
         load(ctx)
     };
-    let model_spec = params
-        .get("model")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let endpoint = resolve_endpoint(ctx, &cfg, &stored, &model_spec)?;
-    let mut body = json!({
-        "model": endpoint.model,
-        "messages": params.get("messages").cloned().unwrap_or_else(|| json!([])),
-        "stream": false
-    });
-    if let Some(thinking) = params
-        .get("thinking")
-        .and_then(Value::as_str)
+    let endpoint = resolve_endpoint(ctx, &cfg, &stored, req.model)?;
+    let effort = req
+        .thinking
         .and_then(normalize_thinking)
-        && thinking != "off"
-    {
-        let effort = match thinking.as_str() {
-            "xhigh" => "max",
-            other => other,
-        };
-        body["reasoning_effort"] = json!(effort);
-    }
-    if let Some(temp) = params.get("temperature").and_then(Value::as_f64) {
-        body["temperature"] = json!(temp);
-    }
-    if let Some(max) = params.get("max_tokens").and_then(Value::as_u64) {
-        body["max_tokens"] = json!(max);
-    }
-    if let Some(tools) = params
-        .get("tools")
-        .and_then(Value::as_array)
-        .filter(|a| !a.is_empty())
-    {
-        body["tools"] = json!(tools);
-    }
+        .and_then(|thinking| match thinking.as_str() {
+            "off" => None,
+            "xhigh" => Some("max".to_string()),
+            other => Some(other.to_string()),
+        });
+    let tools = req.tools.filter(|a| !a.is_empty());
+    let wire = WireRequest {
+        model: &endpoint.model,
+        messages: req.messages,
+        stream: false,
+        tools,
+        reasoning_effort: effort.as_deref(),
+        temperature: req.temperature,
+        max_tokens: req.max_tokens,
+    };
     let url = format!("{}/chat/completions", endpoint.base.trim_end_matches('/'));
     let headers = json!({
         "Content-Type": "application/json",
         "Authorization": format!("Bearer {}", endpoint.key)
     });
-    let timeout_ms = cfg.chat_request_timeout_ms(params.get("timeout_ms").and_then(Value::as_u64));
+    let timeout_ms = cfg.chat_request_timeout_ms(req.timeout_ms);
     // 走文件通道：图片/长上下文请求体可能远超 1 MiB 协议帧与 2 MiB 字符串上限，
     // 由宿主按安全相对路径读取请求文件并把响应落盘，插件本地解析后立刻清理。
     let req_rel = crate::fetch::temp_rel("llm-req", "json");
     let resp_rel = crate::fetch::temp_rel("llm-resp", "json");
     let req_path = ctx.data_dir().join(&req_rel);
     let resp_path = ctx.data_dir().join(&resp_rel);
-    let body_bytes = serde_json::to_vec(&body).map_err(|e| format!("模型请求序列化失败：{e}"))?;
+    let body_bytes = serde_json::to_vec(&wire).map_err(|e| format!("模型请求序列化失败：{e}"))?;
     crate::fetch::write_temp(ctx, &req_rel, &body_bytes)?;
     let http_params = json!({
         "method": "POST", "url": url, "headers": headers,
@@ -1067,22 +1270,11 @@ pub async fn complete(ctx: &PluginContext, params: Value) -> Result<Value, Strin
                 .unwrap_or(&err.to_string())
         ));
     }
-    let tool_calls = parsed
-        .pointer("/choices/0/message/tool_calls")
-        .cloned()
-        .unwrap_or_else(|| json!([]));
-    let has_tools = tool_calls.as_array().is_some_and(|a| !a.is_empty());
-    let answer = match extract_text(&parsed) {
-        Some(text) => text,
-        None if has_tools => String::new(),
-        None => return Err("模型响应里没有可读文本".to_string()),
+    let model_label = match &endpoint.provider {
+        Some(provider) => format!("{provider}/{}", endpoint.model),
+        None => endpoint.model.clone(),
     };
-    Ok(json!({
-        "text": answer,
-        "tool_calls": tool_calls,
-        "model": match &endpoint.provider { Some(p) => format!("{p}/{}", endpoint.model), None => endpoint.model.clone() },
-        "usage": parsed.get("usage").cloned().unwrap_or(Value::Null)
-    }))
+    parse_completion(&parsed, model_label)
 }
 
 pub async fn list_models_for(
@@ -1118,6 +1310,129 @@ pub async fn list_models_for(
     models.sort();
     models.dedup();
     Ok(models)
+}
+
+#[cfg(test)]
+mod completion_contract_tests {
+    use super::*;
+
+    #[test]
+    fn reasoning_is_never_visible_text() {
+        let raw = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "reasoning_content": "Let me search the local state files...",
+                    "tool_calls": []
+                },
+                "finish_reason": "length"
+            }]
+        });
+        let turn = parse_completion(&raw, "test/model".into()).expect("turn");
+        assert!(turn.text.is_empty());
+        assert!(turn.is_empty_final());
+        assert_eq!(turn.reasoning, "Let me search the local state files...");
+        assert_eq!(turn.finish_reason, "length");
+        assert_eq!(extract_text(&raw), None);
+    }
+
+    #[test]
+    fn visible_content_and_reasoning_stay_separate() {
+        let raw = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": "最终答复",
+                    "reasoning_content": "internal plan",
+                    "tool_calls": []
+                },
+                "finish_reason": "stop"
+            }],
+            "usage": {"total_tokens": 9}
+        });
+        let turn = parse_completion(&raw, "test/model".into()).expect("turn");
+        assert_eq!(turn.text, "最终答复");
+        assert_eq!(turn.reasoning, "internal plan");
+        assert!(!turn.is_empty_final());
+        let value = turn.to_value();
+        assert_eq!(value["text"], "最终答复");
+        assert_eq!(value["reasoning"], "internal plan");
+        assert_eq!(value["empty"], false);
+    }
+
+    #[test]
+    fn multimodal_content_parts_and_reasoning_parts_are_parsed() {
+        let raw = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "第一段"}, {"type": "text", "text": "第二段"}],
+                    "reasoning_content": [{"type": "text", "text": "思路"}]
+                },
+                "finish_reason": "stop"
+            }]
+        });
+        let turn = parse_completion(&raw, "test/model".into()).expect("turn");
+        assert_eq!(turn.text, "第一段第二段");
+        assert_eq!(turn.reasoning, "思路");
+    }
+
+    #[test]
+    fn tool_call_message_keeps_reasoning_out_of_content() {
+        let raw = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "reasoning_content": "need to check history",
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "satori_context", "arguments": "{}"}
+                    }]
+                },
+                "finish_reason": "tool_calls"
+            }]
+        });
+        let turn = parse_completion(&raw, "test/model".into()).expect("turn");
+        assert!(turn.has_tool_calls());
+        assert!(turn.text.is_empty());
+        let message = assistant_tool_message(&turn, &turn.tool_calls);
+        assert!(message["content"].is_null());
+        assert_eq!(message["reasoning_content"], "need to check history");
+        assert_eq!(message["tool_calls"][0]["id"], "call_1");
+    }
+
+    #[test]
+    fn preamble_content_is_preserved_with_tool_calls_but_reasoning_is_separate() {
+        let raw = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": "我先查一下。",
+                    "reasoning_content": "plan",
+                    "tool_calls": [{"id": "call_2", "type": "function", "function": {"name": "x", "arguments": "{}"}}]
+                },
+                "finish_reason": "tool_calls"
+            }]
+        });
+        let turn = parse_completion(&raw, "test/model".into()).expect("turn");
+        let message = assistant_tool_message(&turn, &turn.tool_calls);
+        assert_eq!(message["content"], "我先查一下。");
+        assert_eq!(message["reasoning_content"], "plan");
+    }
+
+    #[test]
+    fn retry_classification_skips_fatal_client_errors() {
+        assert!(!is_retryable_model_error(
+            "模型接口返回 HTTP 400：bad request"
+        ));
+        assert!(!is_retryable_model_error("密钥无效（HTTP 401）"));
+        assert!(!is_retryable_model_error("模型响应不是 JSON：eof"));
+        assert!(is_retryable_model_error("模型请求超时（等待上限 180 秒）"));
+        assert!(is_retryable_model_error("模型接口返回 HTTP 503：busy"));
+    }
 }
 
 #[cfg(test)]

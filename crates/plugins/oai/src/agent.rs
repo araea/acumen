@@ -167,8 +167,10 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let mut retries = 0u32;
     let mut compacted = 0u32;
     let mut stop_reason = "completed";
+    let mut recovery = crate::context::EmptyReplyRecovery::new(Some(max_tokens), thinking.clone());
+    let mut step = 0usize;
 
-    for step in 0..=max_steps {
+    loop {
         if ctx.is_cancelled() {
             return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
         }
@@ -180,19 +182,21 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             conversation.push(message.clone());
             crate::transcript::append(ctx, &session, "steering", json!({"message": message}));
         }
-        let mut request =
-            json!({"model": model, "messages": conversation, "max_tokens": max_tokens});
-        if let Some(level) = &thinking {
-            request["thinking"] = json!(level);
-        }
-        if let Some(temp) = params.get("temperature").and_then(Value::as_f64) {
-            request["temperature"] = json!(temp.clamp(0.0, 2.0));
-        }
-        if step < max_steps && !quota_exhausted && !tool_defs.is_empty() {
-            request["tools"] = Value::Array(tool_defs.clone());
-        }
-        let value = match complete_with_retry(ctx, request, &mut retries).await {
-            Ok(value) => value,
+        let allow_tools = step < max_steps && !quota_exhausted && !tool_defs.is_empty();
+        let opts = crate::state::CompleteOptions {
+            model: &model,
+            messages: &conversation,
+            tools: allow_tools.then_some(tool_defs.as_slice()),
+            thinking: recovery.thinking.as_deref(),
+            temperature: params
+                .get("temperature")
+                .and_then(Value::as_f64)
+                .map(|temp| temp.clamp(0.0, 2.0)),
+            max_tokens: recovery.max_tokens,
+            timeout_ms: None,
+        };
+        let turn = match complete_with_retry(ctx, &opts, &mut retries).await {
+            Ok(turn) => turn,
             Err(error) => {
                 if first_error.is_none() {
                     first_error = Some(error.clone());
@@ -226,30 +230,62 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             ctx,
             &session,
             "model",
-            json!({"step": step, "response": value}),
+            json!({
+                "step": step,
+                "response": {
+                    "text": turn.text,
+                    "reasoning": crate::context::truncate_chars_slice(&turn.reasoning, 8_000),
+                    "tool_calls": turn.tool_calls,
+                    "finish_reason": turn.finish_reason,
+                    "model": turn.model,
+                    "usage": turn.usage,
+                }
+            }),
         );
-        let text = value
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let calls = value
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if calls.is_empty() || step >= max_steps || tool_defs.is_empty() {
+        let text = turn.text.trim().to_string();
+        if turn.tool_calls.is_empty() {
+            if text.is_empty() {
+                // Reasoning-only / truncated final turn: never expose internal thinking.
+                // A clean empty stop without reasoning is a legitimate silent autonomous turn.
+                let incomplete =
+                    !turn.reasoning.trim().is_empty() || turn.finish_reason == "length";
+                if incomplete && recovery.recover() {
+                    if recovery.take_nudge() {
+                        conversation.push(json!({
+                            "role": "user",
+                            "content": crate::context::EMPTY_REPLY_NUDGE
+                        }));
+                    }
+                    continue;
+                }
+                stop_reason = if quota_exhausted {
+                    "tool_budget_exhausted"
+                } else if tool_calls_count > 0 {
+                    "model_empty_response_after_tools"
+                } else {
+                    "model_empty_response"
+                };
+                break;
+            }
             final_text = text;
             break;
         }
-        conversation.push(json!({
-            "role": "assistant",
-            "content": if text.is_empty() { Value::Null } else { json!(text) },
-            "tool_calls": calls
-        }));
+        if !allow_tools {
+            // Never surface preamble/process text that accompanies an unexecutable tool call.
+            stop_reason = if quota_exhausted {
+                "tool_budget_exhausted"
+            } else {
+                "tool_step_limit"
+            };
+            break;
+        }
+        step += 1;
+        conversation.push(crate::state::assistant_tool_message(
+            &turn,
+            &turn.tool_calls,
+        ));
         let mut hit_quota = false;
-        for call in calls.iter() {
+        for call in turn.tool_calls.iter() {
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
@@ -312,6 +348,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         if hit_quota {
             quota_exhausted = true;
         }
+        recovery.reset();
     }
     if final_text.trim().is_empty() {
         if let Some(error) = first_error {
@@ -320,7 +357,15 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         // A tool-only turn is a valid autonomous outcome.  The caller may deliberately choose
         // silence after the tool changed state or after its daily budget was consumed.  Keep the
         // count so the caller can persist quota even though there is no message to send.
-        stop_reason = "tool_budget_exhausted";
+        if stop_reason == "completed" {
+            stop_reason = if quota_exhausted {
+                "tool_budget_exhausted"
+            } else if tool_calls_count > 0 {
+                "model_empty_response_after_tools"
+            } else {
+                "model_empty_response"
+            };
+        }
         return Ok(json!({
             "ok": false,
             "empty": true,
@@ -353,7 +398,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
 /// latest turns.  The default budget is intentionally huge (8M chars) so long tool outputs stay
 /// intact; only extreme transcripts are projected to the useful tail.
 fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
-    let total: usize = messages.iter().map(|m| m.to_string().len()).sum();
+    let total = crate::context::messages_chars(messages);
     if total <= limit || messages.len() <= 4 {
         return false;
     }
@@ -370,7 +415,8 @@ fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
     {
         kept.insert(0, system);
     }
-    while kept.iter().map(|m| m.to_string().len()).sum::<usize>() > limit && kept.len() > 3 {
+    let mut kept_total: usize = kept.iter().map(crate::context::json_chars).sum();
+    while kept_total > limit && kept.len() > 3 {
         let idx = kept
             .iter()
             .position(|m| {
@@ -380,7 +426,8 @@ fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
                 )
             })
             .unwrap_or(1);
-        kept.remove(idx);
+        let removed = kept.remove(idx);
+        kept_total = kept_total.saturating_sub(crate::context::json_chars(&removed));
     }
     kept.insert(1.min(kept.len()), json!({"role":"system","content":"[Pi context projection] 较早的工具轨迹已压缩。需要缺失细节时重新调用工具，不要猜测。"}));
     *messages = kept;
@@ -389,19 +436,21 @@ fn compact_service_context(messages: &mut Vec<Value>, limit: usize) -> bool {
 
 async fn complete_with_retry(
     ctx: &PluginContext,
-    request: Value,
+    request: &crate::state::CompleteOptions<'_>,
     retries: &mut u32,
-) -> Result<Value, String> {
+) -> Result<crate::state::AssistantTurn, String> {
     let mut last = None;
     for attempt in 0..=2u32 {
-        match crate::state::complete(ctx, request.clone()).await {
-            Ok(value) => return Ok(value),
+        match crate::state::complete_request(ctx, request).await {
+            Ok(turn) => return Ok(turn),
             Err(error) => {
-                last = Some(error);
-                if attempt < 2 {
+                last = Some(error.clone());
+                if attempt < 2 && crate::state::is_retryable_model_error(&error) {
                     *retries = retries.saturating_add(1);
                     tokio::time::sleep(std::time::Duration::from_millis(150 * (1u64 << attempt)))
                         .await;
+                } else {
+                    break;
                 }
             }
         }
@@ -2387,27 +2436,47 @@ async fn run_subagent(
         ..Default::default()
     };
     let mut final_text = String::new();
-    for _step in 0..256 {
-        let mut params = json!({"model": model, "messages": conversation, "tools": defs});
-        params["temperature"] = json!(0.3);
-        let value = crate::state::complete(ctx, params).await?;
-        let text = value
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let calls = value
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if calls.is_empty() {
+    let mut recovery = crate::context::EmptyReplyRecovery::new(None, None);
+    let mut step = 0usize;
+    loop {
+        if step >= 256 {
+            break;
+        }
+        let opts = crate::state::CompleteOptions {
+            model,
+            messages: &conversation,
+            tools: (!defs.is_empty()).then_some(defs.as_slice()),
+            thinking: recovery.thinking.as_deref(),
+            temperature: Some(0.3),
+            max_tokens: recovery.max_tokens,
+            timeout_ms: None,
+        };
+        let turn = crate::state::complete_request(ctx, &opts).await?;
+        let text = turn.text.trim().to_string();
+        if turn.tool_calls.is_empty() {
+            if text.is_empty() {
+                let incomplete =
+                    !turn.reasoning.trim().is_empty() || turn.finish_reason == "length";
+                if incomplete && recovery.recover() {
+                    if recovery.take_nudge() {
+                        conversation.push(json!({
+                            "role": "user",
+                            "content": crate::context::EMPTY_REPLY_NUDGE
+                        }));
+                    }
+                    continue;
+                }
+                break;
+            }
             final_text = text;
             break;
         }
-        conversation.push(json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls}));
-        for call in calls.iter() {
+        step += 1;
+        conversation.push(crate::state::assistant_tool_message(
+            &turn,
+            &turn.tool_calls,
+        ));
+        for call in turn.tool_calls.iter() {
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
@@ -2501,6 +2570,7 @@ async fn run_subagent(
                 conversation.push(json!({"role": "user", "content": parts}));
             }
         }
+        recovery.reset();
     }
     if final_text.is_empty() {
         return Err("子助手没有给出结论".into());

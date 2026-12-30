@@ -37,16 +37,20 @@ pub fn session_id(params: &Value) -> String {
 }
 
 pub fn append(ctx: &PluginContext, id: &str, kind: &str, data: Value) {
-    let d = dir(ctx);
-    if fs::create_dir_all(&d).is_err() {
-        return;
-    }
     let record = json!({"v": 1, "ts": chrono::Utc::now().to_rfc3339(), "kind": kind, "data": data});
-    if let Ok(mut f) = OpenOptions::new()
+    let file_path = path(ctx, id);
+    let file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(path(ctx, id))
-    {
+        .open(&file_path)
+        .or_else(|_| {
+            fs::create_dir_all(dir(ctx))?;
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&file_path)
+        });
+    if let Ok(mut f) = file {
         let _ = writeln!(f, "{}", record);
     }
 }
@@ -60,10 +64,10 @@ pub fn messages(ctx: &PluginContext, id: &str) -> Vec<Value> {
         let Ok(record) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if record.get("kind").and_then(Value::as_str) == Some("message") {
-            if let Some(message) = record.pointer("/data/message").cloned() {
-                out.push(message);
-            }
+        if record.get("kind").and_then(Value::as_str) == Some("message")
+            && let Some(message) = record.pointer("/data/message").cloned()
+        {
+            out.push(message);
         }
     }
     out

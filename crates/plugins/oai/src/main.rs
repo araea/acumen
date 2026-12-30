@@ -17,6 +17,7 @@ fn social_sweep_marks() -> &'static std::sync::Mutex<std::collections::HashMap<S
 mod agent;
 mod attachments;
 mod card;
+mod context;
 mod fetch;
 mod image_search;
 mod local;
@@ -967,6 +968,11 @@ async fn set_working_reaction(ctx: &PluginContext, reaction: &WorkingReaction, o
     match ctx.satori_api(method, params).await {
         Ok(_) => true,
         Err(error) => {
+            // QQ 65003「未设置过该表情」：创建本就失败或已被平台清掉，视为已揭开，避免无效重试。
+            if !on && (error.message.contains("65003") || error.message.contains("未设置过该表情"))
+            {
+                return true;
+            }
             ctx.log(
                 "debug",
                 &format!(
@@ -1983,20 +1989,7 @@ async fn compact_conversation(
     conversation: Vec<Value>,
     thinking: Option<&str>,
 ) -> Vec<Value> {
-    let total_chars: usize = conversation
-        .iter()
-        .map(|m| {
-            m.get("content")
-                .map(|c| {
-                    c.as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| c.to_string())
-                })
-                .unwrap_or_default()
-                .chars()
-                .count()
-        })
-        .sum();
+    let total_chars: usize = conversation.iter().map(context::content_chars).sum();
     if total_chars < 2_000_000 || conversation.len() <= 8 {
         return conversation;
     }
@@ -2017,16 +2010,7 @@ async fn compact_conversation(
     let mut keep = 0usize;
     let mut kept_chars = 0usize;
     for m in rest.iter().rev() {
-        let chars = m
-            .get("content")
-            .map(|c| {
-                c.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| c.to_string())
-            })
-            .unwrap_or_default()
-            .chars()
-            .count();
+        let chars = context::content_chars(m);
         if keep >= 4 && kept_chars + chars > 1_000_000 {
             break;
         }
@@ -2040,16 +2024,31 @@ async fn compact_conversation(
     let older = &rest[..split];
     let recent = &rest[split..];
     let mut transcript = String::new();
+    let mut transcript_chars = 0usize;
     for m in older {
         let role = m.get("role").and_then(Value::as_str).unwrap_or("");
-        let text = m
-            .get("content")
-            .map(|c| {
-                c.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| c.to_string())
-            })
-            .unwrap_or_default();
+        let owned;
+        let text: &str = match m.get("content") {
+            Some(Value::String(s)) => s.as_str(),
+            Some(Value::Array(_)) | Some(Value::Object(_)) => {
+                owned = m
+                    .get("content")
+                    .map(|c| {
+                        c.as_array()
+                            .map(|parts| {
+                                parts
+                                    .iter()
+                                    .filter_map(|p| p.get("text").and_then(Value::as_str))
+                                    .collect::<Vec<_>>()
+                                    .join("")
+                            })
+                            .unwrap_or_else(|| c.to_string())
+                    })
+                    .unwrap_or_default();
+                owned.as_str()
+            }
+            _ => continue,
+        };
         if text.trim().is_empty() {
             continue;
         }
@@ -2059,11 +2058,14 @@ async fn compact_conversation(
             "user" => "用户",
             _ => role,
         };
-        transcript.push_str(&format!(
-            "[{label}] {}\n",
-            text.chars().take(16_000).collect::<String>()
-        ));
-        if transcript.chars().count() > 2_000_000 {
+        let clipped = context::truncate_chars_slice(text, 16_000);
+        transcript.push('[');
+        transcript.push_str(label);
+        transcript.push_str("] ");
+        transcript.push_str(clipped);
+        transcript.push('\n');
+        transcript_chars += label.chars().count() + clipped.chars().count() + 4;
+        if transcript_chars > 2_000_000 {
             break;
         }
     }
@@ -2359,61 +2361,84 @@ pub(crate) async fn run_chat_job(
     let mut tool_state = agent::ToolState::default();
     let mut final_text: Option<String>;
     let mut first_error: Option<String> = None;
-    let mut tool_defs = json!([]);
-    if let Some(out) = tool_defs.as_array_mut() {
-        if use_web && let Some(arr) = search::tool_definitions().as_array() {
-            out.extend(arr.iter().cloned());
+    let mut tool_defs: Vec<Value> = Vec::new();
+    if use_web && let Some(arr) = search::tool_definitions().as_array() {
+        tool_defs.extend(arr.iter().cloned());
+    }
+    if local_tools {
+        if let Some(arr) =
+            local::definitions(cfg.terminal_enabled, cfg.host_shell_enabled).as_array()
+        {
+            tool_defs.extend(arr.iter().cloned());
         }
-        if local_tools {
-            if let Some(arr) =
-                local::definitions(cfg.terminal_enabled, cfg.host_shell_enabled).as_array()
-            {
-                out.extend(arr.iter().cloned());
-            }
-            for def in agent::definitions() {
-                out.push(def);
-            }
-        }
+        tool_defs.extend(agent::definitions());
     }
     let max_steps = cfg.chat_max_searches.max(1);
-    let mut step = 0u32;
+    let mut tool_rounds = 0u32;
+    let mut tools_degraded = false;
+    let mut empty_recovery = context::EmptyReplyRecovery::new(None, thinking.clone());
     loop {
-        step += 1;
-        let mut params = json!({ "model": model, "messages": conversation });
-        if let Some(thinking) = &thinking {
-            params["thinking"] = json!(thinking);
-        }
-        if use_tools {
-            params["tools"] = tool_defs.clone();
-        }
         if ctx.is_cancelled() {
             return Err(ProtoError::new("cancelled", "cancelled before model call"));
         }
-        let mut outcome = state::complete(ctx, params.clone()).await;
-        if let Err(error) = &outcome {
-            // 部分兼容网关不支持 tools 参数：首次请求带工具失败时退回无工具再试。
-            if use_tools
-                && step == 1
-                && (error.contains("400") || error.to_lowercase().contains("tool"))
-            {
-                if let Some(obj) = params.as_object_mut() {
-                    obj.remove("tools");
+        let mut opts = state::CompleteOptions {
+            model: &model,
+            messages: &conversation,
+            tools: (use_tools && !tools_degraded).then_some(tool_defs.as_slice()),
+            thinking: empty_recovery.thinking.as_deref(),
+            temperature: None,
+            max_tokens: empty_recovery.max_tokens,
+            timeout_ms: None,
+        };
+        let mut attempt = 0u32;
+        let mut retried_without_tools = false;
+        let turn = loop {
+            match state::complete_request(ctx, &opts).await {
+                Ok(turn) => {
+                    if retried_without_tools {
+                        tools_degraded = true;
+                    }
+                    break Ok(turn);
                 }
-                outcome = state::complete(ctx, params).await;
+                Err(error) => {
+                    // 部分兼容网关不支持 tools 参数：带工具失败时退回无工具再试并记住降级。
+                    if opts.tools.is_some()
+                        && attempt == 0
+                        && (error.contains("400") || error.to_lowercase().contains("tool"))
+                    {
+                        opts.tools = None;
+                        retried_without_tools = true;
+                        attempt += 1;
+                        continue;
+                    }
+                    if attempt < 2 && state::is_retryable_model_error(&error) {
+                        let delay = 150u64 << attempt;
+                        attempt += 1;
+                        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                        if ctx.is_cancelled() {
+                            return Err(ProtoError::new(
+                                "cancelled",
+                                "cancelled during model call",
+                            ));
+                        }
+                        continue;
+                    }
+                    break Err(error);
+                }
             }
-        }
+        };
         if ctx.is_cancelled() {
             return Err(ProtoError::new("cancelled", "cancelled during model call"));
         }
-        let value = match outcome {
-            Ok(value) => value,
+        let turn = match turn {
+            Ok(turn) => turn,
             Err(error) => {
                 if first_error.is_none() {
                     first_error = Some(error.clone());
                 }
-                if step > 1 {
-                    // 工具轮后模型失败：保留已收集的工具结果说明，交给下一次重试或错误提示。
-                    final_text = Some(format!("（联网工具已执行，但模型总结失败：{}）", error));
+                if tool_rounds > 0 {
+                    // 工具轮后模型失败：用清晰提示收尾，绝不泄露内部过程。
+                    final_text = Some(format!("❌ 工具已执行，但模型总结失败：{error}"));
                     break;
                 }
                 let final_attempt = job.attempts >= job.max_attempts;
@@ -2449,27 +2474,52 @@ pub(crate) async fn run_chat_job(
                 return Ok(json!({"error": error}));
             }
         };
-        let text = value
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let calls = value
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if !use_tools || calls.is_empty() || step >= max_steps {
-            if text.is_empty() && !calls.is_empty() {
-                final_text = Some("模型请求的工具调用步数已达上限，请补充问题或稍后再试。".into());
-            } else {
-                final_text = Some(text);
+        let text = turn.text.trim().to_string();
+        if turn.tool_calls.is_empty() {
+            if text.is_empty() {
+                // 思考模型只输出 reasoning_content（例如输出预算被思考耗尽）时绝不把过程当答复。
+                let incomplete =
+                    !turn.reasoning.trim().is_empty() || turn.finish_reason == "length";
+                if incomplete && empty_recovery.recover() {
+                    if empty_recovery.take_nudge() {
+                        conversation.push(json!({
+                            "role": "user",
+                            "content": context::EMPTY_REPLY_NUDGE
+                        }));
+                    }
+                    ctx.log(
+                        "info",
+                        &format!(
+                            "oai empty model reply recovered (attempt {}/{}, finish_reason={}, thinking={})",
+                            empty_recovery.attempts(),
+                            context::EMPTY_RECOVERY_LIMIT,
+                            if turn.finish_reason.is_empty() {
+                                "unknown"
+                            } else {
+                                &turn.finish_reason
+                            },
+                            empty_recovery.thinking.as_deref().unwrap_or("default"),
+                        ),
+                    );
+                    continue;
+                }
+                final_text = Some(if tool_rounds > 0 {
+                    "❌ 工具已执行，但模型没有返回最终结果，请稍后重试。".into()
+                } else {
+                    "❌ 模型没有返回最终结果，请稍后重试。".into()
+                });
+                break;
             }
+            final_text = Some(text);
             break;
         }
-        conversation.push(json!({ "role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }, "tool_calls": calls }));
-        for call in &calls {
+        if !use_tools || tool_rounds >= max_steps {
+            // 模型在步数上限仍请求工具：其附带文字只是过程说明，不能当作最终答复发送。
+            final_text = Some("模型请求的工具调用步数已达上限，请补充问题或稍后再试。".into());
+            break;
+        }
+        conversation.push(state::assistant_tool_message(&turn, &turn.tool_calls));
+        for call in &turn.tool_calls {
             if ctx.is_cancelled() {
                 return Err(ProtoError::new(
                     "cancelled",
@@ -2573,10 +2623,8 @@ pub(crate) async fn run_chat_job(
                 conversation.push(json!({"role": "user", "content": parts}));
             }
         }
-        if step >= max_steps {
-            final_text = Some(text);
-            break;
-        }
+        tool_rounds = tool_rounds.saturating_add(1);
+        empty_recovery.reset();
     }
     if let Some(error) = first_error {
         let text_now = final_text.clone().unwrap_or_default();
