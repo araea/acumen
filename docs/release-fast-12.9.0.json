@@ -1,0 +1,25 @@
+{
+  "version": "12.9.0",
+  "prev": "12.8.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 0,
+      "built": 2,
+      "build_secs": 82.02,
+      "elapsed_secs": 82.157
+    },
+    "matrix": 1.658,
+    "tuf": 1.661,
+    "pack": 6.653,
+    "cloud": 59.738,
+    "deploy": 1.493
+  },
+  "total_secs": 153.368,
+  "changed_packages": [
+    "repeater.apkg"
+  ]
+}
