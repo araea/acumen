@@ -389,6 +389,34 @@ mod tests {
     }
 
     #[test]
+    fn official_bot_flag_survives_satori_event_normalization() {
+        let body = json!({
+            "type": "message-created", "sn": 12,
+            "user": {"id": "4011390340"}, "channel": {"id": "g1", "type": 0},
+            "guild": {"id": "g1"}, "user_official": true,
+            "message": {"id": "m-official", "content": "![x](https://qqbot.ugcimg.cn/1/a)"}
+        });
+        let ev = normalize_event(&body, &id(), &SessionStamp::new("s1", 3, 12), None).unwrap();
+        assert!(ev.user_official);
+        let mut profile = PlatformProfile::default();
+        profile.platform = "red".into();
+        profile.adapter = "satori-qq".into();
+        profile.official_prefixes = vec!["openim".into()];
+        profile.official_numeric_prefixes = vec!["3889".into()];
+        let mut legacy = body.clone();
+        legacy.as_object_mut().unwrap().remove("user_official");
+        legacy["user"]["id"] = json!("3889001246");
+        let ev = normalize_event(
+            &legacy,
+            &id(),
+            &SessionStamp::new("s1", 3, 13),
+            Some(&profile),
+        )
+        .unwrap();
+        assert!(ev.user_official);
+    }
+
+    #[test]
     fn media_fingerprint_extracts_non_text_elements() {
         let segments =
             json!([{"type":"image","data":{"src":"internal:x/1/a.png","summary":"[图片]"}}]);

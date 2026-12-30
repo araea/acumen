@@ -181,6 +181,7 @@ def plugin_hashes(profile: str, crate_rel: str) -> str:
     h.add_path("crates/sdk")
     h.add_path("crates/proto")
     h.add_path("crates/contract")
+    h.add_path("crates/video-links")
     skip_manifest = Path(crate_rel).name in RUNTIME_MANIFEST_PLUGINS
     h.add_path(crate_rel, skip_manifest=skip_manifest)
     return h.hexdigest()

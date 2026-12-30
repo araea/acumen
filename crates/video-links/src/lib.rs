@@ -620,6 +620,9 @@ static BARE_RE: LazyLock<Regex> = LazyLock::new(|| {
 static CARD_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)"(?:qqdocurl|jumpurl|jump_url|webpageurl|webpage_url|url|url_list|contenturl|shareurl|oldlink)"\s*:\s*"((?:[^"\\]|\\.)*)""#).unwrap()
 });
+static CARD_XML_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)\b(?:qqdocurl|jumpurl|jump_url|webpageurl|webpage_url|url|url_list|contenturl|content_url|shareurl|share_url|oldlink)\s*=\s*["']([^"']+)["']"#).unwrap()
+});
 
 /// XML 实体反转义（属性值与文本共用）。支持五个预定义实体与数字字符引用；
 /// 无法识别的实体原样保留，避免吞掉 URL 里的 & 参数。
@@ -738,6 +741,100 @@ fn normalize_http_candidate(raw: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// 判断 URL 是否直接指向图片资源（图片 CDN 或常见图片扩展名）。
+/// 这类地址出现在消息里通常已经是图片本身；网页截图再截一遍只会重复发图。
+pub fn is_image_url(raw: &str) -> bool {
+    let Ok(url) = Url::parse(raw.trim()) else {
+        return false;
+    };
+    if !http_url(&url) {
+        return false;
+    }
+    let host = url
+        .host_str()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    const IMAGE_HOSTS: &[&str] = &[
+        "qlogo.cn",
+        "qpic.cn",
+        "ugcimg.cn",
+        "gchat.qpic.cn",
+        "multimedia.nt.qq.com.cn",
+        "wx.qlogo.cn",
+        "wx.qpic.cn",
+    ];
+    if IMAGE_HOSTS
+        .iter()
+        .any(|suffix| host == *suffix || host.ends_with(&format!(".{suffix}")))
+    {
+        return true;
+    }
+    let ext = url
+        .path()
+        .rsplit('/')
+        .next()
+        .and_then(|name| name.rsplit_once('.'))
+        .map(|(_, ext)| ext.to_ascii_lowercase());
+    matches!(
+        ext.as_deref(),
+        Some(
+            "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+                | "bmp"
+                | "ico"
+                | "svg"
+                | "avif"
+                | "heic"
+                | "heif"
+                | "tif"
+                | "tiff"
+                | "apng"
+        )
+    )
+}
+
+/// Markdown 图片语法 `![alt](url)` 的字节区间：其中的 URL 是图片资源，不是网页链接。
+fn markdown_image_spans(text: &str) -> Vec<(usize, usize)> {
+    if !text.contains("![") {
+        return Vec::new();
+    }
+    let bytes = text.as_bytes();
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'!' && bytes[i + 1] == b'[' {
+            if let Some(rel_close) = text[i + 2..].find(']') {
+                let close = i + 2 + rel_close;
+                if close + 1 < bytes.len()
+                    && bytes[close + 1] == b'('
+                    && let Some(rel_end) = text[close + 2..].find(')')
+                {
+                    let end = close + 2 + rel_end + 1;
+                    spans.push((i, end));
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        let step = text[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+        i += step;
+    }
+    spans
+}
+
+fn inside_spans(pos: usize, spans: &[(usize, usize)], cursor: &mut usize) -> bool {
+    while *cursor < spans.len() && spans[*cursor].1 <= pos {
+        *cursor += 1;
+    }
+    spans
+        .get(*cursor)
+        .is_some_and(|&(start, end)| pos >= start && pos < end)
+}
+
 fn dedupe_urls(urls: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for url in urls {
@@ -748,27 +845,42 @@ fn dedupe_urls(urls: Vec<String>) -> Vec<String> {
     out
 }
 
-/// 文本里显式 http(s) 链接（按 URL 规则截尾，去重）。网页截图与视频解析共用。
-pub fn extract_http_urls(text: &str) -> Vec<String> {
+fn extract_http_urls_inner(text: &str, spans: &[(usize, usize)]) -> Vec<String> {
+    if !text.contains("http://") && !text.contains("https://") {
+        return Vec::new();
+    }
     let mut out = Vec::new();
+    let mut cursor = 0usize;
     for matched in URL_RE.find_iter(text) {
+        if !spans.is_empty() && inside_spans(matched.start(), spans, &mut cursor) {
+            continue;
+        }
         let raw = trim_url_tail(matched.as_str());
-        if raw.len() > 10 {
-            let url = raw.to_string();
-            if !out.iter().any(|seen| seen == &url) {
-                out.push(url);
-            }
+        if raw.len() > 10 && !is_image_url(raw) && !out.iter().any(|seen| seen == raw) {
+            out.push(raw.to_string());
         }
     }
     out
 }
 
+/// 文本里显式 http(s) 网页链接（跳过 Markdown 图片与图片资源地址，按 URL 规则截尾，去重）。
+/// 网页截图与视频解析共用同一份提取判据。
+pub fn extract_http_urls(text: &str) -> Vec<String> {
+    let spans = markdown_image_spans(text);
+    extract_http_urls_inner(text, &spans)
+}
+
 /// 文本中显式链接 + 省略协议的已知视频作品/短链；视频解析取候选统一走这里。
 pub fn find_video_urls(text: &str) -> Vec<String> {
-    let mut urls: Vec<String> = extract_http_urls(text);
+    let spans = markdown_image_spans(text);
+    let mut urls: Vec<String> = extract_http_urls_inner(text, &spans);
     if text.contains('/') {
+        let mut cursor = 0usize;
         for caps in BARE_RE.captures_iter(text) {
             if let Some(matched) = caps.get(1) {
+                if !spans.is_empty() && inside_spans(matched.start(), &spans, &mut cursor) {
+                    continue;
+                }
                 let candidate = trim_url_tail(matched.as_str());
                 if let Some(url) = normalize_video_link(candidate)
                     && !urls.iter().any(|seen| seen == &url)
@@ -781,18 +893,22 @@ pub fn find_video_urls(text: &str) -> Vec<String> {
     urls
 }
 
-/// 一条普通文本消息是否可能携带链接（供宿主 links_only 路由做廉价判断）。
-/// 显式 http(s) 直接命中；省略协议的链接只认能路由到视频平台的作品页/短链。
+/// 一条普通文本消息是否可能携带网页/视频链接（供宿主 links_only 路由做廉价判断）。
+/// 显式 http(s) 只认非图片地址；省略协议的链接只认能路由到视频平台的作品页/短链。
 pub fn text_has_link(text: &str) -> bool {
-    if text.contains("http://") || text.contains("https://") {
+    if !extract_http_urls(text).is_empty() {
         return true;
     }
     if !text.contains('/') {
         return false;
     }
+    let spans = markdown_image_spans(text);
+    let mut cursor = 0usize;
     BARE_RE.captures_iter(text).any(|caps| {
-        caps.get(1)
-            .is_some_and(|matched| normalize_video_link(trim_url_tail(matched.as_str())).is_some())
+        caps.get(1).is_some_and(|matched| {
+            !(!spans.is_empty() && inside_spans(matched.start(), &spans, &mut cursor))
+                && normalize_video_link(trim_url_tail(matched.as_str())).is_some()
+        })
     })
 }
 
@@ -915,19 +1031,32 @@ fn extract_urls_from_text(text: &str, score: u8) -> Vec<String> {
     } else {
         text.to_string()
     };
+    let spans = markdown_image_spans(&text);
     let mut out = Vec::new();
-    if let Some(url) = normalize_http_candidate(&text) {
+    if let Some(url) = normalize_http_candidate(&text)
+        && !is_image_url(&url)
+    {
         out.push(url);
     }
+    let mut cursor = 0usize;
     for matched in URL_RE.find_iter(&text) {
+        if !spans.is_empty() && inside_spans(matched.start(), &spans, &mut cursor) {
+            continue;
+        }
         let raw = trim_url_tail(matched.as_str());
-        if let Some(url) = normalize_http_candidate(raw) {
+        if let Some(url) = normalize_http_candidate(raw)
+            && !is_image_url(&url)
+        {
             out.push(url);
         }
     }
     if out.is_empty() && score <= 3 && text.contains('/') {
+        let mut cursor = 0usize;
         for caps in BARE_RE.captures_iter(&text) {
             if let Some(matched) = caps.get(1) {
+                if !spans.is_empty() && inside_spans(matched.start(), &spans, &mut cursor) {
+                    continue;
+                }
                 let candidate = trim_url_tail(matched.as_str());
                 if let Some(url) = normalize_video_link(candidate) {
                     out.push(url);
@@ -1041,10 +1170,16 @@ fn fallback_card_urls(payload: &str) -> Vec<String> {
             }
         }
     }
-    for matched in URL_RE.find_iter(&text) {
-        let raw = trim_url_tail(matched.as_str());
-        if let Some(url) = normalize_http_candidate(raw) {
-            out.push(url);
+    for caps in CARD_XML_FIELD_RE.captures_iter(&text) {
+        if let Some(raw) = caps.get(1) {
+            let val = unescape_xml(raw.as_str())
+                .replace("\\/", "/")
+                .replace("\\\"", "\"");
+            if let Some(url) = normalize_http_candidate(&val) {
+                out.push(url);
+            } else {
+                out.extend(extract_urls_from_text(&val, 1));
+            }
         }
     }
     dedupe_urls(out)
@@ -1060,6 +1195,7 @@ pub fn card_payload_urls(payload: &str) -> Vec<String> {
     if urls.is_empty() {
         urls = fallback_card_urls(payload);
     }
+    urls.retain(|url| !is_image_url(url));
     urls.sort_by_key(|url| {
         let is_video = Url::parse(url).ok().and_then(|u| route(&u)).is_some();
         if is_video { 0 } else { 1 }
@@ -1515,6 +1651,47 @@ mod tests {
 
     fn json_seg(kind: &str, data: &str) -> Value {
         serde_json::json!({"type": kind, "data": {"data": data}})
+    }
+
+    #[test]
+    fn image_messages_and_card_media_are_not_web_links() {
+        let markdown = "按钮: [喜欢] [不喜欢][]\n![图片 #129px #211px](https://qqbot.ugcimg.cn/102076836/abc/def)\n[@某人](mqqapi://markdown/mention?at_type=1&at_tinyid=1)";
+        assert!(
+            extract_http_urls(markdown).is_empty(),
+            "{:?}",
+            extract_http_urls(markdown)
+        );
+        assert!(!text_has_link(markdown));
+        let with_link =
+            "![图](https://qqbot.ugcimg.cn/102/abc/def)\n[查看原文](https://example.org/post/1)";
+        assert_eq!(
+            extract_http_urls(with_link),
+            vec!["https://example.org/post/1"]
+        );
+        assert!(text_has_link(with_link));
+        assert!(extract_http_urls("https://p.qlogo.cn/gh/246760571/246760571_6/100").is_empty());
+        assert!(!text_has_link(
+            "https://p.qlogo.cn/gh/246760571/246760571_6/100"
+        ));
+        assert!(is_image_url(
+            "https://qqpet.gtimg.com/pet-outdoor/ark/ark_tag_icon.png"
+        ));
+        assert!(is_image_url(
+            "https://qqbot.ugcimg.cn/1906002536/qqbot-media/abc"
+        ));
+        assert!(!is_image_url("https://example.org/article/1"));
+        let activity = r#"{"app":"com.tencent.activity.md","meta":{"activity":{"preview":"https:\/\/qqpet.gtimg.com\/daily-share-material\/x.png","tagIcon":"https:\/\/qqpet.gtimg.com\/pet-outdoor\/ark\/ark_tag_icon.png","jumpUrl":{"jumpUrl":"mqqapi:\/\/qpet\/open?version=1&src_type=app"}}}}"#;
+        assert!(
+            card_payload_urls(activity).is_empty(),
+            "{:?}",
+            card_payload_urls(activity)
+        );
+        let contact = r#"{"app":"com.tencent.contact.lua","meta":{"contact":{"avatar":"https:\/\/p.qlogo.cn\/gh\/246760571\/246760571_6\/100","jumpUrl":"mqqapi:\/\/card\/show_pslcard?authSig=abc&card_type=group&uin=246760571&version=1"}}}"#;
+        assert!(
+            card_payload_urls(contact).is_empty(),
+            "{:?}",
+            card_payload_urls(contact)
+        );
     }
 
     #[test]

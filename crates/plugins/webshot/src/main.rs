@@ -338,15 +338,17 @@ fn encode_part(
     quality: u8,
     budget: usize,
 ) -> Result<(Vec<u8>, &'static str, &'static str), String> {
-    let mut current = image.clone();
+    // 首轮直接使用切片引用，避免为整页切片额外复制一份像素；只有需要缩小时才生成新图。
+    let mut resized: Option<image::DynamicImage> = None;
     for attempt in 0..5 {
-        let png = png_bytes(&current)?;
+        let current = resized.as_ref().unwrap_or(image);
+        let png = png_bytes(current)?;
         if png.len() <= budget {
             return Ok((png, "png", "image/png"));
         }
         let mut q = quality.clamp(20, 95);
         let jpeg = loop {
-            let jb = jpeg_bytes(&current, q)?;
+            let jb = jpeg_bytes(current, q)?;
             if jb.len() <= budget || q <= 35 {
                 break jb;
             }
@@ -366,9 +368,99 @@ fn encode_part(
         // 极端噪声页在最低质量仍超预算时逐档等比缩小（每档 0.85），直到预算内或用尽 5 档
         let nw = ((current.width() as f64) * 0.85).round().max(96.0) as u32;
         let nh = ((current.height() as f64) * 0.85).round().max(96.0) as u32;
-        current = current.resize(nw, nh, image::imageops::FilterType::Triangle);
+        let next = current.resize(nw, nh, image::imageops::FilterType::Triangle);
+        resized = Some(next);
     }
     Err("截图编码失败".into())
+}
+
+fn encode_one_slice(
+    full: &image::DynamicImage,
+    img_w: u32,
+    top: u32,
+    bottom: u32,
+    quality: u8,
+    budget: usize,
+    rel: &str,
+    part_idx: usize,
+    total: usize,
+    data_dir: &std::path::Path,
+) -> Result<ShotPart, String> {
+    let cropped = full.crop_imm(0, top, img_w, bottom - top);
+    let (bytes, ext, mime) = encode_part(&cropped, quality, budget)?;
+    let rel_part = part_path(rel, part_idx, total, ext);
+    if !acumen_proto::safe_relative_path(&rel_part) {
+        return Err("生成的切片路径不安全".into());
+    }
+    let dest = data_dir.join(&rel_part);
+    if let Some(parent) = dest.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&dest, &bytes).map_err(|e| format!("写入截图失败：{e}"))?;
+    let single_name = if ext == "png" { "shot.png" } else { "shot.jpg" };
+    let actual_name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("shot.png");
+    let name = if total == 1 { single_name } else { actual_name };
+    Ok(ShotPart {
+        rel: rel_part,
+        name: name.to_string(),
+        mime: mime.to_string(),
+    })
+}
+
+fn encode_slices(
+    full: &image::DynamicImage,
+    img_w: u32,
+    spans: &[(u32, u32)],
+    quality: u8,
+    budget: usize,
+    rel: &str,
+    data_dir: &std::path::Path,
+) -> Result<Vec<ShotPart>, String> {
+    let total = spans.len();
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    let parallel = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(total);
+    if total == 1 || parallel <= 1 {
+        return spans
+            .iter()
+            .enumerate()
+            .map(|(part_idx, &(top, bottom))| {
+                encode_one_slice(
+                    full, img_w, top, bottom, quality, budget, rel, part_idx, total, data_dir,
+                )
+            })
+            .collect();
+    }
+    // 多切片独立编码与落盘：按顺序收集结果，保持切片编号与回复顺序稳定。
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = spans
+            .iter()
+            .enumerate()
+            .map(|(part_idx, &(top, bottom))| {
+                scope.spawn(move || {
+                    encode_one_slice(
+                        full, img_w, top, bottom, quality, budget, rel, part_idx, total, data_dir,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err("截图编码线程异常".into()))
+            })
+            .collect::<Vec<_>>()
+    });
+    results.into_iter().collect()
 }
 
 #[derive(Debug, Clone)]
@@ -394,12 +486,66 @@ fn xml_attr(raw: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 fn is_uncertain_send(error: &acumen_proto::ProtoError) -> bool {
     matches!(
         error.code.as_str(),
-        "send_unknown" | "timeout" | "closed" | "cancelled" | "action_unknown" | "backpressure"
+        "send_unknown"
+            | "send_partial"
+            | "partial"
+            | "outcome_unknown"
+            | "timeout"
+            | "closed"
+            | "cancelled"
+            | "action_unknown"
+            | "backpressure"
+    )
+}
+
+/// 图片批量发送完全由平台能力驱动：不按平台名猜测。QQ 一条消息可带多图，
+/// 微信适配器会按自己的媒体分段规则拆成多条消息；两者共用同一份交付链路。
+const DEFAULT_IMAGES_PER_MESSAGE: usize = 4;
+
+fn max_images_per_message(capability: &Value) -> usize {
+    let limits = capability.pointer("/capabilities/limits");
+    let images = limits
+        .and_then(|l| l.get("images_per_message"))
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_IMAGES_PER_MESSAGE as u64) as usize;
+    let elements = limits
+        .and_then(|l| l.get("message_elements"))
+        .and_then(Value::as_u64)
+        .unwrap_or(8) as usize;
+    images.max(1).min(elements.max(1)).min(16)
+}
+
+async fn image_batch_limit(ctx: &PluginContext, event: &EventEnvelope) -> usize {
+    let login = (!event.login_id.is_empty()).then_some(event.login_id.as_str());
+    let platform = (!event.platform.is_empty()).then_some(event.platform.as_str());
+    match ctx.capabilities(login, platform).await {
+        Ok(value) => max_images_per_message(&value),
+        Err(_) => DEFAULT_IMAGES_PER_MESSAGE,
+    }
+}
+
+fn plan_image_batches(count: usize, max_images: usize) -> Vec<std::ops::Range<usize>> {
+    let limit = max_images.max(1);
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while start < count {
+        let end = (start + limit).min(count);
+        out.push(start..end);
+        start = end;
+    }
+    out
+}
+
+fn should_retry_without_reply(error: &acumen_proto::ProtoError) -> bool {
+    !matches!(
+        error.code.as_str(),
+        "bad_params" | "unsupported" | "permission_denied" | "scope_denied"
     )
 }
 
@@ -418,6 +564,106 @@ fn target_params(event: &EventEnvelope) -> Map<String, Value> {
         params.insert("user_id".into(), json!(uid));
     }
     params
+}
+
+async fn upload_image(
+    ctx: &PluginContext,
+    part: &ShotPart,
+) -> Result<String, acumen_proto::ProtoError> {
+    let res = ctx
+        .call_timeout(
+            "upload_media",
+            json!({"path": part.rel, "name": part.name, "mime": part.mime}),
+            60_000,
+        )
+        .await?;
+    let url = res
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            acumen_proto::ProtoError::new("bad_result", "upload_media returned no url")
+        })?;
+    Ok(url.to_string())
+}
+
+fn batch_image_content(parts: &[ShotPart], urls: &[String], quote: Option<&str>) -> String {
+    let mut content = String::new();
+    if let Some(q) = quote.filter(|s| !s.is_empty()) {
+        content.push_str(&format!("<quote id=\"{}\"/>", xml_attr(q)));
+    }
+    for (part, url) in parts.iter().zip(urls) {
+        content.push_str(&format!(
+            "<img src=\"{}\" name=\"{}\"/>",
+            xml_attr(url),
+            xml_attr(&part.name)
+        ));
+    }
+    content
+}
+
+/// 把一组图片作为同一条消息发送：QQ 端是一条带多图的消息，微信端由适配器拆条；
+/// 平台若拒绝批量内容，调用方再退回逐张发送。
+async fn send_image_batch(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    parts: &[ShotPart],
+    quote: Option<&str>,
+    op_id: &str,
+) -> Result<Value, acumen_proto::ProtoError> {
+    let uploads =
+        futures_util::future::join_all(parts.iter().map(|part| upload_image(ctx, part))).await;
+    let mut urls = Vec::with_capacity(parts.len());
+    for result in uploads {
+        // 上传失败时消息尚未进入发送阶段，转成确定失败让调用方安全退回逐张发送。
+        urls.push(result.map_err(|error| {
+            acumen_proto::ProtoError::new("upload_failed", format!("upload image failed: {error}"))
+        })?);
+    }
+    let mk_params = |with_reply: bool, op: String| {
+        let mut params = target_params(event);
+        params.insert("text".into(), json!(""));
+        params.insert(
+            "content".into(),
+            json!(batch_image_content(
+                parts,
+                &urls,
+                if with_reply { quote } else { None }
+            )),
+        );
+        params.insert("op_id".into(), json!(op));
+        params.insert("strict_http_failure".into(), json!(true));
+        if with_reply && let Some(q) = quote.filter(|s| !s.is_empty()) {
+            params.insert("reply_to".into(), json!(q));
+        }
+        Value::Object(params)
+    };
+    let first = ctx
+        .call_timeout("send_message", mk_params(true, op_id.to_string()), 60_000)
+        .await;
+    match first {
+        Ok(v) => Ok(v),
+        Err(error) if is_uncertain_send(&error) => Err(error),
+        Err(first_error) => {
+            if quote.filter(|s| !s.is_empty()).is_none()
+                || !should_retry_without_reply(&first_error)
+            {
+                return Err(first_error);
+            }
+            ctx.log(
+                "info",
+                &format!(
+                    "webshot image batch with reply failed, retrying without reply: {first_error}"
+                ),
+            );
+            ctx.call_timeout(
+                "send_message",
+                mk_params(false, format!("{op_id}:noreply")),
+                60_000,
+            )
+            .await
+        }
+    }
 }
 
 async fn send_image_part(
@@ -447,7 +693,9 @@ async fn send_image_part(
         Ok(v) => Ok(v),
         Err(error) if is_uncertain_send(&error) => Err(error),
         Err(first_error) => {
-            if quote.filter(|s| !s.is_empty()).is_none() {
+            if quote.filter(|s| !s.is_empty()).is_none()
+                || !should_retry_without_reply(&first_error)
+            {
                 return Err(first_error);
             }
             // 引用对象被平台拒绝时，去掉引用再试一次：内容仍能送达，且确定未发出的第一次不会重复。
@@ -505,27 +753,72 @@ async fn send_plain_parts(
     quote: Option<&str>,
     urls: &[String],
 ) -> bool {
-    let mut ok_count = 0usize;
-    let mut deterministic_failure = false;
+    if parts.is_empty() {
+        return false;
+    }
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    for (i, part) in parts.iter().enumerate() {
-        let q = if i == 0 { quote } else { None };
-        let op_id = format!("webshot-{nanos}-{i}");
-        match send_image_part(ctx, event, part, q, &op_id).await {
-            Ok(_) => ok_count += 1,
+    let max_images = if parts.len() > 1 {
+        image_batch_limit(ctx, event).await
+    } else {
+        1
+    };
+    let mut ok_count = 0usize;
+    let mut any_uncertain = false;
+    let mut quote_used = false;
+    for (batch_idx, range) in plan_image_batches(parts.len(), max_images)
+        .into_iter()
+        .enumerate()
+    {
+        let batch = &parts[range];
+        let q = if quote_used { None } else { quote };
+        quote_used = true;
+        let op_id = if batch.len() > 1 {
+            format!("webshot-{nanos}-b{batch_idx}")
+        } else {
+            format!("webshot-{nanos}-{batch_idx}")
+        };
+        let result = if batch.len() > 1 {
+            send_image_batch(ctx, event, batch, q, &op_id).await
+        } else {
+            send_image_part(ctx, event, &batch[0], q, &op_id).await
+        };
+        match result {
+            Ok(_) => ok_count += batch.len(),
+            Err(error) if is_uncertain_send(&error) => {
+                any_uncertain = true;
+                ctx.log(
+                    "warn",
+                    &format!("webshot image batch outcome uncertain, not resending: {error}"),
+                );
+            }
             Err(error) => {
-                if !is_uncertain_send(&error) {
-                    deterministic_failure = true;
+                ctx.log("warn", &format!("webshot send image batch failed: {error}"));
+                if batch.len() > 1 {
+                    // 批量请求确定未发出：退回逐张发送，保证这批内容仍尽量送达。
+                    for (j, part) in batch.iter().enumerate() {
+                        let fallback_op = format!("webshot-{nanos}-b{batch_idx}-p{j}");
+                        match send_image_part(ctx, event, part, None, &fallback_op).await {
+                            Ok(_) => ok_count += 1,
+                            Err(part_error) => {
+                                if is_uncertain_send(&part_error) {
+                                    any_uncertain = true;
+                                }
+                                ctx.log(
+                                    "warn",
+                                    &format!("webshot fallback send image failed: {part_error}"),
+                                );
+                            }
+                        }
+                    }
                 }
-                ctx.log("warn", &format!("webshot send image failed: {error}"));
             }
         }
     }
-    if ok_count == 0 && deterministic_failure {
-        // 仅确定未送达时用文字兜底；出图成功绝不重复发文本。
+    if ok_count == 0 && !any_uncertain {
+        // 仅确定未送达时用文字兜底；出图成功或结果不明绝不重复发文本。
         send_failure_text(ctx, event, urls, &format!("webshot-text-{nanos}")).await;
     }
     ok_count > 0
@@ -753,33 +1046,8 @@ async fn capture_one(
                         ),
                     );
                 }
-                let total = spans.len();
                 let budget = max_kb as usize * 1024;
-                let mut parts = Vec::with_capacity(total);
-                for (part_idx, (top, bottom)) in spans.iter().enumerate() {
-                    let cropped = full.crop_imm(0, *top, img_w, bottom - top);
-                    let (bytes, ext, mime) = encode_part(&cropped, quality, budget)?;
-                    let rel_part = part_path(&rel, part_idx, total, ext);
-                    if !acumen_proto::safe_relative_path(&rel_part) {
-                        return Err("生成的切片路径不安全".into());
-                    }
-                    let dest = data_dir.join(&rel_part);
-                    if let Some(parent) = dest.parent() {
-                        let _ = std::fs::create_dir_all(parent);
-                    }
-                    std::fs::write(&dest, &bytes).map_err(|e| format!("写入截图失败：{e}"))?;
-                    let single_name = if ext == "png" { "shot.png" } else { "shot.jpg" };
-                    let actual_name = dest
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("shot.png");
-                    let name = if total == 1 { single_name } else { actual_name };
-                    parts.push(ShotPart {
-                        rel: rel_part,
-                        name: name.to_string(),
-                        mime: mime.to_string(),
-                    });
-                }
+                let parts = encode_slices(&full, img_w, &spans, quality, budget, &rel, &data_dir)?;
                 return Ok(CaptureOutcome::Sent(parts));
             }
             Ok(_) => {
@@ -1088,6 +1356,98 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn image_batches_follow_platform_limit() {
+        assert_eq!(plan_image_batches(3, 4), vec![0..3]);
+        assert_eq!(plan_image_batches(5, 3), vec![0..3, 3..5]);
+        assert_eq!(plan_image_batches(3, 1), vec![0..1, 1..2, 2..3]);
+        assert!(plan_image_batches(0, 4).is_empty());
+        let cap =
+            json!({"capabilities": {"limits": {"images_per_message": 3, "message_elements": 8}}});
+        assert_eq!(max_images_per_message(&cap), 3);
+        let cap =
+            json!({"capabilities": {"limits": {"images_per_message": 9, "message_elements": 4}}});
+        assert_eq!(max_images_per_message(&cap), 4);
+        let cap = json!({"capabilities": null});
+        assert_eq!(max_images_per_message(&cap), DEFAULT_IMAGES_PER_MESSAGE);
+    }
+
+    #[test]
+    fn batch_image_content_keeps_order_and_escapes_attributes() {
+        let parts = vec![
+            ShotPart {
+                rel: "a".into(),
+                name: "shot-p01.png".into(),
+                mime: "image/png".into(),
+            },
+            ShotPart {
+                rel: "b".into(),
+                name: "a&b.png".into(),
+                mime: "image/png".into(),
+            },
+        ];
+        let urls = vec![
+            "internal:red/1/_tmp/a".to_string(),
+            "internal:red/1/_tmp/b".to_string(),
+        ];
+        let content = batch_image_content(&parts, &urls, Some("m&1"));
+        assert_eq!(
+            content,
+            "<quote id=\"m&amp;1\"/><img src=\"internal:red/1/_tmp/a\" name=\"shot-p01.png\"/><img src=\"internal:red/1/_tmp/b\" name=\"a&amp;b.png\"/>"
+        );
+    }
+
+    #[test]
+    fn partial_send_is_uncertain_and_never_retried_as_new() {
+        assert!(is_uncertain_send(&acumen_proto::ProtoError::new(
+            "send_partial",
+            "partial"
+        )));
+        assert!(is_uncertain_send(&acumen_proto::ProtoError::new(
+            "send_unknown",
+            "unknown"
+        )));
+        assert!(!is_uncertain_send(&acumen_proto::ProtoError::new(
+            "send_failed",
+            "failed"
+        )));
+        assert!(!should_retry_without_reply(&acumen_proto::ProtoError::new(
+            "bad_params",
+            "x"
+        )));
+    }
+
+    #[test]
+    fn slices_encode_in_parallel_with_stable_order_and_outputs() {
+        let dir =
+            std::env::temp_dir().join(format!("acumen-webshot-slices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let full = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(40, 30, |x, y| {
+            image::Rgb([(x * 5) as u8, (y * 7) as u8, 120])
+        }));
+        let parts = encode_slices(
+            &full,
+            40,
+            &[(0, 10), (10, 20), (20, 30)],
+            80,
+            256 * 1024,
+            "shot.png",
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(parts.len(), 3);
+        for (i, part) in parts.iter().enumerate() {
+            assert!(
+                part.rel.contains(&format!("-p{:02}.", i + 1)),
+                "{}",
+                part.rel
+            );
+            assert!(dir.join(&part.rel).is_file());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn slices_prefer_text_gaps() {
         let gaps = vec![(1420.0, 1530.0), (2810.0, 2900.0)];
