@@ -101,6 +101,8 @@ const MEASURE_JS = () => {
   const fill = document.querySelector('.row .fill');
   const val = document.querySelector('.row .val');
   const h1 = document.querySelector('.hero h1');
+  const taxonomy = [...document.querySelectorAll('.kicker-en, .sec-en, .md-kicker-en')];
+  const frameworkText = /\b(?:Lumen|M3E|Material(?:\s*3)?|shadcn|AntD|MUI|Radix|Zinc|Chromium|v167)\b/i;
   const out = {
     bodyWidth: document.body.getBoundingClientRect().width,
     scrollWidth: document.body.scrollWidth,
@@ -127,6 +129,8 @@ const MEASURE_JS = () => {
     h1Font: h1 ? parseFloat(getComputedStyle(h1).fontSize) : 0,
     h1Align: h1 ? getComputedStyle(h1).textAlign : '',
     trackedValVisible: val ? rect(val).width > 0 : false,
+    taxonomyHidden: taxonomy.every((el) => getComputedStyle(el).display === 'none'),
+    visibleFrameworkText: frameworkText.test(bodyVisible),
     visibleText: bodyVisible,
   };
   return out;
@@ -157,6 +161,8 @@ async function run() {
         const id = `${group}/${name.replace(/\.html$/, '')}`;
         check(`${id}:brand_once`, m.brandNames.length === 1 && m.brandNames[0] === '知微', JSON.stringify(m.brandNames));
         check(`${id}:footer_no_brand`, !m.footHasBrand && !m.footLeft, m.footText);
+        check(`${id}:taxonomy_hidden`, m.taxonomyHidden, 'framework taxonomy is visible');
+        check(`${id}:no_framework_text`, !m.visibleFrameworkText, m.visibleText.slice(0, 160));
         check(`${id}:no_h_overflow`, m.scrollWidth <= Math.ceil(m.bodyWidth) + 1, `${m.scrollWidth}/${m.bodyWidth}`);
         check(`${id}:no_js_errors`, errors.length === 0, errors.join(' | '));
         if (!SKIP_SHOTS && ((group === 'oai' && (name === 'chat-light.html' || name === 'chat-dark.html' || name === 'help-light.html')) ||

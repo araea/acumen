@@ -1,6 +1,6 @@
 [package]
 name = "acumen-host"
-version = "12.16.0"
+version = "12.17.1"
 edition.workspace = true
 rust-version.workspace = true
 

@@ -87,6 +87,7 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     app.shutdown.store(true, Ordering::Relaxed);
     app.revoke_all_grants();
     app.supervisor.shutdown_all().await;
+    crate::cdp_shot::shutdown().await;
     if let Some(console) = console {
         console.task.abort();
         let _ = std::fs::remove_file(app.instance.state_dir().join("console-url.txt"));

@@ -437,7 +437,7 @@ def cmd_build(args):
 
 
 def reuse_unchanged_packages(version: str, prev: str, matrix: Path) -> list[str]:
-    """清单字节与上一版本矩阵一致（仅版本未变、内容未改）的插件直接复用旧签名包，保持字节一致并避免 TUF 冗余目标。"""
+    """只复用清单和已打包内容都一致的插件，保持 TUF 目标稳定。"""
     prev_matrix = ROOT / "dist" / f"matrix-{prev}"
     if not prev_matrix.is_dir():
         return []
@@ -447,9 +447,13 @@ def reuse_unchanged_packages(version: str, prev: str, matrix: Path) -> list[str]
         old_mf = prev_matrix / "manifests" / f"{feature}.json"
         old_pkg = prev_matrix / "packages" / f"{feature}.apkg"
         new_pkg = matrix / "packages" / f"{feature}.apkg"
-        if not (new_mf.is_file() and old_mf.is_file() and old_pkg.is_file()):
+        if not (new_mf.is_file() and old_mf.is_file() and new_pkg.is_file() and old_pkg.is_file()):
             continue
-        if new_mf.read_bytes() == old_mf.read_bytes():
+        # A shared CSS/resource change can rebuild a plugin without changing
+        # its manifest. Compare the freshly packed bytes before reusing the
+        # baseline, otherwise the release would silently ship the old binary.
+        if (new_mf.read_bytes() == old_mf.read_bytes()
+                and sha256_file(new_pkg) == sha256_file(old_pkg)):
             shutil.copy2(old_pkg, new_pkg)
             shutil.copy2(old_mf, new_mf)
             reused.append(feature)

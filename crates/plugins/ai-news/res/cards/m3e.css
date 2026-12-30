@@ -179,6 +179,7 @@
   box-shadow: 0 0 0 5px var(--md-sys-color-primary-tint);
 }
 .md-kicker-en {
+  display: none;
   font-size: var(--md-type-label-small-size);
   font-weight: var(--md-type-label-small-weight);
   letter-spacing: 0.2em;

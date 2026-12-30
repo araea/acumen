@@ -494,8 +494,9 @@ pub(crate) fn safe_path_join(
     Ok(candidate)
 }
 
-/// 整页截图：CDP 量高后拉大视口整页截取，原始 PNG 写入插件数据目录 cache/full-*.png。
-/// 切片与压缩降质由 webshot 插件用 image crate 完成，宿主不依赖图像编解码重库。
+/// 整页截图：共享 CDP 页面量高后按 clip 截取，原始图片写入插件数据目录
+/// `cache/full-*.png`。切片与压缩降质由 webshot 插件用 image crate 完成，
+/// 宿主不依赖图像编解码重库。
 pub(crate) async fn screenshot_full_page(
     app: &Arc<App>,
     worker: &Arc<Worker>,
@@ -584,6 +585,7 @@ pub(crate) async fn screenshot_full_page(
             .get("verify_path")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty()),
+        fast: html.is_some(),
     };
     let shot = crate::cdp_shot::capture_formatted(
         if validated_url.is_some() { None } else { html },
@@ -680,75 +682,44 @@ pub(crate) async fn screenshot_html(
     }
     let data_dir = app.instance.plugin_data_dir(&worker.feature);
     let dest = safe_path_join(&data_dir, rel)?;
-    let stamp = crate::util::random_hex(8);
-    let (target_arg, temp_html) = if let Some(url) = target_url {
-        let validated = validate_url(url).await?;
-        (validated.to_string(), None)
-    } else {
-        let html = html.unwrap_or("");
-        let tmp_dir = data_dir.join("cache");
-        std::fs::create_dir_all(&tmp_dir)
-            .map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
-        let html_path = tmp_dir.join(format!("shot-{stamp}.html"));
-        std::fs::write(&html_path, html.as_bytes())
-            .map_err(|e| ProtoError::new("io", format!("write html: {e}")))?;
-        (format!("file://{}", html_path.display()), Some(html_path))
+    let validated_url = match target_url {
+        Some(url) => Some(validate_url(url).await?.to_string()),
+        None => None,
     };
+    let cache_dir = data_dir.join("cache");
+    std::fs::create_dir_all(&cache_dir)
+        .map_err(|e| ProtoError::new("io", format!("create cache: {e}")))?;
+    // Use the same persistent CDP renderer as full-page captures.  The old
+    // CLI path launched a second Chromium process for every short image.
+    let shot = crate::cdp_shot::capture_formatted(
+        if validated_url.is_some() { None } else { html },
+        validated_url.as_deref(),
+        width as u32,
+        scale as f64,
+        height as u32,
+        height as u32,
+        "png",
+        90,
+        false,
+        &crate::cdp_shot::ViewOptions {
+            fast: true,
+            ..Default::default()
+        },
+        Duration::from_millis(timeout_ms),
+        &cache_dir,
+    )
+    .await
+    .map_err(|error| {
+        if error.contains("timed out") {
+            ProtoError::new("screenshot_timeout", error)
+        } else {
+            ProtoError::new("screenshot_failed", error)
+        }
+    })?;
     let _ = std::fs::remove_file(&dest);
-    let bin =
-        crate::util::env_var("ACUMEN_CHROMIUM_BIN").unwrap_or_else(|_| "chromium-browser".into());
-    let mut command = tokio::process::Command::new(&bin);
-    command
-        .args([
-            "--headless",
-            "--disable-gpu",
-            "--no-sandbox",
-            "--hide-scrollbars",
-        ])
-        .arg(format!("--window-size={width},{height}"))
-        .arg(format!("--force-device-scale-factor={scale}"))
-        .args(["--virtual-time-budget=4000"])
-        .arg(format!("--screenshot={}", dest.display()))
-        .arg(target_arg)
-        .kill_on_drop(true);
-    let output =
-        match tokio::time::timeout(Duration::from_millis(timeout_ms), command.output()).await {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) => {
-                if let Some(path) = &temp_html {
-                    let _ = std::fs::remove_file(path);
-                }
-                return Err(ProtoError::new(
-                    "screenshot_failed",
-                    format!("cannot run {bin}: {error}"),
-                ));
-            }
-            Err(_) => {
-                if let Some(path) = &temp_html {
-                    let _ = std::fs::remove_file(path);
-                }
-                return Err(ProtoError::new(
-                    "screenshot_timeout",
-                    "chromium screenshot timed out",
-                ));
-            }
-        };
-    if let Some(path) = &temp_html {
-        let _ = std::fs::remove_file(path);
-    }
-    if !dest.is_file() {
-        let _ = std::fs::remove_file(&dest);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ProtoError::new(
-            "screenshot_failed",
-            format!(
-                "chromium produced no image: {}",
-                stderr.chars().take(200).collect::<String>()
-            ),
-        ));
-    }
-    let bytes =
-        std::fs::read(&dest).map_err(|e| ProtoError::new("io", format!("read screenshot: {e}")))?;
+    std::fs::write(&dest, &shot.png)
+        .map_err(|e| ProtoError::new("io", format!("write screenshot: {e}")))?;
+    let bytes = shot.png;
     if bytes.len() < 100 || bytes.len() > 16 * 1024 * 1024 {
         let _ = std::fs::remove_file(&dest);
         return Err(ProtoError::new(
