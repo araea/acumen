@@ -39,7 +39,11 @@ fn now_ms_u64() -> u64 {
 
 pub fn chart_width(cfg: &Value) -> u32 {
     // 与 Lumen Ink 共享卡片系统同一版心：默认 480，手机端等效字号稳定可读。
-    cfg_u64(cfg, "chart_width", 480).clamp(420, 640) as u32
+    // 上一版曾把默认 760 写入旧实例的持久化配置；760 统一迁移为 480 版心，
+    // 其它显式值（420–960）保持可用，避免旧配置越界导致统计功能整体失效。
+    let raw = cfg_u64(cfg, "chart_width", 480);
+    let normalized = if raw == 760 { 480 } else { raw };
+    normalized.clamp(420, 960) as u32
 }
 
 pub fn summary_val(summary: &Value, metric: &str) -> i64 {
@@ -1525,6 +1529,16 @@ mod render_tests {
             kept > 0 && kept < 800,
             "应按预算裁掉尾部头像，保留 {kept} 个"
         );
+    }
+
+    #[test]
+    fn chart_width_migrates_legacy_760_and_keeps_valid_range() {
+        assert_eq!(chart_width(&json!({})), 480);
+        assert_eq!(chart_width(&json!({"chart_width": 760})), 480);
+        assert_eq!(chart_width(&json!({"chart_width": 640})), 640);
+        assert_eq!(chart_width(&json!({"chart_width": 960})), 960);
+        assert_eq!(chart_width(&json!({"chart_width": 300})), 420);
+        assert_eq!(chart_width(&json!({"chart_width": 2000})), 960);
     }
 
     #[test]
