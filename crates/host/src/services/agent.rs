@@ -11,14 +11,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
-const MAX_SQL_CHARS: usize = 20_000;
-const MAX_CMD_CHARS: usize = 128_000;
+const MAX_SQL_CHARS: usize = 200_000;
+const MAX_CMD_CHARS: usize = 512_000;
 /// 单次响应能安全塞进协议帧（1 MiB JSON）的内联输出预算；超过后走临时文件通道，完整保留不截断。
 const MAX_INLINE_OUTPUT_BYTES: usize = 256 * 1024;
 const MAX_FRAME_SAFE_JSON: usize = 900_000;
 /// 与任务上限一致：最长 24 小时，不再人为压到 5 分钟。
 const MAX_EXEC_TIMEOUT_SECS: u64 = 86_400;
-const MAX_ROW_TEXT_CHARS: usize = 8_000;
+const MAX_ROW_TEXT_CHARS: usize = 65_536;
 static EXEC_SPILL_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn sql_params(raw: Option<&Value>) -> Result<Vec<SqlVal>, ProtoError> {
@@ -28,10 +28,10 @@ fn sql_params(raw: Option<&Value>) -> Result<Vec<SqlVal>, ProtoError> {
     let items = value
         .as_array()
         .ok_or_else(|| ProtoError::new("bad_params", "params must be an array"))?;
-    if items.len() > 64 {
+    if items.len() > 256 {
         return Err(ProtoError::new(
             "bad_params",
-            "params supports at most 64 bindings",
+            "params supports at most 256 bindings",
         ));
     }
     let mut out = Vec::with_capacity(items.len());
@@ -177,12 +177,12 @@ pub(crate) async fn db_query(
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(100)
-        .clamp(1, 500) as usize;
+        .clamp(1, 100_000) as usize;
     let started = std::time::Instant::now();
     let sql_owned = trimmed.to_string();
     let db_for_task = db.clone();
     let outcome = tokio::time::timeout(
-        Duration::from_secs(20),
+        Duration::from_secs(60),
         tokio::task::spawn_blocking(move || db_for_task.query_limited(&sql_owned, &bind, limit)),
     )
     .await;
@@ -198,7 +198,7 @@ pub(crate) async fn db_query(
         Err(_) => {
             return Err(ProtoError::new(
                 "timeout",
-                "database query exceeded 20 seconds",
+                "database query exceeded 60 seconds",
             ));
         }
     };
@@ -212,6 +212,13 @@ pub(crate) async fn db_query(
             json!((started.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0),
         );
         obj.insert("read_only".into(), json!(true));
+    }
+    // 协议帧上限 1 MiB：结果过大时明确报错，提示缩小查询或改用 bash + sqlite3，避免静默超时。
+    if serde_json::to_vec(&body).map(|b| b.len() > 900_000).unwrap_or(false) {
+        return Err(ProtoError::new(
+            "too_large",
+            "query result exceeds 900 KB frame budget; lower limit, select fewer/shorter columns, or use bash + sqlite3",
+        ));
     }
     Ok(body)
 }
@@ -231,13 +238,20 @@ fn find_shell() -> String {
     "sh".to_string()
 }
 
-/// shell 能做的一切：cwd 接受绝对路径或相对实例根目录的路径（只要目录存在）。
+/// shell 能做的一切：cwd 接受绝对路径、~ 路径或相对实例根目录的路径（只要目录存在）。
 fn resolve_cwd(root: &std::path::Path, raw: &str) -> Result<PathBuf, ProtoError> {
     let raw = raw.trim();
     if raw.is_empty() {
         return Ok(root.to_path_buf());
     }
-    let p = std::path::Path::new(raw);
+    let expanded = if raw == "~" {
+        std::env::var("HOME").unwrap_or_else(|_| raw.to_string())
+    } else if let Some(rest) = raw.strip_prefix("~/") {
+        format!("{}/{}", std::env::var("HOME").unwrap_or_default(), rest)
+    } else {
+        raw.to_string()
+    };
+    let p = std::path::Path::new(&expanded);
     let full = if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -308,11 +322,12 @@ pub(crate) async fn exec_command(
     if command.chars().count() > MAX_CMD_CHARS {
         return Err(ProtoError::new("bad_params", "command too long"));
     }
+    // timeout_seconds=0（或缺省）表示不设默认超时：命令一直运行到结束、被取消或任务截止时间到达。
     let timeout_secs = params
         .get("timeout_seconds")
         .and_then(Value::as_u64)
-        .unwrap_or(30)
-        .clamp(1, MAX_EXEC_TIMEOUT_SECS);
+        .unwrap_or(0)
+        .clamp(0, MAX_EXEC_TIMEOUT_SECS);
     let root = app.instance.root.clone();
     let cwd = resolve_cwd(
         &root,
@@ -328,6 +343,24 @@ pub(crate) async fn exec_command(
     let plugin_data = app.instance.plugin_data_dir(&worker.feature);
     let tmp_dir = plugin_data.join("tmp");
     let _ = std::fs::create_dir_all(&tmp_dir);
+    let _ = std::fs::create_dir_all(plugin_data.join("bin"));
+    let _ = std::fs::create_dir_all(plugin_data.join("tools"));
+    // CLI 扩展目录自动加入 PATH：插件 bin/、插件 tools/，以及调用方要求的额外目录（如工作区 bin/）。
+    let mut path_prepend: Vec<String> = Vec::new();
+    if let Some(arr) = params.get("path_prepend").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(raw) = item.as_str() {
+                let raw = raw.trim();
+                if !raw.is_empty() && !raw.contains('\0') {
+                    path_prepend.push(raw.to_string());
+                }
+            }
+        }
+    }
+    path_prepend.push(plugin_data.join("bin").to_string_lossy().into_owned());
+    path_prepend.push(plugin_data.join("tools").to_string_lossy().into_owned());
+    let base_path = std::env::var("PATH").unwrap_or_default();
+    let shell_path = format!("{}:{}", path_prepend.join(":"), base_path);
     let stdout_path = tmp_dir.join(spill_file_name("out"));
     let stderr_path = tmp_dir.join(spill_file_name("err"));
     let stdin_data = params
@@ -353,6 +386,9 @@ pub(crate) async fn exec_command(
         .env("ACUMEN_STATE", root.join("state"))
         .env("ACUMEN_PLUGIN_DATA", &plugin_data)
         .env("ACUMEN_FEATURE", &worker.feature)
+        .env("ACUMEN_TOOLS_DIR", plugin_data.join("tools"))
+        .env("ACUMEN_BIN_DIR", plugin_data.join("bin"))
+        .env("PATH", &shell_path)
         .env("PYTHONIOENCODING", "utf-8");
     if let Some(extra) = params.get("env").and_then(Value::as_object) {
         for (key, value) in extra {
@@ -397,28 +433,48 @@ pub(crate) async fn exec_command(
             None => (stderr_for_task, 0, false),
         }
     });
-    let wait = tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait()).await;
+    // 等命令结束：显式超时、用户取消（! / 新消息）或任务截止时间到达都会终止整个进程组。
     let mut timed_out = false;
-    let status = match wait {
-        Ok(Ok(status)) => Some(status),
-        Ok(Err(error)) => {
-            return Err(ProtoError::new(
-                "exec_failed",
-                format!("wait for shell failed: {error}"),
-            ));
-        }
-        Err(_) => {
-            timed_out = true;
-            #[cfg(unix)]
-            if pid > 0 {
-                // 整个进程组一起终止，避免子进程继续占用管道或资源。
-                unsafe {
-                    libc::kill(-(pid as i32), libc::SIGKILL);
+    let mut cancelled = false;
+    let deadline = (timeout_secs > 0).then(|| started + Duration::from_secs(timeout_secs));
+    let job_id = grant.job_id.clone();
+    let grant_deadline = grant.deadline_at_ms;
+    let status = loop {
+        tokio::select! {
+            res = child.wait() => {
+                break match res {
+                    Ok(status) => Some(status),
+                    Err(error) => {
+                        return Err(ProtoError::new(
+                            "exec_failed",
+                            format!("wait for shell failed: {error}"),
+                        ));
+                    }
+                };
+            }
+            _ = tokio::time::sleep(Duration::from_millis(80)) => {
+                let job_dead = job_id
+                    .as_deref()
+                    .is_some_and(|id| crate::jobs::job_is_cancelled(app, id));
+                let expired = grant_deadline > 0 && crate::util::now_ms() > grant_deadline;
+                if job_dead || expired {
+                    cancelled = true;
+                } else if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
+                    timed_out = true;
+                }
+                if cancelled || timed_out {
+                    #[cfg(unix)]
+                    if pid > 0 {
+                        // 整个进程组一起终止，避免子进程继续占用管道或资源。
+                        unsafe {
+                            libc::kill(-(pid as i32), libc::SIGKILL);
+                        }
+                    }
+                    let _ = child.kill().await;
+                    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+                    break None;
                 }
             }
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            None
         }
     };
     if let Some(task) = stdin_task {
@@ -447,13 +503,14 @@ pub(crate) async fn exec_command(
             }
         };
     let base = json!({
-        "ok": !timed_out && status.is_some_and(|s| s.success()),
+        "ok": !timed_out && !cancelled && status.is_some_and(|s| s.success()),
         "exit_code": status.and_then(|s| s.code()),
         "stdout_bytes": out_bytes,
         "stderr_bytes": err_bytes,
         "stdout_read_error": out_err || err_err,
         "truncated": false,
         "timed_out": timed_out,
+        "cancelled": cancelled,
         "timeout_seconds": timeout_secs,
         "duration_ms": started.elapsed().as_millis() as u64,
         "cwd": cwd.to_string_lossy(),
@@ -526,6 +583,14 @@ mod tests {
         assert_eq!(resolve_cwd(&root, "sub").unwrap(), sub);
         assert_eq!(resolve_cwd(&root, "").unwrap(), root);
         assert!(resolve_cwd(&root, sub.to_str().unwrap()).is_ok());
+        if let Ok(home) = std::env::var("HOME")
+            && std::path::Path::new(&home).is_dir()
+        {
+            assert_eq!(
+                resolve_cwd(&root, "~").unwrap(),
+                std::path::PathBuf::from(home)
+            );
+        }
         assert!(resolve_cwd(&root, "does-not-exist-xyz").is_err());
         let _ = std::fs::remove_dir_all(&base);
     }

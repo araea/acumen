@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.14.2"
+version = "12.15.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "acumen-cards",
  "acumen-proto",
@@ -366,6 +366,7 @@ dependencies = [
  "chrono",
  "hex",
  "image",
+ "memchr",
  "regex",
  "serde",
  "serde_json",

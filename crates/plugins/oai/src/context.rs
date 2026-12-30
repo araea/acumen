@@ -7,14 +7,25 @@
 //!   model with more output budget before giving up, and never exposes reasoning text.
 use serde_json::Value;
 
-/// Approximate serialized character size of a JSON value without allocating a string.
+/// Approximate serialized size (bytes) of a JSON value without allocating a string.
 /// Used for context-window budgeting on multi-megabyte tool results.
+///
+/// Performance contract: string lengths come from `str::len()` (O(1)); budget accounting
+/// never scans the bytes of tool output, so cost is proportional to the number of JSON
+/// nodes, not the size of the conversation.  Budgets are byte-based instead of char-based,
+/// which also matches the serialized request size more closely.
 pub fn json_chars(value: &Value) -> usize {
     match value {
         Value::Null => 4,
         Value::Bool(_) => 4,
-        Value::Number(n) => n.to_string().len(),
-        Value::String(s) => s.chars().count() + 2,
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                if i == 0 { 1 } else { let mut v = i.unsigned_abs(); let mut n = 0; while v > 0 { n += 1; v /= 10; } n }
+            } else {
+                n.to_string().len()
+            }
+        }
+        Value::String(s) => s.len() + 2,
         Value::Array(items) => {
             2 + items
                 .iter()
@@ -25,29 +36,45 @@ pub fn json_chars(value: &Value) -> usize {
         Value::Object(map) => {
             let entries: usize = map
                 .iter()
-                .map(|(k, v)| k.chars().count() + 4 + json_chars(v))
+                .map(|(k, v)| k.len() + 4 + json_chars(v))
                 .sum();
             2 + entries.saturating_add(map.len().saturating_sub(1))
         }
     }
 }
 
+/// Approximate serialized size of a message list.  Only the message content (string or
+/// multimodal text parts) is scanned; each message adds a fixed overhead for role, ids and
+/// JSON punctuation.  `content_chars` is O(1) per string via `len()`, so this is O(messages)
+/// regardless of tool-output size — budget checks never walk multi-megabyte payloads.
 pub fn messages_chars(messages: &[Value]) -> usize {
-    messages.iter().map(json_chars).sum()
+    let mut total = 0usize;
+    for message in messages {
+        total = total
+            .saturating_add(content_chars(message))
+            .saturating_add(128);
+        if let Some(calls) = message.get("tool_calls").and_then(Value::as_array) {
+            for call in calls {
+                total = total.saturating_add(json_chars(call));
+            }
+        }
+    }
+    total
 }
 
-/// Character count of a message's `content` (string or multimodal parts) without allocating.
+/// Byte size of a message's `content` (string or multimodal parts) without allocating or
+/// scanning string bytes (O(1) per part).
 pub fn content_chars(message: &Value) -> usize {
     match message.get("content") {
-        Some(Value::String(s)) => s.chars().count(),
+        Some(Value::String(s)) => s.len(),
         Some(Value::Array(parts)) => parts
             .iter()
             .map(|p| match p {
-                Value::String(s) => s.chars().count(),
+                Value::String(s) => s.len(),
                 _ => p
                     .get("text")
                     .and_then(Value::as_str)
-                    .map_or(0, |s| s.chars().count()),
+                    .map_or(0, |s| s.len()),
             })
             .sum(),
         _ => 0,
@@ -143,6 +170,38 @@ impl EmptyReplyRecovery {
 }
 
 #[cfg(test)]
+mod bench_tests {
+    use super::*;
+    use serde_json::json;
+    use std::time::Instant;
+
+    /// Run with: cargo test --locked --offline -p acumen-oai bench_context -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_context_budget_accounting() {
+        let cn = "聊天记录数据测试".repeat(200_000); // ~2.4 MB Chinese text
+        let value = json!({"role": "tool", "tool_call_id": "t1", "content": cn});
+        let started = Instant::now();
+        let mut total = 0usize;
+        for _ in 0..20 {
+            total += json_chars(&value);
+        }
+        let json_us = started.elapsed().as_micros() as f64 / 20.0;
+        let messages: Vec<Value> = (0..200)
+            .map(|i| json!({"role": if i % 2 == 0 {"user"} else {"assistant"}, "content": "历史消息内容".repeat(1_000)}))
+            .collect();
+        let started = Instant::now();
+        let mut sum = 0usize;
+        for _ in 0..20 {
+            sum += messages_chars(&messages);
+        }
+        let ms_us = started.elapsed().as_micros() as f64 / 20.0;
+        println!("BENCH json_chars(2.4MB cn)={json_us:.1}us/op sum={total}");
+        println!("BENCH messages_chars(200 msgs)={ms_us:.1}us/op sum={sum}");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -153,6 +212,19 @@ mod tests {
         let size = json_chars(&big);
         assert!(size >= 500_000, "{size}");
         assert!(size < 500_100, "{size}");
+        // O(1) per string: a 4 MB Chinese string must not be scanned by budget accounting.
+        let cn = json!({"content": "数据".repeat(1_000_000)});
+        let started = std::time::Instant::now();
+        let mut total = 0usize;
+        for _ in 0..10_000 {
+            total += content_chars(&cn);
+        }
+        assert_eq!(total, 6_000_000 * 10_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(250),
+            "content_chars must be O(1), took {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

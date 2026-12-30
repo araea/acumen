@@ -19,6 +19,7 @@ mod attachments;
 mod card;
 mod context;
 mod fetch;
+mod harness;
 mod image_search;
 mod local;
 mod media;
@@ -338,7 +339,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         format!("接入：{p}oai <地址> <密钥>（默认接口）；{p}oai <供应商> <密钥>；{p}oai <供应商> <地址> <密钥>；{p}oai <供应商> 清除；{p}oai 用 <模型>"),
         format!("清空：{p}-* 清空公共历史；{p}-*! 清空全部历史"),
-        "说明：off 无工具；web 联网搜索与网页读取；full 全量智能体：联网 + 完整 Satori/QQ 平台能力（satori_api 支持全部已声明标准方法与平台专有动作）+ 聊天历史检索（satori_history/history_search，号主可 scope=all 跨会话查全部记录）+ 本机只读数据库查询 db_query + 真实宿主 shell（bash，可访问 data/acumen.db）+ 工作区文件工具 + proot 隔离沙箱（run_terminal）+ 群聊动作/提醒/手记/表情/子助手/插件管理；admins 留空表示不限制，填写后仅名单账号可用全量工具。图片视觉、语音转写、长回复卡片图与图像/音乐/视频生成按配置生效。".into(),
+        "说明：off 无工具；web 联网搜索与网页读取；full 全量智能体（pi 风格 Agent Harness v2）：联网 + 完整 Satori/QQ 平台能力 + 聊天历史检索 + 只读数据库 db_query + 真实宿主 shell（bash/run_terminal，无默认超时、无命令长度上限、输出不截断）+ 任意路径文件工具 read/write/edit/list_dir/glob/grep（流式读取、并行搜索）+ 技能 Skills、AGENTS.md 项目上下文与 CLI 扩展工具（bin/tools 入 PATH，放置 <name>.tool.json 即注册为模型工具）+ 群聊动作/提醒/手记/表情/子助手（完整工具、可继续委派）/插件管理；admins 留空表示不限制，填写后仅名单账号可用全量工具。图片视觉、语音转写、长回复卡片图与图像/音乐/视频生成按配置生效。".into(),
     ];
     if !cfg.providers.is_empty() {
         let names: Vec<String> = cfg.providers.keys().cloned().collect();
@@ -1508,26 +1509,7 @@ fn full_agent_prompt_block(
     group_id: Option<&str>,
     channel_id: &str,
 ) -> String {
-    let now_bj = chrono::DateTime::from_timestamp(chrono::Utc::now().timestamp(), 0)
-        .map(|dt| {
-            dt.with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
-        })
-        .unwrap_or_default();
-    let root = ctx
-        .instance_info()
-        .get("root")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let scope = if let Some(g) = group_id.filter(|g| !g.is_empty()) {
-        format!("群 {g}（频道 {channel_id}）")
-    } else {
-        format!("私聊 {channel_id}")
-    };
-    format!(
-        "## 全量智能体工具（已开启）\n当前时间：{now_bj}（北京时间）\n当前账号：{platform} / {login_id}；当前会话：{scope}\n实例根目录：{root}；主数据库：{root}/data/acumen.db；全文索引：{root}/data/search.db\n你可以真正调用工具去查、去执行，不要凭空猜测：\n- 查聊天记录/回忆旧事：satori_history（本会话分页/按人/关键词，scope=all 可跨群跨私聊跨账号）、history_search（全文检索全部旧消息，scope=all 可全局）、satori_api 里的 QQ 原生 message_search / message_context / chat_screenshot 等。\n- Satori 协议与平台专有能力：satori_api（action=list 看目录与参数、describe 看单个、call 执行、logins 看全部账号）。QQ 141 项、微信 33 项能力都在目录里；call 的 method 直接写裸名字即可（自动路由 internal/ 动作），可用 login_id/platform 切换账号，timeout_seconds 最长 120。\n- 本机数据库与命令：db_query（只读 SQL 查 data/acumen.db 与 search.db 的 messages/jobs/kv/receipts/search 等，action=schema 看表结构，params 绑定 ?）、bash（真实宿主 shell，完整能力且不截断：默认工作目录=实例根目录，可传任意 cwd/env/stdin，可运行 sqlite3/python3/curl/grep/git 等任意命令与脚本，可读写本机任意可达文件，单次超时最长 24 小时；不是沙箱）、run_terminal（隔离 proot 沙箱）、read_file/write_file/edit/glob/grep（工作区）。工具返回结果不会被长度截断，长任务可连续调用多步直到完成。\n- 其它工具：satori_context、satori_read、satori_group、satori_action、satori_memo、acumen_command、schedule、note、sticker、delegate、acumen_plugins、view_image、web_search、web_fetch、image_search。\n需要事实、记录、群资料或执行动作时，先调用工具拿到真实结果再回答；不确定就查，绝不编造。"
-    )
+    harness::full_prompt_block(ctx, platform, login_id, group_id, channel_id)
 }
 
 async fn submit_chat(
@@ -2361,17 +2343,15 @@ pub(crate) async fn run_chat_job(
     let mut tool_state = agent::ToolState::default();
     let mut final_text: Option<String>;
     let mut first_error: Option<String> = None;
-    let mut tool_defs: Vec<Value> = Vec::new();
+    let mut base_tool_defs: Vec<Value> = Vec::new();
     if use_web && let Some(arr) = search::tool_definitions().as_array() {
-        tool_defs.extend(arr.iter().cloned());
+        base_tool_defs.extend(arr.iter().cloned());
     }
     if local_tools {
-        if let Some(arr) =
-            local::definitions(cfg.terminal_enabled, cfg.host_shell_enabled).as_array()
-        {
-            tool_defs.extend(arr.iter().cloned());
+        if let Some(arr) = local::definitions(cfg.host_shell_enabled).as_array() {
+            base_tool_defs.extend(arr.iter().cloned());
         }
-        tool_defs.extend(agent::definitions());
+        base_tool_defs.extend(agent::definitions());
     }
     let mut tool_rounds = 0u32;
     let mut tools_degraded = false;
@@ -2379,6 +2359,11 @@ pub(crate) async fn run_chat_job(
     loop {
         if ctx.is_cancelled() {
             return Err(ProtoError::new("cancelled", "cancelled before model call"));
+        }
+        // 每轮刷新工具目录：模型在任务中途用 bash 新建的 CLI 扩展工具下一轮即可直接调用。
+        let mut tool_defs = base_tool_defs.clone();
+        if local_tools {
+            tool_defs.extend(harness::cli_definitions(ctx));
         }
         let mut opts = state::CompleteOptions {
             model: &model,
@@ -2591,12 +2576,8 @@ pub(crate) async fn run_chat_job(
                         Err(error) => Err(error),
                     }
                 }
-                "list_dir" | "read_file" | "write_file" | "run_terminal" | "bash" | "shell"
-                | "read" | "write" | "edit" | "glob" | "grep" | "db_query" | "database"
-                | "sql_query"
-                    if local_tools =>
-                {
-                    local::execute(ctx, name, &args).await
+                other if local_tools && local::is_local_tool(other) => {
+                    local::execute(ctx, other, &args).await
                 }
                 other
                     if local_tools
@@ -2604,7 +2585,14 @@ pub(crate) async fn run_chat_job(
                         && other != "web_fetch"
                         && other != "image_search" =>
                 {
-                    agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await
+                    if harness::discover_cli_tools(ctx)
+                        .iter()
+                        .any(|t| t.name == other)
+                    {
+                        harness::execute_cli_tool(ctx, other, &args).await
+                    } else {
+                        agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await
+                    }
                 }
                 other => Err(format!("未知工具：{other}")),
             };
@@ -4230,32 +4218,23 @@ impl Plugin for Oai {
                 let profile = params
                     .get("profile")
                     .and_then(Value::as_str)
-                    .unwrap_or("legacy");
-                let tools = if profile == "ambient" {
+                    .unwrap_or("full");
+                let tools = if profile == "ambient" || profile == "safe" {
                     agent::definitions_for_profile(profile)
                 } else {
-                    let allowed = [
-                        "satori_context",
-                        "satori_read",
-                        "satori_history",
-                        "history_search",
-                        "satori_group",
-                        "satori_api",
-                        "satori_action",
-                        "satori_memo",
-                        "view_image",
-                        "acumen_command",
-                    ];
-                    agent::definitions()
-                        .into_iter()
-                        .filter(|d| {
-                            let name = d
-                                .pointer("/function/name")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            allowed.contains(&name)
-                        })
-                        .collect()
+                    let cfg = OaiCfg::from_value(&ctx.config());
+                    let mut defs = agent::definitions();
+                    if let Some(arr) = local::definitions(cfg.host_shell_enabled).as_array() {
+                        defs.extend(arr.iter().cloned());
+                    }
+                    if ctx.has_permission("network")
+                        && search::SearchConfig::from_oai_config(&ctx.config()).enabled
+                        && let Some(arr) = search::tool_definitions().as_array()
+                    {
+                        defs.extend(arr.iter().cloned());
+                    }
+                    defs.extend(harness::cli_definitions(ctx));
+                    defs
                 };
                 Ok(json!({"tools": tools, "profile": profile}))
             }

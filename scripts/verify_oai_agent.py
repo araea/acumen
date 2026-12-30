@@ -10,6 +10,13 @@
   场景D（ambient）：复用 oai.agent_run 的搭话路径；同样不得发送思考过程，必须回复最终结果；
                  即使配置了 tool_steps=1 / tool_action_budget=1 也必须连续多轮工具后正常完成。
   场景E（房间）：即使 max_searches=24，连续 30 轮工具调用也不得出现“步数已达上限”，必须完成并回复最终答案。
+  场景F（房间）：超过 128 KB 的超长 shell 脚本自动落盘执行（无命令长度上限），输出完整回传。
+  场景G（房间）：文件工具可读写工作区外的任意绝对路径（write/edit/read + oldText/newText + 符号链接）。
+  场景H（房间）：run_terminal 是真实宿主 shell（不再是 proot 沙箱），可读取实例根目录与数据库。
+  场景I（房间）：Skills 与 AGENTS.md 注入系统提示；模型运行中自建 CLI 扩展工具并在下一轮直接调用，
+                 插件 bin/ 目录进入 PATH。
+  场景J（房间）：delegate 子助手拥有完整工具（含 bash）并可继续嵌套委派，不再限制层数。
+  场景K（房间）：无默认超时的长任务在用户发 ! 取消后迅速终止宿主进程组，不再等待超时。
 """
 import json
 import os
@@ -100,7 +107,7 @@ def message_text(message):
     return ""
 
 
-MARKERS = ["场景A", "场景B", "场景C", "场景D", "场景E"]
+MARKERS = ["场景A", "场景B", "场景C", "场景D", "场景E", "场景F", "场景G", "场景H", "场景I", "场景J", "场景K", "NEST1", "NEST2"]
 
 
 def detect_marker(messages):
@@ -125,12 +132,50 @@ def completion(message, finish_reason):
     }
 
 
-def tool_call(call_id):
+def tool_call(call_id, name="satori_context", args=None):
     return {
         "id": call_id,
         "type": "function",
-        "function": {"name": "satori_context", "arguments": "{}"},
+        "function": {
+            "name": name,
+            "arguments": json.dumps(args if args is not None else {}, ensure_ascii=False),
+        },
     }
+
+
+def extract_abs_path(body, needle):
+    import re
+    for message in reversed(body.get("messages") or []):
+        if message.get("role") != "user":
+            continue
+        hit = re.search(r"(/\S*" + re.escape(needle) + r")", message_text(message))
+        if hit:
+            return hit.group(1)
+    return ""
+
+
+LONG_COMMAND = "\n".join(
+    ["# " + ("填充" * 20) + f" line {i}" for i in range(2600)]
+    + ["printf 'F_LONG_OK\\n'"]
+)
+assert len(LONG_COMMAND) > 130000, len(LONG_COMMAND)
+
+CLI_SETUP_COMMAND = r"""mkdir -p "$ACUMEN_TOOLS_DIR" "$ACUMEN_BIN_DIR"
+cat > "$ACUMEN_TOOLS_DIR/e2e_echo.tool.json" <<'JSON'
+{"schema":"acumen-cli-tool/v1","name":"e2e_echo","description":"E2E 回显工具","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}}
+JSON
+cat > "$ACUMEN_TOOLS_DIR/e2e_echo" <<'SH'
+#!/bin/sh
+printf 'E2E_CLI_OK:'
+cat
+SH
+chmod +x "$ACUMEN_TOOLS_DIR/e2e_echo"
+cat > "$ACUMEN_BIN_DIR/path_echo" <<'SH'
+#!/bin/sh
+echo "PATH_ECHO:$*"
+SH
+chmod +x "$ACUMEN_BIN_DIR/path_echo"
+echo TOOLS_READY"""
 
 
 REASON_A = "Let me search the local state files for 3248148084."
@@ -277,6 +322,184 @@ class FakeLLM(ThreadingHTTPServer):
                 },
                 "stop",
             )
+        if marker == "场景F":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [tool_call("call_f1", "bash", {"command": LONG_COMMAND})],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "场景F最终答案：超长脚本已执行。"},
+                "stop",
+            )
+        if marker == "场景G":
+            abs_path = extract_abs_path(body, "abs_g.txt")
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call(
+                                "call_g1",
+                                "write_file",
+                                {"path": abs_path, "content": "第一行G\n第二行G\n"},
+                            )
+                        ],
+                    },
+                    "tool_calls",
+                )
+            if idx == 1:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call(
+                                "call_g2",
+                                "edit",
+                                {"path": abs_path, "oldText": "第二行G", "newText": "第二行G已改"},
+                            )
+                        ],
+                    },
+                    "tool_calls",
+                )
+            if idx == 2:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [tool_call("call_g3", "read", {"path": "link_g.txt"})],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "场景G最终答案：任意路径写入编辑成功。"},
+                "stop",
+            )
+        if marker == "场景H":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call(
+                                "call_h1",
+                                "run_terminal",
+                                {
+                                    "command": "echo TERM_HOST_OK; [ -f \"$ACUMEN_ROOT/config.toml\" ] && echo ROOT_VISIBLE; [ -f \"$ACUMEN_DB\" ] && echo DB_VISIBLE"
+                                },
+                            )
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "场景H最终答案：真实宿主终端可用。"},
+                "stop",
+            )
+        if marker == "场景I":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [tool_call("call_i1", "bash", {"command": CLI_SETUP_COMMAND})],
+                    },
+                    "tool_calls",
+                )
+            if idx == 1:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_i2", "e2e_echo", {"text": "hello-cli"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            if idx == 2:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_i3", "bash", {"command": "path_echo from-path"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "场景I最终答案：CLI 扩展注册并调用成功。"},
+                "stop",
+            )
+        if marker == "场景J":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_j1", "delegate", {"task": "任务NEST1：请委派给下一层"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "场景J最终答案：嵌套委派完成 NESTED_OK。"},
+                "stop",
+            )
+        if marker == "NEST1":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_n1", "delegate", {"task": "任务NEST2：执行 bash 并返回结果"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "NEST1最终结论：收到嵌套结果 NESTED_OK。"},
+                "stop",
+            )
+        if marker == "场景K":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_k1", "bash", {"command": "sleep 20; echo CANCEL_NOT_EXPECTED"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion({"role": "assistant", "content": "场景K不应完成"}, "stop")
+        if marker == "NEST2":
+            if idx == 0:
+                return completion(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            tool_call("call_n2", "bash", {"command": "echo NESTED_OK"})
+                        ],
+                    },
+                    "tool_calls",
+                )
+            return completion(
+                {"role": "assistant", "content": "NEST2最终结论：NESTED_OK"},
+                "stop",
+            )
         return completion({"role": "assistant", "content": "ok"}, "stop")
 
 
@@ -419,6 +642,21 @@ enabled = false
             ),
             encoding="utf-8",
         )
+        # 场景I：预置 Skills 与 AGENTS.md，验证系统提示注入
+        skill_dir = oai_dir / "skills/demo-skill"
+        skill_dir.mkdir(parents=True, exist_ok=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: demo-skill\ndescription: 演示技能：按步骤调用 demo 脚本。\n---\n# Demo\n",
+            encoding="utf-8",
+        )
+        workspace = oai_dir / "workspace"
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / "AGENTS.md").write_text("AGENTS_CTX_OK 项目约定\n", encoding="utf-8")
+        # 场景G：工作区外真实文件 + 工作区内的符号链接
+        outside_g = work / "outside_g"
+        outside_g.mkdir(parents=True, exist_ok=True)
+        abs_g = outside_g / "abs_g.txt"
+        (workspace / "link_g.txt").symlink_to(abs_g)
         mock_log = open(work / "mock.log", "wb")
         host_log = open(work / "host.log", "wb")
         mock = subprocess.Popen(
@@ -523,6 +761,43 @@ enabled = false
         assert "步数已达上限" not in out_e, out_e
         assert "额度已用完" not in out_e, out_e
 
+        # 场景 F：>128 KB 超长命令自动落盘执行（无长度上限）
+        emit("90001", "20001", "nnn 场景F 用超长脚本执行代码")
+        wait_outbox("90001", "场景F最终答案", timeout=30)
+
+        # 场景 G：任意绝对路径文件写入/编辑/符号链接读取
+        emit("90001", "20001", f"nnn 场景G 把文件写到 {abs_g} 然后编辑")
+        wait_outbox("90001", "场景G最终答案", timeout=30)
+        assert abs_g.is_file(), f"absolute path not written: {abs_g}"
+        assert "第二行G已改" in abs_g.read_text(encoding="utf-8")
+        assert (workspace / "link_g.txt").is_symlink(), "symlink should be preserved"
+
+        # 场景 H：run_terminal 真实宿主 shell（能看到实例根目录与数据库）
+        emit("90001", "20001", "nnn 场景H 用终端看看实例目录")
+        wait_outbox("90001", "场景H最终答案", timeout=30)
+
+        # 场景 I：Skills/AGENTS 注入 + 运行中自建 CLI 扩展工具 + PATH bin
+        emit("90001", "20001", "nnn 场景I 注册并使用一个 CLI 工具")
+        wait_outbox("90001", "场景I最终答案", timeout=40)
+
+        # 场景 J：嵌套 delegate（NEST1 → NEST2）全部使用完整工具并完成
+        emit("90001", "20001", "nnn 场景J 嵌套委派一次")
+        wait_outbox("90001", "场景J最终答案", timeout=40)
+
+        # 场景 K：无默认超时长任务被 ! 迅速取消并终止进程组
+        emit("90001", "20001", "nnn 场景K 跑个长任务")
+        wait_until(lambda: llm.calls.get("场景K", 0) >= 1, 10)
+        time.sleep(0.3)
+        cancel_started = time.time()
+        emit("90001", "20001", "nnn !")
+        wait_outbox("90001", "已停止当前回复", timeout=8)
+        cancel_elapsed = time.time() - cancel_started
+        assert cancel_elapsed < 4.0, f"cancel took {cancel_elapsed:.2f}s"
+        time.sleep(0.8)
+        out_k = " ".join(str(item.get("content", "")) for item in outbox("90001"))
+        assert "CANCEL_NOT_EXPECTED" not in out_k, out_k[-300:]
+        assert "场景K不应完成" not in out_k
+
         with llm.lock:
             requests = list(llm.requests)
         by_marker = {}
@@ -567,7 +842,59 @@ enabled = false
         e_tool_msg = find_assistant_with_call(e_reqs[1].get("messages"), "call_e_0")
         assert e_tool_msg is not None, "missing first scenario E tool call"
 
+        # 场景 F：超长脚本工具结果完整回传，不出现长度上限错误
+        f_reqs = by_marker.get("场景F", [])
+        assert len(f_reqs) >= 2, f"expected long command round, got {len(f_reqs)}"
+        f_tool = [m for m in f_reqs[1].get("messages", []) if m.get("role") == "tool"]
+        assert f_tool and "F_LONG_OK" in message_text(f_tool[-1]), f_tool
+        assert "超过" not in message_text(f_tool[-1]) or "F_LONG_OK" in message_text(f_tool[-1])
+
+        # 场景 G：绝对路径写入、pi 风格 oldText/newText 编辑、符号链接读取
+        g_reqs = by_marker.get("场景G", [])
+        assert len(g_reqs) >= 4, f"expected 3 tool rounds + final, got {len(g_reqs)}"
+        g_tools = [m for m in g_reqs[-1].get("messages", []) if m.get("role") == "tool"]
+        g_text = "\n".join(message_text(m) for m in g_tools)
+        assert "已写入" in g_text and "已修改" in g_text, g_text[:500]
+        assert "第二行G已改" in g_text, g_text[-500:]
+
+        # 场景 H：run_terminal 运行在真实宿主 shell
+        h_reqs = by_marker.get("场景H", [])
+        h_tools = [m for m in h_reqs[-1].get("messages", []) if m.get("role") == "tool"]
+        h_text = "\n".join(message_text(m) for m in h_tools)
+        assert "TERM_HOST_OK" in h_text and "ROOT_VISIBLE" in h_text, h_text[:500]
+        assert "DB_VISIBLE" in h_text, h_text[:500]
+
+        # 场景 I：系统提示注入 Skills / AGENTS.md；运行中注册的 CLI 工具下一轮出现在 tools 且可调用
+        i_reqs = by_marker.get("场景I", [])
+        assert len(i_reqs) >= 4, f"expected setup + cli + path + final, got {len(i_reqs)}"
+        i_system = message_text(i_reqs[0].get("messages", [{}])[0])
+        assert "demo-skill" in i_system and "AGENTS_CTX_OK" in i_system, i_system[:800]
+        i_tool_names = [
+            (t.get("function") or {}).get("name")
+            for t in (i_reqs[1].get("tools") or [])
+        ]
+        assert "e2e_echo" in i_tool_names, i_tool_names
+        i_tools = [m for m in i_reqs[-1].get("messages", []) if m.get("role") == "tool"]
+        i_text = "\n".join(message_text(m) for m in i_tools)
+        assert "E2E_CLI_OK" in i_text and "hello-cli" in i_text, i_text[:800]
+        assert "PATH_ECHO:from-path" in i_text, i_text[:800]
+
+        # 场景 J：嵌套委派子助手拥有完整工具（bash）
+        j_reqs = by_marker.get("场景J", [])
+        n1_reqs = by_marker.get("NEST1", [])
+        n2_reqs = by_marker.get("NEST2", [])
+        assert len(j_reqs) >= 2 and len(n1_reqs) >= 2 and len(n2_reqs) >= 2, (len(j_reqs), len(n1_reqs), len(n2_reqs))
+        n2_tools = [m for m in n2_reqs[-1].get("messages", []) if m.get("role") == "tool"]
+        assert any("NESTED_OK" in message_text(m) for m in n2_tools), n2_tools
+        assert "NESTED_OK" in message_text(j_reqs[-1].get("messages", [])[-1]), "nested result not propagated"
+        assert any(
+            "工具执行失败" not in message_text(m)
+            for m in j_reqs[-1].get("messages", [])
+            if m.get("role") == "tool"
+        )
+
         summary = {
+            "cancel_elapsed_secs": round(cancel_elapsed, 3),
             "ok": True,
             "work": str(work),
             "llm_calls": {k: len(v) for k, v in sorted(by_marker.items())},

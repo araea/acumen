@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.6.2",
+  "version": "2.7.0",
   "display_name": "OAI Agent 房间与模型接入",
-  "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间拥有聊天历史、Satori、数据库、完整宿主 shell（输出不截断、长时任务、任意 cwd/env/stdin）、工作区、联网、多模态、提醒、手记、子助手与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略安全特化。",
+  "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间采用 pi 风格 Agent Harness v2：无人工步数/超时/命令长度上限的真实宿主 shell 与任意路径文件工具（流式读取、并行搜索）、Skills 技能、AGENTS.md 项目上下文与 CLI 扩展工具（acumen-cli-tool/v1，放置脚本即注册为模型工具），模型可自由执行任意命令与代码，能力边界通过 CLI 无限扩展；同时拥有聊天历史、Satori、数据库、联网、多模态、提醒、手记、子助手（同样完整工具、可继续委派）与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略特化。",
   "tagline": "给群聊开几间 AI 房间",
   "section": "ai",
   "rank": 10,
@@ -32,7 +32,7 @@
       "detail": "不带参数发送 oai 或 !oai 查看帮助。推荐在「AI 供应商」面板填写密钥，不用在群里发；也可发 oai <供应商> <密钥>（或加地址）接入并拉取模型列表，发过带密钥的消息会尝试自动撤回；oai <供应商> 清除指令保存的密钥，oai 用 <模型> 切换全局默认模型。密钥只写入插件数据目录 0600 权限的 config.json。房间操作：/# 或 !# 看房间，/% 或 !% 拉模型列表（单个 # 或 % 不触发指令），##名称 (描述) [模型] [提示词] 建房，<房间名> <内容> 对话。"
     }
   ],
-  "help_text": "发 oai 看速查卡片（帮助、/# 房间列表、/% 模型列表、长历史/提示词/长报错自动渲染为 Zinc + 翡翠卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；全局指令必须带 / 或 ! 前缀（/# 与 !# 看房间，/% 与 !% 拉模型列表，单个 # 或 % 不触发）。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，<房间名>-* 清空该房历史，/-*（或 !-*）清空全部房间公共历史，/-*!（或 !-*!）清空全部历史。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；群聊对话会在触发消息上贴「正在处理」表情，回复完成、取消、被新消息打断或插件禁用/换代后自动揭掉（号主在客户端手发的消息与私聊不贴）；full 全量档默认对发送者开放（admins 留空表示所有人可用；填写后仅名单账号可用全量工具，并兼容 qq-client: 手工消息身份）。全量档工具：web_search/web_fetch/image_search 联网与图片搜索；satori_context/read/history/history_search（scope=all 可跨群跨私聊跨账号查全部记录）/group/api/action/memo——satori_api 统一调用全部已声明标准方法与 QQ 平台专有动作（自动 internal/ 路由、支持 login_id/platform 切换账号）；history_search 长期全文检索；db_query 只读 SQL 查询 data/acumen.db 与 search.db；bash 真实宿主 shell（完整能力、输出不截断、超时最长 24 小时，可任选 cwd/env/stdin，不是沙箱）；run_terminal proot 隔离沙箱；工作区 list_dir/read_file/write_file/edit/glob/grep；acumen_command 代办插件指令；schedule/note/sticker/delegate/acumen_plugins；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
+  "help_text": "发 oai 看速查卡片（帮助、/# 房间列表、/% 模型列表、长历史/提示词/长报错自动渲染为 Zinc + 翡翠卡片图，短确认仍发纯文本，出图失败自动回退文字，重复内容走成图缓存秒发）；全局指令必须带 / 或 ! 前缀（/# 与 !# 看房间，/% 与 !% 拉模型列表，单个 # 或 % 不触发）。建房 ##名称 (描述) [模型] [提示词]，删房 -#名称；房间对话 <房间名> <内容>，~ 重生，! 停止当前回复，新消息可打断并把未答内容追加进上下文；%模型/%思考 换模型与思考档位，? 工具档位，$ 提示词（/$ 看），/*、/N、_* 看/导出历史，<房间名>-* 清空该房历史，/-*（或 !-*）清空全部房间公共历史，/-*!（或 !-*!）清空全部历史。oai <地址> <密钥> 接默认接口，oai <供应商> <密钥>（或 <地址>）接供应商，oai <供应商> 清除，oai 用 <模型> 换默认模型；密钥只存储在插件数据目录 0600 的 config.json。房间对话由宿主后台任务执行：可取消、打断追加、重启恢复与换代过期；群聊对话会在触发消息上贴「正在处理」表情，回复完成、取消、被新消息打断或插件禁用/换代后自动揭掉（号主在客户端手发的消息与私聊不贴）；full 全量档默认对发送者开放（admins 留空表示所有人可用；填写后仅名单账号可用全量工具，并兼容 qq-client: 手工消息身份）。全量档工具：web_search/web_fetch/image_search 联网与图片搜索；satori_context/read/history/history_search（scope=all 可跨群跨私聊跨账号查全部记录）/group/api/action/memo——satori_api 统一调用全部已声明标准方法与 QQ 平台专有动作（自动 internal/ 路由、支持 login_id/platform 切换账号）；history_search 长期全文检索；db_query 只读 SQL 查询 data/acumen.db 与 search.db；bash 真实宿主 shell（完整能力、无默认超时、无命令长度上限、输出不截断，可任选 cwd/env/stdin，不是沙箱；长脚本自动落盘执行）；run_terminal 为 bash 兼容别名；read/write/edit/list_dir/glob/grep 可读写本机任意路径（绝对路径/~ /工作区相对，流式读取+并行搜索）；Skills 技能（SKILL.md 自动发现按需读取）、AGENTS.md 项目上下文与 CLI 扩展工具（插件 bin/、tools/、工作区 bin/ 已入 PATH；放置 <name>.tool.json + 可执行文件即注册为模型可直接调用的工具，模型可随时自建新工具/技能）；acumen_command 代办插件指令；schedule/note/sticker/delegate（子助手拥有完整工具且可继续委派）/acumen_plugins；支持图片视觉与语音转写/朗读；gpt-image/flux/suno/veo 出图/写歌/拍片；mj/midjourney 走 Midjourney（默认 relax、默认 --v 8.2、中文自动翻译）。长回复按 plain_text_max_chars 渲染卡片图并支持 Markdown 排版。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -432,7 +432,7 @@
       "label": "终端沙箱",
       "kind": "bool",
       "default": true,
-      "description": "允许全量档且为管理员/号主的发送者调用 proot 隔离沙箱终端 run_terminal（只读系统、私有工作目录与临时目录，不暴露宿主凭据与数据库；需要访问数据库请用 bash 或 db_query）。",
+      "description": "已废弃保留兼容：run_terminal 现为 bash 的兼容别名（同样是真实宿主 shell，不再使用 proot 隔离沙箱，不再有沙箱限制），此开关不再生效。",
       "section": "语音与工具",
       "advanced": true
     },
@@ -441,7 +441,7 @@
       "label": "终端命令超时",
       "kind": "int",
       "default": 10,
-      "description": "单条终端沙箱命令的最长执行时间（3-60 秒），超时自动终止。（bash/run_terminal 工具也可单次传 timeout_seconds，最多 86400 秒）",
+      "description": "已废弃保留兼容：不再生效（run_terminal 等价 bash，默认无超时，可用 bash 的 timeout_seconds 单次指定 0-86400 秒）。",
       "section": "语音与工具",
       "min": 3,
       "max": 300,
@@ -457,7 +457,7 @@
       "label": "宿主 shell（bash 工具）",
       "kind": "bool",
       "default": true,
-      "description": "允许全量档且为管理员/号主的发送者使用 bash 工具在真实宿主 shell 执行任意命令（默认工作目录为实例根目录，可传任意 cwd/env/stdin，可访问本机文件与 data/acumen.db；支持 sqlite3/python3/curl/git 等；不是沙箱）。工具输出不截断、长任务可连续调用多步；关闭后仍可用只读 db_query 与 proot 沙箱 run_terminal。",
+      "description": "允许全量档且为管理员/号主的发送者使用 bash/run_terminal 在真实宿主 shell 执行任意命令与代码（默认工作目录为实例根目录，可传任意 cwd/env/stdin/shell，可访问本机任意文件与数据库；PATH 已前置 CLI 扩展目录；无默认超时、无命令长度上限、输出不截断；不是沙箱）。关闭后不挂载 bash/run_terminal；文件工具、只读 db_query、CLI 扩展工具仍可用。",
       "section": "语音与工具",
       "advanced": true
     },
@@ -465,10 +465,10 @@
       "key": "host_shell_timeout_seconds",
       "label": "宿主命令默认超时",
       "kind": "int",
-      "default": 30,
-      "description": "bash 工具未传 timeout_seconds 时的默认执行上限（3-86400 秒，默认 30）；超时会终止整个进程组。",
+      "default": 0,
+      "description": "bash/run_terminal 未传 timeout_seconds 时的默认执行上限（0-86400 秒，默认 0 = 不设超时，一直运行到结束、被用户取消 ! 或任务 24 小时截止）；显式超时会终止整个进程组。",
       "section": "语音与工具",
-      "min": 3,
+      "min": 0,
       "max": 86400,
       "advanced": true,
       "depends": {
@@ -626,6 +626,6 @@
   "entry": "bin/acumen-oai",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "OAI 2.6.0：全量智能体彻底移除工具结果长度截断（聊天/任务/子助手/服务循环与本地工具全部完整回传），bash 升级为完整宿主 shell：输出完整保留（超大输出落盘给出完整路径）、timeout 最长 24 小时、任意 cwd、stdin/env/shell 参数、任务与子助手不限时长；沙箱与文件/搜索/终端上限同步放宽，卡片页脚不再重复「知微」品牌。",
+  "release_notes": "OAI 2.7.0（Agent Harness v2 · pi 风格）：去除人工限制——bash/run_terminal 无默认超时、无命令长度上限（超长脚本自动落盘执行）、真实宿主 shell（取消 proot 假沙箱）；read/write/edit/list_dir/glob/grep 可访问本机任意路径（绝对路径/~ /工作区相对，流式读取大文件、并行 + SIMD 搜索、pi 风格 oldText/newText）；新增 Skills 技能自动发现、AGENTS.md/CLAUDE.md 项目上下文与 CLI 扩展工具（acumen-cli-tool/v1，模型可随时自建新 CLI 工具，下一轮即可调用；bin/tools 已入 PATH）；delegate 子助手拥有完整工具并可无限层继续委派；oai.agent_run full 档共享完整 harness；取消/任务截止会立即终止宿主子进程组；上下文预算统计改为 O(1) 字节估算、大文件读取提速 200 倍以上。",
   "version_epoch": 1
 }

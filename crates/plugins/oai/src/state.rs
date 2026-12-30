@@ -399,7 +399,8 @@ impl Default for OaiCfg {
             terminal_enabled: true,
             terminal_timeout_seconds: 10,
             host_shell_enabled: true,
-            host_shell_timeout_seconds: 30,
+            // 0 = 不设默认超时（pi 风格）：命令运行到结束、被取消或 24 小时任务截止。
+            host_shell_timeout_seconds: 0,
             attachment_inbox: true,
             vision_enabled: true,
             vision_daily_limit: 40,
@@ -570,7 +571,7 @@ impl OaiCfg {
             cfg.host_shell_enabled = b;
         }
         if let Some(n) = v.get("host_shell_timeout_seconds").and_then(Value::as_u64) {
-            cfg.host_shell_timeout_seconds = n.clamp(3, 86_400);
+            cfg.host_shell_timeout_seconds = n.min(86_400);
         }
         if let Some(b) = v.get("attachment_inbox").and_then(Value::as_bool) {
             cfg.attachment_inbox = b;
@@ -1470,7 +1471,7 @@ mod config_truth_unit_tests {
     fn host_shell_defaults_and_clamps() {
         let default = OaiCfg::from_value(&json!({}));
         assert!(default.host_shell_enabled);
-        assert_eq!(default.host_shell_timeout_seconds, 30);
+        assert_eq!(default.host_shell_timeout_seconds, 0);
         assert_eq!(default.chat_max_messages, 100);
         let cfg = OaiCfg::from_value(&json!({
             "host_shell_enabled": false,
@@ -1483,6 +1484,8 @@ mod config_truth_unit_tests {
             "chat": {"max_messages": 500}
         }));
         assert_eq!(long.host_shell_timeout_seconds, 7200);
+        let zero = OaiCfg::from_value(&json!({"host_shell_timeout_seconds": 0}));
+        assert_eq!(zero.host_shell_timeout_seconds, 0);
         assert_eq!(long.chat_max_messages, 500);
     }
 

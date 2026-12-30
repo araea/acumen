@@ -123,6 +123,24 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         }
     }
 
+    if profile == "full" {
+        let block = crate::harness::full_prompt_block(
+            ctx,
+            params.get("platform").and_then(Value::as_str).unwrap_or(""),
+            params.get("login_id").and_then(Value::as_str).unwrap_or(""),
+            params.get("group_id").and_then(Value::as_str),
+            params.get("channel_id").and_then(Value::as_str).unwrap_or(""),
+        );
+        if let Some(system) = conversation
+            .iter_mut()
+            .find(|m| m.get("role").and_then(Value::as_str) == Some("system"))
+        {
+            let old = system.get("content").and_then(Value::as_str).unwrap_or("");
+            system["content"] = json!(format!("{old}\n\n{block}"));
+        } else {
+            conversation.insert(0, json!({"role": "system", "content": block}));
+        }
+    }
     // 工具循环不设步数/次数硬上限：任务一直运行到模型给出最终答复、被取消或宿主截止时间到达。
     // max_tool_calls=0 保留为“本轮禁用工具”的显式开关，其余值不再作为次数上限。
     let tools_disabled = params.get("max_tool_calls").and_then(Value::as_u64) == Some(0);
@@ -153,7 +171,6 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let search_cfg = crate::search::SearchConfig::from_oai_config(&oai_cfg);
     let use_web = ctx.has_permission("network") && search_cfg.enabled && profile != "safe";
     let mut search_session = crate::search::Session::new(&search_cfg);
-    let tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
     let mut tool_calls_count = 0usize;
     let mut final_text = String::new();
     let mut first_error: Option<String> = None;
@@ -175,6 +192,8 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             conversation.push(message.clone());
             crate::transcript::append(ctx, &session, "steering", json!({"message": message}));
         }
+        // 每轮刷新工具目录：模型在任务中途用 bash 新建的 CLI 扩展工具下一轮即可直接调用。
+        let tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
         let allow_tools = !tools_disabled && !tool_defs.is_empty();
         let opts = crate::state::CompleteOptions {
             model: &model,
@@ -512,9 +531,18 @@ fn service_tool_definitions(
                 .cloned(),
         );
     }
-    // Ambient deliberately has no host-shell/file/database tools.  OAI's full room continues to
-    // add those in its own job path, while the shared service keeps autonomous group agents scoped.
-    let _ = (ctx, cfg);
+    // full 档服务调用与房间共享同一套完整 harness（真实宿主 shell、任意路径文件工具、CLI 扩展）。
+    // ambient 保持群世界工具（无宿主 shell/文件/数据库），safe 只读。
+    if profile.eq_ignore_ascii_case("full") {
+        defs.extend(
+            crate::local::definitions(cfg.host_shell_enabled)
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+        defs.extend(crate::harness::cli_definitions(ctx));
+    }
     defs
 }
 
@@ -594,6 +622,16 @@ async fn execute_service_tool(
                 }
                 Err(error) => Err(error),
             }
+        }
+        other if crate::local::is_local_tool(other) => {
+            crate::local::execute(ctx, other, args).await
+        }
+        other
+            if crate::harness::discover_cli_tools(ctx)
+                .iter()
+                .any(|t| t.name == other) =>
+        {
+            crate::harness::execute_cli_tool(ctx, other, args).await
         }
         _ => execute(ctx, cfg, job, name, args, state).await,
     }
@@ -678,7 +716,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "view_image",
-            "看一张图：工作区里的图片文件、收件箱附件名或公网 http(s) 图片链接（最长边会缩放），图会附在下一条模型消息里供直接查看。",
+            "看一张图：任意路径的图片文件（绝对路径、~ 或工作区相对路径）、收件箱附件名或公网 http(s) 图片链接（最长边会缩放），图会附在下一条模型消息里供直接查看。",
             json!({"type":"object","properties":{"source":{"type":"string"}},"required":["source"]}),
         ),
         fn_tool(
@@ -698,7 +736,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "delegate",
-            "把一件相对独立的子任务交给一个全新上下文的子助手去做：它可自己读写工作区、查数据库、跑宿主命令、搜网页，做完把结论交回。task 要写清背景、要查什么、要什么结论形式。不限次数、不限时长、不限工具输出长度。",
+            "把一件相对独立的子任务交给一个全新上下文的子助手去做：子助手拥有与主房间相同的完整工具与自由（真实宿主 shell/任意路径文件/数据库/联网/群聊平台/CLI 扩展/技能），并且可以继续委派子助手；做完把结论交回。task 写清背景、要查什么、要什么结论形式。不限次数、不限时长、不限层数、不限工具输出长度。",
             json!({"type":"object","properties":{"task":{"type":"string"}},"required":["task"]}),
         ),
         fn_tool(
@@ -2363,39 +2401,20 @@ async fn note_tool(
 async fn run_subagent(
     ctx: &PluginContext,
     cfg: &OaiCfg,
+    job: &JobEnvelope,
     model: &str,
     task: &str,
     state_depth: u32,
 ) -> Result<String, String> {
-    if state_depth >= 2 {
-        return Err("不支持多层委派".into());
-    }
-    let system = "你是子助手，独立完成交给你的调研/计算任务；看不到主对话，不能再委派，也不能发群消息。可用工具：读写/搜索工作区文件、执行沙箱命令、联网搜索抓取、读群资料。完成后直接输出结论，写清依据与结果。";
+    let system = "你是子助手（OAI Agent 子智能体，pi 风格）：独立完成交给你的任务，看不到主对话，但拥有与主房间相同的完整工具与自由——真实宿主 shell（bash/run_terminal，可执行任意命令与代码、无默认超时）、任意路径文件工具、只读数据库、联网搜索、群聊/平台工具、CLI 扩展工具与技能；也可以继续委派子助手。完成后直接输出结论，写清依据与结果。";
     let mut conversation = vec![
         json!({"role": "system", "content": system}),
         json!({"role": "user", "content": task}),
     ];
-    let mut defs: Vec<Value> = Vec::new();
-    if ctx.has_permission("network") {
-        for d in crate::search::tool_definitions()
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            defs.push(d.clone());
-        }
-    }
-    for d in crate::local::definitions(cfg.terminal_enabled, cfg.host_shell_enabled)
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        defs.push(d.clone());
-    }
     let sub_search_cfg = crate::search::SearchConfig::from_oai_config(&ctx.config());
     let mut search_session = crate::search::Session::new(&sub_search_cfg);
     let mut sub_state = ToolState {
-        depth: state_depth + 1,
+        depth: state_depth.saturating_add(1),
         ..Default::default()
     };
     let mut final_text = String::new();
@@ -2404,6 +2423,25 @@ async fn run_subagent(
         if ctx.is_cancelled() {
             return Err("子助手已取消".into());
         }
+        let mut defs: Vec<Value> = Vec::new();
+        if ctx.has_permission("network") {
+            for d in crate::search::tool_definitions()
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                defs.push(d.clone());
+            }
+        }
+        for d in crate::local::definitions(cfg.host_shell_enabled)
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            defs.push(d.clone());
+        }
+        defs.extend(crate::harness::cli_definitions(ctx));
+        defs.extend(definitions());
         let opts = crate::state::CompleteOptions {
             model,
             messages: &conversation,
@@ -2438,6 +2476,9 @@ async fn run_subagent(
             &turn.tool_calls,
         ));
         for call in turn.tool_calls.iter() {
+            if ctx.is_cancelled() {
+                return Err("子助手已取消".into());
+            }
             let id = call
                 .get("id")
                 .and_then(Value::as_str)
@@ -2496,32 +2537,27 @@ async fn run_subagent(
                         Err(error) => Err(error),
                     }
                 }
-                other
-                    if other.starts_with("list_dir")
-                        || matches!(
-                            other,
-                            "read_file"
-                                | "write_file"
-                                | "read"
-                                | "write"
-                                | "edit"
-                                | "glob"
-                                | "grep"
-                                | "run_terminal"
-                                | "bash"
-                                | "shell"
-                                | "db_query"
-                                | "database"
-                                | "sql_query"
-                        ) =>
-                {
+                other if crate::local::is_local_tool(other) => {
                     crate::local::execute(ctx, other, &args).await
                 }
-                other => Err(format!("子助手不能使用工具 {other}")),
+                other
+                    if crate::harness::discover_cli_tools(ctx)
+                        .iter()
+                        .any(|t| t.name == other) =>
+                {
+                    crate::harness::execute_cli_tool(ctx, other, &args).await
+                }
+                other => execute(ctx, cfg, job, other, &args, &mut sub_state).await,
             };
             let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            crate::transcript::append(
+                ctx,
+                &format!("sub-{}-{}", job.id, state_depth),
+                "tool",
+                json!({"name": name, "arguments": args, "result": clip(&content, 8_000)}),
+            );
             conversation
-                .push(json!({"role": "tool", "tool_call_id": id, "content": clip(&content, 8000)}));
+                .push(json!({"role": "tool", "tool_call_id": id, "content": content}));
             if !sub_state.pending_images.is_empty() {
                 let mut parts =
                     vec![json!({"type": "text", "text": "（下面是工具附上的图片，直接查看即可）"})];
@@ -2536,25 +2572,23 @@ async fn run_subagent(
     if final_text.is_empty() {
         return Err("子助手没有给出结论".into());
     }
-    Ok(clip(&final_text, 8000))
+    Ok(final_text)
 }
 
 pub async fn delegate_tool(
     ctx: &PluginContext,
     cfg: &OaiCfg,
+    job: &JobEnvelope,
     model: &str,
     args: &Value,
     state: &mut ToolState,
 ) -> Result<String, String> {
-    if state.depth > 0 {
-        return Err("子助手不能再委派".into());
-    }
-    state.satori_actions += 1;
     let task = arg_str(args, "task");
     if task.is_empty() {
         return Err("task 不能为空".into());
     }
-    run_subagent(ctx, cfg, model, task, state.depth).await
+    // 子助手拥有完整工具集，并且可以继续委派（不再限制层数），只受取消与任务截止时间约束。
+    Box::pin(run_subagent(ctx, cfg, job, model, task, state.depth)).await
 }
 
 async fn plugin_admin_tool(
@@ -2587,23 +2621,8 @@ async fn plugin_admin_tool(
 }
 
 pub async fn delegate_allowed(name: &str) -> bool {
-    matches!(
-        name,
-        "list_dir"
-            | "read_file"
-            | "write_file"
-            | "read"
-            | "write"
-            | "edit"
-            | "glob"
-            | "grep"
-            | "run_terminal"
-            | "bash"
-            | "web_search"
-            | "web_fetch"
-            | "image_search"
-            | "view_image"
-    )
+    // 子助手与主房间共享完整能力：内置工具与任意已注册 CLI 扩展都允许。
+    !name.trim().is_empty()
 }
 
 /// 统一执行 agent 工具（不含 web_search/web_fetch——由主循环处理并带各自会话）。
@@ -2687,17 +2706,12 @@ pub async fn execute(
         }
         "note" => note_tool(ctx, job, args, owner).await,
         "delegate" => {
-            delegate_tool(
-                ctx,
-                cfg,
-                job.payload
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-                args,
-                state,
-            )
-            .await
+            let model = job
+                .payload
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            delegate_tool(ctx, cfg, job, model, args, state).await
         }
         "sticker" => crate::social::sticker_tool(ctx, job, args, state).await,
         "acumen_plugins" => plugin_admin_tool(ctx, job, args, owner).await,
