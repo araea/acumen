@@ -282,6 +282,29 @@ async fn fetch(
         std::fs::write(dir.join(&name), raw).ok()?;
         return Some(name);
     }
+    // QQ / 微信等适配器的媒体引用是 internal: 临时句柄，必须走宿主 fetch_media
+    // 鉴权拉取；直接当 http URL 会全部丢失。data: 同理交给宿主落盘。
+    if url.starts_with("internal:") || url.starts_with("data:") {
+        let name = unique_name(&dir, &want);
+        let rel = format!("inbox/{name}");
+        match crate::fetch::fetch_media_to_file(ctx, &url, &rel, cap).await {
+            Ok(_) if dir.join(&name).is_file() => return Some(name),
+            Ok(_) => {
+                ctx.log(
+                    "warn",
+                    &format!("oai attachment fetch_media saved nothing kind={kind}"),
+                );
+                return None;
+            }
+            Err(error) => {
+                ctx.log(
+                    "warn",
+                    &format!("oai attachment fetch_media error kind={kind}: {error}"),
+                );
+                return None;
+            }
+        }
+    }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return None;
     }

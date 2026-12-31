@@ -645,7 +645,9 @@ fn extract_image_urls(segments: &Value) -> Vec<String> {
         for key in ["url", "src", "file"] {
             if let Some(url) = data.get(key).and_then(Value::as_str) {
                 let url = url.trim();
-                if (url.starts_with("http://") || url.starts_with("https://"))
+                if (url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("internal:"))
                     && !out.iter().any(|seen| seen == url)
                 {
                     out.push(url.to_string());
@@ -759,11 +761,36 @@ async fn image_data_url(ctx: &PluginContext, url: &str) -> Option<String> {
             cache.remove(url);
         }
     }
-    let resp = ctx.call_timeout("http_request", json!({
-        "method": "GET", "url": url, "headers": {}, "max_bytes": 6_000_000, "response_base64": true,
-    }), 8_000).await.ok()?;
-    let b64 = resp.get("body_base64").and_then(Value::as_str)?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let bytes = if url.starts_with("internal:")
+        || url.starts_with("data:")
+        || url.starts_with("base64://")
+    {
+        let rel = format!(
+            "cache/ambient-img-{}-{}.bin",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let resp = ctx
+            .call_timeout(
+                "fetch_media",
+                json!({"url": url, "path": rel, "max_bytes": 6_000_000}),
+                15_000,
+            )
+            .await
+            .ok()?;
+        if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let data = std::fs::read(ctx.data_dir().join(&rel)).ok();
+        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+        data?
+    } else {
+        let resp = ctx.call_timeout("http_request", json!({
+            "method": "GET", "url": url, "headers": {}, "max_bytes": 6_000_000, "response_base64": true,
+        }), 8_000).await.ok()?;
+        let b64 = resp.get("body_base64").and_then(Value::as_str)?;
+        base64::engine::general_purpose::STANDARD.decode(b64).ok()?
+    };
     let mut img = image::load_from_memory(&bytes).ok()?;
     if img.width() > 1024 || img.height() > 1024 {
         img = img.thumbnail(1024, 1024);
@@ -2782,7 +2809,10 @@ async fn run_sticker_job(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
+    if !(url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("internal:"))
+    {
         return Err(ProtoError::new("bad_params", "unsupported sticker url"));
     }
     if cfg.sticker_max == 0 {
@@ -2818,8 +2848,17 @@ async fn run_sticker_job(
         std::process::id()
     );
     let headers = json!({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36" });
-    let downloaded = ctx
-        .call_timeout(
+    let downloaded = if url.starts_with("internal:") {
+        ctx.call_timeout(
+            "fetch_media",
+            json!({"url": url, "path": tmp_rel, "max_bytes": 5 * 1024 * 1024}),
+            45_000,
+        )
+        .await
+        .map(|v| json!({"saved": v.get("ok").and_then(Value::as_bool) == Some(true)}))
+        .map_err(|e| ProtoError::new("download_failed", format!("{}", e)))?
+    } else {
+        ctx.call_timeout(
             "http_download",
             json!({
                 "url": url, "path": tmp_rel, "headers": headers, "max_bytes": 5 * 1024 * 1024
@@ -2827,7 +2866,8 @@ async fn run_sticker_job(
             45_000,
         )
         .await
-        .map_err(|e| ProtoError::new("download_failed", format!("{}", e)))?;
+        .map_err(|e| ProtoError::new("download_failed", format!("{}", e)))?
+    };
     let tmp_path = data_dir(ctx).join(&tmp_rel);
     if downloaded.get("saved").and_then(Value::as_bool) != Some(true) {
         let _ = std::fs::remove_file(&tmp_path);

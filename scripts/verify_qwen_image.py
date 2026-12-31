@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -157,6 +158,17 @@ class FakeTextHandler(BaseHTTPRequestHandler):
                 prompt = "把这张图改成水彩"
             else:
                 prompt = "一只橘猫坐在窗边，暖色插画"
+            args = {
+                "prompt": prompt,
+                "model": "qwen/qwen-image-3.5",
+                "size": "1024x1024",
+                "n": 1,
+            }
+            if "harness" in str(body.get("model", "")) and "[图片附件：" in blob:
+                match = re.search(r"\[图片附件：(.+?)（已收进收件箱）\]", blob)
+                if match:
+                    args["images"] = [match.group(1)]
+                args["consistent_edit"] = True
             response = completion(
                 {
                     "role": "assistant",
@@ -167,15 +179,7 @@ class FakeTextHandler(BaseHTTPRequestHandler):
                             "type": "function",
                             "function": {
                                 "name": "image_generate",
-                                "arguments": json.dumps(
-                                    {
-                                        "prompt": prompt,
-                                        "model": "qwen/qwen-image-3.5",
-                                        "size": "1024x1024",
-                                        "n": 1,
-                                    },
-                                    ensure_ascii=False,
-                                ),
+                                "arguments": json.dumps(args, ensure_ascii=False),
                             },
                         }
                     ],
@@ -326,7 +330,7 @@ identity_enabled = false
 members_enabled = false
 recall_enabled = false
 sticker_max = 0
-images_enabled = false
+images_enabled = true
 assist_newcomers = false
 assist_questions = false
 management_auto = false
@@ -430,6 +434,21 @@ max_per_hour = 0
                 timeout=30,
             )
 
+        boundary = "----acumen-verify-boundary"
+        upload_body = (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ref.png\"\r\n"
+            "Content-Type: image/png\r\n\r\n"
+        ).encode() + base64.b64decode(PNG) + f"\r\n--{boundary}--\r\n".encode()
+        upload_req = urllib.request.Request(
+            f"http://127.0.0.1:{mock_port}/v1/upload.create",
+            data=upload_body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(upload_req, timeout=10) as upload_resp:
+            internal_url = json.loads(upload_resp.read().decode())["file"]
+        assert internal_url.startswith("internal:"), internal_url
+
         def outbox(group):
             return get_json(f"http://127.0.0.1:{mock_port}/mock/outbox?channel_id={group}").get("outbox", [])
 
@@ -476,20 +495,28 @@ max_per_hour = 0
         ], body
 
         # OAI 图像房间：引用一条图片消息，图片作为参考图进入 DashScope 请求。
-        emit("90001", "20004", f'<img src="{ref_url}"/>', message_id="quoted-oai-1")
+        emit("90001", "20004", f'<img src="{internal_url}"/>', message_id="quoted-oai-1")
         before_dash, before_out = len(dash.requests), len(outbox("90001"))
         emit("90001", "20005", 'paint <quote id="quoted-oai-1"/> 把这张图改成水彩')
         next_outbox("90001", before_out)
         body = dash_requests_since(before_dash)[0]
         assert any(str(url).startswith("data:image/png;base64,") for url in content_images(body)), body
 
-        # OAI full Harness 房间：省略 images 参数时自动使用被 @ 用户头像。
+        # OAI full Harness 房间：引用图片 + @头像；模型显式传引用图并误设 consistent_edit，
+        # 仍必须把 @头像并入参考图、自动降级 consistent_edit 并成功出图。
+        emit("90001", "20005", f'<img src="{internal_url}"/>', message_id="quoted-harness-1")
         before_dash, before_out = len(dash.requests), len(outbox("90001"))
-        emit("90001", "20006", 'harness <at id="114516" name="@群友三"/> 把头像改成水彩')
+        emit(
+            "90001",
+            "20006",
+            'harness <quote id="quoted-harness-1"/><at id="114516" name="@群友三"/> 让这只猫趴在其头像里的人上面',
+        )
         next_outbox("90001", before_out)
         bodies = dash_requests_since(before_dash)
         assert any(
-            any("dst_uin=114516" in str(url) for url in content_images(body))
+            any(str(url).startswith("data:image/png;base64,") for url in content_images(body))
+            and any("dst_uin=114516" in str(url) for url in content_images(body))
+            and "consistent_edit" not in body.get("parameters", {})
             for body in bodies
         ), bodies
 
@@ -504,13 +531,14 @@ max_per_hour = 0
         ), bodies
 
         # Ambient：引用一条图片消息，图片自动进入 image_generate 参考图。
-        emit("90002", "20008", f'<img src="{ref_url}"/>', message_id="quoted-amb-1")
+        emit("90002", "20008", f'<img src="{internal_url}"/>', message_id="quoted-amb-1")
         before_dash, before_out = len(dash.requests), len(outbox("90002"))
         emit("90002", "20009", '!搭话 <quote id="quoted-amb-1"/> 把这张图改成水彩')
         next_outbox("90002", before_out)
         bodies = dash_requests_since(before_dash)
         assert any(
-            any(str(url) == ref_url for url in content_images(body)) for body in bodies
+            any(str(url).startswith("data:image/png;base64,") for url in content_images(body))
+            for body in bodies
         ), bodies
 
         print(

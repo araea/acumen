@@ -640,7 +640,11 @@ fn image_file_to_data_url(path: &std::path::Path) -> Result<String, String> {
         return Err(format!("图片大小不合适（{} 字节）", meta.len()));
     }
     let bytes = std::fs::read(path).map_err(|e| format!("读图片失败：{e}"))?;
-    let mut image = image::load_from_memory(&bytes).map_err(|e| format!("图片解码失败：{e}"))?;
+    image_bytes_to_data_url(&bytes)
+}
+
+fn image_bytes_to_data_url(bytes: &[u8]) -> Result<String, String> {
+    let mut image = image::load_from_memory(bytes).map_err(|e| format!("图片解码失败：{e}"))?;
     if image.width() > 2048 || image.height() > 2048 {
         image = image.thumbnail(2048, 2048);
     }
@@ -661,7 +665,7 @@ fn image_file_to_data_url(path: &std::path::Path) -> Result<String, String> {
     ))
 }
 
-fn image_input_data_url(ctx: &PluginContext, source: &str) -> Result<String, String> {
+async fn image_input_data_url(ctx: &PluginContext, source: &str) -> Result<String, String> {
     let source = source.trim();
     if source.is_empty() {
         return Err("参考图路径不能为空".into());
@@ -671,6 +675,10 @@ fn image_input_data_url(ctx: &PluginContext, source: &str) -> Result<String, Str
     }
     if source.starts_with("data:image/") {
         return Ok(source.to_string());
+    }
+    if source.starts_with("internal:") {
+        let bytes = crate::fetch::fetch_media_bytes(ctx, source, "imgref", 10 * 1024 * 1024).await?;
+        return image_bytes_to_data_url(&bytes);
     }
     let inbox_name = source.strip_prefix("inbox/").unwrap_or(source);
     if let Ok(data_url) = crate::speech::normalize_image_to_data_url(ctx, inbox_name) {
@@ -788,15 +796,24 @@ async fn generate_qwen_image(
     reply_to: Option<&str>,
     job_id: &str,
 ) -> Result<String, String> {
-    if opts.consistent_edit && opts.force_rgba {
-        return Err("Qwen Image 的 consistent_edit 与 force_rgba 不能同时开启".into());
+    // consistent_edit 只对单张参考图有效；模型在多图合成时可能误设该开关，这里自动降级
+    // 为普通多图编辑，避免整次生成失败。用户显式要求且只有一张参考图时保持原语义。
+    let consistent_edit = opts.consistent_edit && source_images.len() == 1;
+    if opts.consistent_edit && !consistent_edit {
+        ctx.log(
+            "info",
+            &format!(
+                "Qwen Image consistent_edit ignored: {} reference images",
+                source_images.len()
+            ),
+        );
     }
-    if opts.consistent_edit && source_images.len() != 1 {
-        return Err("连续编辑需要且只能提供一张参考图".into());
+    if consistent_edit && opts.force_rgba {
+        return Err("Qwen Image 的 consistent_edit 与 force_rgba 不能同时开启".into());
     }
     let mut content = Vec::new();
     for source in source_images.iter().take(10) {
-        content.push(json!({"image": image_input_data_url(ctx, source)?}));
+        content.push(json!({"image": image_input_data_url(ctx, source).await?}));
     }
     content.push(json!({"text": opts.prompt.trim()}));
     let mut parameters = json!({
@@ -812,7 +829,7 @@ async fn generate_qwen_image(
     if opts.force_rgba {
         parameters["force_rgba"] = json!(true);
     }
-    if opts.consistent_edit {
+    if consistent_edit {
         parameters["consistent_edit"] = json!(true);
     }
     let body = json!({
@@ -916,12 +933,11 @@ pub async fn generate_image(
         body["quality"] = json!(quality);
     }
     if !source_images.is_empty() && is_qwen_image_model(&endpoint.model) {
-        let images: Result<Vec<String>, String> = source_images
-            .iter()
-            .take(10)
-            .map(|source| image_input_data_url(ctx, source))
-            .collect();
-        body["image"] = json!(images?);
+        let mut images = Vec::new();
+        for source in source_images.iter().take(10) {
+            images.push(image_input_data_url(ctx, source).await?);
+        }
+        body["image"] = json!(images);
     }
     let timeout_ms = cfg.request_timeout_ms().clamp(30_000, 240_000);
     let (status, value, raw) = http_json(
