@@ -1,3 +1,4 @@
+mod card;
 mod cmd;
 mod core;
 mod panel;

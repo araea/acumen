@@ -2,7 +2,7 @@
 //! 芯片格 / 键值面板 / 提示块 / 空态 / 提示词板）。OAI 及后续插件只组合这些原语。
 
 use super::md::Inline;
-use super::paint::{AbsGlyph, Bounds, Op, OpKind, ShapeOp, StrokeStyle, Tag, TextOp, TextRunOp};
+use super::paint::{AbsGlyph, Bounds, Op, OpKind, Page, ShapeOp, StrokeStyle, Tag, TextOp, TextRunOp};
 use super::text::{self, Align, FontBook, ItemKind, Line, StyledSpan};
 use super::tokens::*;
 
@@ -885,4 +885,698 @@ pub fn masthead_brand(doc: &mut Doc, x: f32, y: f32, kicker_zh: &str) -> Masthea
         kicker_x: kx + 9.0,
         kicker_baseline: y + 19.5,
     }
+}
+
+/// 顶栏右侧胶囊（时间戳 / 页序 / 指令）：单行等宽，超长按 `max_w` 截断。
+/// 返回胶囊实际宽度，调用方按右缘定位。`accent` 为真时使用翡翠强调色。
+pub fn masthead_pill(
+    doc: &mut Doc,
+    right: f32,
+    y: f32,
+    text: &str,
+    accent: bool,
+    max_w: f32,
+) -> f32 {
+    let pal = doc.pal;
+    let (fg, bg, border) = if accent {
+        (pal.accent_strong, pal.accent_soft, pal.accent_line)
+    } else {
+        (pal.ink_muted, pal.well, pal.hairline)
+    };
+    let st = TextStyle::new(Role::Mono, 11.5, 700, fg);
+    let natural = doc.measure_style(&st, text);
+    let w = (natural + 20.0).min(max_w.max(40.0));
+    let x = right - w;
+    doc.panel(Tag::Chrome, x, y, w, 24.0, [r::FULL; 4], bg, border);
+    let txt = if natural > w - 16.0 {
+        text::truncate_line(doc.book, Role::Mono, 700, 11.5, 0.0, text, w - 16.0)
+    } else {
+        text.to_string()
+    };
+    doc.text_baseline(Tag::Chrome, x + 10.0, y + 16.4, &txt, &st, "pill", 0);
+    w
+}
+
+/// 页脚带：发丝线 + 左侧来源 strip（翡翠圆点 + 等宽 meta）+ 可换行提示 + 右侧朱砂印「微」。
+/// `y` 为发丝线所在位置，返回页脚内容底边 y（调用方据此收口卡片高度）。
+pub fn footer_bar(
+    doc: &mut Doc,
+    x: f32,
+    y: f32,
+    width: f32,
+    meta: &str,
+    hint: &str,
+    reveal: u16,
+) -> f32 {
+    let pal = doc.pal;
+    let seal = 20.0;
+    doc.hline(Tag::Footer, x, x + width, y, pal.hairline_soft);
+    let row_top = y + 11.0;
+    let left_max = width - seal - 12.0;
+    let mut cy = row_top;
+    if !meta.trim().is_empty() {
+        doc.shape(
+            Tag::Footer,
+            ShapeOp::round(x, cy + 5.5, 6.0, 6.0, 3.0, pal.accent),
+        );
+        let st = TextStyle::new(Role::Mono, 11.5, 600, pal.ink_faint);
+        let txt = text::truncate_line(
+            doc.book,
+            Role::Mono,
+            600,
+            11.5,
+            0.0,
+            meta.trim(),
+            left_max - 12.0,
+        );
+        doc.text_baseline(
+            Tag::Footer,
+            x + 12.0,
+            cy + 11.5,
+            &txt,
+            &st,
+            "foot-meta",
+            reveal,
+        );
+        cy += 18.0;
+    }
+    if !hint.trim().is_empty() {
+        let st = TextStyle::new(Role::Sans, 11.5, 500, pal.ink_faint);
+        let lines = doc.layout(
+            &[st.to_span(hint.trim().to_string())],
+            left_max,
+            17.5,
+            Align::Left,
+        );
+        let h = lines.len() as f32 * 17.5;
+        doc.emit_lines(
+            &lines,
+            x,
+            cy,
+            Tag::Footer,
+            "foot-hint",
+            pal.accent_soft,
+            reveal,
+        );
+        cy += h;
+    }
+    let left_h = (cy - row_top).max(seal);
+    let sx = x + width - seal;
+    doc.shape(
+        Tag::Footer,
+        ShapeOp::round(sx, row_top, seal, seal, 5.0, pal.seal),
+    );
+    let seal_st = TextStyle::new(Role::Serif, 12.5, 900, pal.on_seal);
+    doc.text_center(
+        Tag::Footer,
+        sx + seal / 2.0,
+        row_top + 14.8,
+        "微",
+        &seal_st,
+        "seal",
+        reveal,
+    );
+    row_top + left_h
+}
+
+/// 收口一张 Folio 卡片：把内容 ops 装入带柔影、24px 圆角、右下 14px 微切角的卡面。
+/// `content_bottom` 为最后一块内容（含页脚）底边 y；超出 `max_height` 返回错误以便回退。
+pub fn finish_card(
+    ops: Vec<Op>,
+    content_bottom: f32,
+    dark: bool,
+    max_height: f32,
+) -> Result<Page, String> {
+    let pal = Theme::by(dark).pal;
+    let card_y = SHOT_PAD;
+    let card_w = CARD_WIDTH - 2.0 * SHOT_PAD;
+    let card_h = (content_bottom - card_y) + PAD_BOTTOM;
+    if card_h > max_height {
+        return Err("内容超出卡片最大高度".into());
+    }
+    let page_h = card_y + card_h + SHOT_PAD;
+    let mut out: Vec<Op> = Vec::new();
+    out.push(Op {
+        tag: Tag::Shadow,
+        kind: OpKind::Shadow {
+            x: SHOT_PAD,
+            y: card_y,
+            w: card_w,
+            h: card_h,
+            radius: CARD_RADIUS,
+            dy: 2.4,
+            spread: 13.0,
+            color: if dark {
+                Rgba::rgba(0, 0, 0, 150)
+            } else {
+                Rgba::rgba(20, 22, 26, 34)
+            },
+        },
+    });
+    let card_border = if dark {
+        Rgba::hex(0x343D4B)
+    } else {
+        pal.hairline
+    };
+    out.push(Op {
+        tag: Tag::Card,
+        kind: OpKind::Shape(ShapeOp {
+            x: SHOT_PAD,
+            y: card_y,
+            w: card_w,
+            h: card_h,
+            radii: [CARD_RADIUS, CARD_RADIUS, 0.0, CARD_RADIUS],
+            cut_br: CARD_CUT,
+            fill: Some(pal.sheet),
+            stroke: Some(StrokeStyle {
+                width: 1.0,
+                color: card_border,
+            }),
+            dash: None,
+        }),
+    });
+    out.extend(ops);
+    Ok(Page {
+        width: CARD_WIDTH,
+        height: page_h,
+        backdrop: pal.paper,
+        ops: out,
+    })
+}
+
+/// 通用卡面骨架：统一顶栏 / 刊头 / 仪表带 / 分节 / 收口的版心推进器。
+/// 供群务刊本（潜水清理、入群欢迎）等新卡片复用，几何与 OAI / AI 资讯同源。
+pub struct FolioShell<'a> {
+    pub doc: Doc<'a>,
+    pub y: f32,
+    pub sec: usize,
+    pub display: Role,
+}
+
+impl<'a> FolioShell<'a> {
+    pub fn new(book: &'a FontBook, pal: Palette, display: Role) -> Self {
+        Self {
+            doc: Doc::new(book, pal).with_display(display),
+            y: SHOT_PAD + PAD_TOP,
+            sec: 0,
+            display,
+        }
+    }
+
+    pub fn pal(&self) -> Palette {
+        self.doc.pal
+    }
+
+    pub fn masthead(&mut self, kicker_zh: &str, right_pill: &str, accent: bool) {
+        masthead_brand(&mut self.doc, CONTENT_X, self.y, kicker_zh);
+        if !right_pill.trim().is_empty() {
+            masthead_pill(
+                &mut self.doc,
+                CONTENT_X + CONTENT_W,
+                self.y + 2.0,
+                right_pill.trim(),
+                accent,
+                CONTENT_W * 0.42,
+            );
+        }
+        self.y += 28.0;
+    }
+
+    pub fn hero(&mut self, title: &str, subtitle: &str) {
+        let pal = self.doc.pal;
+        let title = title.trim();
+        let subtitle = subtitle.trim();
+        if title.is_empty() && subtitle.is_empty() {
+            return;
+        }
+        self.y += 13.0;
+        if !title.is_empty() {
+            let count = title.chars().count();
+            let size = if count > 17 {
+                fs::HERO_TINY
+            } else if count > 10 {
+                fs::HERO_LONG
+            } else {
+                fs::HERO
+            };
+            let lh = size * lh::HERO;
+            let st = TextStyle::new(self.display, size, 900, pal.ink).ls(-0.012);
+            let lines =
+                self.doc
+                    .layout(&[st.to_span(title.to_string())], CONTENT_W, lh, Align::Left);
+            let h = lines.len() as f32 * lh;
+            self.doc.emit_lines(
+                &lines,
+                CONTENT_X,
+                self.y,
+                Tag::Hero,
+                "hero-title",
+                pal.accent_soft,
+                1,
+            );
+            self.y += h;
+        }
+        if !subtitle.is_empty() {
+            self.y += 5.0;
+            let st = TextStyle::new(Role::Sans, fs::SUB, 400, pal.ink_muted);
+            let h = self.doc.paragraph(
+                Tag::Hero,
+                CONTENT_X,
+                self.y,
+                CONTENT_W,
+                &[st.to_span(subtitle.to_string())],
+                21.0,
+                Align::Left,
+                "hero-sub",
+                pal.accent_soft,
+                1,
+            );
+            self.y += h;
+        }
+    }
+
+    pub fn gauge(&mut self, stats: &[GaugeStat], reveal: u16) {
+        if stats.is_empty() {
+            return;
+        }
+        self.y += 12.0;
+        let h = gauge(&mut self.doc, CONTENT_X, self.y, CONTENT_W, stats, reveal);
+        self.y += h;
+    }
+
+    /// 分节头：使用递增卷号；返回本节标题底边 y。调用前可先加间距。
+    pub fn section(
+        &mut self,
+        title: &str,
+        count: Option<&str>,
+        icon: Option<&'static str>,
+        reveal: u16,
+    ) {
+        self.sec += 1;
+        let idx = self.sec;
+        let h = section_head(
+            &mut self.doc,
+            CONTENT_X,
+            self.y,
+            CONTENT_W,
+            Some(idx),
+            title,
+            count,
+            icon,
+            reveal,
+        );
+        self.y += h;
+    }
+
+    pub fn hline(&mut self, color: Rgba) {
+        self.doc.hline(
+            Tag::Section,
+            CONTENT_X,
+            CONTENT_X + CONTENT_W,
+            self.y,
+            color,
+        );
+    }
+
+    pub fn footer(&mut self, meta: &str, hint: &str, reveal: u16) {
+        self.y += 14.0;
+        self.y = footer_bar(
+            &mut self.doc,
+            CONTENT_X,
+            self.y,
+            CONTENT_W,
+            meta,
+            hint,
+            reveal,
+        );
+    }
+
+    pub fn finish(self, dark: bool, max_height: f32) -> Result<Page, String> {
+        let ops = self.doc.ops;
+        finish_card(ops, self.y, dark, max_height)
+    }
+}
+
+/// 群务刊本 · 成员名录行（潜水清理名单 / 验证留档 / 移出确认共用）。
+pub struct LedgerTag {
+    pub text: String,
+    pub tone: ToneRole,
+}
+
+/// 名录行：序号 + 首字名章 + 姓名 / 元信息 / 标签 + 右侧主读数与副说明。
+pub struct LedgerRow {
+    pub index: String,
+    pub initial: String,
+    /// 首字名章色调种子（同一成员跨卡片同色）。
+    pub seed: u32,
+    pub name: String,
+    pub meta: String,
+    pub big: String,
+    pub unit: String,
+    pub right_sub: String,
+    pub tags: Vec<LedgerTag>,
+    pub dim: bool,
+}
+
+fn fnv1a(text: &str) -> u32 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in text.as_bytes() {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    h
+}
+
+/// 名录行种子：由账号/名称稳定派生 0..4。
+pub fn ledger_seed(key: &str) -> u32 {
+    fnv1a(key) % 4
+}
+
+/// 连续名录：单容器 + 发丝分隔；每行 序号 · 名章 · 姓名/元信息/标签 · 右侧读数。
+/// 自动按行高排版并返回整体高度；调用方负责放在内容栏内。
+pub fn ledger_rows(
+    doc: &mut Doc,
+    x: f32,
+    y: f32,
+    width: f32,
+    rows: &[LedgerRow],
+    reveal: u16,
+) -> f32 {
+    if rows.is_empty() {
+        return 0.0;
+    }
+    let pal = doc.pal;
+    let pad_x = 10.0;
+    let pad_y = 9.0;
+    let idx_w = 22.0;
+    let avatar = 34.0;
+    let gap = 9.0;
+    let right_w = 80.0;
+    let main_x_off = pad_x + idx_w + avatar + gap * 2.0;
+    let main_w = (width - main_x_off - right_w - pad_x).max(90.0);
+    let name_st = TextStyle::new(doc.display, 15.0, 800, pal.ink).ls(0.0);
+    let meta_st = TextStyle::new(Role::Sans, 11.5, 450, pal.ink_muted);
+    let sub_st = TextStyle::new(Role::Sans, 10.5, 500, pal.ink_faint);
+    let big_st = TextStyle::new(Role::Sans, 15.5, 800, pal.accent_strong);
+    let unit_st = TextStyle::new(Role::Sans, 11.0, 650, pal.ink_muted);
+    let tag_st = TextStyle::new(Role::Sans, 10.5, 700, pal.ink_muted);
+    let idx_st = TextStyle::new(Role::Mono, 11.5, 750, pal.accent_strong);
+
+    struct PillLay {
+        text: String,
+        x: f32,
+        y: f32,
+        w: f32,
+        tone: ToneColors,
+    }
+    struct RowLay {
+        name: String,
+        meta_lines: Vec<Line>,
+        pills: Vec<PillLay>,
+        h: f32,
+        content_h: f32,
+    }
+    let mut lays: Vec<RowLay> = Vec::with_capacity(rows.len());
+    for r in rows {
+        let name = text::truncate_line(
+            doc.book,
+            name_st.role,
+            name_st.weight,
+            name_st.size,
+            name_st.ls,
+            &r.name,
+            main_w,
+        );
+        let meta_flat = r.meta.split_whitespace().collect::<Vec<_>>().join(" ");
+        let meta_clamped = clamp_text(
+            doc.book,
+            Role::Sans,
+            450,
+            11.5,
+            0.0,
+            &meta_flat,
+            main_w,
+            16.0,
+            2,
+        );
+        let meta_lines = if meta_clamped.trim().is_empty() {
+            Vec::new()
+        } else {
+            doc.layout(&[meta_st.to_span(meta_clamped)], main_w, 16.0, Align::Left)
+        };
+        let mut pills: Vec<PillLay> = Vec::new();
+        let mut px = 0.0f32;
+        let mut py = 0.0f32;
+        for tg in &r.tags {
+            let tone = pal.tone(tg.tone);
+            let label = text::truncate_line(
+                doc.book,
+                Role::Sans,
+                700,
+                10.5,
+                0.0,
+                tg.text.trim(),
+                main_w - 14.0,
+            );
+            let w = doc.measure(tag_st.role, tag_st.weight, tag_st.size, 0.0, &label) + 14.0;
+            if px > 0.0 && px + w > main_w {
+                px = 0.0;
+                py += 22.0;
+            }
+            pills.push(PillLay {
+                text: label,
+                x: px,
+                y: py,
+                w,
+                tone,
+            });
+            px += w + 5.0;
+        }
+        let tags_h = if pills.is_empty() { 0.0 } else { py + 18.0 };
+        let text_h =
+            20.0 + meta_lines.len() as f32 * 16.0 + if tags_h > 0.0 { 4.0 + tags_h } else { 0.0 };
+        let right_sub_w = doc.measure(sub_st.role, sub_st.weight, sub_st.size, 0.0, &r.right_sub);
+        let mut right_h: f32 = 0.0;
+        if !r.big.trim().is_empty() {
+            right_h = 21.0;
+        }
+        if !r.right_sub.trim().is_empty() && right_sub_w > 0.0 {
+            right_h += 15.0;
+        }
+        let content_h = text_h.max(avatar).max(right_h.max(18.0));
+        lays.push(RowLay {
+            name,
+            meta_lines,
+            pills,
+            h: content_h + pad_y * 2.0,
+            content_h,
+        });
+    }
+    let total_h: f32 = lays.iter().map(|r| r.h).sum();
+    doc.panel(
+        Tag::Section,
+        x,
+        y,
+        width,
+        total_h,
+        [12.0; 4],
+        pal.well,
+        pal.hairline,
+    );
+    let mut ry = y;
+    for (i, (r, lay)) in rows.iter().zip(lays.iter()).enumerate() {
+        if i > 0 {
+            doc.hline(
+                Tag::Section,
+                x + pad_x,
+                x + width - pad_x,
+                ry,
+                pal.hairline_soft,
+            );
+        }
+        let top = ry + pad_y;
+        // 序号
+        let idx = if r.index.trim().is_empty() {
+            "—"
+        } else {
+            r.index.trim()
+        };
+        let idx_color = if r.dim {
+            pal.ink_faint
+        } else {
+            pal.accent_strong
+        };
+        let st_idx = TextStyle {
+            color: idx_color,
+            ..idx_st
+        };
+        doc.text_baseline(
+            Tag::Section,
+            x + pad_x,
+            top + 16.5,
+            idx,
+            &st_idx,
+            "ledger-no",
+            reveal,
+        );
+        // 首字名章
+        let ax = x + pad_x + idx_w + 2.0;
+        let ay = top + (lay.content_h - avatar).max(0.0) / 2.0;
+        let (bg, fg, line) = match r.seed % 4 {
+            0 => (pal.accent_soft, pal.accent_strong, pal.accent_line),
+            1 => (pal.info.bg, pal.info.fg, pal.info.line),
+            2 => (pal.warn.bg, pal.warn.fg, pal.warn.line),
+            _ => (pal.well_strong, pal.ink_muted, pal.hairline),
+        };
+        doc.shape(
+            Tag::Section,
+            ShapeOp {
+                x: ax,
+                y: ay,
+                w: avatar,
+                h: avatar,
+                radii: [10.0; 4],
+                cut_br: 0.0,
+                fill: Some(bg),
+                stroke: Some(StrokeStyle {
+                    width: 1.0,
+                    color: line,
+                }),
+                dash: None,
+            },
+        );
+        let initial: String = r
+            .initial
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_else(|| "?".into());
+        let ini_st = TextStyle::new(doc.display, 15.0, 800, fg);
+        doc.text_center(
+            Tag::Section,
+            ax + avatar / 2.0,
+            ay + 22.5,
+            &initial,
+            &ini_st,
+            "ledger-initial",
+            reveal,
+        );
+        // 主文本
+        let mx = x + main_x_off;
+        doc.text_baseline(
+            Tag::Section,
+            mx,
+            top + 15.0,
+            &lay.name,
+            &name_st,
+            "ledger-name",
+            reveal,
+        );
+        let mut my = top + 20.0;
+        if !lay.meta_lines.is_empty() {
+            doc.emit_lines(
+                &lay.meta_lines,
+                mx,
+                my,
+                Tag::Section,
+                "ledger-meta",
+                pal.well_strong,
+                reveal,
+            );
+            my += lay.meta_lines.len() as f32 * 16.0;
+        }
+        for p in &lay.pills {
+            let py = my + 4.0 + p.y;
+            doc.shape(
+                Tag::Section,
+                ShapeOp {
+                    x: mx + p.x,
+                    y: py,
+                    w: p.w,
+                    h: 18.0,
+                    radii: [r::FULL; 4],
+                    cut_br: 0.0,
+                    fill: Some(p.tone.bg),
+                    stroke: Some(StrokeStyle {
+                        width: 1.0,
+                        color: p.tone.line,
+                    }),
+                    dash: None,
+                },
+            );
+            let st_tag = TextStyle {
+                color: p.tone.fg,
+                ..tag_st
+            };
+            doc.text_baseline(
+                Tag::Section,
+                mx + p.x + 7.0,
+                py + 12.8,
+                &p.text,
+                &st_tag,
+                "ledger-tag",
+                reveal,
+            );
+        }
+        // 右侧读数
+        let rx = x + width - pad_x;
+        if !r.big.trim().is_empty() {
+            let unit_w = if r.unit.trim().is_empty() {
+                0.0
+            } else {
+                doc.measure(
+                    unit_st.role,
+                    unit_st.weight,
+                    unit_st.size,
+                    0.0,
+                    r.unit.trim(),
+                ) + 2.0
+            };
+            let big_w = doc.measure(big_st.role, big_st.weight, big_st.size, 0.0, r.big.trim());
+            let total_w = big_w + unit_w;
+            let bx = rx - total_w.min(right_w);
+            doc.text_baseline(
+                Tag::Section,
+                bx,
+                top + 15.0,
+                &r.big,
+                &big_st,
+                "ledger-big",
+                reveal,
+            );
+            if !r.unit.trim().is_empty() {
+                doc.text_baseline(
+                    Tag::Section,
+                    bx + big_w + 2.0,
+                    top + 15.0,
+                    r.unit.trim(),
+                    &unit_st,
+                    "ledger-unit",
+                    reveal,
+                );
+            }
+        }
+        if !r.right_sub.trim().is_empty() {
+            let sub = text::truncate_line(
+                doc.book,
+                sub_st.role,
+                sub_st.weight,
+                sub_st.size,
+                0.0,
+                r.right_sub.trim(),
+                right_w,
+            );
+            doc.text_right(
+                Tag::Section,
+                rx,
+                top + 36.5,
+                &sub,
+                &sub_st,
+                "ledger-sub",
+                reveal,
+            );
+        }
+        ry += lay.h;
+    }
+    total_h
 }

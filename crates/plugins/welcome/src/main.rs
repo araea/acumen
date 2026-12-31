@@ -1,4 +1,5 @@
 #![allow(clippy::too_many_arguments, dead_code)]
+mod card;
 mod config;
 mod template;
 
@@ -1516,6 +1517,27 @@ async fn show_records(
             .insert(page_key(&event.self_id, group, &event.user_id), snap);
         persist_state(ctx, &st).await;
     }
+    let row_pairs: Vec<(usize, Record)> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (start + i + 1, r.clone()))
+        .collect();
+    if card::send_records_card(
+        ctx,
+        cfg,
+        event,
+        group,
+        page,
+        pages,
+        all.len(),
+        per,
+        &row_pairs,
+        staff,
+    )
+    .await
+    {
+        return String::new();
+    }
     for (i, r) in rows.iter().enumerate() {
         let mut line = record_line(start + i + 1, r);
         if staff && cfg.verify.record_review_hours == 0 {
@@ -1797,6 +1819,9 @@ async fn handle_record_review(
             .retain(|c| confirm_key(&c.group, &c.actor) != key);
         st.confirms.push(plan);
         persist_state(ctx, &st).await;
+    }
+    if card::send_review_plan_card(ctx, cfg, event, group, &eligible, &skipped).await {
+        return String::new();
     }
     let cond = if eligible.len() > 8 { " 等" } else { "" };
     let sep = if list.is_empty() { "" } else { "\n" };
@@ -3295,6 +3320,9 @@ async fn run_command(
         .map_or((args, ""), |(w, r)| (w, r.trim()));
     // 兼容 3.x 设置指令
     if args.is_empty() || matches!(args, "状态" | "设置" | "列表") {
+        if card::send_status_card(ctx, cfg, event).await {
+            return Some(String::new());
+        }
         return Some(status_text(ctx, cfg, event).await);
     }
     if args == "帮助" || args == "help" || args == "-h" {

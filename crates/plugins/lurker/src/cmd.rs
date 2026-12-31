@@ -856,39 +856,11 @@ pub async fn list_with_image(
     platform: &str,
     prefix: &str,
 ) -> Vec<String> {
-    if cfg.list.image && cfg.list.rows_per_image >= 10 && ctx.has_permission("screenshot") {
-        match core::render_scan_images(ctx, cfg, scan, prefix, platform).await {
-            Ok(files) => {
-                let account_name = login_id
-                    .split_once(':')
-                    .map(|(_, id)| id.to_string())
-                    .unwrap_or_default();
-                let _ = account_name;
-                for (i, rel) in files.iter().enumerate() {
-                    let target = match SdkTarget::group(platform, &scan.group) {
-                        Ok(t) => t.with_login(login_id),
-                        Err(_) => continue,
-                    };
-                    let name = format!("lurk-list-{}-{}.jpg", scan.group, i);
-                    let mut map = target.params();
-                    map.insert("path".into(), json!(rel));
-                    map.insert("name".into(), json!(name));
-                    map.insert("mime".into(), json!("image/jpeg"));
-                    map.insert("image".into(), json!(true));
-                    map.insert(
-                        "op_id".into(),
-                        json!(format!("lurker-img:{}:{}:{}", scan.group, scan.at, i)),
-                    );
-                    if let Err(error) = ctx
-                        .call_timeout("send_file", Value::Object(map), 40_000)
-                        .await
-                    {
-                        ctx.log("warn", &format!("lurker image send failed: {error}"));
-                    }
-                    let _ = std::fs::remove_file(ctx.data_dir().join(rel));
-                }
-            }
-            Err(error) => ctx.log("warn", &format!("lurker image render failed: {error}")),
+    if crate::card::should_render_cards(cfg) {
+        if let Err(error) =
+            crate::card::send_scan_cards(ctx, cfg, scan, prefix, login_id, platform).await
+        {
+            ctx.log("warn", &format!("lurker card render failed: {error}"));
         }
     }
     core::format_scan_pages(scan, cfg.list.rows_per_image)
@@ -2025,6 +1997,24 @@ pub async fn run(
                         targets: targets.clone(),
                     };
                     save_plan(ctx, &plan).await;
+                    if crate::card::send_plan_card(
+                        ctx,
+                        &scan,
+                        &targets,
+                        prefix,
+                        &login_id,
+                        &platform,
+                        if event.message_id.is_empty() {
+                            None
+                        } else {
+                            Some(event.message_id.as_str())
+                        },
+                        cfg.permanent,
+                    )
+                    .await
+                    {
+                        return vec![];
+                    }
                     let names: Vec<String> = targets
                         .iter()
                         .map(|t| format!("{}. {}（{}）", t.no, t.name, t.id))

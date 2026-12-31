@@ -54,13 +54,19 @@ export function FriendlyValue({ v, key = '', depth = 0 }) {
   if (Array.isArray(v)) {
     if (!v.length) return h('span', { class: 'faint' }, '空');
     if (v.every((x) => x === null || typeof x !== 'object')) {
-      return h('div', { class: 'meta-row' },
-        v.slice(0, 20).map((x, i) => {
-          let text = fmtScalar(x, key);
-          if (key === 'targets' && typeof x === 'string') { const t = parseTarget(x, 'red'); if (t) text = platShort(t.platform) + (t.kind === 'private' ? ' 私聊 ' : ' 群 ') + t.peer; }
-          return h(Chip, { key: i, cls: 'mono' }, text);
-        }),
-        v.length > 20 ? h(Chip, { cls: 'chip-outline' }, '另 ' + (v.length - 20) + ' 项') : null
+      // 短值用胶囊；长文本/模板/路径改为整行可换行文本块，避免 nowrap 胶囊把文字顶出卡片
+      const chips = [], blocks = [];
+      v.slice(0, 20).forEach((x, i) => {
+        let text = fmtScalar(x, key);
+        if (key === 'targets' && typeof x === 'string') { const t = parseTarget(x, 'red'); if (t) text = platShort(t.platform) + (t.kind === 'private' ? ' 私聊 ' : ' 群 ') + t.peer; }
+        const long = text.length > 18 || /[\n\r]/.test(text) || /^(https?:\/\/|internal:|data:)/i.test(text);
+        if (long) blocks.push(h('div', { key: 'b' + i, class: 'friendly-text' }, text));
+        else chips.push(h(Chip, { key: i, cls: 'mono' }, text));
+      });
+      return h('div', { class: 'friendly-lines' },
+        chips.length ? h('div', { class: 'meta-row' }, chips) : null,
+        blocks.length ? h('div', { class: 'friendly-blocks' }, blocks) : null,
+        v.length > 20 ? h('div', { class: 'friendly-more' }, h(Chip, { cls: 'chip-outline' }, '另 ' + (v.length - 20) + ' 项')) : null
       );
     }
     return h('div', { class: 'kv-folds' },

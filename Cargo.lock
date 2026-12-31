@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-cards"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "fontdb",
  "harfrust",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.20.1"
+version = "12.21.0"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",
@@ -321,12 +321,12 @@ dependencies = [
 
 [[package]]
 name = "acumen-lurker"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
+ "acumen-cards",
  "acumen-proto",
  "acumen-sdk",
  "async-trait",
- "base64 0.22.1",
  "chrono",
  "serde",
  "serde_json",
@@ -620,8 +620,9 @@ dependencies = [
 
 [[package]]
 name = "acumen-welcome"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
+ "acumen-cards",
  "acumen-proto",
  "acumen-sdk",
  "async-trait",

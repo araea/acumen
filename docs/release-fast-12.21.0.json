@@ -1,0 +1,26 @@
+{
+  "version": "12.21.0",
+  "prev": "12.20.1",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 3,
+      "cached": 0,
+      "built": 3,
+      "build_secs": 130.067,
+      "elapsed_secs": 130.191
+    },
+    "matrix": 2.171,
+    "tuf": 3.027,
+    "pack": 7.027,
+    "cloud": 84.09,
+    "deploy": 2.758
+  },
+  "total_secs": 229.271,
+  "changed_packages": [
+    "lurker.apkg",
+    "welcome.apkg"
+  ]
+}

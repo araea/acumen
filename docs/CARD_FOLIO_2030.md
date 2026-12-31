@@ -170,7 +170,7 @@ cargo test -p acumen-oai card::tests          # OAI 卡片单测与夹具
 - `crates/cards/src/folio/text.rs`：字体发现、HarfRust 塑形、CJK 断行禁则、字形/emoji 缓存
 - `crates/cards/src/folio/paint.rs`：排版 IR（`Page`/`Op`）、tiny-skia 画家、图标、品牌磁贴、SDF 柔影、NEON 去交织、PNG 编码
 - `crates/cards/src/folio/md.rs` / `md_render.rs`：Markdown 解析、语法高亮、刊本渲染
-- `crates/cards/src/folio/kit.rs`：`Doc` 构建器与通用版块（含跨插件共用的 `masthead_brand` 顶栏品牌锁定位）
+- `crates/cards/src/folio/kit.rs`：`Doc` 构建器与通用版块（含跨插件共用的 `masthead_brand` 顶栏品牌锁定位；2030.1 追加群务刊本原语 `FolioShell` / `ledger_rows` / `footer_bar` / `finish_card`，供潜水清理与入群欢迎复用，见 [GROUP_FOLIO_2030.md](GROUP_FOLIO_2030.md)）
 - `crates/cards/src/folio/mirror.rs`：同一 IR 的 HTML 镜像与舞台动效 CSS
 - `crates/cards/src/folio/audit.rs`：排版零容忍审计
 - `crates/plugins/oai/src/card.rs`：Notice → Page 版式、缓存与发送文件、镜像、夹具与基准
