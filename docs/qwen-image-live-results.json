@@ -1,0 +1,123 @@
+{
+  "ok": true,
+  "date": "2026-12-31",
+  "api_base": "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+  "model": "qwen-image-3.5",
+  "note": "真实百炼 DashScope 同步接口端到端验收，经临时 Acumen 实例 + mock-satori + 假文本模型 + 真实 qlogo 头像下载 + 真实 Qwen 出图；未向真实群聊发送消息。",
+  "scenarios": {
+    "a_quote_avatar_bare_model": {
+      "description": "引用 1024x2048 图片 + 真实 @ 群友 qlogo 头像（640x639 JPEG 本地下载），模型参数写裸 qwen-image-3.5，省略 images 自动附带 2 张参考图",
+      "ok": true,
+      "elapsed_s": 143.76,
+      "outputs": [
+        {
+          "upload_index": 2,
+          "bytes": 3828890,
+          "format": "png",
+          "width": 1440,
+          "height": 2880
+        }
+      ],
+      "qwen": [
+        {
+          "model": "qwen-image-3.5",
+          "refs": 2,
+          "body_bytes": 1734819,
+          "elapsed_ms": 141631,
+          "status": 200,
+          "attempt": 1,
+          "log": "1798731873 info: Qwen Image request call=1 model=qwen-image-3.5 refs=2 prompt_chars=47 body_bytes=1734819 elapsed_ms=141631 status=200 attempt=1"
+        }
+      ],
+      "refs": [
+        {
+          "label": "引用消息图片",
+          "size": "1024x2048",
+          "mime": "image/png",
+          "bytes": 1214302,
+          "normalize_ms": 29
+        },
+        {
+          "label": "@测试群友 的头像（qlogo 真实下载）",
+          "size": "640x639",
+          "mime": "image/jpeg",
+          "bytes": 86516,
+          "normalize_ms": 272
+        }
+      ]
+    },
+    "b_single_ref_consistent_edit": {
+      "description": "单参考图 + 显式 images（收件箱文件名）+ consistent_edit=true（强制 RGB 连续编辑）",
+      "ok": true,
+      "elapsed_s": 134.22,
+      "outputs": [
+        {
+          "upload_index": 2,
+          "bytes": 2130461,
+          "format": "png",
+          "width": 1440,
+          "height": 2880
+        }
+      ],
+      "qwen": [
+        {
+          "model": "qwen-image-3.5",
+          "refs": 1,
+          "body_bytes": 1619428,
+          "elapsed_ms": 132193,
+          "status": 200,
+          "attempt": 1,
+          "log": "1798732020 info: Qwen Image request call=1 model=qwen-image-3.5 refs=1 prompt_chars=39 body_bytes=1619428 elapsed_ms=132193 status=200 attempt=1"
+        }
+      ]
+    },
+    "c_parallel_prompts": {
+      "description": "prompts 两条不同画面并行生成（n=1），按提示词顺序发送两张结果",
+      "ok": true,
+      "elapsed_s": 81.22,
+      "individual_elapsed_ms": [
+        49037,
+        78213
+      ],
+      "sequential_sum_ms": 127250,
+      "overlap_ms": 49037,
+      "speedup_vs_sequential": 1.57,
+      "outputs": [
+        {
+          "upload_index": 2,
+          "bytes": 6747901,
+          "format": "png",
+          "width": 2304,
+          "height": 1728
+        },
+        {
+          "upload_index": 3,
+          "bytes": 6105496,
+          "format": "png",
+          "width": 2560,
+          "height": 1440
+        }
+      ],
+      "qwen": [
+        {
+          "model": "qwen-image-3.5",
+          "refs": 0,
+          "body_bytes": 258,
+          "elapsed_ms": 49037,
+          "status": 200,
+          "attempt": 1,
+          "log": "1798732081 info: Qwen Image request call=1 model=qwen-image-3.5 refs=0 prompt_chars=25 body_bytes=258 elapsed_ms=49037 status=200 attempt=1"
+        },
+        {
+          "model": "qwen-image-3.5",
+          "refs": 0,
+          "body_bytes": 258,
+          "elapsed_ms": 78213,
+          "status": 200,
+          "attempt": 1,
+          "log": "1798732110 info: Qwen Image request call=2 model=qwen-image-3.5 refs=0 prompt_chars=25 body_bytes=258 elapsed_ms=78213 status=200 attempt=1"
+        }
+      ]
+    }
+  }
+}

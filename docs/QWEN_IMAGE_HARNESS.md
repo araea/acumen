@@ -167,6 +167,29 @@ python3 scripts/verify_oai_agent.py
 约束与“无工具过程外泄”全局不变量。脚本会拒绝任何不合规请求（`invalid` 列表必须为空）。
 结果摘要保存于 `docs/qwen-image-results.json`。
 
+### 真实接口验收（可选，消耗少量真实额度）
+
+`scripts/verify_qwen_live.py` 复用同一离屏骨架（临时实例 + mock-satori + 假文本模型），但图像
+供应商指向真实 `https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1`，密钥只从
+`DASHSCOPE_API_KEY` 或 `--key-file`（如本机实例 `data/plugins/oai/config.json`）读取且不打印：
+
+```sh
+python3 scripts/verify_qwen_live.py --scenario all --key-file ~/acumen/data/plugins/oai/config.json
+# 可选 --image 指定真实参考图（默认生成 768x1152 测试图）、--keep-dir 保留输出成品
+```
+
+2026-12-31 真实接口实测（结果见 `docs/qwen-image-live-results.json`）：
+
+| 场景 | 内容 | 参考图归一化 | 上游请求 | 端到端 | 输出 |
+| --- | --- | --- | --- | --- | --- |
+| A 生产故障原样复现 | 引用 1024×2048 PNG + 真实 @ 群友 qlogo 头像，模型写裸 `qwen-image-3.5`，省略 `images` | 引用图 29ms 透传；qlogo 头像真实下载 640×639 86KB 272ms | 1 次 200，refs=2，请求体 1.73MB，141.6s | 143.8s | 1 张 1440×2880 PNG 3.83MB |
+| B 连续编辑 | 单参考图 + 显式 `images`（收件箱名）+ `consistent_edit=true` | 指定参考图 26ms 透传 | 1 次 200，refs=1，请求体 1.62MB，132.2s | 134.2s | 1 张 1440×2880 PNG 2.13MB |
+| C 并行多图 | `prompts` 两条不同画面、n=1 | 无参考图，请求体 258B | 2 次 200，分别 49.0s / 78.2s，**重叠 49.0s（完全并行）** | 81.2s（串行需 127.2s，1.57x） | 2 张 2304×1728 / 2560×1440 PNG，按提示词顺序发送 |
+
+场景 A 输出与真实参考图场景均为可正常打开的高质量 PNG；场景 B 的连续编辑保留了原图排版与
+文字、仅替换主体；场景 C 两张分别符合“午后窗台水彩”与“夜色霓虹”提示词，无 400/重试/格式
+错误。未向真实群聊发送任何测试消息。
+
 ## 官方参考
 
 - [Qwen Image 3.5 同步生成/编辑 API](https://platform.qianwenai.com/docs/api-reference/image-generation/qwen-text-to-image.md)
