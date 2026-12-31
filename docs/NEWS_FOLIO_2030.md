@@ -1,6 +1,6 @@
 # AI 资讯 · Lumen Folio 2030「资讯刊本」与 AIHOT API v2.0.0 适配契约
 
-> 适用范围：`crates/plugins/ai-news`（2.0.2）、`crates/cards`（共用 `folio` 排版/光栅管线与
+> 适用范围：`crates/plugins/ai-news`（2.0.4）、`crates/cards`（共用 `folio` 排版/光栅管线与
 > `brand` 品牌标志）、宿主 `crates/host`（12.20.0，仅随版本发布）。旧版 M3E CSS + 浏览器截图链路已整体移除。
 
 ## 1. 设计纲领：从「对话即刊本」到「资讯即报刊」（2030–2040 设计语言）
@@ -109,6 +109,16 @@ OAI 回复卡片定义了「对话即刊本」；AI 资讯把它推进为**资�
 
 三者排版耗时处于同一量级（栅格路径相同），按识别度与编辑气质择优 V1。
 
+### 5.1 2.0.4 速报条目升级
+
+速报条目采用固定的阅读节拍。编号信号块 → 眉题元数据 → 标题 → `AI 导读` 阅读面板 →
+可选推荐理由。导读面板使用同一块几何计算标签、正文和翡翠信号条，明暗主题只切换语义令牌，
+不会生成两套排版。默认导读预算从 90 字调整为 160 字，适合同时呈现模型版本、参数量和训练规模。
+
+裁剪器把 ASCII 句点按上下文判定，小数、版本号和域名中的 `.` 不再被当作句尾。回归夹具锁定
+`1.8 万亿`、`220,000`、`NVIDIA GPU` 与 `11 天` 在离屏镜像中均可见，显式的
+`summary_max_chars` 仍可在 20–300 字之间覆盖默认值。
+
 ## 6. 性能契约（原生直绘 vs 旧 CDP 截图）
 
 同机实测（`AI_NEWS_CARD_BENCH=1 cargo test --release -p acumen-ai-news card::tests::bench_render_speed_when_requested`，
@@ -133,6 +143,7 @@ OAI 卡片与 AI 资讯共用同一修复，已通过 `acumen-cards` / `acumen-o
 
 | 纲领 / 要求 | 验证产出 |
 | --- | --- |
+| AI 导读不丢数字，条目层级可扫读 | `clip_text_does_not_treat_decimal_point_as_sentence_end` 与 `grok_intro_survives_card_layout_and_mirror`：37 项插件单测通过，明暗镜像保留小数、参数量、GPU 与训练时长 |
 | API v2.0.0 字段/新内容全覆盖 | `cargo test -p acumen-ai-news`：items/hot/story/daily/weekly/monthly/reset v2/榜单 12 变体/型号/厂商/羊毛/研究/月报索引解析测试（35 项） |
 | 排版零容忍（不重叠/不越界/字号≥10.5/栏宽） | 20 类卡片 × 明暗 40+ 页夹具 `audit_page` 0 违规；`verify_ai_news.py` 逐 PNG 校验 |
 | 晨纸/夜墨、微切角、翡翠与朱砂像素 | 764 像素级检查（角点纸面/卡面、切角三角纸面、主题隔离、调色板占比） |

@@ -101,7 +101,9 @@ pub fn quiet_end(cfg: &Value) -> String {
     cfg_str(cfg, "quiet_end", "")
 }
 pub fn summary_max_chars(cfg: &Value) -> usize {
-    cfg_u64(cfg, "summary_max_chars", 90).clamp(20, 300) as usize
+    // 160 字可容纳常见的两句 AI 导读与一组关键数字，避免在小数点、
+    // 参数量或训练规模处过早收束。显式配置仍保持原有 20–300 边界。
+    cfg_u64(cfg, "summary_max_chars", 160).clamp(20, 300) as usize
 }
 pub fn request_timeout_ms(cfg: &Value) -> u64 {
     cfg_u64(cfg, "request_timeout_seconds", 15).clamp(1, 180) * 1000

@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "2.0.2",
+  "version": "2.0.4",
   "display_name": "AI 资讯",
   "summary": "AIHOT 与 RSS 智能资讯推送：Lumen Folio 2030 原生直绘卡片、实时精选速报、日报周报月报、热点榜、模型/价格/性价比/开源/国产/厂商/型号榜、Token 羊毛、行业数据月报、额度重置监控与引用提取链接",
   "tagline": "卡片化 AI 资讯与定时推送",
@@ -754,8 +754,8 @@
       "key": "summary_max_chars",
       "label": "摘要截断字数",
       "kind": "int",
-      "default": 90,
-      "description": "卡片与文本里每条摘要最多显示的字符数，超出智能截断省略（20-300）。",
+      "default": 160,
+      "description": "卡片与文本里每条 AI 导读最多显示的字符数，数字小数与版本号不会误触发截断；超出时智能收束省略（20-300）。",
       "min": 20,
       "max": 300,
       "section": "卡片与版式",
@@ -1055,7 +1055,7 @@
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "AIHOT API v2.0.0 适配：全局单次抓取多目标扇出、ETag 条件请求与小时请求预算（120/150 次）、429/503/566/567 退避；Lumen Folio 2030「资讯刊本」原生直绘全场景卡片（脱离浏览器截图，性能百倍级）；额度重置 status+revision 增量监控与 phase 状态；新增 ai羊毛/ai模型/ai厂商/ai研究 与榜单扩展；跨轮同事件去重与日报导语去冗余。",
+  "release_notes": "AIHOT API v2.0.0 适配：全局单次抓取多目标扇出、ETag 条件请求与小时请求预算（120/150 次）、429/503/566/567 退避；Lumen Folio 2030「资讯刊本」原生直绘全场景卡片（脱离浏览器截图，性能百倍级）；升级速报条目层级与 AI 导读面板，修复 1.8 等小数点导致的摘要截断；额度重置 status+revision 增量监控与 phase 状态；新增 ai羊毛/ai模型/ai厂商/ai研究 与榜单扩展；跨轮同事件去重与日报导语去冗余。",
   "provides": [
     "news.items"
   ],

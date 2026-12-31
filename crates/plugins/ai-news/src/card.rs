@@ -31,7 +31,7 @@ use crate::freetokens::FreeTokensDoc;
 const CARD_MAX_HEIGHT: f32 = 18_000.0;
 const PIXEL_BUDGET: f64 = 29_000_000.0;
 /// 设计系统版本：参与缓存键/验收签名。
-pub const DESIGN_VERSION: &str = "news-folio-2030.2";
+pub const DESIGN_VERSION: &str = "news-folio-2030.3";
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -54,32 +54,71 @@ fn is_night(cfg: &Value) -> bool {
     }
 }
 
+/// 是否可以把标点当作一个句子的结束。
+///
+/// ASCII 的句点同时承担小数点、版本号和域名分隔符。旧实现只看字符本身，
+/// 因而会把 `1.8` 误判为句尾，速报摘要就会稳定地停在「模型为 1.」。
+fn is_sentence_end(chars: &[char], index: usize) -> bool {
+    let Some(&ch) = chars.get(index) else {
+        return false;
+    };
+    if matches!(ch, '。' | '！' | '？' | '!' | '?') {
+        return true;
+    }
+    if ch != '.' {
+        return false;
+    }
+    let prev = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
+    let next = chars.get(index + 1).copied();
+    // 数字小数、版本号与常见的拉丁标识符/域名都不能在这里断句。
+    if prev.is_some_and(|c| c.is_ascii_digit()) && next.is_some_and(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if prev.is_some_and(|c| c.is_ascii_alphanumeric())
+        && next.is_some_and(|c| c.is_ascii_alphanumeric())
+    {
+        return false;
+    }
+    true
+}
+
 fn clip_text(text: &str, max_chars: usize) -> String {
     let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = cleaned.chars().collect();
+    if max_chars == 0 || chars.is_empty() {
+        return String::new();
+    }
     if chars.len() <= max_chars {
         return cleaned;
     }
-    let min = max_chars * 6 / 10;
-    for i in (min..max_chars).rev() {
-        if matches!(chars[i], '。' | '！' | '？' | '.' | '!' | '?') {
+    if max_chars == 1 {
+        return "…".into();
+    }
+    let limit = max_chars.min(chars.len());
+    // 早于 83% 的句号会让信息密度明显下降。速报允许在接近上限处收束，
+    // 其余情况保留到字符预算并用省略号提示还有后续内容。
+    let min = (limit * 83 / 100).min(limit.saturating_sub(1));
+    // 优先在可视范围内收束到完整句子。`is_sentence_end` 会跳过 1.8 / v2.0。
+    for i in (min..limit).rev() {
+        if is_sentence_end(&chars, i) {
             return chars[..=i].iter().collect();
         }
     }
-    let upper = ((max_chars as f64 * 1.35) as usize).min(chars.len().saturating_sub(1));
-    for i in max_chars..upper {
+    // 句子稍微超过上限时，最多向后取一个完整的中文句子，避免截断在标点前。
+    let upper = ((limit as f64 * 1.35) as usize).min(chars.len().saturating_sub(1));
+    for i in limit..upper {
         if matches!(chars[i], '。' | '！' | '？') {
             return chars[..=i].iter().collect();
         }
     }
-    for i in (min..max_chars).rev() {
+    for i in (min..limit).rev() {
         if matches!(chars[i], '，' | ',' | '；' | ';') {
             let mut s: String = chars[..i].iter().collect();
             s.push('…');
             return s;
         }
     }
-    let mut s: String = chars[..max_chars.saturating_sub(1)].iter().collect();
+    let mut s: String = chars[..limit.saturating_sub(1)].iter().collect();
     s.push('…');
     s
 }
@@ -387,6 +426,62 @@ fn row_opts(cfg: &Value, _start_no: usize) -> RowOpts {
     }
 }
 
+/// 资讯条目的正文模块。把「AI 导读」从标题下面的裸段落提升为一个有语义的
+/// 阅读面板，正文、标签和信号条共享同一块几何，长中西文混排也只量一次。
+fn draw_summary_block(
+    sh: &mut Shell,
+    x: f32,
+    y: f32,
+    w: f32,
+    summary: &str,
+    max_chars: usize,
+) -> f32 {
+    let pal = sh.pal();
+    let clipped = clip_text(summary, max_chars.max(40));
+    let label_st = TextStyle::new(Role::Sans, 10.5, 800, pal.accent_strong).ls(0.04);
+    let body_st = TextStyle::new(Role::Sans, 13.5, 400, pal.ink_muted);
+    let body_x = x + 18.0;
+    let body_w = (w - 30.0).max(60.0);
+    let lines = sh
+        .doc
+        .layout(&[body_st.to_span(clipped)], body_w, 21.0, Align::Left);
+    let body_h = lines.len() as f32 * 21.0;
+    let h = 11.0 + 15.0 + 4.0 + body_h + 11.0;
+    sh.doc.panel(
+        Tag::Section,
+        x,
+        y,
+        w,
+        h,
+        [10.0; 4],
+        pal.well,
+        pal.hairline_soft,
+    );
+    sh.doc.shape(
+        Tag::Section,
+        ShapeOp::round(x + 7.0, y + 8.0, 3.0, h - 16.0, 1.5, pal.accent),
+    );
+    sh.doc.text_baseline(
+        Tag::Section,
+        body_x,
+        y + 20.0,
+        "AI 导读",
+        &label_st,
+        "row-sum-label",
+        2,
+    );
+    sh.doc.emit_lines(
+        &lines,
+        body_x,
+        y + 30.0,
+        Tag::Section,
+        "row-sum",
+        pal.accent_soft,
+        2,
+    );
+    h
+}
+
 /// 画一个资讯条目；返回占用高度（不含行尾分隔线的额外间距）。
 fn draw_item_row(
     sh: &mut Shell,
@@ -402,9 +497,26 @@ fn draw_item_row(
     // 1) 眉题行：序号 · 分类 · 信源 · 时间 ................ 评分
     let no_text = format!("{no:02}");
     let no_st = TextStyle::new(Role::Mono, 12.5, 800, pal.accent_strong);
-    let no_w = sh
-        .doc
-        .text_baseline(Tag::Section, x, cy + 14.5, &no_text, &no_st, "row-no", 2);
+    let no_w = 30.0;
+    sh.doc.panel(
+        Tag::Section,
+        x,
+        cy + 1.0,
+        no_w,
+        22.0,
+        [7.0; 4],
+        pal.accent_tint,
+        pal.accent_line,
+    );
+    sh.doc.text_center(
+        Tag::Section,
+        x + no_w / 2.0,
+        cy + 16.0,
+        &no_text,
+        &no_st,
+        "row-no",
+        2,
+    );
 
     let mut right_w = 0f32;
     let score_text = item
@@ -524,16 +636,8 @@ fn draw_item_row(
         && !summary.is_empty()
         && aihot::norm_title(summary) != aihot::norm_title(&item.title)
     {
-        cy += 3.0;
-        let sum_st = TextStyle::new(Role::Sans, 13.5, 400, pal.ink_muted);
-        let clipped = clip_text(summary, o.sum_max.max(40));
-        let lines = sh
-            .doc
-            .layout(&[sum_st.to_span(clipped)], w, 21.0, Align::Left);
-        let h = lines.len() as f32 * 21.0;
-        sh.doc
-            .emit_lines(&lines, x, cy, Tag::Section, "row-sum", pal.accent_soft, 2);
-        cy += h;
+        cy += 7.0;
+        cy += draw_summary_block(&mut *sh, x, cy, w, summary, o.sum_max);
     }
 
     // 4) 推荐理由
@@ -4322,6 +4426,57 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn clip_text_does_not_treat_decimal_point_as_sentence_end() {
+        let source = "xAI 发布 Grok 5 beta，定位为面向编程、工程和知识工作的前沿模型，称在 SpaceX 与 Tesla 真实工程基准上超过所有公开模型。模型为 1.8 万亿参数 looped transformer，训练使用 100 万亿 token 和 220,000 块 NVIDIA GPU，历时 11 天。";
+        let clipped = clip_text(source, 90);
+        assert!(clipped.contains("1.8"), "decimal value was lost: {clipped}");
+        assert!(
+            !clipped.ends_with("1."),
+            "clipped at decimal point: {clipped}"
+        );
+        assert!(
+            clipped.chars().count() <= 90,
+            "clip budget exceeded: {clipped}"
+        );
+        assert!(
+            clipped.ends_with('…'),
+            "long text needs an explicit continuation mark"
+        );
+    }
+
+    #[test]
+    fn grok_intro_survives_card_layout_and_mirror() {
+        let summary = "xAI 发布 Grok 5 beta，定位为面向编程、工程和知识工作的前沿模型，称在 SpaceX 与 Tesla 真实工程基准上超过所有公开模型。模型为 1.8 万亿参数 looped transformer，训练使用 100 万亿 token 和 220,000 块 NVIDIA GPU，历时 11 天。";
+        let item = Item {
+            title: "xAI 发布 Grok 5 beta".into(),
+            summary: summary.into(),
+            source: "xAI".into(),
+            category: "ai-models".into(),
+            ..Item::default()
+        };
+        let card = ItemsCard {
+            kicker_zh: "实时速报".into(),
+            kicker_en: "LIVE BRIEF".into(),
+            title: "AI 资讯速报".into(),
+            items: vec![item],
+            src_label: "AIHOT · aihot.news".into(),
+            hint: None,
+        };
+        let cfg = json!({
+            "include_summary": true,
+            "summary_max_chars": 160,
+            "card_max_items": 6,
+        });
+        let pages = layout_items_pages(&card, &cfg, false).unwrap();
+        assert_eq!(pages.len(), 1);
+        assert!(page_audit(&pages[0]).is_empty());
+        let html = page_mirror_html(&pages[0], false, "LIVE BRIEF");
+        for needle in ["AI 导读", "1.8 万亿", "220,000", "NVIDIA GPU", "11 天"] {
+            assert!(html.contains(needle), "mirror lost {needle}: {html}");
+        }
     }
 
     #[test]

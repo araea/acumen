@@ -10,7 +10,7 @@
 4. release 基准（AI_NEWS_CARD_BENCH=1）：暖态单卡 < 30ms、小卡 < 15ms、冷首卡 < 600ms、
    4 线程吞吐 > 50 张/秒；并对照旧链路实测基线打印加速比（旧 CDP 暖态 415.5ms/卡；
    12.18.0 实测卡片任务：速报 4358ms、日报 9138ms）。
-5. 清单契约：版本 2.0.2、新增指令/配置/面板动作、已撤销 screenshot 权限与浏览器截图依赖。
+5. 清单契约：版本 2.0.4、新增指令/配置/面板动作、已撤销 screenshot 权限与浏览器截图依赖。
 
 运行：python3 scripts/verify_ai_news.py [--out DIR] [--skip-bench] [--live-smoke]
 """
@@ -328,8 +328,8 @@ def verify_bench(bench):
 def verify_manifest():
     mf = json.loads((ROOT / "crates/plugins/ai-news/manifest.json").read_text(encoding="utf-8"))
     cargo = (ROOT / "crates/plugins/ai-news/Cargo.toml").read_text(encoding="utf-8")
-    check("manifest:version", mf["version"] == "2.0.2", mf["version"])
-    check("manifest:cargo_version", 'version = "2.0.2"' in cargo, "Cargo.toml")
+    check("manifest:version", mf["version"] == "2.0.4", mf["version"])
+    check("manifest:cargo_version", 'version = "2.0.4"' in cargo, "Cargo.toml")
     check("manifest:no_screenshot_perm", "screenshot" not in mf["permissions"], mf["permissions"])
     names = [c["name"] for c in mf["commands"]]
     for need in ["ai资讯", "ai搜索", "ai热点", "ai日报", "ai周报", "ai月报", "ai模型榜", "ai价格榜",
