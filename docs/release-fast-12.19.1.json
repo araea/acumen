@@ -1,0 +1,25 @@
+{
+  "version": "12.19.1",
+  "prev": "12.19.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 0,
+      "built": 2,
+      "build_secs": 120.449,
+      "elapsed_secs": 120.584
+    },
+    "matrix": 2.266,
+    "tuf": 3.335,
+    "pack": 10.216,
+    "cloud": 78.234,
+    "deploy": 2.912
+  },
+  "total_secs": 217.563,
+  "changed_packages": [
+    "ai_news.apkg"
+  ]
+}
