@@ -1435,6 +1435,16 @@ mod tests {
                 Platform::Douyin,
                 Some("123456"),
             ),
+            (
+                "https://www.iesdouyin.com/share/video/123456/?region=CN",
+                Platform::Douyin,
+                Some("123456"),
+            ),
+            (
+                "https://m.douyin.com/share/video/123456/",
+                Platform::Douyin,
+                Some("123456"),
+            ),
             ("https://v.kuaishou.com/xyz", Platform::Kuaishou, None),
             (
                 "https://www.kuaishou.com/short-video/3xabc",

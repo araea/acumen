@@ -93,7 +93,25 @@
 `host_shell_enabled=false` 时只隐藏 `bash`/`run_terminal`；文件工具、只读 `db_query` 与 CLI
 扩展仍可用。`terminal_enabled` / `terminal_timeout_seconds` 已废弃保留兼容（不再有 proot 沙箱）。
 
-### 5.2 作用域特化
+### 5.2 联网工具（DeepSeek 单后端）
+
+`web_search`、`web_fetch` 与 `image_search` 只调用 DeepSeek 官方接口
+（`{base}/v1/tools/search`、`{base}/v1/tools/fetch`），不再维护第三方搜索供应商链或
+本地 HTML 抓取回退；网络请求不会发往其它地址。
+
+- 凭据解析顺序：`[oai.search.backends.deepseek]` 的显式 `api_key` / `base_url`（兼容旧配置，
+  仅 DeepSeek）优先；否则复用 `[oai.providers.deepseek]`、控制台/指令保存的 deepseek 供应商
+  凭据，最后是 `DEEPSEEK_API_KEY` 环境变量。
+- `api_key` 支持逗号或空白分隔的多把密钥，按顺序轮换并在 401/402/429 等状态给出可操作诊断。
+- `web_fetch` 在单次会话内缓存已读取页面原文（最多 32 篇），`offset` 翻页不重复请求上游。
+- 旧版 `search.providers` 列表与其它供应商 `search.backends.*` 会被忽略，不产生任何请求。
+
+方案取舍（实测基线）：
+- A. 保留多后端链、只加 DeepSeek 过滤：仍需维护多套密钥与响应格式，失败时串行回退放大尾延迟，第三方密钥残留面大 → 淘汰。
+- B. 仅 DeepSeek 官方 search/fetch + 复用供应商凭据 + 会话缓存 + 多密钥轮换（当前实现）→ 采用。
+- C. 仅 DeepSeek 搜索、网页读取保留本地 HTML 抓取兜底：本地剥离脚本/样式为 O(n²) 反复转小写且抓取易被反爬拒绝，与单供应商契约冲突 → 淘汰。
+
+### 5.3 作用域特化
 
 - `oai.agent_run` 默认 `profile=full`：与 full 房间共享完整 harness（含本地工具、CLI 扩展、技能与
   AGENTS.md 提示块）；每轮刷新工具目录。

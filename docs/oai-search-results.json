@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "work": "/data/data/com.termux/files/usr/tmp/acumen-oai-search-e2e-sx1jw0ax",
+  "llm_calls": {
+    "场景S": 4
+  },
+  "tool_requests": [
+    {
+      "path": "/v1/tools/search",
+      "auth": "Bearer bad-key",
+      "url": null
+    },
+    {
+      "path": "/v1/tools/search",
+      "auth": "Bearer test-key",
+      "url": null
+    },
+    {
+      "path": "/v1/tools/fetch",
+      "auth": "Bearer bad-key",
+      "url": "https://example.com/long"
+    },
+    {
+      "path": "/v1/tools/fetch",
+      "auth": "Bearer test-key",
+      "url": "https://example.com/long"
+    }
+  ],
+  "trap_hits": [],
+  "outbox": "场景S最终答案：搜索与抓取完成。"
+}

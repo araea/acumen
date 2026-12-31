@@ -573,7 +573,7 @@ async fn fetch(
             }
             None => None,
         },
-        Platform::Douyin => Some(douyin::parse(network, &url, page).await),
+        Platform::Douyin => Some(douyin::parse(network, &url, page, config.prefer_quality).await),
         Platform::Kuaishou => Some(kuaishou::parse(network, &url, page).await),
         Platform::Toutiao => Some(toutiao::parse(network, &url, page, config.prefer_quality).await),
         _ => None,
@@ -663,12 +663,22 @@ impl Drop for Scratch {
 }
 
 fn page_state(html: &str, marker: &str) -> Option<Value> {
-    let (_, rest) = html.split_once(marker)?;
-    let json = rest.trim_start().strip_prefix('=')?.trim_start();
-    serde_json::Deserializer::from_str(json)
-        .into_iter()
-        .next()?
-        .ok()
+    // 页面里可能先出现同名标识符（例如脚本常量或注释），逐个定位真正的 `= {...}` 赋值。
+    let mut rest = html;
+    while let Some(pos) = rest.find(marker) {
+        let after = rest[pos + marker.len()..].trim_start();
+        if let Some(json) = after.strip_prefix('=') {
+            if let Some(value) = serde_json::Deserializer::from_str(json.trim_start())
+                .into_iter::<Value>()
+                .next()
+                .and_then(Result::ok)
+            {
+                return Some(value);
+            }
+        }
+        rest = &rest[pos + marker.len()..];
+    }
+    None
 }
 
 async fn download_source(
@@ -1814,6 +1824,58 @@ mod tests {
             assert!(has_mp4_header(&artifact.path).await.expect("mp4 header"));
             let _ = std::fs::remove_dir_all(&dir);
             eprintln!("live ok: {} ({} bytes)", video.title, artifact.size);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "live network smoke: ACUMEN_LIVE_TEST=1 cargo test -p acumen-video-parse live_douyin_share_link_resolves_and_fetches_mp4 -- --ignored --nocapture"]
+    async fn live_douyin_share_link_resolves_and_fetches_mp4() {
+        if std::env::var("ACUMEN_LIVE_TEST").ok().as_deref() != Some("1") {
+            eprintln!("skipped: set ACUMEN_LIVE_TEST=1");
+            return;
+        }
+        let raw = std::env::var("ACUMEN_LIVE_DOUYIN_LINK")
+            .unwrap_or_else(|_| "https://www.douyin.com/video/7464115130314394940".into());
+        let network = egress::Network(true);
+        let parsed = Url::parse(&raw).expect("valid live link");
+        let route = links::route(&parsed).expect("live link route");
+        let candidate = Candidate { route, url: parsed };
+        let Resolved { platform, id, url, page } =
+            resolve(network, candidate).await.expect("resolve douyin link");
+        assert_eq!(platform, Platform::Douyin);
+        let source = douyin::parse(network, &url, page, 64)
+            .await
+            .expect("douyin share page");
+        assert!(!source.variants.is_empty());
+        assert!(!source.title.trim().is_empty());
+        let VariantBody::Direct { mirrors } = &source.variants[0].body else {
+            panic!("douyin should be direct");
+        };
+        assert!(
+            mirrors.iter().flatten().all(|u| !u.contains("playwm")),
+            "watermark url leaked: {mirrors:?}"
+        );
+        eprintln!(
+            "douyin ok: {} ({}s, {} mirrors, first={})",
+            source.title,
+            source.duration.unwrap_or(0),
+            mirrors.len(),
+            mirrors[0][0]
+        );
+        if std::env::var("ACUMEN_LIVE_DOWNLOAD").ok().as_deref() == Some("1") {
+            let dir = std::env::temp_dir().join(format!(
+                "acumen-douyin-live-{}-{}",
+                std::process::id(),
+                SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&dir).expect("temp dir");
+            let artifact = download_source(network, &source, &dir, HOST_FILE_CAP, &id)
+                .await
+                .expect("download douyin mp4");
+            assert!(artifact.size > 0 && artifact.size <= HOST_FILE_CAP);
+            assert!(has_mp4_header(&artifact.path).await.expect("mp4 header"));
+            eprintln!("douyin download ok: {} bytes", artifact.size);
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 

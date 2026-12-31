@@ -170,8 +170,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         restricted_scope,
         ..Default::default()
     };
-    let oai_cfg = ctx.config();
-    let search_cfg = crate::search::SearchConfig::from_oai_config(&oai_cfg);
+    let search_cfg = crate::search::SearchConfig::from_ctx(ctx);
     let use_web = ctx.has_permission("network") && search_cfg.enabled && profile != "safe";
     let mut search_session = crate::search::Session::new(&search_cfg);
     let mut tool_calls_count = 0usize;
@@ -674,7 +673,7 @@ async fn execute_service_tool(
             .await
         }
         "image_search" if use_web => {
-            let search_cfg = crate::search::SearchConfig::from_oai_config(&ctx.config());
+            let search_cfg = crate::search::SearchConfig::from_ctx(ctx);
             match crate::image_search::run(ctx, &search_cfg, search_session, args, "ambient Agent")
                 .await
             {
@@ -2622,7 +2621,7 @@ async fn run_subagent(
         json!({"role": "system", "content": system}),
         json!({"role": "user", "content": task}),
     ];
-    let sub_search_cfg = crate::search::SearchConfig::from_oai_config(&ctx.config());
+    let sub_search_cfg = crate::search::SearchConfig::from_ctx(ctx);
     let mut search_session = crate::search::Session::new(&sub_search_cfg);
     let mut sub_state = ToolState {
         depth: state_depth.saturating_add(1),

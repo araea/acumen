@@ -70,6 +70,14 @@ api_base = "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1"
 api_key = ""
 models = ["qwen-image-3.5"]
 
+# 联网搜索（web_search）与网页读取（web_fetch）仅使用 DeepSeek 官方接口，
+# 自动复用 deepseek 供应商的 api_base 与 api_key（也可在控制台接入或设 DEEPSEEK_API_KEY）。
+# 如需为搜索单独使用另一把 DeepSeek 密钥，可写 [plugins.oai.search.backends.deepseek] api_key/base_url。
+[plugins.oai.providers.deepseek]
+api_base = "https://api.deepseek.com/v1"
+api_key = ""
+models = ["deepseek-flash"]
+
 [plugins.ambient]
 image_generation_enabled = false
 image_model = "qwen/qwen-image-3.5"

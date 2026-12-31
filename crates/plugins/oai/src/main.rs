@@ -2258,7 +2258,7 @@ pub(crate) async fn run_chat_job(
             }
         };
     }
-    let search_cfg = search::SearchConfig::from_oai_config(&oai_config_value);
+    let search_cfg = search::SearchConfig::from_ctx(ctx);
     let use_web = search_cfg.enabled
         && matches!(tools_level.as_str(), "web" | "full")
         && ctx.has_permission("network");

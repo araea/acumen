@@ -1,42 +1,84 @@
-//! 联网搜索与网页读取：后端链、HTML 抓取、工具执行计数。
+//! 联网搜索与网页读取：仅保留 DeepSeek 官方 `/v1/tools/{search,fetch}` 单后端。
+//!
+//! 设计约束（单一供应商契约）：
+//! - 不存在第三方搜索供应商链，也不在本地抓取/解析 HTML 作为回退；
+//! - 凭据优先取 `[plugins.oai.search.backends.deepseek]` 的显式覆盖，
+//!   否则复用 `[plugins.oai.providers.deepseek]` / 控制台 / 指令保存的 DeepSeek 供应商
+//!   地址与密钥（含 `DEEPSEEK_API_KEY` 环境变量）；
+//! - 网络请求只发往归一化后的 DeepSeek 根地址 `/v1/tools/search` 与 `/v1/tools/fetch`。
+
 use acumen_sdk::PluginContext;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Default)]
-struct Backend {
-    api_key: String,
-    base_url: String,
-}
+const DEFAULT_DEEPSEEK_BASE: &str = "https://api.deepseek.com";
+/// `web_fetch` 单页返回字符数；长页面通过 offset 翻页，并在会话内缓存原文避免重复请求。
+const FETCH_PAGE_CHARS: usize = 6000;
+const SESSION_CACHE_MAX: usize = 32;
 
 #[derive(Debug, Clone)]
 pub struct SearchConfig {
     pub enabled: bool,
-    pub providers: Vec<String>,
     pub timeout_seconds: u64,
     pub results: usize,
     pub image_enabled: bool,
     pub image_attach: usize,
     pub image_timeout_seconds: u64,
-    backends: HashMap<String, Backend>,
+    deepseek_keys: Vec<String>,
+    deepseek_base: String,
+    explicit_key: bool,
+    explicit_base: bool,
 }
 
 impl Default for SearchConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            providers: vec!["auto".into()],
             timeout_seconds: 20,
             results: 8,
             image_enabled: true,
             image_attach: 2,
             image_timeout_seconds: 90,
-            backends: HashMap::new(),
+            deepseek_keys: Vec::new(),
+            deepseek_base: DEFAULT_DEEPSEEK_BASE.to_string(),
+            explicit_key: false,
+            explicit_base: false,
         }
     }
 }
 
+fn text_field(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn split_keys(raw: &str) -> Vec<String> {
+    raw.split(|c: char| c.is_whitespace() || c == ',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// 归一化 DeepSeek 根地址：去空白、尾斜杠与末尾 `/v1`，调用方统一拼接 `/v1/tools/...`。
+fn normalize_base(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    let trimmed = trimmed.strip_suffix("/v1").unwrap_or(trimmed);
+    let trimmed = trimmed.trim_end_matches('/');
+    if trimmed.is_empty() {
+        DEFAULT_DEEPSEEK_BASE.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 impl SearchConfig {
+    /// 纯配置解析：只读取 DeepSeek 逻辑相关键，旧版 `providers` 列表与其它供应商
+    /// `backends.*` 一律忽略（不产生任何第三方请求）。
     pub fn from_oai_config(v: &Value) -> Self {
         let mut cfg = Self::default();
         if let Some(search) = v.get("search") {
@@ -58,147 +100,89 @@ impl SearchConfig {
             if let Some(n) = search.get("image_timeout_seconds").and_then(Value::as_u64) {
                 cfg.image_timeout_seconds = n.clamp(10, 180);
             }
-            if let Some(arr) = search.get("providers").and_then(Value::as_array) {
-                let list: Vec<String> = arr
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                if !list.is_empty() {
-                    cfg.providers = list;
+            // 兼容早期显式 DeepSeek 后端表；它仍然只描述 DeepSeek。
+            if let Some(ds) = search.get("backends").and_then(|b| b.get("deepseek")) {
+                let keys = split_keys(&text_field(ds, "api_key"));
+                if !keys.is_empty() {
+                    cfg.deepseek_keys = keys;
+                    cfg.explicit_key = true;
                 }
-            }
-            if let Some(table) = search.get("backends").and_then(Value::as_object) {
-                for (name, entry) in table {
-                    let api_key = entry
-                        .get("api_key")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    let base_url = entry
-                        .get("base_url")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    cfg.backends
-                        .insert(name.to_ascii_lowercase(), Backend { api_key, base_url });
+                let base = text_field(ds, "base_url");
+                if !base.is_empty() {
+                    cfg.deepseek_base = normalize_base(&base);
+                    cfg.explicit_base = true;
                 }
             }
         }
-        // DeepSeek 官方搜索借用同一把官方密钥（仅官方域名）。
-        let deep_has_key = cfg.keys("deepseek").into_iter().any(|k| !k.is_empty());
-        if !deep_has_key && let Some(p) = v.get("providers").and_then(|p| p.get("deepseek")) {
-            let key = p
-                .get("api_key")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let base = p
-                .get("api_base")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let official = base.is_empty() || base.contains("api.deepseek.com");
-            if !key.is_empty() && official {
-                cfg.backends.entry("deepseek".into()).or_default().api_key = key;
+        // 复用 config.toml 的 DeepSeek 供应商地址与密钥（搜索与对话共用同一把官方密钥）。
+        if let Some(provider) = v.get("providers").and_then(|p| p.get("deepseek")) {
+            if !cfg.explicit_key {
+                let keys = split_keys(&text_field(provider, "api_key"));
+                if !keys.is_empty() {
+                    cfg.deepseek_keys = keys;
+                }
+            }
+            if !cfg.explicit_base {
+                let base = text_field(provider, "api_base");
+                if !base.is_empty() {
+                    cfg.deepseek_base = normalize_base(&base);
+                }
             }
         }
         cfg
     }
 
-    fn keys(&self, provider: &str) -> Vec<String> {
-        self.backends
-            .get(provider)
-            .map(|b| {
-                b.api_key
-                    .split(|c: char| c.is_whitespace() || c == ',')
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
+    /// 合并插件持久化状态（控制台面板 / `oai deepseek <密钥>` 指令写入的供应商凭据）
+    /// 与环境变量 `DEEPSEEK_API_KEY`。优先于 config.toml，但低于显式搜索后端覆盖。
+    pub fn merge_stored(&mut self, ctx: &PluginContext) {
+        let oai_config = ctx.config();
+        self.merge_stored_with(ctx, &oai_config);
     }
 
-    fn base(&self, provider: &str) -> String {
-        self.backends
-            .get(provider)
-            .map(|b| b.base_url.clone())
-            .unwrap_or_default()
+    pub fn from_ctx(ctx: &PluginContext) -> Self {
+        let oai_config = ctx.config();
+        let mut cfg = Self::from_oai_config(&oai_config);
+        cfg.merge_stored_with(ctx, &oai_config);
+        cfg
     }
 
-    fn available(&self, provider: &str) -> bool {
-        match provider {
-            "bing" | "duckduckgo" => true,
-            "searxng" => !self.base("searxng").is_empty(),
-            "deepseek" | "tavily" | "brave" | "serper" | "exa" | "bocha" => {
-                !self.keys(provider).is_empty()
-            }
-            _ => false,
-        }
-    }
-
-    fn chain(&self) -> Vec<String> {
-        let mut chain: Vec<String> = Vec::new();
-        let push = |name: &str, chain: &mut Vec<String>| {
-            if !chain.iter().any(|x| x == name) {
-                chain.push(name.to_string());
-            }
-        };
-        let named = |name: &str| self.providers.iter().any(|p| p == name || p == "auto");
-        if !named("deepseek") && self.available("deepseek") {
-            push("deepseek", &mut chain);
-        }
-        for provider in &self.providers {
-            if provider == "auto" {
-                for name in [
-                    "deepseek",
-                    "tavily",
-                    "brave",
-                    "serper",
-                    "exa",
-                    "bocha",
-                    "searxng",
-                    "bing",
-                    "duckduckgo",
-                ] {
-                    if self.available(name) {
-                        push(name, &mut chain);
-                    }
+    fn merge_stored_with(&mut self, ctx: &PluginContext, oai_config: &Value) {
+        let oai_cfg = crate::state::OaiCfg::from_value(oai_config);
+        let stored = crate::state::load(ctx);
+        if let Some((base, key)) = stored.provider_credentials(&oai_cfg, "deepseek") {
+            if !self.explicit_key {
+                let keys = split_keys(&key);
+                if !keys.is_empty() {
+                    self.deepseek_keys = keys;
                 }
-            } else if self.available(provider) {
-                push(provider, &mut chain);
             }
+            if !self.explicit_base {
+                let base = base.trim();
+                if !base.is_empty() {
+                    self.deepseek_base = normalize_base(base);
+                }
+            }
+        } else if stored.provider_hidden("deepseek") && !self.explicit_key {
+            self.deepseek_keys.clear();
         }
-        chain
-    }
-
-    fn timeout_ms(&self) -> u64 {
-        self.timeout_seconds * 1000
     }
 
     pub(crate) fn deepseek_keys(&self) -> Vec<String> {
-        self.keys("deepseek")
+        self.deepseek_keys.clone()
     }
+
     pub(crate) fn deepseek_base(&self) -> String {
-        let base = self.base("deepseek");
-        let base = if base.trim().is_empty() {
-            "https://api.deepseek.com".to_string()
-        } else {
-            base.trim().trim_end_matches('/').to_string()
-        };
-        let trimmed = base.strip_suffix("/v1").unwrap_or(&base);
-        trimmed.trim_end_matches('/').to_string()
+        self.deepseek_base.clone()
     }
+
     pub(crate) fn image_timeout_ms(&self) -> u64 {
         self.image_timeout_seconds
             .saturating_mul(1000)
             .clamp(10_000, 180_000)
+    }
+
+    fn timeout_ms(&self) -> u64 {
+        self.timeout_seconds.saturating_mul(1000)
     }
 }
 
@@ -215,6 +199,15 @@ impl Session {
     /// 联网工具不设次数上限：保留接口以兼容各工具调用点。
     pub(crate) fn take(&mut self) -> Result<(), String> {
         Ok(())
+    }
+    fn store(&mut self, url: String, title: String, text: String) {
+        if self.cache.len() >= SESSION_CACHE_MAX && !self.cache.contains_key(&url) {
+            // 防止超长会话无限累积页面原文；淘汰最早插入的条目即可。
+            if let Some(oldest) = self.cache.keys().next().cloned() {
+                self.cache.remove(&oldest);
+            }
+        }
+        self.cache.insert(url, (title, text.chars().collect()));
     }
 }
 
@@ -306,339 +299,115 @@ async fn http_json(
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
     let text = resp.get("body").and_then(Value::as_str).unwrap_or("");
     if !(200..300).contains(&status) {
-        let snippet: String = text.chars().take(160).collect();
+        let snippet: String = text.chars().take(200).collect();
         return Err(format!("HTTP {status} {}", snippet.replace('\n', " ")));
     }
     serde_json::from_str(text).map_err(|e| format!("响应不是 JSON：{e}"))
 }
 
-async fn http_text(
-    ctx: &PluginContext,
-    url: &str,
-    headers: Value,
-    timeout_ms: u64,
-    max_bytes: usize,
-) -> Result<(u16, Value, String), String> {
-    let resp = ctx
-        .http_request_with_timeout("GET", url, headers, None, max_bytes, timeout_ms)
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0) as u16;
-    let hdrs = resp.get("headers").cloned().unwrap_or_else(|| json!({}));
-    let body = resp
-        .get("body")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    Ok((status, hdrs, body))
+fn format_deepseek_error(action: &str, raw: &str) -> String {
+    let mut parts = raw.splitn(3, ' ');
+    let status = if parts.next() == Some("HTTP") {
+        parts.next().and_then(|s| s.parse::<u16>().ok())
+    } else {
+        None
+    };
+    let detail = if status.is_some() {
+        parts.next().unwrap_or("").trim()
+    } else {
+        raw.trim()
+    };
+    match status {
+        Some(401) => format!("{action}失败：DeepSeek 密钥无效（HTTP 401）"),
+        Some(402) => format!("{action}失败：DeepSeek 账户余额不足（HTTP 402）"),
+        Some(429) => format!("{action}失败：DeepSeek 接口限流，请稍后重试（HTTP 429）"),
+        Some(code) if detail.is_empty() => {
+            format!("{action}失败：DeepSeek 返回 HTTP {code}")
+        }
+        Some(code) => format!("{action}失败：DeepSeek 返回 HTTP {code}（{detail}）"),
+        None => format!("{action}失败：{raw}"),
+    }
 }
 
-fn encode_query(raw: &str) -> String {
-    let mut out = String::new();
-    for b in raw.as_bytes() {
-        match *b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*b as char)
-            }
-            b' ' => out.push_str("%20"),
-            other => out.push_str(&format!("%{other:02X}")),
-        }
-    }
-    out
-}
-
-fn decode_entities(text: &str) -> String {
-    let mut out = text
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&#x27;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&mdash;", "—")
-        .replace("&ndash;", "–")
-        .replace("&hellip;", "…");
-    // 常见数字实体
-    let mut rebuilt = String::new();
-    let mut rest = out.as_str();
-    while let Some(pos) = rest.find("&#") {
-        rebuilt.push_str(&rest[..pos]);
-        let tail = &rest[pos + 2..];
-        if let Some(semi) = tail.find(';').filter(|i| *i <= 8) {
-            let code = &tail[..semi];
-            let parsed =
-                if let Some(hex) = code.strip_prefix('x').or_else(|| code.strip_prefix('X')) {
-                    u32::from_str_radix(hex, 16).ok()
-                } else {
-                    code.parse::<u32>().ok()
-                };
-            if let Some(ch) = parsed.and_then(char::from_u32) {
-                rebuilt.push(ch);
-                rest = &tail[semi + 1..];
-                continue;
-            }
-        }
-        rebuilt.push_str("&#");
-        rest = tail;
-    }
-    rebuilt.push_str(rest);
-    out = rebuilt;
-    out
-}
-
-pub fn html_to_text(html: &str) -> (String, String) {
-    let lower = html.to_ascii_lowercase();
-    let mut title = String::new();
-    if let Some(start) = lower.find("<title")
-        && let Some(gt) = lower[start..].find('>')
-    {
-        let body_start = start + gt + 1;
-        if let Some(end) = lower[body_start..].find("</title>") {
-            title = squash(&decode_entities(&html[body_start..body_start + end]));
-        }
-    }
-    let mut stripped = html.to_string();
-    for (open, close) in [
-        ("<script", "</script>"),
-        ("<style", "</style>"),
-        ("<noscript", "</noscript>"),
-    ] {
-        loop {
-            let lower = stripped.to_ascii_lowercase();
-            let Some(start) = lower.find(open) else {
-                break;
-            };
-            let Some(rel_end) = lower[start..].find(close) else {
-                break;
-            };
-            let end = start + rel_end + close.len();
-            stripped.replace_range(start..end, " ");
-        }
-    }
-    let mut out = String::with_capacity(stripped.len() / 2);
-    let mut in_tag = false;
-    for ch in stripped.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-            }
-            '>' => {
-                in_tag = false;
-                out.push(' ');
-            }
-            _ if !in_tag => out.push(ch),
-            _ => {}
-        }
-    }
-    let decoded = decode_entities(&out);
-    let mut lines: Vec<String> = Vec::new();
-    for raw_line in decoded.lines() {
-        let line = raw_line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if line.is_empty() {
-            if lines.last().is_some_and(|l| !l.is_empty()) {
-                lines.push(String::new());
-            }
-        } else {
-            lines.push(line);
-        }
-    }
-    let text = lines.join("\n").trim().to_string();
-    (title, text)
-}
-
-async fn bing_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let url = format!(
-        "https://cn.bing.com/search?q={}&count={}",
-        encode_query(query),
-        limit
-    );
-    let (status, _, body) = http_text(ctx, &url, json!({ "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6" }), cfg.timeout_ms(), 512 * 1024).await?;
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP {status}"));
-    }
-    let mut hits = Vec::new();
-    let mut rest = body.as_str();
-    while let Some(pos) = rest.find("b_algo") {
-        let block = &rest[pos..];
-        let slice = &block[..block.len().min(4000)];
-        if let Some(link_pos) = slice.find("href=\"http") {
-            let href = &slice[link_pos + 6..];
-            if let Some(end) = href.find('"') {
-                let url = decode_entities(&href[..end]);
-                let title = if let Some(tpos) = slice.find("<h2") {
-                    let after = &slice[tpos..];
-                    if let Some(gt) = after.find('>') {
-                        let inner = &after[gt + 1..];
-                        let end_t = inner.find("</h2>").unwrap_or(inner.len());
-                        squash(&decode_entities(&html_to_text(&inner[..end_t]).1))
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-                let snippet = if let Some(ppos) = slice.find("<p") {
-                    let after = &slice[ppos..];
-                    if let Some(gt) = after.find('>') {
-                        let inner = &after[gt + 1..];
-                        let end_p = inner.find("</p>").unwrap_or(inner.len());
-                        squash(&decode_entities(&html_to_text(&inner[..end_p]).1))
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-                hits.push(Hit {
-                    title: if title.is_empty() { url.clone() } else { title },
-                    url,
-                    snippet,
-                    date: String::new(),
-                    site: String::new(),
-                });
-                if hits.len() >= limit {
-                    break;
-                }
-            }
-        }
-        rest = &block[1..];
-    }
-    Ok(hits)
-}
-
-async fn duckduckgo_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let url = format!(
-        "https://html.duckduckgo.com/html/?q={}",
-        encode_query(query)
-    );
-    let (status, _, body) = http_text(ctx, &url, json!({ "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126 Safari/537.36", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6" }), cfg.timeout_ms(), 512 * 1024).await?;
-    if !(200..300).contains(&status) {
-        return Err(format!("HTTP {status}"));
-    }
-    let mut hits = Vec::new();
-    let mut rest = body.as_str();
-    while let Some(pos) = rest.find("result__a") {
-        let block = &rest[pos..];
-        let slice = &block[..block.len().min(3000)];
-        if let Some(hpos) = slice.find("href=\"") {
-            let href = &slice[hpos + 6..];
-            if let Some(end) = href.find('"') {
-                let mut url = decode_entities(&href[..end]);
-                if let Some(uddg) = url.find("uddg=") {
-                    let val = &url[uddg + 5..];
-                    let val = val.split('&').next().unwrap_or(val);
-                    url = decode_query_component(val);
-                } else if url.starts_with("//") {
-                    url = format!("https:{url}");
-                }
-                let title = if let Some(gt) = slice.find('>') {
-                    let inner = &slice[gt + 1..];
-                    let end_t = inner.find("</a>").unwrap_or(inner.len());
-                    squash(&decode_entities(&html_to_text(&inner[..end_t]).1))
-                } else {
-                    String::new()
-                };
-                let mut snippet = String::new();
-                if let Some(sp) = slice.find("result__snippet") {
-                    let after = &slice[sp..];
-                    if let Some(gt) = after.find('>') {
-                        let inner = &after[gt + 1..];
-                        let end_p = inner
-                            .find("</a>")
-                            .or_else(|| inner.find("</div>"))
-                            .unwrap_or(inner.len());
-                        snippet = squash(&decode_entities(&html_to_text(&inner[..end_p]).1));
-                    }
-                }
-                if url.starts_with("http") {
-                    hits.push(Hit {
-                        title: if title.is_empty() { url.clone() } else { title },
-                        url,
-                        snippet,
-                        date: String::new(),
-                        site: String::new(),
-                    });
-                    if hits.len() >= limit {
-                        break;
-                    }
-                }
-            }
-        }
-        rest = &block[1..];
-    }
-    Ok(hits)
-}
-
-fn decode_query_component(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        if bytes[i] == b'+' {
-            out.push(b' ');
-            i += 1;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).to_string()
-}
-
-async fn searxng_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let base = cfg.base("searxng");
-    let url = format!(
-        "{}/search?q={}&format=json",
-        base.trim_end_matches('/'),
-        encode_query(query)
-    );
-    let value = http_json(
-        ctx,
-        "GET",
-        &url,
-        json!({}),
-        None,
-        cfg.timeout_ms(),
-        1024 * 1024,
+fn missing_key_error(action: &str) -> String {
+    format!(
+        "{action}仅支持 DeepSeek 官方接口：请在 [plugins.oai.providers.deepseek] 配置密钥（或在控制台「AI 供应商」接入 DeepSeek），也可在 [plugins.oai.search.backends.deepseek] 配置 api_key"
     )
-    .await?;
-    let hits: Vec<Hit> = value
+}
+
+async fn deepseek_post(
+    ctx: &PluginContext,
+    cfg: &SearchConfig,
+    key: &str,
+    tool: &str,
+    body: &Value,
+    max_bytes: usize,
+) -> Result<Value, String> {
+    let url = format!(
+        "{}/v1/tools/{tool}",
+        cfg.deepseek_base().trim_end_matches('/')
+    );
+    http_json(
+        ctx,
+        "POST",
+        &url,
+        json!({
+            "Content-Type": "application/json",
+            "Authorization": format!("Bearer {key}"),
+        }),
+        Some(body),
+        cfg.timeout_ms(),
+        max_bytes,
+    )
+    .await
+}
+
+fn search_body(query: &str, limit: usize) -> Value {
+    json!({
+        "type": "text",
+        "query": query,
+        "count": (limit + 3).min(50),
+        "need_content": false,
+    })
+}
+
+fn parse_search_hits(value: &Value, limit: usize) -> Vec<Hit> {
+    let mut seen = std::collections::HashSet::new();
+    value
         .get("results")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|v| {
-            let mut hit = Hit::from_value(v)?;
-            hit.url = hit.url.trim().to_string();
-            Some(hit)
-        })
+        .filter_map(Hit::from_value)
+        .filter(|h| seen.insert(h.url.clone()))
         .take(limit)
-        .collect();
-    Ok(hits)
+        .collect()
+}
+
+fn format_search_output(provider: &str, hits: &[Hit]) -> String {
+    let mut out = format!(
+        "搜索后端：{}；共 {} 条结果（请按需用 web_fetch 阅读原文）\n",
+        provider,
+        hits.len()
+    );
+    for (i, hit) in hits.iter().enumerate() {
+        out.push_str(&format!("{}. {}\n   {}\n", i + 1, hit.title, hit.url));
+        if !hit.site.is_empty() || !hit.date.is_empty() {
+            out.push_str(&format!(
+                "   {}{}\n",
+                hit.site,
+                if hit.date.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", hit.date)
+                }
+            ));
+        }
+        if !hit.snippet.is_empty() {
+            out.push_str(&format!("   {}\n", hit.snippet));
+        }
+    }
+    out
 }
 
 async fn deepseek_search(
@@ -647,270 +416,87 @@ async fn deepseek_search(
     query: &str,
     limit: usize,
 ) -> Result<Vec<Hit>, String> {
-    let base = cfg.deepseek_base();
-    let url = format!("{}/v1/tools/search", base.trim_end_matches('/'));
+    let keys = cfg.deepseek_keys();
+    if keys.is_empty() {
+        return Err(missing_key_error("联网搜索"));
+    }
+    let body = search_body(query, limit);
     let mut last_error = String::new();
-    for key in cfg.keys("deepseek") {
-        let body = json!({ "type": "text", "query": query, "count": (limit + 3).min(50), "need_content": false });
-        match http_json(
-            ctx,
-            "POST",
-            &url,
-            json!({ "Content-Type": "application/json", "Authorization": format!("Bearer {key}") }),
-            Some(&body),
-            cfg.timeout_ms(),
-            1536 * 1024,
-        )
-        .await
-        {
+    for key in &keys {
+        match deepseek_post(ctx, cfg, key, "search", &body, 1536 * 1024).await {
             Ok(value) => {
-                let mut seen = std::collections::HashSet::new();
-                let hits: Vec<Hit> = value
-                    .get("results")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Hit::from_value)
-                    .filter(|h| seen.insert(h.url.clone()))
-                    .take(limit)
-                    .collect();
+                let hits = parse_search_hits(&value, limit);
                 if !hits.is_empty() {
                     return Ok(hits);
                 }
-                last_error = "DeepSeek 搜索没有结果".into();
+                last_error = "DeepSeek 搜索没有返回结果".into();
             }
-            Err(e) => last_error = e,
+            Err(e) => last_error = format_deepseek_error("联网搜索", &e),
         }
     }
-    Err(if last_error.is_empty() {
-        "没有可用的 DeepSeek 搜索密钥".into()
-    } else {
-        last_error
-    })
+    Err(last_error)
 }
 
-async fn tavily_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let base = if cfg.base("tavily").is_empty() {
-        "https://api.tavily.com".to_string()
-    } else {
-        cfg.base("tavily")
-    };
-    let url = format!("{}/search", base.trim_end_matches('/'));
-    let mut last_error = String::new();
-    for key in cfg.keys("tavily") {
-        let body = json!({ "api_key": key, "query": query, "max_results": limit, "search_depth": "basic", "include_answer": false });
-        match http_json(
-            ctx,
-            "POST",
-            &url,
-            json!({ "Content-Type": "application/json", "Authorization": format!("Bearer {key}") }),
-            Some(&body),
-            cfg.timeout_ms(),
-            1536 * 1024,
-        )
-        .await
-        {
-            Ok(value) => {
-                let hits: Vec<Hit> = value
-                    .get("results")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Hit::from_value)
-                    .take(limit)
-                    .collect();
-                if !hits.is_empty() {
-                    return Ok(hits);
-                }
-                last_error = "Tavily 没有结果".into();
-            }
-            Err(e) => last_error = e,
-        }
-    }
-    Err(if last_error.is_empty() {
-        "没有可用的 Tavily 密钥".into()
-    } else {
-        last_error
-    })
-}
-
-async fn serper_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let base = if cfg.base("serper").is_empty() {
-        "https://google.serper.dev".to_string()
-    } else {
-        cfg.base("serper")
-    };
-    let url = format!("{}/search", base.trim_end_matches('/'));
-    let mut last_error = String::new();
-    for key in cfg.keys("serper") {
-        let body = json!({ "q": query, "num": limit });
-        match http_json(
-            ctx,
-            "POST",
-            &url,
-            json!({ "Content-Type": "application/json", "X-API-KEY": key }),
-            Some(&body),
-            cfg.timeout_ms(),
-            1536 * 1024,
-        )
-        .await
-        {
-            Ok(value) => {
-                let hits: Vec<Hit> = value
-                    .get("organic")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Hit::from_value)
-                    .take(limit)
-                    .collect();
-                if !hits.is_empty() {
-                    return Ok(hits);
-                }
-                last_error = "Serper 没有结果".into();
-            }
-            Err(e) => last_error = e,
-        }
-    }
-    Err(if last_error.is_empty() {
-        "没有可用的 Serper 密钥".into()
-    } else {
-        last_error
-    })
-}
-
-async fn brave_search(
-    ctx: &PluginContext,
-    cfg: &SearchConfig,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<Hit>, String> {
-    let base = if cfg.base("brave").is_empty() {
-        "https://api.search.brave.com".to_string()
-    } else {
-        cfg.base("brave")
-    };
-    let url = format!(
-        "{}/res/v1/web/search?q={}&count={}",
-        base.trim_end_matches('/'),
-        encode_query(query),
-        limit
-    );
-    let mut last_error = String::new();
-    for key in cfg.keys("brave") {
-        match http_json(
-            ctx,
-            "GET",
-            &url,
-            json!({ "Accept": "application/json", "X-Subscription-Token": key }),
-            None,
-            cfg.timeout_ms(),
-            1536 * 1024,
-        )
-        .await
-        {
-            Ok(value) => {
-                let hits: Vec<Hit> = value
-                    .pointer("/web/results")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|v| {
-                        let mut hit = Hit::from_value(v)?;
-                        if hit.date.is_empty() {
-                            hit.date = v
-                                .get("age")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                        }
-                        Some(hit)
-                    })
-                    .take(limit)
-                    .collect();
-                if !hits.is_empty() {
-                    return Ok(hits);
-                }
-                last_error = "Brave 没有结果".into();
-            }
-            Err(e) => last_error = e,
-        }
-    }
-    Err(if last_error.is_empty() {
-        "没有可用的 Brave 密钥".into()
-    } else {
-        last_error
-    })
-}
-
-async fn fetch_text(
+async fn deepseek_fetch(
     ctx: &PluginContext,
     cfg: &SearchConfig,
     raw_url: &str,
 ) -> Result<(String, String), String> {
-    let parsed = url::Url::parse(raw_url.trim()).map_err(|e| format!("网址无效：{e}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("只支持 http/https 网址".into());
+    let keys = cfg.deepseek_keys();
+    if keys.is_empty() {
+        return Err(missing_key_error("网页读取"));
     }
-    // 配了 DeepSeek 官方密钥时先走官方 fetch（返回 Markdown），失败再本地抓取。
-    if !cfg.keys("deepseek").is_empty() {
-        let base = cfg.deepseek_base();
-        let url = format!("{}/v1/tools/fetch", base.trim_end_matches('/'));
-        for key in cfg.keys("deepseek") {
-            let body = json!({ "url": parsed.as_str() });
-            if let Ok(value) = http_json(ctx, "POST", &url, json!({ "Content-Type": "application/json", "Authorization": format!("Bearer {key}") }), Some(&body), cfg.timeout_ms(), 1900 * 1024).await {
-                let title = value.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
-                let content = value.get("content").and_then(Value::as_str).unwrap_or("").trim().to_string();
-                if !content.is_empty() {
-                    return Ok((if title.is_empty() { raw_url.to_string() } else { title }, content));
+    let body = json!({ "url": raw_url });
+    let mut last_error = String::new();
+    for key in &keys {
+        match deepseek_post(ctx, cfg, key, "fetch", &body, 1900 * 1024).await {
+            Ok(value) => {
+                let title = value
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let content = value
+                    .get("content")
+                    .or_else(|| value.get("markdown"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if content.is_empty() {
+                    last_error = "DeepSeek 网页读取没有返回正文".into();
+                    continue;
                 }
+                let title = if title.is_empty() {
+                    raw_url.to_string()
+                } else {
+                    title
+                };
+                return Ok((title, content));
             }
+            Err(e) => last_error = format_deepseek_error("网页读取", &e),
         }
     }
-    let mut current = parsed;
-    for _ in 0..4 {
-        let (status, headers, body) = http_text(ctx, current.as_str(), json!({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6"
-        }), cfg.timeout_ms(), 1024 * 1024).await?;
-        if (300..400).contains(&status)
-            && let Some(loc) = headers.get("location").and_then(Value::as_str)
-        {
-            current = current
-                .join(loc.trim())
-                .or_else(|_| url::Url::parse(loc.trim()))
-                .map_err(|e| format!("跳转地址无效：{e}"))?;
-            continue;
-        }
-        if !(200..300).contains(&status) {
-            return Err(format!("页面返回 HTTP {status}"));
-        }
-        let (title_now, text) = html_to_text(&body);
-        let title = title_now;
-        if text.trim().is_empty() {
-            return Err("页面没有可读正文".into());
-        }
-        return Ok((
-            if title.is_empty() {
-                current.to_string()
-            } else {
-                title
-            },
-            text,
+    Err(last_error)
+}
+
+fn page_slice(url: &str, title: &str, chars: &[char], start: usize) -> String {
+    if start >= chars.len() {
+        return format!("已到页面末尾（{}，共 {} 字符）。", title, chars.len());
+    }
+    let end = (start + FETCH_PAGE_CHARS).min(chars.len());
+    let chunk: String = chars[start..end].iter().collect();
+    let mut out = format!(
+        "页面：{title}\n网址：{url}\n字符 {start}..{end} / {}\n---\n{chunk}",
+        chars.len()
+    );
+    if end < chars.len() {
+        out.push_str(&format!(
+            "\n---\n（内容未结束，可传 offset={end} 继续读取下一页）"
         ));
     }
-    Err("重定向次数过多".into())
+    out
 }
 
 pub async fn web_search(
@@ -921,7 +507,8 @@ pub async fn web_search(
     site: Option<&str>,
     count: Option<usize>,
 ) -> Result<String, String> {
-    let cfg = SearchConfig::from_oai_config(oai_config);
+    let mut cfg = SearchConfig::from_oai_config(oai_config);
+    cfg.merge_stored(ctx);
     if !cfg.enabled {
         return Err("联网搜索已在配置中关闭".into());
     }
@@ -934,55 +521,10 @@ pub async fn web_search(
     {
         q = format!("site:{site} {q}");
     }
-    let chain = cfg.chain();
-    if chain.is_empty() {
-        return Err("没有可用的搜索后端，请在 [plugins.oai.search.backends] 里配置密钥".into());
-    }
     session.take()?;
     let limit = count.unwrap_or(cfg.results).clamp(1, 20);
-    let mut failures = Vec::new();
-    for provider in &chain {
-        let result = match provider.as_str() {
-            "deepseek" => deepseek_search(ctx, &cfg, &q, limit).await,
-            "tavily" => tavily_search(ctx, &cfg, &q, limit).await,
-            "serper" => serper_search(ctx, &cfg, &q, limit).await,
-            "brave" => brave_search(ctx, &cfg, &q, limit).await,
-            "searxng" => searxng_search(ctx, &cfg, &q, limit).await,
-            "bing" => bing_search(ctx, &cfg, &q, limit).await,
-            "duckduckgo" => duckduckgo_search(ctx, &cfg, &q, limit).await,
-            other => Err(format!("不支持的后端 {other}")),
-        };
-        match result {
-            Ok(hits) if !hits.is_empty() => {
-                let mut out = format!(
-                    "搜索后端：{}；共 {} 条结果（请按需用 web_fetch 阅读原文）\n",
-                    provider,
-                    hits.len()
-                );
-                for (i, hit) in hits.iter().enumerate() {
-                    out.push_str(&format!("{}. {}\n   {}\n", i + 1, hit.title, hit.url));
-                    if !hit.site.is_empty() || !hit.date.is_empty() {
-                        out.push_str(&format!(
-                            "   {}{}\n",
-                            hit.site,
-                            if hit.date.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" · {}", hit.date)
-                            }
-                        ));
-                    }
-                    if !hit.snippet.is_empty() {
-                        out.push_str(&format!("   {}\n", hit.snippet));
-                    }
-                }
-                return Ok(out);
-            }
-            Ok(_) => failures.push(format!("{provider}：没有结果")),
-            Err(e) => failures.push(format!("{provider}：{e}")),
-        }
-    }
-    Err(format!("搜索失败——{}", failures.join("；")))
+    let hits = deepseek_search(ctx, &cfg, &q, limit).await?;
+    Ok(format_search_output("deepseek", &hits))
 }
 
 pub async fn web_fetch(
@@ -992,7 +534,8 @@ pub async fn web_fetch(
     raw_url: &str,
     offset: Option<usize>,
 ) -> Result<String, String> {
-    let cfg = SearchConfig::from_oai_config(oai_config);
+    let mut cfg = SearchConfig::from_oai_config(oai_config);
+    cfg.merge_stored(ctx);
     if !cfg.enabled {
         return Err("联网抓取已在配置中关闭".into());
     }
@@ -1000,34 +543,18 @@ pub async fn web_fetch(
     if url.is_empty() {
         return Err("网址不能为空".into());
     }
+    let parsed = url::Url::parse(&url).map_err(|e| format!("网址无效：{e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("只支持 http/https 网址".into());
+    }
     let start = offset.unwrap_or(0);
     if !session.cache.contains_key(&url) {
         session.take()?;
-        let (title, text) = fetch_text(ctx, &cfg, &url).await?;
-        let chars: Vec<char> = text.chars().collect();
-        session.cache.insert(url.clone(), (title, chars));
+        let (title, text) = deepseek_fetch(ctx, &cfg, parsed.as_str()).await?;
+        session.store(url.clone(), title, text);
     }
     let (title, chars) = session.cache.get(&url).cloned().unwrap();
-    const PAGE: usize = 6000;
-    if start >= chars.len() {
-        return Ok(format!(
-            "已到页面末尾（{}，共 {} 字符）。",
-            title,
-            chars.len()
-        ));
-    }
-    let end = (start + PAGE).min(chars.len());
-    let chunk: String = chars[start..end].iter().collect();
-    let mut out = format!(
-        "页面：{title}\n网址：{url}\n字符 {start}..{end} / {}\n---\n{chunk}",
-        chars.len()
-    );
-    if end < chars.len() {
-        out.push_str(&format!(
-            "\n---\n（内容未结束，可传 offset={end} 继续读取下一页）"
-        ));
-    }
-    Ok(out)
+    Ok(page_slice(&url, &title, &chars, start))
 }
 
 pub fn tool_definitions() -> Value {
@@ -1036,7 +563,7 @@ pub fn tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "web_search",
-                "description": "联网搜索最新信息、新闻、版本、文档或事实。返回标题、网址、摘要。",
+                "description": "联网搜索（DeepSeek 官方搜索接口）最新信息、新闻、版本、文档或事实。返回标题、网址、摘要。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1052,7 +579,7 @@ pub fn tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "web_fetch",
-                "description": "读取一个网页正文（纯文本或 Markdown）。长页面用 offset 继续读。",
+                "description": "通过 DeepSeek 官方网页读取接口读取一个网页正文（Markdown/纯文本）。长页面用 offset 继续读。",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1090,4 +617,179 @@ pub fn tool_definitions() -> Value {
             }
         }
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_reuses_deepseek_provider_and_ignores_other_backends() {
+        let cfg = SearchConfig::from_oai_config(&json!({
+            "providers": {
+                "deepseek": {
+                    "api_base": "https://api.deepseek.com/v1/",
+                    "api_key": "sk-provider"
+                }
+            },
+            "search": {
+                "enabled": true,
+                "results": 5,
+                "providers": ["auto", "legacy-provider"],
+                "backends": {
+                    "legacy-provider": {"api_key": "sk-legacy", "base_url": "https://legacy.example"},
+                    "deepseek": {"api_key": ""}
+                }
+            }
+        }));
+        assert!(cfg.enabled);
+        assert_eq!(cfg.results, 5);
+        assert_eq!(cfg.deepseek_keys(), vec!["sk-provider"]);
+        assert_eq!(cfg.deepseek_base(), "https://api.deepseek.com");
+    }
+
+    #[test]
+    fn explicit_deepseek_backend_overrides_provider_and_splits_keys() {
+        let cfg = SearchConfig::from_oai_config(&json!({
+            "providers": {
+                "deepseek": {"api_base": "https://api.deepseek.com/v1", "api_key": "sk-provider"}
+            },
+            "search": {
+                "backends": {
+                    "deepseek": {
+                        "api_key": " sk-a, sk-b \n sk-c ",
+                        "base_url": "https://gateway.example/v1/"
+                    }
+                }
+            }
+        }));
+        assert_eq!(cfg.deepseek_keys(), vec!["sk-a", "sk-b", "sk-c"]);
+        assert_eq!(cfg.deepseek_base(), "https://gateway.example");
+    }
+
+    #[test]
+    fn legacy_third_party_only_config_has_no_deepseek_key() {
+        let cfg = SearchConfig::from_oai_config(&json!({
+            "search": {
+                "providers": ["legacy-a", "legacy-b"],
+                "backends": {
+                    "legacy-a": {"api_key": "sk-a", "base_url": "https://a.example"},
+                    "legacy-b": {"api_key": "sk-b", "base_url": "https://b.example"}
+                }
+            }
+        }));
+        assert!(cfg.deepseek_keys().is_empty());
+        assert_eq!(cfg.deepseek_base(), DEFAULT_DEEPSEEK_BASE);
+        let err = missing_key_error("联网搜索");
+        assert!(
+            err.contains("DeepSeek") && err.contains("providers.deepseek"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn clamps_limits_and_normalizes_base() {
+        let cfg = SearchConfig::from_oai_config(&json!({
+            "search": {
+                "timeout_seconds": 999,
+                "results": 0,
+                "image_attach": 99,
+                "image_timeout_seconds": 1
+            }
+        }));
+        assert_eq!(cfg.timeout_seconds, 120);
+        assert_eq!(cfg.results, 1);
+        assert_eq!(cfg.image_attach, 4);
+        assert_eq!(cfg.image_timeout_seconds, 10);
+        assert_eq!(
+            normalize_base("http://127.0.0.1:9000/v1"),
+            "http://127.0.0.1:9000"
+        );
+        assert_eq!(
+            normalize_base("https://api.deepseek.com/"),
+            "https://api.deepseek.com"
+        );
+    }
+
+    #[test]
+    fn search_payload_dedups_hits_and_formats_result() {
+        let body = search_body("rust", 3);
+        assert_eq!(body["type"], "text");
+        assert_eq!(body["query"], "rust");
+        assert_eq!(body["count"], 6);
+        assert_eq!(body["need_content"], false);
+
+        let value = json!({
+            "results": [
+                {"title": "A", "url": "https://a.example", "summary": "  摘 要A "},
+                {"title": "A dup", "url": "https://a.example", "summary": "dup"},
+                {"title": "B", "url": "https://b.example", "site_name": "B站", "date": "2026-12-31"}
+            ]
+        });
+        let hits = parse_search_hits(&value, 8);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].snippet, "摘 要A");
+        assert_eq!(hits[1].site, "B站");
+        let out = format_search_output("deepseek", &hits);
+        assert!(out.starts_with("搜索后端：deepseek；共 2 条结果"));
+        assert!(out.contains("1. A\n   https://a.example\n"));
+        assert!(out.contains("B站 · 2026-12-31"));
+        assert!(parse_search_hits(&value, 1).len() == 1);
+    }
+
+    #[test]
+    fn fetch_pages_by_chars_and_reports_end() {
+        let text: String = (0..6500)
+            .map(|i| if i % 10 == 0 { '甲' } else { '字' })
+            .collect();
+        let chars: Vec<char> = text.chars().collect();
+        let first = page_slice("https://e.example", "标题", &chars, 0);
+        assert!(first.contains("页面：标题"));
+        assert!(first.contains("字符 0..6000 / 6500"));
+        assert!(first.contains("offset=6000"));
+        let second = page_slice("https://e.example", "标题", &chars, 6000);
+        assert!(second.contains("字符 6000..6500 / 6500"));
+        assert!(!second.contains("offset="));
+        let end = page_slice("https://e.example", "标题", &chars, 9999);
+        assert!(end.contains("已到页面末尾"));
+    }
+
+    #[test]
+    fn deepseek_errors_are_actionable() {
+        assert!(format_deepseek_error("联网搜索", "HTTP 401 Unauthorized").contains("密钥无效"));
+        assert!(format_deepseek_error("联网搜索", "HTTP 402 ").contains("余额不足"));
+        assert!(format_deepseek_error("网页读取", "HTTP 429 slow down").contains("限流"));
+        let other = format_deepseek_error("联网搜索", "HTTP 500 boom");
+        assert!(
+            other.contains("HTTP 500") && other.contains("boom"),
+            "{other}"
+        );
+        assert!(format_deepseek_error("联网搜索", "连接超时").contains("连接超时"));
+    }
+
+    #[test]
+    fn tool_definitions_only_expose_deepseek_backed_tools() {
+        let defs = tool_definitions();
+        let names: Vec<&str> = defs
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d.pointer("/function/name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(names, vec!["web_search", "web_fetch", "image_search"]);
+        let dump = defs.to_string().to_ascii_lowercase();
+        for removed in [
+            "tavily",
+            "serper",
+            "brave",
+            "searxng",
+            "duckduckgo",
+            "bocha",
+            "exa",
+            "bing",
+        ] {
+            assert!(!dump.contains(removed), "tool description leaked {removed}");
+        }
+        assert!(dump.contains("deepseek"));
+    }
 }

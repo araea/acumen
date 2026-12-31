@@ -61,11 +61,91 @@ class FakeBilibili(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _redirect(self, location):
+        self.send_response(302)
+        self.send_header("Location", location)
+        self.end_headers()
+
+    def _douyin_share(self, aweme_id, port):
+        if aweme_id == "7464115130314394904":
+            item = {
+                "aweme_id": aweme_id,
+                "desc": "离屏抖音图集",
+                "aweme_type": 68,
+                "images": [{"url_list": ["https://p.example/a.jpg"]}],
+                "video": {},
+            }
+            res = {"status_code": 0, "item_list": [item], "filter_list": []}
+        elif aweme_id in ("7464115130314394901", "7464115130314394902", "7464115130314394903"):
+            item = {
+                "aweme_id": aweme_id,
+                "desc": f"离屏抖音视频 {aweme_id[-4:]}",
+                "aweme_type": 4,
+                "duration": 12000,
+                "video": {
+                    "duration": 12000,
+                    "play_addr": {
+                        "uri": f"dy{aweme_id[-4:]}",
+                        "url_list": [
+                            f"http://127.0.0.1:{port}/aweme/v1/playwm/?video_id=dy{aweme_id[-4:]}&ratio=720p&line=0"
+                        ],
+                    },
+                },
+            }
+            res = {"status_code": 0, "item_list": [item], "filter_list": []}
+        else:
+            res = {"status_code": 0, "item_list": [], "filter_list": [{"filter_reason": "SYSTEM_ITEM_NOT_EXIST"}]}
+        router = {"loaderData": {"video_(id)/page": {"videoInfoRes": res}}}
+        body = (
+            "<!doctype html><html><head><title>抖音</title></head><body>"
+            "<script>window._ROUTER_DATA = "
+            + json.dumps(router, ensure_ascii=False)
+            + ";</script></body></html>"
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+        port = self.server.server_address[1]
+        ua = self.headers.get("User-Agent", "")
         self.server.hits[path] = self.server.hits.get(path, 0) + 1
+        if path == "/dyA/":
+            self._redirect(f"http://127.0.0.1:{port}/share/video/7464115130314394901/?region=CN&mid=1")
+            return
+        if path.startswith("/share/video/"):
+            parts = [part for part in path.split("/") if part]
+            aweme_id = parts[2] if len(parts) >= 3 else ""
+            self.server.douyin["share_requests"].append({"id": aweme_id, "ua": ua})
+            if "Mobile" not in ua:
+                # 与真实站点一致：桌面 UA 会被 302 到只有 JS 挑战壳的 /video/<id>。
+                self._redirect(f"/video/{aweme_id}")
+                return
+            self._douyin_share(aweme_id, port)
+            return
+        if path.startswith("/video/") and path.count("/") == 2:
+            # www.douyin.com/video/<id> 的真实行为：只返回 JS 挑战壳，没有 _ROUTER_DATA。
+            shell = b"<html><body><script>var glb;(glb=window)._$jsvmprt=function(){}</script></body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(shell)))
+            self.end_headers()
+            self.wfile.write(shell)
+            return
+        if path == "/aweme/v1/playwm/":
+            self.server.douyin["playwm"] += 1
+            self._json({"error": "watermark endpoint must not be used"}, status=403)
+            return
+        if path == "/aweme/v1/play/":
+            video_id = (query.get("video_id") or [""])[0]
+            self.server.douyin["play_urls"].append(self.path)
+            self._redirect(f"http://127.0.0.1:{port}/media/{video_id}.mp4")
+            return
         if path.startswith("/short"):
             self.send_response(302)
             self.send_header("Location", f"/video/BV1GJ411x{self.server.next_bvid}")
@@ -149,6 +229,7 @@ def main():
     api = ThreadingHTTPServer(("127.0.0.1", 0), FakeBilibili)
     api.hits = {}
     api.next_bvid = "7h7"
+    api.douyin = {"share_requests": [], "play_urls": [], "playwm": 0}
     api_thread = threading.Thread(target=api.serve_forever, daemon=True)
     api_thread.start()
     api_port = api.server_address[1]
@@ -202,6 +283,7 @@ max_size_mb = 80
             "ACUMEN_IDLE_TTL_MS": "60000",
             "ACUMEN_BILI_API_BASE": f"http://127.0.0.1:{api_port}",
             "ACUMEN_BILI_SHORT_BASE": f"http://127.0.0.1:{api_port}",
+            "ACUMEN_DOUYIN_BASE": f"http://127.0.0.1:{api_port}",
         })
         host = subprocess.Popen(
             [str(acumen), "serve", "--root", str(root)],
@@ -266,13 +348,44 @@ max_size_mb = 80
         assert delivered3, "QQ share card was not parsed into a video"
         assert "<video" in delivered3[0].get("content", ""), delivered3[0]
 
+        # 链 4：抖音分享短链（v.douyin.com → 302 iesdouyin 分享页 SSR → playwm 改写为无水印 play）。
+        emit("880004", "20004", "【抖音】 https://v.douyin.com/dyA/ 复制此链接，打开 Dou 音搜索")
+        delivered4 = wait_until(lambda: outbox("880004"), 15)
+        assert delivered4, f"Douyin short link was not parsed; douyin={api.douyin}"
+        content4 = delivered4[0].get("content", "")
+        assert "<video" in content4 and "internal:red/10001/_tmp/up-" in content4, content4
+
+        # 链 5：抖音桌面作品页链接（www.douyin.com/video/<id> 本身是 JS 挑战壳，必须回退移动分享页）。
+        emit("880005", "20005", "看看这个 https://www.douyin.com/video/7464115130314394902?previous_page=app_code_link")
+        delivered5 = wait_until(lambda: outbox("880005"), 15)
+        assert delivered5, f"Douyin desktop video URL was not parsed; douyin={api.douyin}"
+        assert "<video" in delivered5[0].get("content", ""), delivered5[0]
+
+        # 链 6：抖音 iesdouyin 分享页直链（带分享追踪参数）。
+        emit("880006", "20006", "https://www.iesdouyin.com/share/video/7464115130314394903/?region=CN&mid=99&u_code=abc")
+        delivered6 = wait_until(lambda: outbox("880006"), 15)
+        assert delivered6, f"Douyin iesdouyin share URL was not parsed; douyin={api.douyin}"
+        assert "<video" in delivered6[0].get("content", ""), delivered6[0]
+
+        # 图集作品不应下发视频。
+        emit("880007", "20007", "https://www.douyin.com/video/7464115130314394904")
+        time.sleep(1.5)
+        assert not outbox("880007"), f"Douyin image post should not deliver video: {outbox('880007')}"
+
         # 去重：同群同作品后到的分享不再重复发片。
         emit("880001", "20001", "https://b23.tv/shortA")
         time.sleep(0.8)
         assert len(outbox("880001")) == 1, "duplicate link was delivered twice"
 
+        assert api.douyin["playwm"] == 0, f"watermark playwm endpoint was requested: {api.douyin}"
+        assert len(api.douyin["play_urls"]) == 3, f"expected 3 watermark-free play downloads: {api.douyin}"
+        share_ids = [entry["id"] for entry in api.douyin["share_requests"]]
+        for expected_id in ("7464115130314394901", "7464115130314394902", "7464115130314394903"):
+            assert expected_id in share_ids, f"missing share page fetch for {expected_id}: {api.douyin}"
+        assert all("Mobile" in entry["ua"] for entry in api.douyin["share_requests"]), api.douyin
+
         uploads = sorted(upload_dir.glob("up-*.bin")) if upload_dir.exists() else []
-        assert len(uploads) == 3, f"expected 3 uploaded videos, got {len(uploads)}"
+        assert len(uploads) == 6, f"expected 6 uploaded videos, got {len(uploads)}"
         assert uploads[0].read_bytes()[:8][4:] == b"ftyp", "uploaded bytes are not the fetched MP4"
 
         log = (root / "logs/plugin-video_parse.log").read_text(encoding="utf-8", errors="replace")
@@ -280,10 +393,12 @@ max_size_mb = 80
         print(json.dumps({
             "ok": True,
             "work": str(work),
-            "delivered": 3,
+            "delivered": 6,
             "uploads": len(uploads),
             "api_hits": api.hits,
-            "outbox": [content, content2, delivered3[0].get("content", "")],
+            "douyin": api.douyin,
+            "outbox": [content, content2, delivered3[0].get("content", ""), content4,
+                       delivered5[0].get("content", ""), delivered6[0].get("content", "")],
         }, ensure_ascii=False, indent=2))
     finally:
         for proc, log in procs:

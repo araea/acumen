@@ -337,7 +337,7 @@ async fn request_deepseek(
 ) -> Result<Value, String> {
     let keys = cfg.deepseek_keys();
     if keys.is_empty() {
-        return Err("图片搜索需要 DeepSeek 官方接口密钥：在 [oai.search.backends.deepseek] 配置 api_key，或接入 deepseek 供应商自动复用".into());
+        return Err("图片搜索仅支持 DeepSeek 官方接口：请在 [plugins.oai.providers.deepseek] 配置密钥（或在控制台「AI 供应商」接入 DeepSeek），也可在 [plugins.oai.search.backends.deepseek] 配置 api_key".into());
     }
     let base = cfg.deepseek_base();
     let url = format!("{}/v1/tools/search", base.trim_end_matches('/'));

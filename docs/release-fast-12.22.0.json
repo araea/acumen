@@ -1,0 +1,26 @@
+{
+  "version": "12.22.0",
+  "prev": "12.21.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 3,
+      "cached": 0,
+      "built": 3,
+      "build_secs": 136.194,
+      "elapsed_secs": 136.3
+    },
+    "matrix": 2.107,
+    "tuf": 2.346,
+    "pack": 6.955,
+    "cloud": 93.931,
+    "deploy": 3.084
+  },
+  "total_secs": 244.728,
+  "changed_packages": [
+    "oai.apkg",
+    "video_parse.apkg"
+  ]
+}

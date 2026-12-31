@@ -1,5 +1,5 @@
 {
-  "version": "12.21.0",
+  "version": "12.22.0",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -43,10 +43,10 @@
   ],
   "sdk": "6.2.0",
   "plugins_changed": {
-    "lurker": "2.2.0",
-    "welcome": "2.2.0"
+    "oai": "2.10.0",
+    "video_parse": "1.6.0"
   },
   "plugins_unchanged_other": 27,
-  "console": "12.21.0",
-  "host": "12.21.0"
+  "console": "12.22.0",
+  "host": "12.22.0"
 }
