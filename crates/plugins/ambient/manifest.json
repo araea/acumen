@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "display_name": "搭话 Agent · 世界人格",
   "summary": "像普通群友一样偶尔接话的世界人格 Agent：判定打分后才开口，被 @、叫名字或指令点名立即回应。复用 OAI Agent 房间的统一工具运行时，再叠加角色档案、情绪、高峰省电、复盘学习、扫群、长期回忆、共享表情与受控群管等搭话特化能力。",
   "tagline": "群里那个偶尔接话的人格",

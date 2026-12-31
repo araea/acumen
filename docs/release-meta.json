@@ -43,7 +43,7 @@
   ],
   "sdk": "6.2.0",
   "plugins_changed": {
-    "ambient": "1.9.4",
+    "ambient": "1.9.5",
     "oai": "2.9.7",
     "ai_news": "2.0.2",
     "help": "1.2.5",

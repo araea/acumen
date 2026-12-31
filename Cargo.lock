@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ambient"
-version = "1.9.4"
+version = "1.9.5"
 dependencies = [
  "acumen-proto",
  "acumen-sdk",
