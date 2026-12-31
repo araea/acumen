@@ -358,7 +358,7 @@ pub fn normalize_image_to_data_url(ctx: &PluginContext, rel_name: &str) -> Resul
     let path = attachments::inbox_path(ctx, rel_name)
         .ok_or_else(|| format!("收件箱找不到 {rel_name} 或路径不安全"))?;
     let meta = std::fs::metadata(&path).map_err(|e| format!("读图片元数据失败：{e}"))?;
-    if meta.len() == 0 || meta.len() > 8 * 1024 * 1024 {
+    if meta.len() == 0 || meta.len() > crate::attachments::MAX_IMAGE_BYTES as u64 {
         return Err(format!("图片大小不合适（{} 字节）", meta.len()));
     }
     let bytes = std::fs::read(&path).map_err(|e| format!("读图片失败：{e}"))?;

@@ -10,7 +10,8 @@ const MAX_IMAGES: usize = 4;
 const MAX_MENTION_AVATARS: usize = 10;
 const MAX_RECORDS: usize = 2;
 const MAX_FILES: usize = 4;
-const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+/// 单张图片附件落盘上限：与 Qwen Image API 的 10 MB 输入上限对齐。
+pub const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_AUDIO_BYTES: usize = 8 * 1024 * 1024;
 const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 const INBOX_KEEP: usize = 200;

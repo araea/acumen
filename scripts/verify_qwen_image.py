@@ -15,6 +15,8 @@ import re
 import shutil
 import signal
 import socket
+import struct
+import zlib
 import subprocess
 import tempfile
 import threading
@@ -452,6 +454,45 @@ max_per_hour = 0
         def outbox(group):
             return get_json(f"http://127.0.0.1:{mock_port}/mock/outbox?channel_id={group}").get("outbox", [])
 
+        def upload_media(data: bytes) -> str:
+            b = "----acumen-upload-boundary"
+            crlf = chr(13) + chr(10)
+            head = f"--{b}{crlf}Content-Disposition: form-data; name=\"file\"; filename=\"ref.png\"{crlf}Content-Type: image/png{crlf}{crlf}"
+            tail = f"{crlf}--{b}--{crlf}"
+            body = head.encode() + data + tail.encode()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{mock_port}/v1/upload.create",
+                data=body,
+                headers={"Content-Type": f"multipart/form-data; boundary={b}"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.loads(resp.read().decode())["file"]
+
+        def noisy_png(width: int, height: int) -> bytes:
+            raw = bytearray()
+            for _ in range(height):
+                raw.append(0)
+                raw.extend(os.urandom(width * 3))
+
+            def chunk(tag: bytes, data: bytes) -> bytes:
+                return (
+                    struct.pack(">I", len(data))
+                    + tag
+                    + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+                )
+
+            ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+            sig = bytes([0x89]) + b"PNG" + bytes([13, 10, 26, 10])
+            return sig + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 0)) + chunk(b"IEND", b"")
+
+        def inbox_sizes() -> dict[str, int]:
+            d = root / "data/plugins/oai/inbox"
+            if not d.is_dir():
+                return {}
+            return {p.name: p.stat().st_size for p in d.iterdir() if p.is_file()}
+
         # OAI 房间直出，不经过文本模型。
         emit("90001", "20001", "paint 画一张红色圆形海报 --size 1024x1024 --seed 7")
         first = wait_until(lambda: outbox("90001"), timeout=30)
@@ -464,6 +505,9 @@ max_per_hour = 0
         params = body["parameters"]
         assert params["size"] == "1024*1024", params
         assert params["seed"] == 7, params
+        assert params.get("prompt_extend") is True, params
+        assert params.get("enable_thinking") is True, params
+        assert params.get("prompt_extend_mode") == "agent", params
         assert "画一张红色圆形海报" in body["input"]["messages"][0]["content"][-1]["text"], body
 
         # Ambient 通过统一 Harness 工具 image_generate 出图。
@@ -541,6 +585,34 @@ max_per_hour = 0
             for body in bodies
         ), bodies
 
+        # 附件存储边界：单张图片附件上限 10 MiB；1 MiB 级与接近 10 MiB 的图片原样落盘，
+        # 超过 10 MiB 的不落盘、不作为参考图；大参考图请求经 body_file 通道提交。
+        storage_report = {}
+        for label, width, height in [
+            ("small", 600, 600),
+            ("near_limit", 1700, 1950),
+            ("over_limit", 1800, 2000),
+        ]:
+            data = noisy_png(width, height)
+            src = upload_media(data)
+            before_inbox = inbox_sizes()
+            before_out = len(outbox("90001"))
+            emit("90001", "20030", f'paint <img src="{src}"/> 图片大小测试{label}')
+            next_outbox("90001", before_out)
+            after_inbox = inbox_sizes()
+            new_sizes = sorted(v for k, v in after_inbox.items() if k not in before_inbox)
+            storage_report[label] = {
+                "source_bytes": len(data),
+                "stored_new": new_sizes,
+                "limit": 10 * 1024 * 1024,
+            }
+            if len(data) <= 10 * 1024 * 1024:
+                assert len(data) in new_sizes, (label, len(data), new_sizes)
+                assert max(after_inbox.values()) <= 10 * 1024 * 1024, after_inbox
+            else:
+                assert len(data) not in new_sizes, (label, len(data), new_sizes)
+                assert all(v <= 10 * 1024 * 1024 for v in after_inbox.values()), after_inbox
+
         print(
             json.dumps(
                 {
@@ -551,6 +623,7 @@ max_per_hour = 0
                     "text_calls": len(text.requests),
                     "request_path": path,
                     "size": params["size"],
+                    "attachment_storage": storage_report,
                 },
                 ensure_ascii=False,
             )

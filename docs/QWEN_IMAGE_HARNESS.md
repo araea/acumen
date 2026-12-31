@@ -15,12 +15,12 @@
 
 Qwen Image 原生通道支持透明 RGBA、尺寸、种子、提示词扩展和 1 到 6 张输出。发送层最多发出 6 张图片，并使用稳定的任务幂等键避免重试重复发送。
 
-Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 到 3 分钟，复杂多图参考更久），官方 OpenAI 兼容文档建议客户端超时从 600 秒起配置。代码为图像请求统一保留 600 秒超时并在日志记录 `Qwen Image request ... elapsed_ms`。全量 Harness 已提示模型直接调用 `image_generate`，不要先自行下载、缩放或拼接参考图；需要更快出图时可用专用图像房间直出，或加 `--no-extend` 跳过提示词改写。
+Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 到 3 分钟，复杂多图参考更久），官方 OpenAI 兼容文档建议客户端超时从 600 秒起配置。代码为图像请求统一保留 600 秒超时并在日志记录 `Qwen Image request ... elapsed_ms`。全量 Harness 已提示模型直接调用 `image_generate`，不要先自行下载、缩放或拼接参考图；如只想要确定性直出，可显式加 `--no-extend`，默认保持质量优先。
 
 接口按官方文档对齐（`platform.qianwenai.com/docs/api-reference/image-generation/qwen-text-to-image`）：
 
 - 同步地址为 `https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation`，配置里的 `api_base` 写 `https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1` 即可自动推导；旧的 `dashscope.aliyuncs.com`、`maas.*`、`qwencloud` 区域地址继续兼容。
-- `prompt_extend` 默认开启；`enable_thinking` 官方默认开启但会增加改写耗时，这里默认关闭，可加 `--thinking` 重新开启。
+- 质量优先：`prompt_extend=true`、`enable_thinking=true` 固定开启，`qwen-image-3.5` 显式使用 `prompt_extend_mode=agent`；不为了速度关闭思考或改写。
 - `size` 在发请求前校验：总像素必须在 `512*512` 到 `2048*2048` 之间，宽高比在 1:8 到 8:1 之间；`auto` 等价于不传，由模型自动推荐分辨率。
 - 参考图数量按模型限制：`qwen-image-3.5` / `2.1` 最多 10 张，`qwen-image-3.0` 最多 3 张。
 - `consistent_edit` 仅 `qwen-image-3.5` 且恰好一张参考图时下发；多图或其它模型自动忽略。`force_rgba` 与 `consistent_edit` 互斥。
@@ -31,6 +31,7 @@ Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 �
 - OAI Harness 房间：`tools=full` 的房间自然语言要求画图或改图，由模型调用 `image_generate`。
 - Ambient：在开启搭话的群里 `@机器人`、喊自称 / 小名或发送 `!搭话 …`；只有模型判断需要画图或改图时才调用 `image_generate`。
 - 当前消息携带的图片、语音转写与文件附件照常进入收件箱；图像房间和 Harness 会把图片作为参考图。QQ/微信适配器的 `internal:` 临时媒体与 `data:` 引用会经宿主 `fetch_media` 拉取，不会因不是公网 URL 而丢失。
+- 单张图片附件落盘上限为 10 MiB（10,485,760 字节），与 Qwen Image API 的单图 10 MB 上限对齐；超过上限不落盘也不作为参考图。收件箱最多保留 200 个文件、最长 7 天。图像请求走文件通道提交，参考图 Base64 请求体不受 2 MiB 字符串上限影响。
 - 引用（回复）一条消息时，引用文本作为上下文，引用消息里的图片同样收进收件箱并作为参考图；Ambient 也会读取引用文本与图片。
 - 在 OAI 房间触发词之后使用聊天界面的真实 `@` 提及群友，其头像会自动作为参考图（最多 10 位；触发词之前的 `@` 与 `@全体` 不算）。Ambient 的当前消息里被 `@` 的群友头像也会加入 `image_generate` 的参考图来源。
 - `image_generate` 省略 `images` 时，默认使用当前消息图片、引用图片与 `@` 用户头像（合计最多 10 张）；显式传入 `images` 时以传入列表为准。

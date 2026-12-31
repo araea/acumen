@@ -435,24 +435,56 @@ async fn http_json(
         "Content-Type": "application/json",
         "Authorization": format!("Bearer {key}"),
     });
-    let body_text = body.map(|b| b.to_string());
-    let resp = ctx
-        .http_request_with_timeout(
-            method,
-            url,
-            headers,
-            body_text.as_deref(),
-            max_bytes,
-            timeout_ms,
-        )
-        .await
-        .map_err(|e| format!("请求 {url} 失败：{}", e.message))?;
+    // 带参考图的图像请求 JSON 可能包含多张 Base64 图片，远超 2 MiB 字符串 body 上限；
+    // 统一走 body_file / response_file 文件通道，避免大图请求被宿主提前拒绝。
+    let Some(body_text) = body.map(|b| b.to_string()) else {
+        let resp = ctx
+            .http_request_with_timeout(method, url, headers, None, max_bytes, timeout_ms)
+            .await
+            .map_err(|e| format!("请求 {url} 失败：{}", e.message))?;
+        let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
+        let text = resp
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        return Ok((status, value, text));
+    };
+    let req_rel = crate::fetch::temp_rel("media-req", "json");
+    let resp_rel = crate::fetch::temp_rel("media-resp", "json");
+    let req_path = ctx.data_dir().join(&req_rel);
+    let resp_path = ctx.data_dir().join(&resp_rel);
+    crate::fetch::write_temp(ctx, &req_rel, body_text.as_bytes())?;
+    let params = json!({
+        "method": method,
+        "url": url,
+        "headers": headers,
+        "body_file": req_rel,
+        "response_file": resp_rel,
+        "max_bytes": max_bytes,
+        "timeout_ms": timeout_ms,
+    });
+    let result = ctx
+        .call_timeout("http_request", params, timeout_ms + 2_500)
+        .await;
+    let resp = match result {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = std::fs::remove_file(&req_path);
+            let _ = std::fs::remove_file(&resp_path);
+            return Err(format!("请求 {url} 失败：{}", e.message));
+        }
+    };
+    let text = std::fs::read_to_string(&resp_path).unwrap_or_else(|_| {
+        resp.get("body")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    });
+    let _ = std::fs::remove_file(&req_path);
+    let _ = std::fs::remove_file(&resp_path);
     let status = resp.get("status").and_then(Value::as_u64).unwrap_or(0);
-    let text = resp
-        .get("body")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     Ok((status, value, text))
 }
@@ -478,7 +510,6 @@ struct ImageOptions {
     quality: Option<String>,
     n: u32,
     prompt_extend: bool,
-    enable_thinking: bool,
     force_rgba: bool,
     consistent_edit: bool,
     seed: Option<u32>,
@@ -492,9 +523,6 @@ impl Default for ImageOptions {
             quality: None,
             n: 1,
             prompt_extend: true,
-            // 官方文档：enable_thinking 默认 true，提示词改写时思考会显著增加耗时；
-            // 默认关闭以保证出图速度，用户可用 --thinking 重新开启。
-            enable_thinking: false,
             force_rgba: false,
             consistent_edit: false,
             seed: None,
@@ -556,8 +584,6 @@ fn parse_image_options(input: &str) -> ImageOptions {
             }
             "--no-extend" | "--prompt-extend=false" | "--直出" => opts.prompt_extend = false,
             "--extend" | "--prompt-extend" | "--prompt-extend=true" => opts.prompt_extend = true,
-            "--thinking" | "--prompt-thinking" => opts.enable_thinking = true,
-            "--no-thinking" | "--prompt-thinking=false" => opts.enable_thinking = false,
             "--rgba" | "--force-rgba" | "--transparent" | "--透明" => opts.force_rgba = true,
             "--consistent-edit" | "--consistent" | "--连续编辑" => opts.consistent_edit = true,
             _ => words.push(tok),
@@ -727,8 +753,8 @@ async fn image_input_data_url(ctx: &PluginContext, source: &str) -> Result<Strin
         return image_bytes_to_data_url(&bytes);
     }
     let inbox_name = source.strip_prefix("inbox/").unwrap_or(source);
-    if let Ok(data_url) = crate::speech::normalize_image_to_data_url(ctx, inbox_name) {
-        return Ok(data_url);
+    if let Some(path) = crate::attachments::inbox_path(ctx, inbox_name) {
+        return image_file_to_data_url(&path);
     }
     let path = if std::path::Path::new(source).is_absolute() {
         std::path::PathBuf::from(source)
@@ -869,7 +895,19 @@ async fn generate_qwen_image(
         "prompt_extend": opts.prompt_extend,
     });
     if opts.prompt_extend {
-        parameters["enable_thinking"] = json!(opts.enable_thinking);
+        // 质量优先：开启提示词改写思考，并让 qwen-image-3.5 走官方默认的 agent 改写。
+        parameters["enable_thinking"] = json!(true);
+        let bare_model = endpoint
+            .model
+            .trim()
+            .to_ascii_lowercase()
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if bare_model == "qwen-image-3.5" {
+            parameters["prompt_extend_mode"] = json!("agent");
+        }
     }
     if let Some(size) = qwen_size(opts.size.as_deref())? {
         parameters["size"] = json!(size);
@@ -1675,8 +1713,6 @@ mod tests {
         assert!(!opts.prompt_extend);
         assert!(opts.force_rgba);
         assert!(opts.consistent_edit);
-        assert!(!opts.enable_thinking);
-        assert!(parse_image_options("猫 --thinking").enable_thinking);
     }
 
     #[test]
