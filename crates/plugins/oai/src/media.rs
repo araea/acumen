@@ -1,4 +1,4 @@
-//! 媒体生成房间：图像（/images/generations）、音乐（/suno/*）、视频（/video/generations）。
+//! 媒体生成房间：Qwen Image 3.5 图像、音乐（/suno/*）与视频（/video/generations）。
 //! 产物下载到 data/oai/out/media/ 后按配置以图片/语音/视频气泡或群文件发出；发送带稳定
 //! op_id，重试不重复副作用；所有外部请求限时、错误回一句原因。
 use crate::state::{self, OaiCfg, StoredConfig};
@@ -40,7 +40,8 @@ fn keyword_match(model: &str, keywords: &[String]) -> bool {
 }
 
 pub fn is_image_model(model: &str, cfg: &OaiCfg) -> bool {
-    keyword_match(model, &cfg.image_models)
+    let _ = cfg;
+    is_qwen_image_35_model(model)
 }
 pub fn is_music_model(model: &str, cfg: &OaiCfg) -> bool {
     keyword_match(model, &cfg.music_models)
@@ -593,14 +594,14 @@ fn parse_image_options(input: &str) -> ImageOptions {
     opts
 }
 
-fn is_qwen_image_model(model: &str) -> bool {
+pub fn is_qwen_image_35_model(model: &str) -> bool {
     let lower = model.trim().to_ascii_lowercase();
     let bare = lower.rsplit('/').next().unwrap_or(&lower);
-    bare == "qwen-image" || bare.starts_with("qwen-image-") || bare.starts_with("qwen_image_")
+    bare == "qwen-image-3.5"
 }
 
 fn is_qwen_dashscope_endpoint(endpoint: &state::Endpoint) -> bool {
-    if !is_qwen_image_model(&endpoint.model) {
+    if !is_qwen_image_35_model(&endpoint.model) {
         return false;
     }
     let provider = endpoint
@@ -666,15 +667,9 @@ fn qwen_size(size: Option<&str>) -> Result<Option<String>, String> {
     Ok(Some(format!("{width}*{height}")))
 }
 
-/// 官方文档：qwen-image-3.5 / 2.1 支持 1-10 张参考图，qwen-image-3.0 支持 1-3 张。
-fn qwen_ref_limit(model: &str) -> usize {
-    let bare = model.trim().to_ascii_lowercase();
-    let bare = bare.rsplit('/').next().unwrap_or(&bare).to_string();
-    if bare.starts_with("qwen-image-3.0") {
-        3
-    } else {
-        10
-    }
+/// Qwen Image 3.5 官方支持最多 10 张参考图。
+fn qwen_ref_limit() -> usize {
+    10
 }
 
 fn detect_mime(bytes: &[u8]) -> (&'static str, &'static str) {
@@ -870,7 +865,7 @@ async fn generate_qwen_image(
 ) -> Result<String, String> {
     // consistent_edit 只对单张参考图有效；模型在多图合成时可能误设该开关，这里自动降级
     // 为普通多图编辑，避免整次生成失败。用户显式要求且只有一张参考图时保持原语义。
-    let ref_limit = qwen_ref_limit(&endpoint.model);
+    let ref_limit = qwen_ref_limit();
     let refs: Vec<&String> = source_images.iter().take(ref_limit).collect();
     let consistent_edit = opts.consistent_edit && refs.len() == 1;
     if opts.consistent_edit && !consistent_edit {
@@ -895,19 +890,9 @@ async fn generate_qwen_image(
         "prompt_extend": opts.prompt_extend,
     });
     if opts.prompt_extend {
-        // 质量优先：开启提示词改写思考，并让 qwen-image-3.5 走官方默认的 agent 改写。
+        // 质量优先：开启提示词改写思考，并使用 Qwen Image 3.5 的 agent 改写。
         parameters["enable_thinking"] = json!(true);
-        let bare_model = endpoint
-            .model
-            .trim()
-            .to_ascii_lowercase()
-            .rsplit('/')
-            .next()
-            .unwrap_or("")
-            .to_string();
-        if bare_model == "qwen-image-3.5" {
-            parameters["prompt_extend_mode"] = json!("agent");
-        }
+        parameters["prompt_extend_mode"] = json!("agent");
     }
     if let Some(size) = qwen_size(opts.size.as_deref())? {
         parameters["size"] = json!(size);
@@ -1017,68 +1002,13 @@ pub async fn generate_image(
     if opts.prompt.trim().is_empty() {
         return Err("没说画什么，例如：画图 窗台晒太阳的橘猫".into());
     }
-    if is_qwen_dashscope_endpoint(&endpoint) {
-        return generate_qwen_image(ctx, cfg, &endpoint, &opts, source_images, reply_to, job_id)
-            .await;
-    }
-    let url = format!("{}/images/generations", endpoint.base.trim_end_matches('/'));
-    let mut body = json!({
-        "model": endpoint.model,
-        "prompt": opts.prompt.trim(),
-        "n": opts.n.min(4),
-        "response_format": "url",
-    });
-    if let Some(size) = opts.size {
-        body["size"] = json!(size);
-    }
-    if let Some(quality) = opts.quality {
-        body["quality"] = json!(quality);
-    }
-    if !source_images.is_empty() && is_qwen_image_model(&endpoint.model) {
-        let mut images = Vec::new();
-        for source in source_images.iter().take(qwen_ref_limit(&endpoint.model)) {
-            images.push(image_input_data_url(ctx, source).await?);
-        }
-        body["image"] = json!(images);
-    }
-    let timeout_ms = cfg.request_timeout_ms().clamp(30_000, 240_000);
-    let (status, value, raw) = http_json(
-        ctx,
-        "POST",
-        &url,
-        &endpoint.key,
-        Some(&body),
-        timeout_ms,
-        2 * 1024 * 1024,
-    )
-    .await?;
-    if !(200..300).contains(&status) {
+    if !is_qwen_image_35_model(&endpoint.model) || !is_qwen_dashscope_endpoint(&endpoint) {
         return Err(format!(
-            "图像接口 HTTP {status}：{}",
-            api_error(&value, &raw)
+            "Harness 绘图仅支持 {}，请移除其它图像模型配置",
+            state::QWEN_IMAGE_35_MODEL
         ));
     }
-    let items = value
-        .get("data")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut payloads = Vec::new();
-    for item in items.iter().take(4) {
-        let img_url = item.get("url").and_then(Value::as_str).map(str::to_string);
-        let b64 = item
-            .get("b64_json")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        if img_url.is_some() || b64.is_some() {
-            payloads.push((img_url, b64));
-        }
-    }
-    let (sent, unknown) = send_image_payloads(ctx, &payloads, reply_to, job_id, "画图").await?;
-    if unknown {
-        return Ok(format!("[画图] {}", opts.prompt.trim()));
-    }
-    Ok(format!("[画图] {}（{} 张）", opts.prompt.trim(), sent))
+    generate_qwen_image(ctx, cfg, &endpoint, &opts, source_images, reply_to, job_id).await
 }
 
 #[derive(Debug, Default, Clone)]
@@ -1725,12 +1655,10 @@ mod tests {
         assert!(qwen_size(Some("256x256")).is_err());
         assert!(qwen_size(Some("4096x4096")).is_err());
         assert!(qwen_size(Some("1024x100")).is_err());
-        assert_eq!(qwen_ref_limit("qwen-image-3.5"), 10);
-        assert_eq!(qwen_ref_limit("qwen/qwen-image-2.1-pro"), 10);
-        assert_eq!(qwen_ref_limit("qwen-image-3.0"), 3);
-        assert!(is_qwen_image_model("qwen/qwen-image-3.5"));
-        assert!(is_qwen_image_model("qwen-image-3.0-pro"));
-        assert!(!is_qwen_image_model("qwen-plus"));
+        assert_eq!(qwen_ref_limit(), 10);
+        assert!(is_qwen_image_35_model("qwen/qwen-image-3.5"));
+        assert!(!is_qwen_image_35_model("qwen-image-3.0-pro"));
+        assert!(!is_qwen_image_35_model("qwen-plus"));
         assert_eq!(
             dashscope_root("https://dashscope.aliyuncs.com/compatible-mode/v1"),
             "https://dashscope.aliyuncs.com"

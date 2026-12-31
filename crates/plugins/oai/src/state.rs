@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 pub const DEFAULT_MODEL: &str = "deepseek/deepseek-flash";
+/// Harness 图像能力的唯一模型契约。其它图像供应商与模型不再进入运行时。
+pub const QWEN_IMAGE_35_MODEL: &str = "qwen/qwen-image-3.5";
 pub const BUILTIN_ROOM: &str = "管家大人";
 pub const BUILTIN_PERSONA: &str = "你是管家大人：一位干练的老管家，务实、可靠、有分寸，不卖萌也不谄媚。\
 办正事时先给结论再给依据，条理清楚、不说废话；该提醒的风险直说，不绕弯。\
@@ -370,19 +372,8 @@ impl Default for OaiCfg {
             model_filter: ModelFilter::default(),
             chat_max_messages: 100,
             chat_max_images: 4,
-            image_models: vec![
-                "gpt-image-2.6",
-                "gpt-image-2",
-                "flux-2",
-                "seedream-v5",
-                "gemini-3.1-flash-image",
-                "qwen-image-3.0",
-                "qwen-image-3.5",
-            ]
-            .into_iter()
-            .map(str::to_string)
-            .collect(),
-            image_default_model: "qwen/qwen-image-3.5".into(),
+            image_models: vec!["qwen-image-3.5".into()],
+            image_default_model: QWEN_IMAGE_35_MODEL.into(),
             mj_mode: "relax".into(),
             mj_version: "8.2".into(),
             music_models: vec!["suno", "chirp", "musicgen"]
@@ -510,18 +501,10 @@ impl OaiCfg {
                     .collect()
             })
         };
-        if let Some(items) = list("image_models")
-            && !items.is_empty()
-        {
-            cfg.image_models = items;
-        }
-        if let Some(s) = v
-            .get("image_default_model")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.image_default_model = s.trim().to_string();
-        }
+        // 图像能力固定收敛到 Qwen Image 3.5。保留旧字段读取兼容性，但不再让
+        // 线上遗留的 gpt-image / flux / 其它图像模型重新进入 Harness。
+        cfg.image_models = vec!["qwen-image-3.5".into()];
+        cfg.image_default_model = QWEN_IMAGE_35_MODEL.into();
         if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
             let m = s.trim().to_ascii_lowercase();
             if matches!(m.as_str(), "relax" | "fast" | "turbo") {

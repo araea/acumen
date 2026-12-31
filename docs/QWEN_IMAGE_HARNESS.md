@@ -22,7 +22,7 @@ Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 �
 - 同步地址为 `https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation`，配置里的 `api_base` 写 `https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1` 即可自动推导；旧的 `dashscope.aliyuncs.com`、`maas.*`、`qwencloud` 区域地址继续兼容。
 - 质量优先：`prompt_extend=true`、`enable_thinking=true` 固定开启，`qwen-image-3.5` 显式使用 `prompt_extend_mode=agent`；不为了速度关闭思考或改写。
 - `size` 在发请求前校验：总像素必须在 `512*512` 到 `2048*2048` 之间，宽高比在 1:8 到 8:1 之间；`auto` 等价于不传，由模型自动推荐分辨率。
-- 参考图数量按模型限制：`qwen-image-3.5` / `2.1` 最多 10 张，`qwen-image-3.0` 最多 3 张。
+- 参考图数量按 Qwen Image 3.5 限制为最多 10 张。
 - `consistent_edit` 仅 `qwen-image-3.5` 且恰好一张参考图时下发；多图或其它模型自动忽略。`force_rgba` 与 `consistent_edit` 互斥。
 
 ## 触发与会话交互
@@ -43,7 +43,7 @@ Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 �
 ```toml
 [plugins.oai]
 image_default_model = "qwen/qwen-image-3.5"
-image_models = ["qwen-image-3.5", "qwen-image-3.0", "gpt-image-2"]
+image_models = ["qwen-image-3.5"]
 
 [plugins.oai.providers.qwen]
 api_base = "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1"
@@ -55,7 +55,7 @@ image_generation_enabled = true
 image_model = "qwen/qwen-image-3.5"
 ```
 
-OAI 房间可以使用 `qwen/qwen-image-3.5` 作为房间模型。Harness 工具也支持在单次调用中覆盖 `model`。
+OAI 房间固定使用 `qwen/qwen-image-3.5`。Harness 工具允许显式传入同一模型名，用于保持调用可读性。
 Ambient 的 `image_model` 会随 `oai.agent_run` 请求传入，并在工具执行时优先于 OAI 全局默认图像模型。
 
 ## 工具参数
@@ -64,7 +64,7 @@ Ambient 的 `image_model` 会随 `oai.agent_run` 请求传入，并在工具执�
 
 | 参数 | 取值 | 说明 |
 | --- | --- | --- |
-| `model` | 已配置的图像模型 | 默认使用 `image_model` 或 `image_default_model` |
+| `model` | `qwen/qwen-image-3.5` | 省略时使用 Qwen Image 3.5，其他图像模型会被拒绝 |
 | `images` | 字符串数组 | 参考图来源，最多 10 张 |
 | `size` | `1024x1024` 等 | Qwen 请求会转换成 `1024*1024` |
 | `n` | 1 到 6 | 输出张数 |
@@ -85,7 +85,7 @@ Ambient 的 `image_model` 会随 `oai.agent_run` 请求传入，并在工具执�
 | DashScope 原生同步多模态接口 | 返回图片地址并可直接下载发送 | 作为 Qwen 默认路径 |
 | DashScope 异步任务接口 | 能创建任务，需要额外轮询和超时管理 | 保留为后续长任务扩展 |
 
-Qwen 原生请求使用 `/api/v1/services/aigc/multimodal-generation/generation`，响应中的签名图片地址会下载到插件临时目录，发送成功后立即清理。其它图像模型继续使用 `/images/generations`。
+Qwen 原生请求使用 `/api/v1/services/aigc/multimodal-generation/generation`，响应中的签名图片地址会下载到插件临时目录，发送成功后立即清理。Harness 不再保留其它图像模型的生成路径。
 
 ## 验证
 

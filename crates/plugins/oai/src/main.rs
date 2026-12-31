@@ -2367,6 +2367,7 @@ pub(crate) async fn run_chat_job(
     }
     let mut tool_rounds = 0u32;
     let mut tools_degraded = false;
+    let mut image_delivery_summary: Option<String> = None;
     let mut empty_recovery = context::EmptyReplyRecovery::new(None, thinking.clone());
     loop {
         if ctx.is_cancelled() {
@@ -2433,8 +2434,18 @@ pub(crate) async fn run_chat_job(
                     first_error = Some(error.clone());
                 }
                 if tool_rounds > 0 {
-                    // 工具轮后模型失败：用清晰提示收尾，绝不泄露内部过程。
-                    final_text = Some(format!("❌ 工具已执行，但模型总结失败：{error}"));
+                    // Qwen 已经把图片发出。后置总结请求失败不能把成功的图片任务
+                    // 伪装成失败，否则用户会同时看到图片和一条误导性的错误消息。
+                    if let Some(summary) = image_delivery_summary.clone() {
+                        ctx.log(
+                            "warn",
+                            &format!("image delivered but post-tool summary failed: {error}"),
+                        );
+                        final_text = Some(summary);
+                    } else {
+                        // 工具轮后模型失败：用清晰提示收尾，绝不泄露内部过程。
+                        final_text = Some(format!("❌ 工具已执行，但模型总结失败：{error}"));
+                    }
                     break;
                 }
                 let final_attempt = job.attempts >= job.max_attempts;
@@ -2499,7 +2510,9 @@ pub(crate) async fn run_chat_job(
                     );
                     continue;
                 }
-                final_text = Some(if tool_rounds > 0 {
+                final_text = Some(if let Some(summary) = image_delivery_summary.clone() {
+                    summary
+                } else if tool_rounds > 0 {
                     "❌ 工具已执行，但模型没有返回最终结果，请稍后重试。".into()
                 } else {
                     "❌ 模型没有返回最终结果，请稍后重试。".into()
@@ -2608,6 +2621,12 @@ pub(crate) async fn run_chat_job(
                 }
                 other => Err(format!("未知工具：{other}")),
             };
+            if name == "image_generate"
+                && let Ok(summary) = &result
+                && !summary.trim().is_empty()
+            {
+                image_delivery_summary = Some(summary.clone());
+            }
             let content = match result {
                 Ok(text) => text,
                 Err(error) => format!("工具执行失败：{error}"),

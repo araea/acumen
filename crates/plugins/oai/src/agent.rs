@@ -180,6 +180,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let mut retries = 0u32;
     let mut compacted = 0u32;
     let mut stop_reason = "completed";
+    let mut image_delivery_summary: Option<String> = None;
     let mut recovery = crate::context::EmptyReplyRecovery::new(Some(max_tokens), thinking.clone());
     let mut step = 0usize;
 
@@ -227,6 +228,21 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                     first_error = Some(error.clone());
                 }
                 if tool_calls_count > 0 && final_text.is_empty() {
+                    if let Some(summary) = image_delivery_summary.clone() {
+                        // Qwen 已经把图片发出。后置总结请求失败不能把成功的图片任务
+                        // 伪装成失败，否则用户会同时看到图片和一条误导性的错误消息。
+                        return Ok(json!({
+                            "ok": true,
+                            "text": summary,
+                            "tool_calls": tool_calls_count,
+                            "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+                            "model": model,
+                            "tools_disabled": tools_disabled,
+                            "retries": retries,
+                            "compactions": compacted,
+                            "stop_reason": "image_delivered_without_summary"
+                        }));
+                    }
                     // Some OpenAI-compatible gateways answer the post-tool turn with an empty
                     // content string.  That is a legitimate silent autonomous turn, not a
                     // failed tool execution.  Return the count so the caller can persist budget.
@@ -334,6 +350,12 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 &args,
             )
             .await;
+            if name == "image_generate"
+                && let Ok(summary) = &result
+                && !summary.trim().is_empty()
+            {
+                image_delivery_summary = Some(summary.clone());
+            }
             let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
             crate::transcript::append(
                 ctx,
@@ -361,6 +383,20 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
         recovery.reset();
     }
     if final_text.trim().is_empty() {
+        if let Some(summary) = image_delivery_summary {
+            return Ok(json!({
+                "ok": true,
+                "text": summary,
+                "tool_calls": tool_calls_count,
+                "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+                "model": model,
+                "tools_disabled": tools_disabled,
+                "retries": retries,
+                "compactions": compacted,
+                "stop_reason": "image_delivered_without_summary",
+                "session_id": session
+            }));
+        }
         if let Some(error) = first_error {
             return Err(error);
         }
@@ -531,7 +567,11 @@ fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
                 .get("image_model")
                 .cloned()
                 .unwrap_or(Value::Null),
-            "images": params.get("images").cloned().unwrap_or(Value::Null)
+            "images": params.get("images").cloned().unwrap_or(Value::Null),
+            "image_refs": params
+                .get("image_refs")
+                .cloned()
+                .unwrap_or(Value::Null)
         }),
         ..Default::default()
     }
@@ -743,7 +783,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "image_generate",
-            "生成或编辑图片并直接发送到当前会话。默认使用配置的 Qwen Image 3.5。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 可写 qwen/qwen-image-3.5 或其它已配置图像模型；images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图；省略 images 时默认使用当前消息附图、引用图片与被 @ 用户头像，被 @ 头像在任何情况下都会自动并入参考图。多张参考图合成时不要设置 consistent_edit（它只适用于恰好一张参考图的连续编辑）。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba。",
+            "使用唯一的 Qwen Image 3.5 生成或编辑图片并直接发送到当前会话。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 只能写 qwen/qwen-image-3.5。images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图；省略 images 时默认使用当前消息附图、引用图片与被 @ 用户头像，被 @ 头像在任何情况下都会自动并入参考图。多张参考图合成时不要设置 consistent_edit（它只适用于恰好一张参考图的连续编辑）。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba。",
             json!({"type":"object","properties":{"prompt":{"type":"string"},"model":{"type":"string"},"images":{"type":"array","items":{"type":"string"}},"size":{"type":"string"},"n":{"type":"integer","minimum":1,"maximum":6},"seed":{"type":"integer","minimum":0,"maximum":2147483647},"prompt_extend":{"type":"boolean"},"force_rgba":{"type":"boolean"},"consistent_edit":{"type":"boolean"}},"required":["prompt"]}),
         ),
         fn_tool(
@@ -2351,6 +2391,12 @@ async fn image_generate(
         .unwrap_or(cfg.image_default_model.trim());
     if model.is_empty() {
         return Err("没有配置默认图像模型，请设置 image_default_model".into());
+    }
+    if !crate::media::is_qwen_image_35_model(model) {
+        return Err(format!(
+            "Harness 绘图仅支持 {}，请移除其它图像模型配置",
+            crate::state::QWEN_IMAGE_35_MODEL
+        ));
     }
     let mut request_prompt = prompt.to_string();
     if let Some(size) = args

@@ -153,6 +153,16 @@ class FakeTextHandler(BaseHTTPRequestHandler):
             isinstance(message, dict) and message.get("role") == "tool"
             for message in body.get("messages", [])
         )
+        if (
+            tool_done
+            and server.fail_after_tool
+            and "harness" in str(body.get("model", ""))
+        ):
+            with server.lock:
+                server.failed_after_tool_calls += 1
+            self.send_response(503)
+            self.end_headers()
+            return
         if has_image_tool and not tool_done:
             if "头像" in blob:
                 prompt = "把头像改成水彩"
@@ -208,6 +218,8 @@ class FakeText(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.requests = []
         self.calls = {}
+        self.fail_after_tool = False
+        self.failed_after_tool_calls = 0
 
 
 class StaticImageHandler(BaseHTTPRequestHandler):
@@ -546,23 +558,52 @@ max_per_hour = 0
         body = dash_requests_since(before_dash)[0]
         assert any(str(url).startswith("data:image/png;base64,") for url in content_images(body)), body
 
-        # OAI full Harness 房间：引用图片 + @头像；模型显式传引用图并误设 consistent_edit，
-        # 仍必须把 @头像并入参考图、自动降级 consistent_edit 并成功出图。
+        # OAI full Harness 房间：引用图片 + 两个 @头像；模型显式传引用图并误设
+        # consistent_edit，仍必须把两个头像并入参考图、自动降级 consistent_edit 并成功出图。
         emit("90001", "20005", f'<img src="{internal_url}"/>', message_id="quoted-harness-1")
         before_dash, before_out = len(dash.requests), len(outbox("90001"))
         emit(
             "90001",
             "20006",
-            'harness <quote id="quoted-harness-1"/><at id="114516" name="@群友三"/> 让这只猫趴在其头像里的人上面',
+            'harness <quote id="quoted-harness-1"/><at id="114516" name="@群友三"/><at id="114517" name="@群友四"/> 让这只猫趴在两位头像里的人上面',
         )
         next_outbox("90001", before_out)
         bodies = dash_requests_since(before_dash)
         assert any(
             any(str(url).startswith("data:image/png;base64,") for url in content_images(body))
             and any("dst_uin=114516" in str(url) for url in content_images(body))
+            and any("dst_uin=114517" in str(url) for url in content_images(body))
+            and len(content_images(body)) == 3
             and "consistent_edit" not in body.get("parameters", {})
             for body in bodies
         ), bodies
+        with text.lock:
+            text.fail_after_tool = True
+        before_out = len(outbox("90001"))
+        emit(
+            "90001",
+            "20014",
+            'harness <at id="114516" name="@群友三"/><at id="114517" name="@群友四"/> 再画一张两位头像合成图',
+        )
+        after_failure = wait_until(
+            lambda: (
+                lambda items: items
+                if len(items) > before_out
+                and any("[Qwen Image]" in str(item.get("content", "")) for item in items[before_out:])
+                else None
+            )(outbox("90001")),
+            timeout=30,
+        )
+        with text.lock:
+            assert text.failed_after_tool_calls > 0, text.requests
+        assert any("internal:" in str(item.get("content", "")) for item in after_failure), after_failure
+        assert any(
+            "[Qwen Image]" in str(item.get("content", ""))
+            and "模型总结失败" not in str(item.get("content", ""))
+            for item in after_failure
+        ), after_failure
+        with text.lock:
+            text.fail_after_tool = False
 
         # Ambient：当前消息 @群友，其头像自动进入 image_generate 参考图。
         before_dash, before_out = len(dash.requests), len(outbox("90002"))
