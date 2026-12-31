@@ -1438,15 +1438,16 @@ pub fn layout_board_card(card: &BoardCard<'_>, dark: bool) -> Result<Page, Strin
         "th-rank",
         2,
     );
+    let name_header = if table.cols.iter().any(|c| c.label == "输入价区间") {
+        "厂商"
+    } else {
+        "模型"
+    };
     sh.doc.text_baseline(
         Tag::Section,
         cx + rank_w,
         sh.y + 18.5,
-        if card.kicker_zh.contains("厂商") {
-            "厂商"
-        } else {
-            "模型"
-        },
+        name_header,
         &hst,
         "th-name",
         2,
@@ -3462,7 +3463,8 @@ pub async fn send_reset_cards(
     let per_page = card_max_items(cfg);
     let page_items: Vec<Vec<Value>> = rows
         .chunks(per_page)
-        .map(|chunk| {
+        .enumerate()
+        .map(|(p, chunk)| {
             chunk
                 .iter()
                 .enumerate()
@@ -3478,7 +3480,7 @@ pub async fn send_reset_cards(
                         ev.schedule_label.clone()
                     };
                     card_item_json(
-                        i + 1,
+                        p * per_page + i + 1,
                         &format!("{provider} · {}", ev.title),
                         &sum,
                         link,
@@ -4368,6 +4370,28 @@ mod tests {
                 problems.join("\n")
             );
         }
+    }
+
+    #[test]
+    fn board_name_header_matches_board_family() {
+        let fixtures = build_fixtures(false, Role::Serif);
+        let text_of = |name: &str| -> String {
+            let f = fixtures.iter().find(|f| f.name == name).unwrap();
+            let mut out = String::new();
+            for op in &f.pages[0].ops {
+                if let OpKind::Text(t) = &op.kind
+                    && t.class == "th-name"
+                {
+                    for r in &t.runs {
+                        out.push_str(&r.text);
+                    }
+                }
+            }
+            out
+        };
+        assert_eq!(text_of("board_providers"), "厂商");
+        assert_eq!(text_of("provider_detail"), "模型");
+        assert_eq!(text_of("board_models"), "模型");
     }
 
     #[test]

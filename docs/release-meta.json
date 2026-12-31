@@ -1,5 +1,5 @@
 {
-  "version": "12.19.0",
+  "version": "12.19.1",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -43,9 +43,9 @@
   ],
   "sdk": "6.2.0",
   "plugins_changed": {
-    "ai_news": "2.0.0"
+    "ai_news": "2.0.1"
   },
   "plugins_unchanged_other": 28,
-  "console": "12.19.0",
-  "host": "12.19.0"
+  "console": "12.19.1",
+  "host": "12.19.1"
 }

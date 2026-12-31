@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-ai-news"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "acumen-cards",
  "acumen-proto",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-host"
-version = "12.19.0"
+version = "12.19.1"
 dependencies = [
  "acumen-adapter",
  "acumen-auth",

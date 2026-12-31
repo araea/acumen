@@ -2156,6 +2156,50 @@ fn board_slug(word: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// 常见中文/别名 → AIHOT 厂商 slug（用于 `!ai厂商 阿里` 这类直觉查询）。
+fn provider_alias(word: &str) -> Option<&'static str> {
+    let w = word.trim().to_lowercase();
+    let table: &[(&[&str], &str)] = &[
+        (
+            &["阿里", "阿里巴巴", "阿里云", "通义", "千问", "qwen"],
+            "alibaba",
+        ),
+        (&["谷歌", "google", "gemini"], "google"),
+        (&["脸书", "meta", "llama"], "meta"),
+        (&["月之暗面", "kimi", "moonshot"], "moonshot"),
+        (&["智谱", "glm", "z.ai", "zai", "zhipu"], "z-ai"),
+        (&["深度求索", "deepseek"], "deepseek"),
+        (
+            &["字节", "字节跳动", "bytedance", "豆包", "doubao"],
+            "bytedance",
+        ),
+        (&["腾讯", "tencent", "混元", "hunyuan"], "tencent"),
+        (&["百度", "baidu", "文心", "ernie"], "baidu"),
+        (&["小米", "xiaomi", "mimo"], "xiaomi"),
+        (&["阶跃", "stepfun"], "stepfun"),
+        (&["英伟达", "nvidia"], "nvidia"),
+        (&["亚马逊", "amazon"], "amazon"),
+        (&["微软", "microsoft"], "microsoft"),
+        (&["grok", "xai", "x.ai", "马斯克"], "xai"),
+        (&["minimax", "海螺"], "minimax"),
+        (&["mistral"], "mistral"),
+        (&["cohere"], "cohere"),
+        (&["anthropic", "claude"], "anthropic"),
+        (&["openai", "gpt", "chatgpt"], "openai"),
+        (&["inclusionai", "蚂蚁", "百灵"], "inclusionai"),
+        (&["thinking machines", "inkling"], "thinking-machines"),
+    ];
+    for (aliases, slug) in table {
+        if aliases
+            .iter()
+            .any(|a| w == *a || (a.len() > 1 && w.contains(a)))
+        {
+            return Some(slug);
+        }
+    }
+    None
+}
+
 fn board_variant(word: &str) -> Option<&'static str> {
     match word.trim().to_ascii_lowercase().as_str() {
         "开源" | "开源权重" | "开源榜" | "open" | "open-weights" => Some("open-weights"),
@@ -2786,17 +2830,18 @@ async fn handle_manual_command(
                     Err(e) => Err(format!("AIHOT 厂商榜读取失败：{e}")),
                 }
             } else {
-                // 先查厂商索引找匹配名称 → slug
-                let mut slug: Option<String> = None;
-                if let Ok(md) = get_text_cached(
-                    ctx,
-                    cfg,
-                    &base,
-                    "/leaderboard/providers.md",
-                    cache_min,
-                    true,
-                )
-                .await
+                // 先查厂商索引找匹配名称 → slug；中文/别名直接映射
+                let mut slug: Option<String> = provider_alias(&query).map(str::to_string);
+                if slug.is_none()
+                    && let Ok(md) = get_text_cached(
+                        ctx,
+                        cfg,
+                        &base,
+                        "/leaderboard/providers.md",
+                        cache_min,
+                        true,
+                    )
+                    .await
                     && let Some(t) = board::parse_board_md(&md, board::BoardKind::Providers, 100)
                 {
                     let q = query.to_lowercase();
@@ -4665,6 +4710,16 @@ mod tests {
         assert_eq!(cfg::free_tokens_max_items(&empty), 18);
         // 旧配置 card_scale=3 保持兼容在 1..=4 内
         assert_eq!(cfg::card_scale(&json!({"card_scale": 3})), 3.0);
+    }
+
+    #[test]
+    fn provider_alias_resolves_common_names() {
+        assert_eq!(provider_alias("阿里"), Some("alibaba"));
+        assert_eq!(provider_alias("通义千问"), Some("alibaba"));
+        assert_eq!(provider_alias("月之暗面"), Some("moonshot"));
+        assert_eq!(provider_alias("DeepSeek"), Some("deepseek"));
+        assert_eq!(provider_alias("Anthropic"), Some("anthropic"));
+        assert_eq!(provider_alias("不存在厂商"), None);
     }
 
     #[test]

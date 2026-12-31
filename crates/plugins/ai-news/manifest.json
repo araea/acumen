@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "display_name": "AI 资讯",
   "summary": "AIHOT 与 RSS 智能资讯推送：Lumen Folio 2030 原生直绘卡片、实时精选速报、日报周报月报、热点榜、模型/价格/性价比/开源/国产/厂商/型号榜、Token 羊毛、行业数据月报、额度重置监控与引用提取链接",
   "tagline": "卡片化 AI 资讯与定时推送",

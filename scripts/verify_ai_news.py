@@ -95,7 +95,7 @@ def run_cargo(args, env=None, timeout=1800):
 def run_unit_tests():
     text = run_cargo(["test", "--locked", "--offline", "-q", "-p", "acumen-ai-news"])
     m = re.search(r"test result: ok\. (\d+) passed; (\d+) failed", text)
-    check("unit:cargo_test_pass", m is not None and m.group(1) and int(m.group(1)) >= 30, m.group(0) if m else text[-200:])
+    check("unit:cargo_test_pass", m is not None and m.group(1) and int(m.group(1)) >= 34, m.group(0) if m else text[-200:])
     if m:
         checks.append({"name": "unit:count", "ok": True, "detail": f"{m.group(1)} passed"})
 
@@ -274,8 +274,8 @@ def verify_bench(bench):
 def verify_manifest():
     mf = json.loads((ROOT / "crates/plugins/ai-news/manifest.json").read_text(encoding="utf-8"))
     cargo = (ROOT / "crates/plugins/ai-news/Cargo.toml").read_text(encoding="utf-8")
-    check("manifest:version", mf["version"] == "2.0.0", mf["version"])
-    check("manifest:cargo_version", 'version = "2.0.0"' in cargo, "Cargo.toml")
+    check("manifest:version", mf["version"] == "2.0.1", mf["version"])
+    check("manifest:cargo_version", 'version = "2.0.1"' in cargo, "Cargo.toml")
     check("manifest:no_screenshot_perm", "screenshot" not in mf["permissions"], mf["permissions"])
     names = [c["name"] for c in mf["commands"]]
     for need in ["ai资讯", "ai搜索", "ai热点", "ai日报", "ai周报", "ai月报", "ai模型榜", "ai价格榜",

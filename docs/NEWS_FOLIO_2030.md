@@ -1,6 +1,6 @@
 # AI 资讯 · Lumen Folio 2030「资讯刊本」与 AIHOT API v2.0.0 适配契约
 
-> 适用范围：`crates/plugins/ai-news`（2.0.0）、`crates/cards`（共用 `folio` 排版/光栅管线）、
+> 适用范围：`crates/plugins/ai-news`（2.0.1）、`crates/cards`（共用 `folio` 排版/光栅管线）、
 > 宿主 `crates/host`（12.19.0，仅随版本发布）。旧版 M3E CSS + 浏览器截图链路已整体移除。
 
 ## 1. 设计纲领：从「对话即刊本」到「资讯即报刊」（2030–2040 设计语言）
@@ -133,7 +133,7 @@ OAI 卡片与 AI 资讯共用同一修复，已通过 `acumen-cards` / `acumen-o
 
 | 纲领 / 要求 | 验证产出 |
 | --- | --- |
-| API v2.0.0 字段/新内容全覆盖 | `cargo test -p acumen-ai-news`：items/hot/story/daily/weekly/monthly/reset v2/榜单 12 变体/型号/厂商/羊毛/研究/月报索引解析测试（33 项） |
+| API v2.0.0 字段/新内容全覆盖 | `cargo test -p acumen-ai-news`：items/hot/story/daily/weekly/monthly/reset v2/榜单 12 变体/型号/厂商/羊毛/研究/月报索引解析测试（35 项） |
 | 排版零容忍（不重叠/不越界/字号≥10.5/栏宽） | 20 类卡片 × 明暗 40+ 页夹具 `audit_page` 0 违规；`verify_ai_news.py` 逐 PNG 校验 |
 | 晨纸/夜墨、微切角、翡翠与朱砂像素 | 764 像素级检查（角点纸面/卡面、切角三角纸面、主题隔离、调色板占比） |
 | HTML 镜像同几何、自包含 | 每夹具 `brand-name` 仅 1 次、无外链/脚本/`@import`、文本节点存在 |
@@ -150,7 +150,7 @@ OAI 卡片与 AI 资讯共用同一修复，已通过 `acumen-cards` / `acumen-o
 ```sh
 python3 scripts/verify_ai_news.py                 # 单测 + 夹具 PNG/HTML 审计 + release 基准（约 70 秒）
 python3 scripts/verify_ai_news_e2e.py             # mock AIHOT + acumen dev 端到端 28 项（约 1 分钟）
-cargo test -p acumen-ai-news                      # 33 项逻辑与卡片测试
+cargo test -p acumen-ai-news                      # 35 项逻辑与卡片测试
 AI_NEWS_CARD_BENCH=1 cargo test --release -p acumen-ai-news card::tests::bench_render_speed_when_requested -- --exact --nocapture
 ```
 
