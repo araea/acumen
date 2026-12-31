@@ -148,7 +148,7 @@ body.dark .card { border-top-color: rgba(244, 246, 249, .16); }
 /* 顶栏 */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-tile { width: 32px; height: 32px; flex: none; border-radius: 10px; }
+.brand-tile { width: 32px; height: 32px; flex: none; }
 .brand-text { display: flex; align-items: baseline; gap: 0; min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 800; letter-spacing: .02em; color: var(--ink); white-space: nowrap; }
 .kicker-en {

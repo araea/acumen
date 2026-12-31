@@ -127,7 +127,6 @@ pub fn card_fragment(page: &Page, _pal: &Palette, opts: &MirrorOpts) -> String {
         svg_num(page.height),
         svg_num(page.height)
     ));
-    out.push_str(crate::brand_defs());
     let mut band_counter = 0u16;
     let mut last_band = u16::MAX;
     for op in &page.ops {

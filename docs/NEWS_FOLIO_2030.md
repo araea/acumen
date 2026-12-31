@@ -1,7 +1,7 @@
 # AI 资讯 · Lumen Folio 2030「资讯刊本」与 AIHOT API v2.0.0 适配契约
 
-> 适用范围：`crates/plugins/ai-news`（2.0.1）、`crates/cards`（共用 `folio` 排版/光栅管线）、
-> 宿主 `crates/host`（12.19.0，仅随版本发布）。旧版 M3E CSS + 浏览器截图链路已整体移除。
+> 适用范围：`crates/plugins/ai-news`（2.0.2）、`crates/cards`（共用 `folio` 排版/光栅管线与
+> `brand` 品牌标志）、宿主 `crates/host`（12.20.0，仅随版本发布）。旧版 M3E CSS + 浏览器截图链路已整体移除。
 
 ## 1. 设计纲领：从「对话即刊本」到「资讯即报刊」（2030–2040 设计语言）
 
@@ -23,7 +23,7 @@ OAI 回复卡片定义了「对话即刊本」；AI 资讯把它推进为**资�
 
 | 组件 | 规则 |
 | --- | --- |
-| 刊头 Masthead | 28px 品牌磁贴 + 宋体「知微」+ 发丝竖线 + 语境标签（实时速报/精选速递/AI 日报/热点榜/模型榜/价格榜/性价比榜/开源榜/国产榜/厂商榜/厂商详情/型号详情/额度重置/Token 羊毛/数据月报/热点详情）；右侧页序胶囊 + 时间戳胶囊 |
+| 刊头 Masthead | 28px 品牌磁贴（与 WebUI 站点图标 `#i-logo` 同源的「翡翠明眸」平面标志，`folio::kit::masthead_brand` 单一几何）+ 宋体「知微」+ 发丝竖线 + 语境标签（实时速报/精选速递/AI 日报/热点榜/模型榜/价格榜/性价比榜/开源榜/国产榜/厂商榜/厂商详情/型号详情/额度重置/Token 羊毛/数据月报/热点详情）；右侧页序胶囊 + 时间戳胶囊 |
 | 刊名 Hero | 宋体 900；>10 字降 25px、>17 字降 22px；副题 14px 次级墨 |
 | 条目行 Row | 眉题行（等宽序号 · 分类 · 信源 · 时间 …… 右对齐评分；时间与分类宽度预约不截断，信源按余量截断）+ 16.5px 800 标题 + 13.5px 摘要 + 可选推荐理由内嵌块 + 「另有 N 家信源」+ 发丝分隔 |
 | 分节头 Section | 朱砂卷号 `01` + 线性图标 + 宋体标题 + 发丝导线 + 右侧计数胶囊 |
@@ -137,6 +137,7 @@ OAI 卡片与 AI 资讯共用同一修复，已通过 `acumen-cards` / `acumen-o
 | 排版零容忍（不重叠/不越界/字号≥10.5/栏宽） | 20 类卡片 × 明暗 40+ 页夹具 `audit_page` 0 违规；`verify_ai_news.py` 逐 PNG 校验 |
 | 晨纸/夜墨、微切角、翡翠与朱砂像素 | 764 像素级检查（角点纸面/卡面、切角三角纸面、主题隔离、调色板占比） |
 | HTML 镜像同几何、自包含 | 每夹具 `brand-name` 仅 1 次、无外链/脚本/`@import`、文本节点存在 |
+| 左上角品牌图标与 WebUI 站点图标同源 | 每份 HTML 镜像含 WebUI `#i-logo` 全文（逐字符相等）；每张 PNG 左上角磁贴逐像素校验 `#007650` 牌面 / `#F7FEFA` 明眸 / `#A7F3D0` 瞳叶与圆角；无旧版深色渐变残留（`verify_ai_news.py`） |
 | 展示三方案对比 | `variants.json` 三方案高度/体积/审计 0 违规，文档留档择优 |
 | 性能 100× 级（端到端卡片任务） | 基准断言：均值 <30ms、速报 <35ms、小卡 <15ms、冷首卡 <600ms、并行 >50 张/秒、相对旧速报/日报任务 >100×（实测 159×/423×） |
 | 推送不重复 | `apply_reset_feed` 状态机单测（预告 1 次 + 完成 1 次 + 不重复）；`matches_seen_title` 跨轮去重；`lead_is_redundant` 日报导语去重；面板 `digest_now` 连点第二轮只发剩余未读 |
@@ -164,7 +165,7 @@ AI_NEWS_CARD_BENCH=1 cargo test --release -p acumen-ai-news card::tests::bench_r
 - `crates/plugins/ai-news/src/board.rs`：榜单/厂商/型号详情 Markdown 解析（语义列识别）
 - `crates/plugins/ai-news/src/freetokens.rs`：Token 羊毛解析与筛选
 - `crates/plugins/ai-news/src/research.rs`：行业数据月报索引与正文解析
-- `crates/plugins/ai-news/src/card.rs`：Lumen Folio「资讯刊本」全场景原生直绘、HTML 镜像、引用提取、兜底文本/合并转发、夹具与基准
+- `crates/plugins/ai-news/src/card.rs`：Lumen Folio「资讯刊本」全场景原生直绘、HTML 镜像、引用提取、兜底文本/合并转发、夹具与基准（顶栏品牌锁定位复用 `acumen_cards::folio::kit::masthead_brand`）
 - `crates/plugins/ai-news/src/main.rs`：全局 tick 调度、扇出投递、去重、额度重置状态机、手动指令、面板与服务
 - `crates/plugins/ai-news/src/cfg.rs`：配置读取与边界钳制
 - `crates/plugins/ai-news/tests/fixtures/`：AIHOT 线上响应快照（离线可复现）

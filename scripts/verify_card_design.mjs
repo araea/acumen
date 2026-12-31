@@ -28,6 +28,20 @@ const SKIP_SHOTS = args.includes('--skip-shots');
 const SKIP_STAGE = args.includes('--skip-stage');
 const require = createRequire(import.meta.url);
 
+// WebUI 站点图标权威标记（与 scripts/make-icons.py 生成的 #i-logo 同源）
+function webuiLogoInner() {
+  const html = fs.readFileSync(path.join(ROOT, 'res/console/index.html'), 'utf8');
+  const m = html.match(/<symbol id="i-logo" viewBox="0 0 64 64">([\s\S]*?)<\/symbol>/);
+  if (!m) throw new Error('missing #i-logo symbol in res/console/index.html');
+  return m[1];
+}
+const WEBUI_LOGO_INNER = webuiLogoInner();
+// 浏览器 innerHTML 会把 SVG 空元素展开成成对标签（<rect/> → <rect></rect>）；比对前做语义归一。
+const normalizeSvgMarkup = (s) => String(s)
+  .replace(/\s+/g, '')
+  .replace(/<\/(rect|path|circle|line|ellipse|polygon|polyline)>/g, '')
+  .replace(/\/>/g, '>');
+
 function loadPlaywright() {
   const candidates = [
     process.env.PLAYWRIGHT_MODULE,
@@ -114,7 +128,10 @@ const MEASURE_JS = () => {
   const h1 = document.querySelector('.hero h1');
   const taxonomy = [...document.querySelectorAll('.kicker-en, .sec-en, .md-kicker-en')];
   const frameworkText = /\b(?:Lumen|M3E|Material(?:\s*3)?|shadcn|AntD|MUI|Radix|Zinc|Chromium|v167)\b/i;
+  const brandTileEl = document.querySelector('svg.brand-tile');
   const out = {
+    brandTileCount: document.querySelectorAll('svg.brand-tile').length,
+    brandTileInner: brandTileEl ? brandTileEl.innerHTML.trim() : '',
     bodyWidth: document.body.getBoundingClientRect().width,
     scrollWidth: document.body.scrollWidth,
     innerWidth: window.innerWidth,
@@ -164,16 +181,11 @@ function extractFragment(html) {
 
 function buildStage(oaiDir, outFile) {
   const panels = [];
-  let brandDefs = '';
   for (const [name] of STAGE_CARDS) {
     for (const theme of ['light', 'dark']) {
       const file = path.join(oaiDir, `${name}-${theme}.stage.html`);
       if (!fs.existsSync(file)) throw new Error('missing stage fixture ' + file);
       let frag = extractFragment(fs.readFileSync(file, 'utf8'));
-      // 多个面板共用一份品牌渐变定义（隐藏面板里的 defs 不参与绘制）
-      const dm = frag.match(/<svg width="0" height="0"[\s\S]*?<\/svg>/);
-      if (dm && !brandDefs) brandDefs = dm[0];
-      frag = frag.replace(/<svg width="0" height="0"[\s\S]*?<\/svg>/g, '');
       panels.push(`<div class="stage-panel" data-card="${name}" data-theme="${theme}"${name === STAGE_DEFAULT && theme === 'light' ? '' : ' hidden'}>${frag}</div>`);
     }
   }
@@ -186,9 +198,8 @@ html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:'
 body{min-height:100vh;display:flex;flex-direction:column;}
 header.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;padding:12px 20px;background:rgba(13,16,20,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);}
 .mark{display:flex;align-items:center;gap:10px;min-width:0;}
-.mark .seal{width:26px;height:26px;border-radius:8px;background:linear-gradient(145deg,#2b3036,#0a0c10);position:relative;overflow:hidden;flex:none;}
-.mark .seal::after{content:'';position:absolute;inset:7px 5px 6px;border:2px solid #f8faf9;border-radius:50% / 46%;}
-.mark .seal::before{content:'';position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-4px 0 0 -3px;border-radius:50%;background:linear-gradient(140deg,#0a9c70,#6ee7b7);}
+.mark .seal{width:26px;height:26px;flex:none;display:block;}
+.mark .seal svg{width:100%;height:100%;display:block;}
 .mark b{font-family:'Noto Serif CJK SC','Noto Serif SC',serif;font-weight:900;font-size:17px;letter-spacing:.06em;}
 .mark span{font-size:12px;color:var(--muted);letter-spacing:.03em;}
 .spacer{flex:1;}
@@ -285,9 +296,8 @@ nav .nav-title{font-size:11px;letter-spacing:.12em;color:var(--muted);padding:4p
 `;
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>知微 · 卡片舞台 · Lumen Folio 2030</title><style>${css}</style></head>
 <body>
-${brandDefs}
 <header class="bar">
-  <div class="mark"><span class="seal"></span><b>知微</b><span>卡片舞台 · Lumen Folio 2030</span></div>
+  <div class="mark"><span class="seal"><svg viewBox="0 0 64 64" aria-hidden="true">${WEBUI_LOGO_INNER}</svg></span><b>知微</b><span>卡片舞台 · Lumen Folio 2030</span></div>
   <div class="spacer"></div>
   <span class="status" id="stage-status" aria-live="polite"></span>
   <div class="seg" role="group" aria-label="主题">
@@ -412,6 +422,7 @@ async function run() {
         const m = await page.evaluate(MEASURE_JS);
         const id = `${group}/${name.replace(/\.html$/, '')}`;
         check(`${id}:brand_once`, m.brandNames.length === 1 && m.brandNames[0] === '知微', JSON.stringify(m.brandNames));
+        check(`${id}:brand_tile_webui_aligned`, m.brandTileCount === 1 && normalizeSvgMarkup(m.brandTileInner) === normalizeSvgMarkup(WEBUI_LOGO_INNER), `count=${m.brandTileCount} inner=${m.brandTileInner.slice(0, 80)}`);
         check(`${id}:footer_no_brand`, !m.footHasBrand && !m.footLeft, m.footText);
         check(`${id}:taxonomy_hidden`, m.taxonomyHidden, 'framework taxonomy is visible');
         check(`${id}:no_framework_text`, !m.visibleFrameworkText, m.visibleText.slice(0, 160));

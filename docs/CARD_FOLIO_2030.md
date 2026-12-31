@@ -4,7 +4,7 @@
 > `crates/plugins/oai/src/card.rs`（OAI 回复卡片版式与发送链路）。
 > 旧版 Lumen Ink 2027 的 CSS 层（`crates/cards/assets/lumen-card.css`）保留给
 > 仍走 HTML 截图的插件（help / gles / stats 走势图），语义令牌与本契约同源。
-> AI 资讯（ai-news 2.0.0）已迁移到 Folio，并把设计语言扩展为「资讯即报刊」，
+> AI 资讯（ai-news 2.0.2）已迁移到 Folio，并把设计语言扩展为「资讯即报刊」，
 > 见 [NEWS_FOLIO_2030.md](NEWS_FOLIO_2030.md)。
 
 ## 1. 设计纲领：对话即刊本（2030–2040 设计语言）
@@ -68,7 +68,7 @@
 
 | 组件 | 规则 |
 | --- | --- |
-| 顶栏 Masthead | 28px 品牌磁贴 + 宋体「知微」+ 发丝竖线 + 语境标签（速查/房间/模型/历史/AI 回复…）；右侧指令胶囊 `› !oai` 或时间戳胶囊 |
+| 顶栏 Masthead | 28px 品牌磁贴（与 WebUI 站点图标 `#i-logo` 同源的「翡翠明眸」平面标志：`#007650` 牌面、`#F7FEFA` 明眸、`#A7F3D0` 瞳叶、0.14 白描边，无渐变）+ 宋体「知微」+ 发丝竖线 + 语境标签（速查/房间/模型/历史/AI 回复…）；右侧指令胶囊 `› !oai` 或时间戳胶囊。几何统一由 `folio::kit::masthead_brand` 产出，OAI 与 AI 资讯共用 |
 | 刊头 Hero | 宋体 900 标题；副题或自描述元信息；AI 回复在副题缺省时自动生成「N 字 · 阅读约 M 分钟」 |
 | 仪表带 Gauge | 单容器 + 发丝分隔读数格；标签 11px 弱墨，数值 15.5px 800 或等宽强调色 |
 | 分节头 Section | 朱砂卷号 `01` + 图标 + 宋体标题 + 发丝导线 + 右侧计数胶囊 |
@@ -149,6 +149,8 @@ help 482.1 / rooms 392.5 / models 410.3 / history 420.6 / chat 410.7 / error 392
 | 入场动画与减弱动效 | `verify_card_design.mjs` 舞台：`animation-name=folio-rise`、重播计数递增、`prefers-reduced-motion` 下 `animation-name=none` |
 | 舞台交互（切卡 / 明暗 / 键盘 / 无溢出 / 无报错） | 同上：`stage:initial_* / dark_toggle / dark_palette / replay_increments / key_right / key_theme / nav_click / no_overflow / no_js_errors` |
 | 3 方案实测对比 | `OAI_CARD_VARIANTS=1` 输出 `variants/`，`verify_card_folio.py` 校验同高/零违规 |
+| 左上角品牌图标与 WebUI 站点图标同源 | `acumen-cards` 单测 `brand::tests`：`brand_tile_matches_webui_icon_svg_byte_for_byte`（与 `res/console/icon.svg`、`#i-logo` 逐字符相等）与 `native_brand_raster_matches_webui_icon`（tiny-skia 直绘 vs resvg 渲染 `icon.svg`，4× 逐像素 mean_abs_diff < 0.1）；`verify_card_folio.py` / `verify_ai_news.py` 校验每份 HTML 镜像含 `#i-logo` 全文并逐像素校验 PNG 左上角磁贴（`#007650`/`#F7FEFA`/`#A7F3D0`、圆角、无旧渐变）；`verify_card_design.mjs` 比对 DOM `.brand-tile` 与 WebUI `#i-logo` |
+| 顶栏版式跨插件一致 | `folio::kit::masthead_brand` 单一几何来源，OAI 与 AI 资讯回复卡片共用；`verify_ai_news.py` 同步执行品牌磁贴校验 |
 | 性能 100× 级提升 | `verify_card_folio.py` 解析 `CARD_BENCH`，断言单卡均值 < 9ms、小卡 < 5ms、冷首卡 < 150ms、吞吐 > 200 张/秒、小卡加速 ≥ 80×、吞吐加速 ≥ 100×，并打印实测加速比 |
 | 出图失败/超高回退 | OAI 单测 `all_fixtures_pass_layout_audit`（超高返回错误）与 `main.rs` 既有回退分支 |
 
@@ -163,11 +165,12 @@ cargo test -p acumen-oai card::tests          # OAI 卡片单测与夹具
 
 ## 9. 文件结构
 
+- `crates/cards/src/brand.rs`：知微品牌标志「翡翠明眸」唯一同源几何（`LOGO_INNER` 与 WebUI `#i-logo` 逐字符一致，常量驱动原生光栅 `draw_brand`）
 - `crates/cards/src/folio/tokens.rs`：三层令牌、明暗调色板、字阶与圆角常量
 - `crates/cards/src/folio/text.rs`：字体发现、HarfRust 塑形、CJK 断行禁则、字形/emoji 缓存
 - `crates/cards/src/folio/paint.rs`：排版 IR（`Page`/`Op`）、tiny-skia 画家、图标、品牌磁贴、SDF 柔影、NEON 去交织、PNG 编码
 - `crates/cards/src/folio/md.rs` / `md_render.rs`：Markdown 解析、语法高亮、刊本渲染
-- `crates/cards/src/folio/kit.rs`：`Doc` 构建器与通用版块
+- `crates/cards/src/folio/kit.rs`：`Doc` 构建器与通用版块（含跨插件共用的 `masthead_brand` 顶栏品牌锁定位）
 - `crates/cards/src/folio/mirror.rs`：同一 IR 的 HTML 镜像与舞台动效 CSS
 - `crates/cards/src/folio/audit.rs`：排版零容忍审计
 - `crates/plugins/oai/src/card.rs`：Notice → Page 版式、缓存与发送文件、镜像、夹具与基准

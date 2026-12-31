@@ -5,7 +5,7 @@
 
 use super::text::{self, FontBook};
 use super::tokens::{Rgba, Role};
-use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Shader, SpreadMode, Stroke, Transform};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Shader, Stroke, Transform};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bounds {
@@ -674,17 +674,39 @@ fn draw_icon(
     }
 }
 
-/// 知微品牌磁贴（翡翠明眸 + 双叶嫩芽）。几何与 `brand_tile()` SVG 完全同源（64 网格）。
+/// 知微品牌磁贴（翡翠明眸 · 双叶嫩芽）。
+///
+/// 几何、颜色、线宽与圆角全部来自 [`crate::brand`]，与 WebUI 站点图标
+/// （`res/console/icon.svg` / `#i-logo`）逐点一致：平面翡翠牌面 `#007650`、
+/// 纸白明眸、薄荷瞳孔与双叶、0.14 白色内描边；不随晨纸/夜墨换色。
 fn draw_brand(pm: &mut Pixmap, x: f32, y: f32, size: f32, scale: f32) {
-    let k = size * scale / 64.0;
+    use crate::brand;
+    let k = size * scale / brand::GRID;
+    if k <= 0.0 {
+        return;
+    }
     let ox = x * scale;
     let oy = y * scale;
     let px = |v: f32| ox + v * k;
     let py = |v: f32| oy + v * k;
-    // 圆角底板 + 对角渐变
+    let solid = |rgb: [u8; 3], a: u8| -> Paint<'_> {
+        Paint {
+            shader: Shader::SolidColor(Color::from_rgba8(rgb[0], rgb[1], rgb[2], a)),
+            anti_alias: true,
+            ..Default::default()
+        }
+    };
+    let push_cubics = |pb: &mut PathBuilder, start: (f32, f32), cubics: &[((f32, f32), (f32, f32), (f32, f32))]| {
+        pb.move_to(px(start.0), py(start.1));
+        for ((c1x, c1y), (c2x, c2y), (ex, ey)) in cubics {
+            pb.cubic_to(px(*c1x), py(*c1y), px(*c2x), py(*c2y), px(*ex), py(*ey));
+        }
+    };
+
+    // 1) 圆角牌面 #007650（rx=15 / 64 网格）
+    let r = brand::TILE_RADIUS * k;
+    let (x0, y0, x1, y1) = (ox, oy, ox + brand::GRID * k, oy + brand::GRID * k);
     let mut pb = PathBuilder::new();
-    let r = 16.0 * k;
-    let (x0, y0, x1, y1) = (ox, oy, ox + 64.0 * k, oy + 64.0 * k);
     pb.move_to(x0 + r, y0);
     pb.line_to(x1 - r, y0);
     pb.cubic_to(x1 - r + r * KAPPA, y0, x1, y0 + r - r * KAPPA, x1, y0 + r);
@@ -695,142 +717,67 @@ fn draw_brand(pm: &mut Pixmap, x: f32, y: f32, size: f32, scale: f32) {
     pb.line_to(x0, y0 + r);
     pb.cubic_to(x0, y0 + r - r * KAPPA, x0 + r - r * KAPPA, y0, x0 + r, y0);
     pb.close();
-    if let Some(base) = pb.finish() {
-        let grad = tiny_skia::LinearGradient::new(
-            tiny_skia::Point::from_xy(x0, y0),
-            tiny_skia::Point::from_xy(x1, y1),
-            vec![
-                tiny_skia::GradientStop::new(0.0, Color::from_rgba8(0x2b, 0x30, 0x36, 255)),
-                tiny_skia::GradientStop::new(0.55, Color::from_rgba8(0x18, 0x1b, 0x20, 255)),
-                tiny_skia::GradientStop::new(1.0, Color::from_rgba8(0x0a, 0x0c, 0x10, 255)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        );
-        if let Some(sh) = grad {
-            let paint = Paint {
-                shader: sh,
-                anti_alias: true,
+    if let Some(tile) = pb.finish() {
+        pm.fill_path(&tile, &solid(brand::TILE_RGB, 255), FillRule::Winding, Transform::identity(), None);
+        // 2) 明眸轮廓：纸白描边 4.1，圆头圆角
+        let mut eye = PathBuilder::new();
+        push_cubics(&mut eye, brand::EYE_START, &brand::EYE_CUBICS);
+        eye.close();
+        if let Some(path) = eye.finish() {
+            let stroke = Stroke {
+                width: brand::EYE_STROKE * k,
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
                 ..Default::default()
             };
-            pm.fill_path(&base, &paint, FillRule::Winding, Transform::identity(), None);
+            pm.stroke_path(&path, &solid(brand::INK_RGB, 255), &stroke, Transform::identity(), None);
         }
-        // 右上翡翠辉光
-        let glow = tiny_skia::RadialGradient::new(
-            tiny_skia::Point::from_xy(px(0.78 * 64.0), py(0.12 * 64.0)),
-            0.0,
-            tiny_skia::Point::from_xy(px(0.78 * 64.0), py(0.12 * 64.0)),
-            0.72 * 64.0 * k,
-            vec![
-                tiny_skia::GradientStop::new(0.0, Color::from_rgba8(0x34, 0xD3, 0x99, 61)),
-                tiny_skia::GradientStop::new(1.0, Color::from_rgba8(0x34, 0xD3, 0x99, 0)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        );
-        if let Some(sh) = glow {
-            let paint = Paint {
-                shader: sh,
-                anti_alias: true,
-                ..Default::default()
-            };
-            pm.fill_path(&base, &paint, FillRule::Winding, Transform::identity(), None);
+        // 3) 薄荷瞳孔
+        let (cx, cy, pr) = brand::PUPIL;
+        let mut pupil = PathBuilder::new();
+        pupil.push_circle(px(cx), py(cy), pr * k);
+        if let Some(path) = pupil.finish() {
+            pm.fill_path(&path, &solid(brand::MINT_RGB, 255), FillRule::Winding, Transform::identity(), None);
         }
-        // 内描边
-        let paint = Paint {
-            shader: Shader::SolidColor(Color::from_rgba8(255, 255, 255, 41)),
-            anti_alias: true,
-            ..Default::default()
-        };
-        let stroke = Stroke {
-            width: 1.0 * k,
-            ..Default::default()
-        };
-        pm.stroke_path(&base, &paint, &stroke, Transform::identity(), None);
-    }
-    if k <= 0.0 {
-        return;
-    }
-    // 明眸轮廓
-    let mut eye = PathBuilder::new();
-    eye.move_to(px(15.2), py(34.2));
-    eye.cubic_to(px(19.8), py(24.8), px(25.5), py(21.0), px(32.0), py(21.0));
-    eye.cubic_to(px(38.5), py(21.0), px(44.2), py(24.8), px(48.8), py(34.2));
-    eye.cubic_to(px(44.2), py(42.4), px(38.5), py(45.6), px(32.0), py(45.6));
-    eye.cubic_to(px(25.5), py(45.6), px(19.8), py(42.4), px(15.2), py(34.2));
-    eye.close();
-    if let Some(p) = eye.finish() {
-        let paint = Paint {
-            shader: Shader::SolidColor(Color::from_rgba8(248, 250, 249, 255)),
-            anti_alias: true,
-            ..Default::default()
-        };
-        let stroke = Stroke {
-            width: 4.2 * k,
-            line_join: LineJoin::Round,
-            ..Default::default()
-        };
-        pm.stroke_path(&p, &paint, &stroke, Transform::identity(), None);
-    }
-    // 叶色渐变
-    let leaf_grad = |pm: &mut Pixmap, path: tiny_skia::Path, alpha: u8| {
-        let sh = tiny_skia::LinearGradient::new(
-            tiny_skia::Point::from_xy(px(18.0), py(22.0)),
-            tiny_skia::Point::from_xy(px(44.0), py(12.0)),
-            vec![
-                tiny_skia::GradientStop::new(0.0, Color::from_rgba8(0x0a, 0x9c, 0x70, alpha)),
-                tiny_skia::GradientStop::new(1.0, Color::from_rgba8(0x6e, 0xe7, 0xb7, alpha)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        );
-        if let Some(sh) = sh {
-            let paint = Paint {
-                shader: sh,
-                anti_alias: true,
-                ..Default::default()
-            };
-            pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        // 4) 双叶嫩芽（大叶 + 小叶，同一薄荷色）
+        for (start, cubics) in [
+            (brand::LEAF_START, &brand::LEAF_CUBICS[..]),
+            (brand::SPROUT_START, &brand::SPROUT_CUBICS[..]),
+        ] {
+            let mut leaf = PathBuilder::new();
+            push_cubics(&mut leaf, start, cubics);
+            leaf.close();
+            if let Some(path) = leaf.finish() {
+                pm.fill_path(&path, &solid(brand::MINT_RGB, 255), FillRule::Winding, Transform::identity(), None);
+            }
         }
-    };
-    // 双叶
-    let mut l1 = PathBuilder::new();
-    l1.move_to(px(34.2), py(21.0));
-    l1.cubic_to(px(35.6), py(16.9), px(38.6), py(14.6), px(42.6), py(14.3));
-    l1.cubic_to(px(42.5), py(18.2), px(40.0), py(20.9), px(36.2), py(21.7));
-    l1.close();
-    if let Some(p) = l1.finish() {
-        leaf_grad(pm, p, 255);
-    }
-    let mut l2 = PathBuilder::new();
-    l2.move_to(px(29.8), py(21.0));
-    l2.cubic_to(px(28.4), py(17.2), px(25.7), py(15.0), px(22.2), py(14.7));
-    l2.cubic_to(px(22.3), py(18.3), px(24.5), py(20.8), px(27.9), py(21.6));
-    l2.close();
-    if let Some(p) = l2.finish() {
-        leaf_grad(pm, p, 209);
-    }
-    // 虹膜
-    let mut iris = PathBuilder::new();
-    iris.push_circle(px(32.0), py(33.3), 6.2 * k);
-    if let Some(p) = iris.finish() {
-        let sh = tiny_skia::LinearGradient::new(
-            tiny_skia::Point::from_xy(px(26.0), py(39.0)),
-            tiny_skia::Point::from_xy(px(38.0), py(27.0)),
-            vec![
-                tiny_skia::GradientStop::new(0.0, Color::from_rgba8(0x0a, 0x9c, 0x70, 255)),
-                tiny_skia::GradientStop::new(1.0, Color::from_rgba8(0x6e, 0xe7, 0xb7, 255)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        );
-        if let Some(sh) = sh {
-            let paint = Paint {
-                shader: sh,
-                anti_alias: true,
+        // 5) 0.14 白色内描边（0.5 内缩，rx=14.5）
+        let ins = brand::RIM_INSET * k;
+        let rr = brand::RIM_RADIUS * k;
+        let (rx0, ry0, rx1, ry1) = (x0 + ins, y0 + ins, x0 + ins + brand::RIM_SIZE * k, y0 + ins + brand::RIM_SIZE * k);
+        let mut rim = PathBuilder::new();
+        rim.move_to(rx0 + rr, ry0);
+        rim.line_to(rx1 - rr, ry0);
+        rim.cubic_to(rx1 - rr + rr * KAPPA, ry0, rx1, ry0 + rr - rr * KAPPA, rx1, ry0 + rr);
+        rim.line_to(rx1, ry1 - rr);
+        rim.cubic_to(rx1, ry1 - rr + rr * KAPPA, rx1 - rr + rr * KAPPA, ry1, rx1 - rr, ry1);
+        rim.line_to(rx0 + rr, ry1);
+        rim.cubic_to(rx0 + rr - rr * KAPPA, ry1, rx0, ry1 - rr + rr * KAPPA, rx0, ry1 - rr);
+        rim.line_to(rx0, ry0 + rr);
+        rim.cubic_to(rx0, ry0 + rr - rr * KAPPA, rx0 + rr - rr * KAPPA, ry0, rx0 + rr, ry0);
+        rim.close();
+        if let Some(path) = rim.finish() {
+            let stroke = Stroke {
+                width: brand::RIM_STROKE * k,
                 ..Default::default()
             };
-            pm.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
+            pm.stroke_path(
+                &path,
+                &solid([brand::RIM_RGBA[0], brand::RIM_RGBA[1], brand::RIM_RGBA[2]], brand::RIM_RGBA[3]),
+                &stroke,
+                Transform::identity(),
+                None,
+            );
         }
     }
 }

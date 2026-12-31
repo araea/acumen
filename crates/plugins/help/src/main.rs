@@ -249,14 +249,13 @@ fn shell(
     };
     format!(
         r#"<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>{css}</style></head>
-<body class="md-text{theme}">{defs}<div class="shot"><div class="card">
+<body class="md-text{theme}"><div class="shot"><div class="card">
 <div class="top"><div class="brand">{brand}<div class="brand-text"><span class="brand-name">知微</span><span class="kicker-en">{kicker_en}</span></div></div><span class="stamp-pill">{stamp}</span></div>
 <div class="hero"><h1{title_class}>{title}</h1>{subtitle_html}</div>
 {body}
 {foot_html}
 </div></div></body></html>"#,
         css = design_css(),
-        defs = acumen_cards::brand_defs(),
         theme = theme,
         brand = brand_svg("brand-tile"),
         kicker_en = esc(kicker_en),

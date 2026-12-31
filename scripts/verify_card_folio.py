@@ -66,6 +66,52 @@ THEME = {
 }
 FIXTURES = ["help", "rooms", "models", "history", "chat", "error", "prompt", "default_model"]
 
+# WebUI 站点图标权威标记（res/console/index.html 内联 #i-logo，由 make-icons.py 生成）
+def webui_logo_inner():
+    html = (ROOT / "res/console/index.html").read_text(encoding="utf-8")
+    m = re.search(r'<symbol id="i-logo" viewBox="0 0 64 64">(.*?)</symbol>', html, re.S)
+    if not m:
+        raise SystemExit("missing #i-logo symbol in res/console/index.html")
+    return m.group(1)
+
+WEBUI_LOGO = webui_logo_inner()
+WEBUI_BRAND_TILE = f'<svg class="brand-tile" viewBox="0 0 64 64" aria-hidden="true">{WEBUI_LOGO}</svg>'
+
+
+def verify_brand_tile(im, width, prefix):
+    """左上角品牌磁贴与 WebUI 站点图标同源：几何 28px@(32,28)、翡翠 #007650 牌面、
+    纸白明眸 #F7FEFA、薄荷瞳叶 #A7F3D0，无旧版深色渐变残留。"""
+    scale = width / 480.0
+    k = 28.0 * scale / 64.0
+    x0, y0, side = 32.0 * scale, 28.0 * scale, 28.0 * scale
+
+    def at(gx, gy):
+        return pixel(im, int(round(x0 + gx * k)), int(round(y0 + gy * k)))
+
+    tile_bg = at(8, 32)
+    check(f"{prefix}:brand_tile_bg", near(tile_bg, (0, 118, 80), 8), tile_bg)
+    check(f"{prefix}:brand_tile_corner_round", not near(at(1, 1), (0, 118, 80), 28), at(1, 1))
+    check(f"{prefix}:brand_tile_corner_inside", near(at(10, 10), (0, 118, 80), 8), at(10, 10))
+    pupil = at(32, 33.4)
+    check(f"{prefix}:brand_tile_pupil", near(pupil, (167, 243, 208), 10), pupil)
+    eye = at(32, 21.2)
+    check(f"{prefix}:brand_tile_eye", near(eye, (247, 254, 250), 14), eye)
+    green = mint = ink = total = 0
+    for y in range(int(round(y0)), int(round(y0 + side))):
+        for x in range(int(round(x0)), int(round(x0 + side))):
+            c = pixel(im, x, y)
+            total += 1
+            if near(c, (0, 118, 80), 10):
+                green += 1
+            elif near(c, (167, 243, 208), 12):
+                mint += 1
+            elif near(c, (247, 254, 250), 12):
+                ink += 1
+    check(f"{prefix}:brand_tile_green_dominant", green / total > 0.45, f"{green}/{total}")
+    check(f"{prefix}:brand_tile_mint_present", mint / total > 0.02, f"{mint}/{total}")
+    check(f"{prefix}:brand_tile_ink_present", ink / total > 0.03, f"{ink}/{total}")
+
+
 checks = []
 
 
@@ -229,6 +275,8 @@ def verify_fixture_entries(out: Path, manifest):
         if html.is_file():
             h = html.read_text(encoding="utf-8")
             check(f"{key}:brand_once", h.count("brand-name") == 1 and ">知微</div>" in h, h.count("brand-name"))
+            check(f"{key}:brand_tile_webui", WEBUI_BRAND_TILE in h, "brand-tile != WebUI #i-logo")
+            check(f"{key}:brand_no_legacy_gradient", "url(#zw" not in h and "Gradient" not in h, "legacy gradient residue")
             check(f"{key}:no_external", "http://" not in h and "https://" not in h)
             check(f"{key}:taxonomy_hidden", '<span class="kicker-en">' in h)
             check(f"{key}:mirror_text", 'class="op t' in h, "")
@@ -264,6 +312,7 @@ def verify_fixture_entries(out: Path, manifest):
         check(f"{key}:seal_present", stats["seal"] >= 12, stats["seal"])
         other = "dark" if t == "light" else "light"
         check(f"{key}:theme_isolation", not near(pixel(im, 0, 0), THEME[other]["paper"]), pixel(im, 0, 0))
+        verify_brand_tile(im, meta["w"], key)
 
 
 def verify_variants(out: Path):

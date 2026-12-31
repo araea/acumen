@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "oai",
-  "version": "2.9.6",
+  "version": "2.9.7",
   "display_name": "OAI Agent 房间与模型接入",
   "summary": "OAI Agent 房间与模型接入：统一承载多房间对话、模型调用与可复用智能体运行时。full 房间采用 pi 风格 Agent Harness v2：无人工步数/超时/命令长度上限的真实宿主 shell 与任意路径文件工具（流式读取、并行搜索）、Skills 技能、AGENTS.md 项目上下文与 CLI 扩展工具（acumen-cli-tool/v1，放置脚本即注册为模型工具），模型可自由执行任意命令与代码，能力边界通过 CLI 无限扩展；同时拥有聊天历史、Satori、数据库、联网、多模态、提醒、手记、子助手（同样完整工具、可继续委派）与插件管理等能力；其它插件可复用同一 Agent 房间并通过作用域策略特化。长回复与各类提示面板由 Lumen Folio 2030 原生直绘为刊本卡片（不依赖浏览器截图）。",
   "tagline": "给群聊开几间 AI 房间",

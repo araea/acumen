@@ -845,3 +845,44 @@ pub fn ops_extent_x(ops: &[Op]) -> f32 {
         .map(|o| o.bbox().x1)
         .fold(0f32, f32::max)
 }
+
+/// 顶栏品牌磁贴边长（逻辑 px）；与 WebUI 站点图标同源的 64 网格标志等比缩放。
+pub const BRAND_TILE: f32 = 28.0;
+/// 顶栏品牌锁定位（品牌磁贴、宋体「知微」、发丝竖线、语境标签）的几何锚点。
+///
+/// 所有 Folio 刊本共用同一套版式语言：OAI 回复卡片与 AI 资讯卡片（以及未来新增卡片）
+/// 必须调用 [`masthead_brand`]，不得各自复制坐标，以保证左上角图标、刊名与语境标签
+/// 在所有卡片和 WebUI 之间始终对齐。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MastheadBrand {
+    pub tile_x: f32,
+    pub tile_y: f32,
+    pub tile_size: f32,
+    pub brand_baseline: f32,
+    /// 刊名右边界（发丝竖线所在 x）。
+    pub divider_x: f32,
+    pub kicker_x: f32,
+    pub kicker_baseline: f32,
+}
+
+/// 绘制顶栏品牌锁定位并返回锚点（右侧指令/时间戳胶囊按内容栏右缘自行定位）。
+pub fn masthead_brand(doc: &mut Doc, x: f32, y: f32, kicker_zh: &str) -> MastheadBrand {
+    let pal = doc.pal;
+    let tile = BRAND_TILE;
+    doc.brand(x, y + 1.0, tile);
+    let brand_st = TextStyle::new(doc.display, 16.5, 900, pal.ink).ls(0.04);
+    let bw = doc.text_baseline(Tag::Chrome, x + tile + 9.0, y + 20.5, "知微", &brand_st, "brand-name", 0);
+    let kx = x + tile + 9.0 + bw + 9.0;
+    doc.vline(Tag::Chrome, kx, y + 7.0, y + 21.0, pal.hairline);
+    let kick = TextStyle::new(Role::Sans, fs::MICRO, 650, pal.ink_faint).ls(0.08);
+    doc.text_baseline(Tag::Chrome, kx + 9.0, y + 19.5, kicker_zh, &kick, "kicker-zh", 0);
+    MastheadBrand {
+        tile_x: x,
+        tile_y: y + 1.0,
+        tile_size: tile,
+        brand_baseline: y + 20.5,
+        divider_x: kx,
+        kicker_x: kx + 9.0,
+        kicker_baseline: y + 19.5,
+    }
+}

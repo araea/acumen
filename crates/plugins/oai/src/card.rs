@@ -33,7 +33,7 @@ const CACHE_TTL_SECS: u64 = 24 * 3600;
 const CACHE_KEEP: usize = 24;
 const CACHE_SAFE_AGE_SECS: u64 = 600;
 /// 设计系统版本：参与缓存键，升级版式后旧缓存自动失效。
-const DESIGN_VERSION: &str = "folio-2030.1";
+const DESIGN_VERSION: &str = "folio-2030.2";
 
 static RENDER_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -564,30 +564,8 @@ fn draw_masthead(sh: &mut Shell, n: &Notice) {
     let cx = tok::CONTENT_X;
     let cw = tok::CONTENT_W;
     let y = sh.y;
-    let tile = 28.0;
-    sh.doc.brand(cx, y + 1.0, tile);
-    let brand_st = TextStyle::new(sh.display, 16.5, 900, pal.ink).ls(0.04);
-    let bw = sh.doc.text_baseline(
-        Tag::Chrome,
-        cx + tile + 9.0,
-        y + 20.5,
-        "知微",
-        &brand_st,
-        "brand-name",
-        0,
-    );
-    let kx = cx + tile + 9.0 + bw + 9.0;
-    sh.doc.vline(Tag::Chrome, kx, y + 7.0, y + 21.0, pal.hairline);
-    let kick = TextStyle::new(Role::Sans, fs::MICRO, 650, pal.ink_faint).ls(0.08);
-    sh.doc.text_baseline(
-        Tag::Chrome,
-        kx + 9.0,
-        y + 19.5,
-        kicker_zh(&n.kicker_en),
-        &kick,
-        "kicker-zh",
-        0,
-    );
+    // 顶栏品牌锁定位：与 WebUI 站点图标同源的品牌磁贴 + 知微刊名 + 发丝竖线 + 语境标签
+    acumen_cards::folio::kit::masthead_brand(&mut sh.doc, cx, y, kicker_zh(&n.kicker_en));
     // 右侧：指令胶囊 / 时间戳胶囊
     if !n.command.is_empty() {
         let st = TextStyle::new(Role::Mono, 12.0, 700, pal.accent_strong);

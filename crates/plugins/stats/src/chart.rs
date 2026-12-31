@@ -301,13 +301,12 @@ fn doc_open(width: u32, _height: u32, theme: &Theme, font_override: &str) -> Str
         .format("%m-%d %H:%M");
     format!(
         "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><style>{base_css}{theme_vars}{font_css}body{{width:{width}px}}</style></head>\
-         <body{skin}>{defs}<div class=\"shot\"><div class=\"card\">\
+         <body{skin}><div class=\"shot\"><div class=\"card\">\
          <div class=\"top\"><div class=\"brand\">{brand}<div class=\"brand-text\"><span class=\"brand-name\">知微</span><span class=\"kicker-en\">STATS</span></div></div><span class=\"stamp-pill\">{stamp}</span></div>",
         base_css = acumen_cards::CARD_CSS,
         theme_vars = theme_vars,
         width = width,
         skin = skin,
-        defs = acumen_cards::brand_defs(),
         brand = acumen_cards::brand_tile("brand-tile"),
         stamp = stamp,
     )

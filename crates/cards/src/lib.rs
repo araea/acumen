@@ -5,7 +5,10 @@
 //! - `CARD_CSS`：Lumen Ink 2027 的 CSS 版式层，保留给其余仍走 HTML 截图的插件
 //!   （help / ai-news / gles / stats 走势图等），与 `folio` 的语义令牌同源。
 
+pub mod brand;
 pub mod folio;
+
+pub use brand::{brand_defs, brand_tile};
 
 pub const CARD_CSS: &str = include_str!("../assets/lumen-card.css");
 
@@ -82,21 +85,4 @@ pub fn icon(name: &str) -> &'static str {
             "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/></svg>"
         }
     }
-}
-
-/// 品牌图形渐变定义（页面内放一次）。
-pub fn brand_defs() -> &'static str {
-    r##"<svg width="0" height="0" style="position:absolute;left:-999px" aria-hidden="true"><defs>
-    <linearGradient id="zwbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2b3036"/><stop offset=".55" stop-color="#181b20"/><stop offset="1" stop-color="#0a0c10"/></linearGradient>
-    <radialGradient id="zwglow" cx=".78" cy=".12" r=".72"><stop offset="0" stop-color="#34D399" stop-opacity=".24"/><stop offset="1" stop-color="#34D399" stop-opacity="0"/></radialGradient>
-    <linearGradient id="zwseed" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0a9c70"/><stop offset="1" stop-color="#6ee7b7"/></linearGradient>
-    </defs></svg>"##
-}
-
-/// 知微品牌磁贴（翡翠明眸 / 双叶嫩芽，统一于 WebUI 的「翡翠明眸」标志）。
-pub fn brand_tile(class: &str) -> String {
-    format!(
-        r##"<svg class="{class}" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="url(#zwbg)"/><rect width="64" height="64" rx="16" fill="url(#zwglow)"/><path d="M15.2 34.2C19.8 24.8 25.5 21 32 21C38.5 21 44.2 24.8 48.8 34.2C44.2 42.4 38.5 45.6 32 45.6C25.5 45.6 19.8 42.4 15.2 34.2Z" fill="none" stroke="#F8FAF9" stroke-width="4.2" stroke-linejoin="round"/><circle cx="32" cy="33.3" r="6.2" fill="url(#zwseed)"/><path d="M34.2 21C35.6 16.9 38.6 14.6 42.6 14.3C42.5 18.2 40 20.9 36.2 21.7Z" fill="url(#zwseed)"/><path d="M29.8 21C28.4 17.2 25.7 15 22.2 14.7C22.3 18.3 24.5 20.8 27.9 21.6Z" fill="url(#zwseed)" opacity=".82"/><rect x=".5" y=".5" width="63" height="63" rx="15.5" fill="none" stroke="#FFFFFF" stroke-opacity=".16"/></svg>"##,
-        class = class
-    )
 }
