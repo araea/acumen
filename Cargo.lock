@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "acumen-oai"
-version = "2.9.4"
+version = "2.9.5"
 dependencies = [
  "acumen-cards",
  "acumen-proto",

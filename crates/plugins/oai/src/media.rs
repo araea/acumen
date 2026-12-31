@@ -478,6 +478,7 @@ struct ImageOptions {
     quality: Option<String>,
     n: u32,
     prompt_extend: bool,
+    enable_thinking: bool,
     force_rgba: bool,
     consistent_edit: bool,
     seed: Option<u32>,
@@ -491,6 +492,9 @@ impl Default for ImageOptions {
             quality: None,
             n: 1,
             prompt_extend: true,
+            // 官方文档：enable_thinking 默认 true，提示词改写时思考会显著增加耗时；
+            // 默认关闭以保证出图速度，用户可用 --thinking 重新开启。
+            enable_thinking: false,
             force_rgba: false,
             consistent_edit: false,
             seed: None,
@@ -552,6 +556,8 @@ fn parse_image_options(input: &str) -> ImageOptions {
             }
             "--no-extend" | "--prompt-extend=false" | "--直出" => opts.prompt_extend = false,
             "--extend" | "--prompt-extend" | "--prompt-extend=true" => opts.prompt_extend = true,
+            "--thinking" | "--prompt-thinking" => opts.enable_thinking = true,
+            "--no-thinking" | "--prompt-thinking=false" => opts.enable_thinking = false,
             "--rgba" | "--force-rgba" | "--transparent" | "--透明" => opts.force_rgba = true,
             "--consistent-edit" | "--consistent" | "--连续编辑" => opts.consistent_edit = true,
             _ => words.push(tok),
@@ -595,14 +601,54 @@ fn dashscope_root(base: &str) -> String {
     root
 }
 
-fn qwen_size(size: Option<&str>) -> Option<String> {
-    size.map(|s| {
-        if s.eq_ignore_ascii_case("auto") {
-            "auto".to_string()
-        } else {
-            s.replace('x', "*").replace('X', "*")
-        }
-    })
+fn qwen_size(size: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = size.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if raw.eq_ignore_ascii_case("auto") {
+        // 官方文档：不指定 size 时由模型按提示词自动推荐分辨率。
+        return Ok(None);
+    }
+    let normalized = raw.replace('x', "*").replace('X', "*");
+    let (w, h) = normalized
+        .split_once('*')
+        .ok_or_else(|| format!("Qwen Image 尺寸格式应为 宽*高：{raw}"))?;
+    let width: u32 = w
+        .trim()
+        .parse()
+        .map_err(|_| format!("Qwen Image 尺寸宽度无效：{raw}"))?;
+    let height: u32 = h
+        .trim()
+        .parse()
+        .map_err(|_| format!("Qwen Image 尺寸高度无效：{raw}"))?;
+    if width == 0 || height == 0 {
+        return Err(format!("Qwen Image 尺寸必须为正数：{raw}"));
+    }
+    let total = u64::from(width) * u64::from(height);
+    let (lo, hi) = (512u64 * 512, 2048u64 * 2048);
+    if !(lo..=hi).contains(&total) {
+        return Err(format!(
+            "Qwen Image 尺寸总像素需在 512*512 到 2048*2048 之间，当前 {width}*{height}"
+        ));
+    }
+    // 官方约束宽高比 1:8 到 8:1；用乘法精确判断避免小数截断。
+    if u64::from(width.max(height)) > u64::from(width.min(height)).saturating_mul(8) {
+        return Err(format!(
+            "Qwen Image 宽高比需在 1:8 到 8:1 之间，当前 {width}*{height}"
+        ));
+    }
+    Ok(Some(format!("{width}*{height}")))
+}
+
+/// 官方文档：qwen-image-3.5 / 2.1 支持 1-10 张参考图，qwen-image-3.0 支持 1-3 张。
+fn qwen_ref_limit(model: &str) -> usize {
+    let bare = model.trim().to_ascii_lowercase();
+    let bare = bare.rsplit('/').next().unwrap_or(&bare).to_string();
+    if bare.starts_with("qwen-image-3.0") {
+        3
+    } else {
+        10
+    }
 }
 
 fn detect_mime(bytes: &[u8]) -> (&'static str, &'static str) {
@@ -798,13 +844,15 @@ async fn generate_qwen_image(
 ) -> Result<String, String> {
     // consistent_edit 只对单张参考图有效；模型在多图合成时可能误设该开关，这里自动降级
     // 为普通多图编辑，避免整次生成失败。用户显式要求且只有一张参考图时保持原语义。
-    let consistent_edit = opts.consistent_edit && source_images.len() == 1;
+    let ref_limit = qwen_ref_limit(&endpoint.model);
+    let refs: Vec<&String> = source_images.iter().take(ref_limit).collect();
+    let consistent_edit = opts.consistent_edit && refs.len() == 1;
     if opts.consistent_edit && !consistent_edit {
         ctx.log(
             "info",
             &format!(
                 "Qwen Image consistent_edit ignored: {} reference images",
-                source_images.len()
+                refs.len()
             ),
         );
     }
@@ -812,7 +860,7 @@ async fn generate_qwen_image(
         return Err("Qwen Image 的 consistent_edit 与 force_rgba 不能同时开启".into());
     }
     let mut content = Vec::new();
-    for source in source_images.iter().take(10) {
+    for source in &refs {
         content.push(json!({"image": image_input_data_url(ctx, source).await?}));
     }
     content.push(json!({"text": opts.prompt.trim()}));
@@ -820,7 +868,10 @@ async fn generate_qwen_image(
         "n": opts.n,
         "prompt_extend": opts.prompt_extend,
     });
-    if let Some(size) = qwen_size(opts.size.as_deref()) {
+    if opts.prompt_extend {
+        parameters["enable_thinking"] = json!(opts.enable_thinking);
+    }
+    if let Some(size) = qwen_size(opts.size.as_deref())? {
         parameters["size"] = json!(size);
     }
     if let Some(seed) = opts.seed {
@@ -841,9 +892,9 @@ async fn generate_qwen_image(
         "{}/api/v1/services/aigc/multimodal-generation/generation",
         dashscope_root(&endpoint.base)
     );
-    // Qwen Image 3.5 同步接口在高峰期单次生成可达 2-3 分钟；至少给 300 秒，
-    // 避免按聊天请求的 180 秒上限被提前掐断。
-    let timeout_ms = cfg.request_timeout_ms().max(300_000).clamp(60_000, 600_000);
+    // 官方 OpenAI 兼容文档建议图像生成从 600 秒起设置客户端超时（多图/并发更慢），
+    // 同步生成在高峰期可达 3 分钟以上；统一给满 600 秒，避免中途掐断。
+    let timeout_ms = cfg.request_timeout_ms().max(600_000).clamp(60_000, 600_000);
     let started = Instant::now();
     let (status, value, raw) = http_json(
         ctx,
@@ -947,7 +998,7 @@ pub async fn generate_image(
     }
     if !source_images.is_empty() && is_qwen_image_model(&endpoint.model) {
         let mut images = Vec::new();
-        for source in source_images.iter().take(10) {
+        for source in source_images.iter().take(qwen_ref_limit(&endpoint.model)) {
             images.push(image_input_data_url(ctx, source).await?);
         }
         body["image"] = json!(images);
@@ -1624,12 +1675,23 @@ mod tests {
         assert!(!opts.prompt_extend);
         assert!(opts.force_rgba);
         assert!(opts.consistent_edit);
+        assert!(!opts.enable_thinking);
+        assert!(parse_image_options("猫 --thinking").enable_thinking);
     }
 
     #[test]
     fn qwen_image_size_and_endpoint_detection_are_region_agnostic() {
-        assert_eq!(qwen_size(Some("1536x1024")), Some("1536*1024".into()));
-        assert_eq!(qwen_size(Some("auto")), Some("auto".into()));
+        assert_eq!(
+            qwen_size(Some("1536x1024")).unwrap(),
+            Some("1536*1024".into())
+        );
+        assert_eq!(qwen_size(Some("auto")).unwrap(), None);
+        assert!(qwen_size(Some("256x256")).is_err());
+        assert!(qwen_size(Some("4096x4096")).is_err());
+        assert!(qwen_size(Some("1024x100")).is_err());
+        assert_eq!(qwen_ref_limit("qwen-image-3.5"), 10);
+        assert_eq!(qwen_ref_limit("qwen/qwen-image-2.1-pro"), 10);
+        assert_eq!(qwen_ref_limit("qwen-image-3.0"), 3);
         assert!(is_qwen_image_model("qwen/qwen-image-3.5"));
         assert!(is_qwen_image_model("qwen-image-3.0-pro"));
         assert!(!is_qwen_image_model("qwen-plus"));

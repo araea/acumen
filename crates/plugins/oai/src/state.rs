@@ -813,7 +813,7 @@ pub fn known_official(name: &str) -> Option<(&'static str, &'static str)> {
         "openai" => Some(("https://api.openai.com", "OPENAI_API_KEY")),
         "zhipu" | "glm" => Some(("https://open.bigmodel.cn/api/paas/v4", "ZHIPU_API_KEY")),
         "qwen" | "dashscope" => Some((
-            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
             "DASHSCOPE_API_KEY",
         )),
         "siliconflow" => Some(("https://api.siliconflow.cn/v1", "SILICONFLOW_API_KEY")),

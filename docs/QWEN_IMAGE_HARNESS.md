@@ -15,7 +15,15 @@
 
 Qwen Image 原生通道支持透明 RGBA、尺寸、种子、提示词扩展和 1 到 6 张输出。发送层最多发出 6 张图片，并使用稳定的任务幂等键避免重试重复发送。
 
-Qwen Image 3.5 的 DashScope 同步接口本身延迟较高（实测简单提示词约 2 分钟，复杂多图参考可达 3 分钟），代码已为图像请求保留至少 300 秒超时并在日志记录 `Qwen Image request ... elapsed_ms`。全量 Harness 已提示模型直接调用 `image_generate`，不要先自行下载、缩放或拼接参考图；需要更快出图时可用专用图像房间直出，或加 `--no-extend` 跳过提示词改写。
+Qwen Image 3.5 官方同步接口本身延迟较高（实测简单提示词 2 到 3 分钟，复杂多图参考更久），官方 OpenAI 兼容文档建议客户端超时从 600 秒起配置。代码为图像请求统一保留 600 秒超时并在日志记录 `Qwen Image request ... elapsed_ms`。全量 Harness 已提示模型直接调用 `image_generate`，不要先自行下载、缩放或拼接参考图；需要更快出图时可用专用图像房间直出，或加 `--no-extend` 跳过提示词改写。
+
+接口按官方文档对齐（`platform.qianwenai.com/docs/api-reference/image-generation/qwen-text-to-image`）：
+
+- 同步地址为 `https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation`，配置里的 `api_base` 写 `https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1` 即可自动推导；旧的 `dashscope.aliyuncs.com`、`maas.*`、`qwencloud` 区域地址继续兼容。
+- `prompt_extend` 默认开启；`enable_thinking` 官方默认开启但会增加改写耗时，这里默认关闭，可加 `--thinking` 重新开启。
+- `size` 在发请求前校验：总像素必须在 `512*512` 到 `2048*2048` 之间，宽高比在 1:8 到 8:1 之间；`auto` 等价于不传，由模型自动推荐分辨率。
+- 参考图数量按模型限制：`qwen-image-3.5` / `2.1` 最多 10 张，`qwen-image-3.0` 最多 3 张。
+- `consistent_edit` 仅 `qwen-image-3.5` 且恰好一张参考图时下发；多图或其它模型自动忽略。`force_rgba` 与 `consistent_edit` 互斥。
 
 ## 触发与会话交互
 
@@ -37,7 +45,7 @@ image_default_model = "qwen/qwen-image-3.5"
 image_models = ["qwen-image-3.5", "qwen-image-3.0", "gpt-image-2"]
 
 [plugins.oai.providers.qwen]
-api_base = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_base = "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1"
 api_key = ""
 models = ["qwen-image-3.5"]
 
