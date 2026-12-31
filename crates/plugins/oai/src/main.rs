@@ -21,6 +21,7 @@ mod context;
 mod fetch;
 mod harness;
 mod image_search;
+mod image_refs;
 mod local;
 mod media;
 mod parser;
@@ -1583,18 +1584,39 @@ async fn submit_chat(
     let mut effective_prompt = prompt.to_string();
     if !regenerate
         && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
-        && let Ok(quoted) = ctx.message_get(reply_id, Some(&event.channel_id)).await
-        && let Some(q) = quoted
-            .get("text")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
     {
-        effective_prompt = format!(
-            "引用消息：{}
-{}",
-            q.trim(),
-            effective_prompt
-        );
+        let mut quoted_text = ctx
+            .message_get(reply_id, Some(&event.channel_id))
+            .await
+            .ok()
+            .and_then(|quoted| {
+                quoted
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+            });
+        // 适配器 message.get 不可用时，从宿主历史库补取引用文本（与引用图片兜底一致）。
+        if quoted_text.is_none()
+            && let Ok(history) = ctx
+                .history_query(json!({
+                    "message_id": reply_id,
+                    "channel_id": event.channel_id,
+                    "limit": 1,
+                }))
+                .await
+        {
+            quoted_text = history
+                .pointer("/messages/0/text")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+        }
+        if let Some(q) = quoted_text {
+            effective_prompt = format!("引用消息：{q}\n{effective_prompt}");
+        }
     }
     let default_model = state::effective_default_model(cfg, &stored_now);
     if !captured.is_empty() {
@@ -1772,9 +1794,12 @@ async fn submit_chat(
         "thinking": thinking,
         "current_user": current_user,
         "images": captured.images.clone(),
+        "image_labels": captured.image_labels.clone(),
         "image_refs": captured.avatars.clone(),
+        "image_ref_names": captured.avatar_names.clone(),
         "attachment_files": captured.files.clone(),
         "attachment_records": captured.records.clone(),
+        "attachment_issues": captured.issues.clone(),
         "regenerate": regenerate,
         "temp_mode": temp_mode,
         "event_id": event.event_id,
@@ -2203,37 +2228,38 @@ pub(crate) async fn run_chat_job(
         .unwrap_or_default();
     let is_image = media::is_image_model(&model);
     if is_image {
-        let system_prompt = messages
-            .as_array()
-            .and_then(|arr| {
-                arr.iter()
-                    .find(|m| m.get("role").and_then(Value::as_str) == Some("system"))
-            })
-            .and_then(|m| m.get("content"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        // 图像房间的提示词只带房间人格（system_prompt）与用户画图指令；
+        // 运行时系统块里的群资料/身份/表情库等上下文不应混入绘图提示词。
+        let system_prompt = stored
+            .agents
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(&agent_name))
+            .map(|a| a.system_prompt.trim().to_string())
+            .unwrap_or_default();
         let mut full_prompt = String::new();
         if !system_prompt.trim().is_empty() {
             full_prompt.push_str(system_prompt.trim());
             full_prompt.push('\n');
         }
         full_prompt.push_str(&current_user);
-        let mut source_images = image_names.clone();
-        source_images.extend(image_refs.iter().cloned());
-        let result = media::generate_image(
-            ctx,
-            &cfg,
-            &stored,
-            &model,
-            &full_prompt,
-            &source_images,
-            reply_to.as_deref(),
-            &job.id,
-        )
-        .await;
+        let _ = (&image_names, &image_refs);
+        let request = media::ImageRequest {
+            model_spec: model.clone(),
+            prompts: vec![full_prompt],
+            base_options: media::ImageOptions::default(),
+            refs: image_refs::payload_refs(payload),
+            fallback_refs: Vec::new(),
+            reply_to: reply_to.clone(),
+            job_id: job.id.clone(),
+            agent_name: agent_name.clone(),
+            allow_size_fallback: false,
+            attachment_issues: image_refs::payload_attachment_issues(payload),
+            extra_notes: Vec::new(),
+        };
+        let result = media::generate_images(ctx, &cfg, &stored, request).await;
         return match result {
-            Ok(history_text) => {
+            Ok(outcome) => {
+                let history_text = outcome.history_text;
                 if !temp_mode {
                     save_assistant_history(
                         ctx,
@@ -2360,6 +2386,7 @@ pub(crate) async fn run_chat_job(
     let mut tool_rounds = 0u32;
     let mut tools_degraded = false;
     let mut image_delivery_summary: Option<String> = None;
+    let mut image_failure: Option<String> = None;
     let mut empty_recovery = context::EmptyReplyRecovery::new(None, thinking.clone());
     loop {
         if ctx.is_cancelled() {
@@ -2536,16 +2563,26 @@ pub(crate) async fn run_chat_job(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            let name = call
-                .pointer("/function/name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let args: Value = match call.pointer("/function/arguments") {
-                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
-                Some(other) => other.clone(),
-                None => json!({}),
+            let name = agent::canonical_tool_name(
+                call.pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            );
+            let args: Value = match agent::parse_tool_arguments(call) {
+                Ok(args) => args,
+                Err(error) => {
+                    let content = format!(
+                        "参数解析失败：{error}。请重新调用 {name} 并提供合法 JSON 参数。"
+                    );
+                    conversation.push(json!({
+                        "role": "tool",
+                        "tool_call_id": id,
+                        "content": content,
+                    }));
+                    continue;
+                }
             };
-            let result = match name {
+            let result = match name.as_str() {
                 "web_search" if use_web => {
                     let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                     let site = args.get("site").and_then(Value::as_str);
@@ -2611,16 +2648,25 @@ pub(crate) async fn run_chat_job(
                         agent::execute(ctx, &cfg, job, other, &args, &mut tool_state).await
                     }
                 }
-                other => Err(format!("未知工具：{other}")),
+                other => Err(format!(
+                    "未知工具：{other}。可用工具见工具列表；画图请调用 image_generate。"
+                )),
             };
-            if name == "image_generate"
-                && let Ok(summary) = &result
-                && !summary.trim().is_empty()
-            {
-                image_delivery_summary = Some(summary.clone());
+            if name == "image_generate" {
+                if let Some(info) = tool_state.image_delivery.clone() {
+                    if info.delivered {
+                        image_delivery_summary = Some(info.user_fallback.clone());
+                        image_failure = None;
+                    } else {
+                        image_failure = info.error.clone();
+                    }
+                }
             }
             let content = match result {
                 Ok(text) => text,
+                Err(error) if name == "image_generate" => format!(
+                    "{error}。图片没有发出；如果属于限流/网络抖动可以再调用一次 image_generate；回复用户时用简短自然的话说明原因，不要原样复述本消息。"
+                ),
                 Err(error) => format!("工具执行失败：{error}"),
             };
             conversation.push(json!({
@@ -2646,7 +2692,12 @@ pub(crate) async fn run_chat_job(
             final_text = Some(format!("❌ {error}"));
         }
     }
-    let text = final_text.unwrap_or_default();
+    let text = agent::sanitize_final_reply(
+        &final_text.unwrap_or_default(),
+        image_delivery_summary.is_some(),
+        image_failure.as_deref(),
+        image_delivery_summary.as_deref(),
+    );
     if text.is_empty() {
         let delivery = ctx
             .call_timeout(

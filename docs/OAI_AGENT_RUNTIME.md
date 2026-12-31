@@ -33,6 +33,10 @@
 
 **可见输出不变量**：只有“无工具调用且 `text` 非空”的轮次才能成为最终答复。伴随
 `tool_calls` 的过程说明（preamble）只能留在上下文里，绝不能当最终答复送达群聊。
+最终答复在送达前统一经 `sanitize_final_reply` 护栏：模型复述工具报错/过程特征（`工具执行失败`、
+`[Qwen Image]`、`InvalidParameter`、`Qwen 参数错误`、工具结果回显等）时，替换为自然兜底文案
+（图片已发出 → 「图片已经发出来啦。」；未发出 → 按原因映射成一句可操作说明），绝不把内部报错
+或工具流程原样发进群聊。
 
 ## 2. 工具调用消息回传
 
@@ -42,7 +46,11 @@
 - 模型返回过思考时，把原始 `reasoning_content` 放回同名专有字段（DeepSeek 等思考模式工具
   调用协议要求原样回传），而不是塞进 `content`；
 - 后续对话永远不把 `reasoning` 写入房间历史或群聊上下文；
-- 工具结果消息（`role: "tool"`）**不按长度截断**，原样回传。
+- 工具结果消息（`role: "tool"`）**不按长度截断**，原样回传；
+- 工具调用参数经容错解析（`parse_tool_arguments`）：支持对象或字符串、代码围栏、尾随逗号与
+  括号截断修复；仍不合法时回传「参数解析失败：… 请重新调用」而不执行空参数；
+- 工具名经 `canonical_tool_name` 归一（大小写/`-`/`.` 与 `generate_image`、`image_gen`、
+  `run_bash` 等别名），未知工具报错附可操作提示；CLI 扩展工具名保持大小写。
 
 ## 3. 空回复恢复（EmptyReplyRecovery）
 
@@ -81,6 +89,7 @@
 | `grep` | — | 任意目录/文件正则搜索（`literal`/`ignore_case`/`glob`/`context`），多线程并行扫描；区分大小写字面量走 SIMD `memmem` 整文件预筛；默认 2000 处、最多 100000 |
 | `bash` | `shell`、`run_terminal` | 真实宿主 shell（非沙箱）。默认无超时（0/省略 = 不设超时，最长 86400；取消/任务截止兜底）；`command` 无长度上限（>32 KB 自动写入临时脚本再执行，绕开 Android ARG_MAX）；`cwd`/`env`/`stdin`/`shell` 任意；输出不截断（单流 ≤16 MiB 内联回传，>16 MiB 完整落盘并回传头尾预览+路径） |
 | `db_query` | — | 只读 SQLite 查询（`main` / `search`），`limit` 1-100000（默认 100），params 最多 256 个绑定，单行文本最多 64K；写库或复杂脚本用 `bash` |
+| `image_generate` | `generate_image`、`image_gen` 等 | Qwen Image 3.5 唯一通道（详见 `QWEN_IMAGE_HARNESS.md`）：参考图本地拉取/去重/归一化/预算编码（引用图片与 @ 头像自动按 图1/图2 顺序，显式不可读回退自动参考图），`prompts` 最多 4 条并行（并发 3）与 `n` 1..6 变体、总输出 ≤12 张，429/5xx 重试与中文诊断，稳定幂等键发送；`model` 接受裸名/大小写变体。 |
 
 路径语义：文件工具相对路径基于房间工作区 `<plugin_data>/workspace`；绝对路径与 `~` 直接使用；
 不拒绝 `..` 或符号链接（完整 shell 本就可达任意路径）。`bash` 相对 `cwd` 基于实例根目录。
@@ -206,6 +215,10 @@ python3 scripts/release_fast.py build --profile fast --only oai,ambient
 python3 scripts/verify_oai_agent.py
 python3 scripts/bench_oai_harness.py            # 可选：端到端基准
 ```
+
+`python3 scripts/verify_qwen_image.py` 离屏覆盖 Qwen 图像房间、Harness 与 Ambient 全链路
+（严格官方约束校验、引用图片/头像本地归一化、多提示词并行、重试与回复护栏），见
+`docs/QWEN_IMAGE_HARNESS.md`。
 
 `verify_oai_agent.py` 全程离屏运行（临时实例 + mock-satori + 本地伪模型接口），覆盖：
 思考+工具后纯思考截断恢复、过程文字不入群、持续纯思考失败提示、ambient 路径不外泄思考且忽略

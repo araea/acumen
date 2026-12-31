@@ -21,10 +21,16 @@ const INBOX_TTL_SECS: i64 = 7 * 86_400;
 #[serde(default)]
 pub struct Captured {
     pub images: Vec<String>,
+    /// 与 images 平行：每张图片来自引用消息还是当前消息。
+    pub image_labels: Vec<String>,
     /// 被 @ 用户头像 URL：不落收件箱，直接作为图像生成的参考图。
     pub avatars: Vec<String>,
+    /// 与 avatars 平行：被 @ 用户的显示名（用于提示词“图N=@某某 的头像”）。
+    pub avatar_names: Vec<String>,
     pub records: Vec<String>,
     pub files: Vec<String>,
+    /// 附件读取失败说明（不拦消息，但会告知模型与 image_generate）。
+    pub issues: Vec<String>,
 }
 
 impl Captured {
@@ -33,6 +39,7 @@ impl Captured {
             && self.avatars.is_empty()
             && self.records.is_empty()
             && self.files.is_empty()
+            && self.issues.is_empty()
     }
     pub fn describe(&self) -> String {
         let mut out = String::new();
@@ -44,6 +51,43 @@ impl Captured {
         }
         for name in &self.files {
             out.push_str(&format!("\n[文件附件：{name}（已收进收件箱）]"));
+        }
+        // 明确给出参考图顺序，模型写提示词时可直接用“图1/图2”指代引用图片与 @ 头像。
+        if !self.images.is_empty() || !self.avatars.is_empty() {
+            let mut parts: Vec<String> = Vec::new();
+            let mut next = 1usize;
+            for (i, name) in self.images.iter().enumerate() {
+                let label = self
+                    .image_labels
+                    .get(i)
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| "图片附件".to_string());
+                parts.push(format!("图{next}={label}（{name}）"));
+                next += 1;
+            }
+            for (i, _) in self.avatars.iter().enumerate() {
+                let name = self
+                    .avatar_names
+                    .get(i)
+                    .map(|s| s.trim().trim_start_matches('@').to_string())
+                    .filter(|s| !s.is_empty());
+                let label = match name {
+                    Some(name) => format!("@{name} 的头像"),
+                    None => "被 @ 用户头像".to_string(),
+                };
+                parts.push(format!("图{next}={label}"));
+                next += 1;
+            }
+            if !parts.is_empty() {
+                out.push_str(&format!(
+                    "\n[参考图顺序（调用 image_generate 省略 images 时自动按此顺序附带）：{}]",
+                    parts.join("；")
+                ));
+            }
+        }
+        for issue in &self.issues {
+            out.push_str(&format!("\n[附件读取失败：{issue}]"));
         }
         out
     }
@@ -162,6 +206,31 @@ fn segment_list(_ctx: &PluginContext, event: &EventEnvelope) -> Vec<Value> {
     Vec::new()
 }
 
+async fn history_segments(ctx: &PluginContext, event: &EventEnvelope, message_id: &str) -> Vec<Value> {
+    // 兜底：适配器 message.get 不可用或消息已过保留期时，从宿主聊天库取已落盘消息的 segments。
+    match ctx
+        .history_query(serde_json::json!({
+            "message_id": message_id,
+            "channel_id": event.channel_id,
+            "limit": 1,
+        }))
+        .await
+    {
+        Ok(value) => value
+            .pointer("/messages/0/segments")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+        Err(error) => {
+            ctx.log(
+                "debug",
+                &format!("oai history segments fallback failed: {}", error.message),
+            );
+            Vec::new()
+        }
+    }
+}
+
 async fn segment_list_with_get(ctx: &PluginContext, event: &EventEnvelope) -> Vec<Value> {
     let local = segment_list(ctx, event);
     if !local.is_empty() {
@@ -174,9 +243,12 @@ async fn segment_list_with_get(ctx: &PluginContext, event: &EventEnvelope) -> Ve
         .message_get(&event.message_id, Some(&event.channel_id))
         .await
     {
-        return segments_from_get(&value);
+        let segments = segments_from_get(&value);
+        if !segments.is_empty() {
+            return segments;
+        }
     }
-    Vec::new()
+    history_segments(ctx, event, &event.message_id).await
 }
 
 fn segments_from_get(value: &Value) -> Vec<Value> {
@@ -193,16 +265,34 @@ async fn quoted_segments(ctx: &PluginContext, event: &EventEnvelope) -> Vec<Valu
     let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) else {
         return Vec::new();
     };
+    let mut primary_err: Option<String> = None;
     match ctx.message_get(reply_id, Some(&event.channel_id)).await {
-        Ok(value) => segments_from_get(&value),
-        Err(error) => {
-            ctx.log(
-                "debug",
-                &format!("oai quoted message not readable: {}", error.message),
-            );
-            Vec::new()
+        Ok(value) => {
+            let segments = segments_from_get(&value);
+            if !segments.is_empty() {
+                return segments;
+            }
         }
+        Err(error) => primary_err = Some(error.message),
     }
+    let fallback = history_segments(ctx, event, reply_id).await;
+    if !fallback.is_empty() {
+        ctx.log(
+            "info",
+            &format!(
+                "oai quoted message resolved via history fallback segments={}",
+                fallback.len()
+            ),
+        );
+        return fallback;
+    }
+    if let Some(error) = primary_err {
+        ctx.log(
+            "debug",
+            &format!("oai quoted message not readable: {error}"),
+        );
+    }
+    Vec::new()
 }
 
 fn mention_id(seg: &Value) -> String {
@@ -215,6 +305,24 @@ fn mention_id(seg: &Value) -> String {
         Some(Value::Number(n)) => n.to_string(),
         _ => String::new(),
     }
+}
+
+fn mention_name(seg: &Value) -> String {
+    let Some(data) = seg.get("data") else {
+        return String::new();
+    };
+    for key in ["name", "nick", "card"] {
+        if let Some(v) = data
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .map(|s| s.trim_start_matches('@').trim())
+            .filter(|s| !s.is_empty())
+        {
+            return v.to_string();
+        }
+    }
+    String::new()
 }
 
 fn seg_url(seg: &Value) -> Option<String> {
@@ -267,47 +375,51 @@ async fn fetch(
     suggested: &str,
     index: usize,
     cap: usize,
-) -> Option<String> {
+) -> Result<String, String> {
     let dir = ctx.data_dir().join("inbox");
-    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("建立收件箱失败：{e}"))?;
     let fallback = fallback_name(kind, url, index);
     let want = safe_name(suggested, &fallback);
     if url.starts_with("base64://") {
         let raw = base64::engine::general_purpose::STANDARD
             .decode(&url[8..])
-            .ok()?;
-        if raw.is_empty() || raw.len() > cap {
-            return None;
+            .map_err(|_| "附件 base64 编码无效".to_string())?;
+        if raw.is_empty() {
+            return Err("附件为空".to_string());
+        }
+        if raw.len() > cap {
+            return Err(format!("附件超过 {} MiB 上限", cap / (1024 * 1024)));
         }
         let name = unique_name(&dir, &want);
-        std::fs::write(dir.join(&name), raw).ok()?;
-        return Some(name);
+        std::fs::write(dir.join(&name), raw).map_err(|e| format!("写入附件失败：{e}"))?;
+        return Ok(name);
     }
     // QQ / 微信等适配器的媒体引用是 internal: 临时句柄，必须走宿主 fetch_media
     // 鉴权拉取；直接当 http URL 会全部丢失。data: 同理交给宿主落盘。
     if url.starts_with("internal:") || url.starts_with("data:") {
         let name = unique_name(&dir, &want);
         let rel = format!("inbox/{name}");
-        match crate::fetch::fetch_media_to_file(ctx, &url, &rel, cap).await {
-            Ok(_) if dir.join(&name).is_file() => return Some(name),
+        match crate::fetch::fetch_media_to_file(ctx, url, &rel, cap).await {
+            Ok(_) if dir.join(&name).is_file() => return Ok(name),
             Ok(_) => {
                 ctx.log(
                     "warn",
                     &format!("oai attachment fetch_media saved nothing kind={kind}"),
                 );
-                return None;
+                return Err("媒体拉取后没有内容".to_string());
             }
             Err(error) => {
+                let clean = crate::media::sanitize_note(&error);
                 ctx.log(
                     "warn",
-                    &format!("oai attachment fetch_media error kind={kind}: {error}"),
+                    &format!("oai attachment fetch_media error kind={kind}: {clean}"),
                 );
-                return None;
+                return Err(clean);
             }
         }
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return None;
+        return Err("不支持的媒体地址格式".to_string());
     }
     let name = unique_name(&dir, &want);
     let rel = format!("inbox/{name}");
@@ -318,9 +430,9 @@ async fn fetch(
     match ctx.http_download(url, &rel, headers, cap).await {
         Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
             if dir.join(&name).is_file() {
-                Some(name)
+                Ok(name)
             } else {
-                None
+                Err("下载后没有落盘".to_string())
             }
         }
         Ok(v) => {
@@ -329,17 +441,21 @@ async fn fetch(
                 "warn",
                 &format!("oai attachment download failed status={status} kind={kind}"),
             );
-            None
+            if status == 413 {
+                Err(format!("附件超过 {} MiB 上限", cap / (1024 * 1024)))
+            } else if status == 0 {
+                Err("附件下载失败".to_string())
+            } else {
+                Err(format!("附件下载失败（HTTP {status}）"))
+            }
         }
         Err(error) => {
+            let clean = crate::media::sanitize_note(&error.message);
             ctx.log(
                 "warn",
-                &format!(
-                    "oai attachment download error kind={kind}: {}",
-                    error.message
-                ),
+                &format!("oai attachment download error kind={kind}: {clean}"),
             );
-            None
+            Err(format!("附件下载失败：{clean}"))
         }
     }
 }
@@ -360,6 +476,8 @@ async fn collect_segments(
     trigger: Option<&str>,
     found_trigger: &mut bool,
     mentions: bool,
+    origin_label: &str,
+    seen_urls: &mut Vec<String>,
 ) {
     for seg in segments {
         let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
@@ -380,14 +498,32 @@ async fn collect_segments(
         if kind == "at" {
             if mentions && *found_trigger && out.avatars.len() < MAX_MENTION_AVATARS {
                 let id = mention_id(seg);
-                if !id.is_empty()
-                    && !id.eq_ignore_ascii_case("all")
-                    && id != event.self_id
-                    && let Ok(Some(url)) = ctx.avatar_url(&event.platform, &id, None).await
-                    && (url.starts_with("http://") || url.starts_with("https://"))
-                    && !out.avatars.contains(&url)
-                {
-                    out.avatars.push(url);
+                if !id.is_empty() && !id.eq_ignore_ascii_case("all") && id != event.self_id {
+                    let mut url: Option<String> = None;
+                    if let Ok(Some(found)) = ctx.avatar_url(&event.platform, &id, None).await {
+                        let found = found.trim().to_string();
+                        if found.starts_with("http://") || found.starts_with("https://") {
+                            url = Some(found);
+                        }
+                    }
+                    // 目录查询失败时，QQ 平台的数字账号可用 qlogo 头像地址兜底。
+                    if url.is_none()
+                        && (event.platform.eq_ignore_ascii_case("red")
+                            || event.platform.eq_ignore_ascii_case("qq"))
+                        && id.chars().all(|c| c.is_ascii_digit())
+                    {
+                        url = Some(format!(
+                            "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640"
+                        ));
+                    }
+                    if let Some(url) = url
+                        && !out.avatars.contains(&url)
+                    {
+                        out.avatars.push(url);
+                        let name = mention_name(seg);
+                        out.avatar_names
+                            .push(if name.is_empty() { id } else { name });
+                    }
                 }
             }
             continue;
@@ -395,11 +531,16 @@ async fn collect_segments(
         let Some(url) = seg_url(seg) else {
             continue;
         };
+        if seen_urls.iter().any(|seen| seen == &url) {
+            continue;
+        }
         let suggested = seg_name(seg);
         match kind {
             "image" | "mface" if out.images.len() < MAX_IMAGES && cursor.image_i < 12 => {
                 cursor.image_i += 1;
-                if let Some(name) = fetch(
+                seen_urls.push(url.clone());
+                let label = format!("{origin_label}图片");
+                match fetch(
                     ctx,
                     "image",
                     &url,
@@ -409,12 +550,17 @@ async fn collect_segments(
                 )
                 .await
                 {
-                    out.images.push(name);
+                    Ok(name) => {
+                        out.images.push(name);
+                        out.image_labels.push(label);
+                    }
+                    Err(reason) => out.issues.push(format!("{label}：{reason}")),
                 }
             }
             "record" | "audio" if out.records.len() < MAX_RECORDS && cursor.record_i < 6 => {
                 cursor.record_i += 1;
-                if let Some(name) = fetch(
+                seen_urls.push(url.clone());
+                match fetch(
                     ctx,
                     "record",
                     &url,
@@ -424,15 +570,25 @@ async fn collect_segments(
                 )
                 .await
                 {
-                    out.records.push(name);
+                    Ok(name) => out.records.push(name),
+                    Err(reason) => out.issues.push(format!("{origin_label}语音：{reason}")),
                 }
             }
             "file" | "video" if out.files.len() < MAX_FILES && cursor.file_i < 12 => {
                 cursor.file_i += 1;
-                if let Some(name) =
-                    fetch(ctx, "file", &url, &suggested, cursor.file_i, MAX_FILE_BYTES).await
+                seen_urls.push(url.clone());
+                match fetch(
+                    ctx,
+                    "file",
+                    &url,
+                    &suggested,
+                    cursor.file_i,
+                    MAX_FILE_BYTES,
+                )
+                .await
                 {
-                    out.files.push(name);
+                    Ok(name) => out.files.push(name),
+                    Err(reason) => out.issues.push(format!("{origin_label}文件：{reason}")),
                 }
             }
             _ => {}
@@ -441,7 +597,7 @@ async fn collect_segments(
 }
 
 /// 把当前消息、引用消息里的图片/语音/文件取回 data/oai/inbox/，并把触发词之后的
-/// @ 用户头像收集为参考图 URL；失败只记日志，不拦消息提交。
+/// @ 用户头像收集为参考图 URL；失败只记日志与 issues，不拦消息提交。
 pub async fn capture(
     ctx: &PluginContext,
     event: &EventEnvelope,
@@ -463,6 +619,7 @@ pub async fn capture(
         record_i: 0,
         file_i: 0,
     };
+    let mut seen_urls: Vec<String> = Vec::new();
     if !quoted.is_empty() {
         let mut quoted_trigger = true;
         collect_segments(
@@ -474,6 +631,8 @@ pub async fn capture(
             None,
             &mut quoted_trigger,
             false,
+            "引用消息",
+            &mut seen_urls,
         )
         .await;
     }
@@ -487,6 +646,8 @@ pub async fn capture(
         trigger,
         &mut found_trigger,
         true,
+        "当前消息",
+        &mut seen_urls,
     )
     .await;
     out

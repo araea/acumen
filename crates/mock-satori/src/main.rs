@@ -138,7 +138,10 @@ fn platform_profile(st: &MockState) -> Value {
         json!({
             "platform": "red", "adapter": st.adapter,
             "aliases": ["qq", "red"], "private_prefix": "private:", "group_prefix": "",
-            "avatar_template": "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640",
+            "avatar_template": std::env::var("ACUMEN_MOCK_AVATAR_TEMPLATE")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .unwrap_or_else(|| "https://q.qlogo.cn/headimg_dl?dst_uin={id}&spec=640".to_string()),
             "self_chat": "self_id",
             "peer_reject_prefixes": ["wxid_", "gh_"],
             "peer_reject_suffixes": ["@chatroom"]
@@ -1383,6 +1386,23 @@ async fn v1_message_get(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     st.get_calls.fetch_add(1, Ordering::Relaxed);
+    {
+        let mut fault = st.fault.lock().unwrap();
+        if fault.mode == "message_get_error" && fault.remaining > 0 {
+            fault.remaining -= 1;
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "contract": "satori-link/v1",
+                    "code": "internal_error",
+                    "category": "platform_error",
+                    "retry_class": "never",
+                    "message": "injected message.get failure"
+                })),
+            )
+                .into_response();
+        }
+    }
     let id = body.get("message_id").and_then(Value::as_str).unwrap_or("");
     let found = st
         .messages

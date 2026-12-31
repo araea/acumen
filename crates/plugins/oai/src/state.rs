@@ -821,11 +821,78 @@ impl StoredConfig {
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Endpoint {
     pub base: String,
     pub key: String,
     pub model: String,
     pub provider: Option<String>,
+}
+
+fn model_in_list(model: &str, list: &[String]) -> bool {
+    let target = model.trim().to_ascii_lowercase();
+    let bare_target = target.rsplit('/').next().unwrap_or(&target).to_string();
+    list.iter().any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        if entry.is_empty() {
+            return false;
+        }
+        let bare_entry = entry.rsplit('/').next().unwrap_or(&entry);
+        entry == target || bare_entry == bare_target
+    })
+}
+
+/// 无供应商前缀的模型名（如 Harness 工具参数里常见的 `qwen-image-3.5`、`deepseek-flash`）
+/// 从未经配置的顶层密钥解析会必然失败；这里优先按已配置供应商的模型清单推断归属，
+/// 再按模型家族（deepseek / qwen）兜底，保证裸模型名与 `供应商/模型` 解析到同一端点。
+pub fn infer_provider_for_model(
+    cfg: &OaiCfg,
+    stored: &StoredConfig,
+    model: &str,
+) -> Option<String> {
+    let model = model.trim();
+    if model.is_empty() {
+        return None;
+    }
+    let mut candidates: Vec<String> = Vec::new();
+    let mut push = |name: &str, models: &[String]| {
+        let lower = name.trim().to_ascii_lowercase();
+        if is_supported_provider(&lower)
+            && !stored.provider_hidden(&lower)
+            && model_in_list(model, models)
+            && !candidates.contains(&lower)
+        {
+            candidates.push(lower);
+        }
+    };
+    for (name, provider) in &stored.local_providers {
+        push(name, &provider.models);
+    }
+    for (name, provider) in &cfg.providers {
+        push(name, &provider.models);
+    }
+    for (name, models) in &stored.provider_models {
+        push(name, models);
+    }
+    if let Some(found) = candidates.iter().find(|name| {
+        stored
+            .provider_credentials(cfg, name)
+            .is_some_and(|(base, key)| !base.trim().is_empty() && !key.trim().is_empty())
+    }) {
+        return Some(found.clone());
+    }
+    if let Some(found) = candidates.first() {
+        return Some(found.clone());
+    }
+    let lower = model.to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    if bare.starts_with("deepseek") {
+        return Some("deepseek".into());
+    }
+    if bare.starts_with("qwen") {
+        return Some("qwen".into());
+    }
+    None
 }
 
 pub fn resolve_endpoint(
@@ -835,17 +902,31 @@ pub fn resolve_endpoint(
     spec: &str,
 ) -> Result<Endpoint, String> {
     let _ = ctx;
+    resolve_endpoint_spec(cfg, stored, spec)
+}
+
+/// 纯函数版端点解析（不依赖宿主上下文），便于单测覆盖裸模型名推断与服务商优先级。
+pub fn resolve_endpoint_spec(
+    cfg: &OaiCfg,
+    stored: &StoredConfig,
+    spec: &str,
+) -> Result<Endpoint, String> {
     let (bare, _) = super::parser::split_thinking(spec.trim());
     let spec = if bare.trim().is_empty() {
         effective_default_model(cfg, stored)
     } else {
         bare
     };
-    let (provider, model) = super::parser::split_provider(&spec);
+    let (explicit_provider, model) = super::parser::split_provider(&spec);
     let model = if model.trim().is_empty() {
         spec.clone()
     } else {
         model
+    };
+    let explicit = explicit_provider.is_some();
+    let provider = match explicit_provider {
+        Some(name) => Some(name),
+        None => infer_provider_for_model(cfg, stored, &model),
     };
     let mut base = String::new();
     let mut key = String::new();
@@ -857,28 +938,50 @@ pub fn resolve_endpoint(
         Some(name) => {
             let lower = name.to_ascii_lowercase();
             if stored.provider_hidden(&lower) {
-                return Err(format!(
-                    "供应商 {lower} 已在控制台移除：请到「AI 供应商」重新添加或恢复配置"
-                ));
-            }
-            if !is_supported_provider(&lower) {
-                return Err(format!(
-                    "当前仅支持 DeepSeek 与 Qwen 供应商，已忽略 {lower}"
-                ));
-            }
-            if let Some((effective_base, effective_key)) = stored.provider_credentials(cfg, &lower) {
-                base = effective_base;
-                key = effective_key;
+                if explicit {
+                    return Err(format!(
+                        "供应商 {lower} 已在控制台移除：请到「AI 供应商」重新添加或恢复配置"
+                    ));
+                }
+                base = stored.api_base.clone();
+                key = stored.api_key.clone();
+            } else if !is_supported_provider(&lower) {
+                if explicit {
+                    return Err(format!(
+                        "当前仅支持 DeepSeek 与 Qwen 供应商，已忽略 {lower}"
+                    ));
+                }
+                base = stored.api_base.clone();
+                key = stored.api_key.clone();
+            } else {
+                if let Some((effective_base, effective_key)) =
+                    stored.provider_credentials(cfg, &lower)
+                {
+                    base = effective_base;
+                    key = effective_key;
+                }
+                // 推断出来的供应商缺少凭据时，回退到顶层旧式配置，避免裸模型名比带前缀更难用。
+                if !explicit && (base.trim().is_empty() || key.trim().is_empty()) {
+                    base = stored.api_base.clone();
+                    key = stored.api_key.clone();
+                }
             }
         }
     }
     if base.trim().is_empty() || key.trim().is_empty() {
         return Err("模型接口还没配：发 oai deepseek <密钥>、oai <地址> <密钥>，或在控制台配置 [oai.providers]".into());
     }
+    let model = model.trim();
+    // 官方模型名大小写敏感（qwen-image-3.5），统一规范化，避免模型工具参数写成 Qwen-Image-3.5 被上游 400。
+    let model = if model.eq_ignore_ascii_case("qwen-image-3.5") {
+        "qwen-image-3.5".to_string()
+    } else {
+        model.to_string()
+    };
     Ok(Endpoint {
         base: openai_api_base(&base),
         key,
-        model: model.trim().to_string(),
+        model,
         provider,
     })
 }
@@ -1546,5 +1649,94 @@ mod config_truth_unit_tests {
         assert_eq!(stored.agents[1].model, "qwen/qwen-image-3.5");
         // 已清理过的状态再次运行不再报告改动。
         assert!(!sanitize_stored(&mut stored));
+    }
+}
+
+#[cfg(test)]
+mod endpoint_resolution_tests {
+    use super::*;
+
+    fn stored_with_providers() -> StoredConfig {
+        let mut stored = StoredConfig::default();
+        stored.local_providers.insert(
+            "deepseek".into(),
+            LocalProvider {
+                api_base: "https://api.deepseek.com/v1".into(),
+                api_key: "sk-d".into(),
+                models: vec!["deepseek-flash".into()],
+            },
+        );
+        stored.local_providers.insert(
+            "qwen".into(),
+            LocalProvider {
+                api_base: "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1".into(),
+                api_key: "sk-q".into(),
+                models: vec!["qwen-image-3.5".into()],
+            },
+        );
+        stored
+    }
+
+    #[test]
+    fn bare_image_model_resolves_to_qwen_provider_credentials() {
+        let cfg = OaiCfg::from_value(&json!({}));
+        let stored = stored_with_providers();
+        // 生产故障复现：Harness 模型参数常把 qwen/qwen-image-3.5 写成裸 qwen-image-3.5；
+        // 顶层 api_base/api_key 为空时必须推断到 qwen 供应商，而不是报“模型接口还没配”。
+        assert_eq!(
+            infer_provider_for_model(&cfg, &stored, "qwen-image-3.5").as_deref(),
+            Some("qwen")
+        );
+        for spec in ["qwen-image-3.5", "Qwen-Image-3.5", "qwen/qwen-image-3.5"] {
+            let ep = resolve_endpoint_spec(&cfg, &stored, spec).expect(spec);
+            assert_eq!(ep.key, "sk-q", "{spec}");
+            assert_eq!(ep.model, "qwen-image-3.5", "{spec}");
+            assert_eq!(ep.provider.as_deref(), Some("qwen"), "{spec}");
+            assert!(ep.base.contains("qianwenaiapi.com"), "{spec}: {}", ep.base);
+        }
+    }
+
+    #[test]
+    fn bare_chat_model_resolves_by_family_and_explicit_provider_wins() {
+        let cfg = OaiCfg::from_value(&json!({}));
+        let stored = stored_with_providers();
+        let ep = resolve_endpoint_spec(&cfg, &stored, "deepseek-flash").expect("bare deepseek");
+        assert_eq!(ep.key, "sk-d");
+        assert_eq!(ep.provider.as_deref(), Some("deepseek"));
+        // 显式前缀始终按前缀解析（即使模型家族不同）。
+        let ep = resolve_endpoint_spec(&cfg, &stored, "qwen/deepseek-flash").expect("explicit");
+        assert_eq!(ep.key, "sk-q");
+        assert_eq!(ep.model, "deepseek-flash");
+    }
+
+    #[test]
+    fn inferred_provider_falls_back_to_legacy_top_level_credentials() {
+        let cfg = OaiCfg::from_value(&json!({}));
+        let mut stored = StoredConfig::default();
+        stored.api_base = "https://legacy.example/v1".into();
+        stored.api_key = "legacy-key".into();
+        let ep = resolve_endpoint_spec(&cfg, &stored, "qwen-image-3.5").expect("legacy fallback");
+        assert_eq!(ep.key, "legacy-key");
+        assert!(ep.base.starts_with("https://legacy.example/v1"));
+        // 顶层与供应商都没有凭据时保持原有可操作报错。
+        let empty = StoredConfig::default();
+        assert!(
+            resolve_endpoint_spec(&cfg, &empty, "qwen-image-3.5")
+                .unwrap_err()
+                .contains("模型接口还没配")
+        );
+    }
+
+    #[test]
+    fn hidden_or_unsupported_explicit_provider_still_errors() {
+        let cfg = OaiCfg::from_value(&json!({}));
+        let mut stored = stored_with_providers();
+        stored.hidden_providers = vec!["qwen".into()];
+        let err = resolve_endpoint_spec(&cfg, &stored, "qwen/qwen-image-3.5").unwrap_err();
+        assert!(err.contains("已在控制台移除"), "{err}");
+        // 未隐藏的推断仍然可用。
+        assert!(resolve_endpoint_spec(&cfg, &stored, "deepseek-flash").is_ok());
+        let err = resolve_endpoint_spec(&cfg, &stored, "openai/gpt-4o").unwrap_err();
+        assert!(err.contains("仅支持 DeepSeek 与 Qwen"), "{err}");
     }
 }

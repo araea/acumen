@@ -60,7 +60,9 @@ print_pack = true
 print_single_page_two = true
 
 # 图像生成可直接复用百炼 DashScope。密钥建议放在控制台或 DASHSCOPE_API_KEY 环境变量，
-# 不要提交到仓库。qwen-image-3.5 会自动走 DashScope 原生同步接口，支持参考图编辑。
+# 不要提交到仓库。qwen-image-3.5 会自动走 DashScope 原生同步接口，支持参考图编辑；
+# Harness 工具接受 qwen/qwen-image-3.5 或裸 qwen-image-3.5，引用图片与 @ 头像自动归一化，
+# prompts 可一次并行生成多张（总输出 ≤12 张）。
 [plugins.oai]
 image_default_model = "qwen/qwen-image-3.5"
 image_models = ["qwen-image-3.5"]

@@ -8,6 +8,16 @@ use serde_json::{Value, json};
 
 use crate::state::OaiCfg;
 
+#[derive(Debug, Clone)]
+pub struct ImageDeliveryInfo {
+    pub delivered: bool,
+    pub sent: usize,
+    /// 图片已发出时给用户的自然兜底文案（模型总结失败/空回复时使用）。
+    pub user_fallback: String,
+    /// 图片未发出时的干净失败原因（供调用方生成用户友好提示）。
+    pub error: Option<String>,
+}
+
 #[derive(Default)]
 pub struct ToolState {
     pub pending_images: Vec<String>,
@@ -18,6 +28,14 @@ pub struct ToolState {
     pub stickers: u32,
     /// ambient 经 oai.agent_tool 代调用时强制只读当前会话授权范围，不能跨群/跨账号。
     pub restricted_scope: bool,
+    /// 最近一次 image_generate 调用的结果摘要（供工具循环做兜底与防泄漏）。
+    pub image_delivery: Option<ImageDeliveryInfo>,
+    /// 当前任务内 image_generate 调用序号：与 job id 组合成稳定且互不冲突的发送幂等键。
+    pub image_seq: u32,
+    /// 作用域标签（子助手调用时注入唯一分支号，避免与主循环或其他子助手冲突）。
+    pub scope_tag: String,
+    /// 当前任务内已派生的子助手数量。
+    pub subagent_seq: u32,
 }
 
 /// The service-facing Agent runner.  OAI owns the model/tool loop so clients such as ambient
@@ -180,6 +198,7 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
     let mut compacted = 0u32;
     let mut stop_reason = "completed";
     let mut image_delivery_summary: Option<String> = None;
+    let mut image_failure: Option<String> = None;
     let mut recovery = crate::context::EmptyReplyRecovery::new(Some(max_tokens), thinking.clone());
     let mut step = 0usize;
 
@@ -328,16 +347,35 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            let name = call
+            let raw_name = call
                 .pointer("/function/name")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let args = match call.pointer("/function/arguments") {
-                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
-                Some(other) => other.clone(),
-                None => json!({}),
-            };
+            let name = canonical_tool_name(raw_name);
             tool_calls_count = tool_calls_count.saturating_add(1);
+            let args = match parse_tool_arguments(call) {
+                Ok(args) => args,
+                Err(error) => {
+                    let content = format!(
+                        "参数解析失败：{error}。请重新调用 {name} 并提供合法 JSON 参数。"
+                    );
+                    crate::transcript::append(
+                        ctx,
+                        &session,
+                        "tool",
+                        json!({"name": name, "arguments": Value::Null, "result": content}),
+                    );
+                    conversation.push(json!({
+                        "role": "tool",
+                        "tool_call_id": id,
+                        "content": content
+                    }));
+                    if ctx.is_cancelled() {
+                        return Ok(json!({"ok": false, "cancelled": true, "tool_calls": tool_calls_count}));
+                    }
+                    continue;
+                }
+            };
             let result = execute_service_tool(
                 ctx,
                 &cfg,
@@ -345,17 +383,27 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
                 &mut tool_state,
                 &mut search_session,
                 use_web,
-                name,
+                &name,
                 &args,
             )
             .await;
-            if name == "image_generate"
-                && let Ok(summary) = &result
-                && !summary.trim().is_empty()
-            {
-                image_delivery_summary = Some(summary.clone());
+            if name == "image_generate" {
+                if let Some(info) = tool_state.image_delivery.clone() {
+                    if info.delivered {
+                        image_delivery_summary = Some(info.user_fallback.clone());
+                        image_failure = None;
+                    } else {
+                        image_failure = info.error.clone();
+                    }
+                }
             }
-            let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            let content = match result {
+                Ok(text) => text,
+                Err(error) if name == "image_generate" => format!(
+                    "{error}。图片没有发出；如果属于限流/网络抖动可以再调用一次 image_generate；回复用户时用简短自然的话说明原因，不要原样复述本消息。"
+                ),
+                Err(error) => format!("工具执行失败：{error}"),
+            };
             crate::transcript::append(
                 ctx,
                 &session,
@@ -419,6 +467,28 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             "retries": retries,
             "compactions": compacted,
             "stop_reason": stop_reason,
+            "session_id": session
+        }));
+    }
+    let final_text = sanitize_final_reply(
+        &final_text,
+        image_delivery_summary.is_some(),
+        image_failure.as_deref(),
+        image_delivery_summary.as_deref(),
+    );
+    if final_text.trim().is_empty()
+        && let Some(summary) = image_delivery_summary
+    {
+        return Ok(json!({
+            "ok": true,
+            "text": summary,
+            "tool_calls": tool_calls_count,
+            "room": room.map(|r| r.name.clone()).unwrap_or_default(),
+            "model": model,
+            "tools_disabled": tools_disabled,
+            "retries": retries,
+            "compactions": compacted,
+            "stop_reason": "image_delivered_without_summary",
             "session_id": session
         }));
     }
@@ -501,17 +571,25 @@ async fn complete_with_retry(
 }
 
 fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
+    // 没有宿主 job id 的服务调用（如 Ambient）每次运行生成独立 id：
+    // 否则图片发送 op_id 会在不同会话/不同轮次之间冲突，被宿主幂等层误判为重复发送。
+    let job_id = params
+        .get("job_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            format!(
+                "svc-{}-{}",
+                chrono::Utc::now().timestamp_millis(),
+                SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            )
+        });
     JobEnvelope {
-        id: params
-            .get("job_id")
-            .and_then(Value::as_str)
-            .unwrap_or("agent-service")
-            .to_string(),
-        job_id: params
-            .get("job_id")
-            .and_then(Value::as_str)
-            .unwrap_or("agent-service")
-            .to_string(),
+        id: job_id.clone(),
+        job_id,
         feature: params
             .get("caller")
             .and_then(Value::as_str)
@@ -567,8 +645,17 @@ fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
                 .cloned()
                 .unwrap_or(Value::Null),
             "images": params.get("images").cloned().unwrap_or(Value::Null),
+            "image_labels": params.get("image_labels").cloned().unwrap_or(Value::Null),
             "image_refs": params
                 .get("image_refs")
+                .cloned()
+                .unwrap_or(Value::Null),
+            "image_ref_names": params
+                .get("image_ref_names")
+                .cloned()
+                .unwrap_or(Value::Null),
+            "attachment_issues": params
+                .get("attachment_issues")
                 .cloned()
                 .unwrap_or(Value::Null)
         }),
@@ -705,6 +792,407 @@ fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
 fn clip(text: &str, _max: usize) -> String {
     text.to_string()
 }
+
+fn value_as_u64(v: &Value) -> Option<u64> {
+    match v {
+        Value::Number(n) => n
+            .as_u64()
+            .or_else(|| n.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)),
+        Value::String(s) => s
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .or_else(|| s.trim().parse::<f64>().ok().filter(|f| *f >= 0.0).map(|f| f as u64)),
+        _ => None,
+    }
+}
+
+fn value_as_bool(v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => Some(true),
+            "false" | "0" | "no" | "off" => Some(false),
+            _ => None,
+        },
+        Value::Number(n) => n.as_i64().map(|n| n != 0),
+        _ => None,
+    }
+}
+
+fn push_prompt_value(out: &mut Vec<String>, v: &Value) {
+    if let Some(s) = v.as_str() {
+        let t = s.trim();
+        if !t.is_empty() {
+            out.push(t.to_string());
+        }
+    } else if let Some(obj) = v.as_object() {
+        for key in ["prompt", "text", "description"] {
+            if let Some(s) = obj.get(key).and_then(Value::as_str) {
+                let t = s.trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn image_tool_prompts(args: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for key in ["prompts", "prompt_list", "items"] {
+        match args.get(key) {
+            Some(Value::Array(arr)) => {
+                for item in arr {
+                    push_prompt_value(&mut out, item);
+                }
+                if !out.is_empty() {
+                    return out;
+                }
+            }
+            Some(Value::String(s)) if key == "prompts" => {
+                let t = s.trim();
+                if !t.is_empty() {
+                    return vec![t.to_string()];
+                }
+            }
+            _ => {}
+        }
+    }
+    for key in ["prompt", "text", "description", "instruction", "query"] {
+        if let Some(v) = args.get(key) {
+            push_prompt_value(&mut out, v);
+            if !out.is_empty() {
+                break;
+            }
+        }
+    }
+    out
+}
+
+fn collect_source_values(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => {
+            let t = s.trim();
+            if !t.is_empty() {
+                out.push(t.to_string());
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr {
+                collect_source_values(item, out);
+            }
+        }
+        Value::Object(obj) => {
+            for key in ["source", "url", "path", "file", "image", "src"] {
+                if let Some(inner) = obj.get(key) {
+                    collect_source_values(inner, out);
+                    break;
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn image_tool_sources(args: &Value, keys: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for key in keys {
+        if let Some(v) = args.get(*key) {
+            collect_source_values(v, &mut out);
+        }
+    }
+    out
+}
+
+fn repair_json_object(raw: &str) -> Option<Value> {
+    let mut text = raw.trim().to_string();
+    if let Some(rest) = text.strip_prefix("```") {
+        let rest = rest
+            .trim_start_matches("json")
+            .trim_start_matches("JSON")
+            .trim_start();
+        text = rest
+            .rfind("```")
+            .map(|end| rest[..end].trim().to_string())
+            .unwrap_or_else(|| rest.trim().to_string());
+    }
+    let start = text.find('{')?;
+    let bytes = text.as_bytes();
+    let mut depth = 0i32;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut end = None;
+    for (idx, &b) in bytes.iter().enumerate().skip(start) {
+        let c = b as char;
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let slice = match end {
+        Some(e) => &text[start..=e],
+        None => &text[start..],
+    };
+    static TRAILING: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = TRAILING.get_or_init(|| regex::Regex::new(r",\s*([}\]])").expect("trailing comma"));
+    let cleaned = re.replace_all(slice, "$1");
+    serde_json::from_str::<Value>(&cleaned).ok()
+}
+
+/// 容错解析模型返回的工具参数：字符串里夹带代码围栏、尾随逗号或轻微截断时尽量修复，
+/// 仍无法解析则返回清晰可重试的错误，而不是静默变成空对象导致“prompt 不能为空”。
+pub fn parse_tool_arguments(call: &Value) -> Result<Value, String> {
+    match call.pointer("/function/arguments") {
+        None | Some(Value::Null) => Ok(json!({})),
+        Some(Value::Object(_)) => Ok(call
+            .pointer("/function/arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}))),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Ok(json!({}));
+            }
+            if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+                return Ok(value);
+            }
+            if let Some(repaired) = repair_json_object(trimmed) {
+                return Ok(repaired);
+            }
+            Err(format!(
+                "参数不是合法 JSON（{}）",
+                trimmed.chars().take(120).collect::<String>()
+            ))
+        }
+        Some(other) => Ok(other.clone()),
+    }
+}
+
+/// 把模型偶发的工具名变体归一到标准名（大小写、分隔符、常见别名）。
+pub fn canonical_tool_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lowered = trimmed.to_ascii_lowercase().replace(['.', '-'], "_");
+    match lowered.as_str() {
+        "generate_image" | "image_gen" | "image_generation" | "qwen_image" | "draw_image"
+        | "imagegenerator" | "image_generate_tool" => "image_generate".to_string(),
+        "run_bash" | "terminal" => "run_terminal".to_string(),
+        // 内置工具名统一小写；其余（可能是大小写敏感的 CLI 扩展工具）保持原样。
+        name if matches!(
+            name,
+            "read"
+                | "read_file"
+                | "write"
+                | "write_file"
+                | "edit"
+                | "list_dir"
+                | "ls"
+                | "glob"
+                | "find"
+                | "grep"
+                | "bash"
+                | "shell"
+                | "run_terminal"
+                | "db_query"
+                | "web_search"
+                | "web_fetch"
+                | "image_search"
+                | "image_generate"
+                | "view_image"
+                | "satori_context"
+                | "satori_read"
+                | "satori_history"
+                | "history_search"
+                | "satori_group"
+                | "satori_api"
+                | "satori_action"
+                | "satori_memo"
+                | "acumen_command"
+                | "schedule"
+                | "note"
+                | "delegate"
+                | "sticker"
+                | "acumen_plugins"
+        ) =>
+        {
+            name.to_string()
+        }
+        _ => trimmed.to_string(),
+    }
+}
+
+const TOOL_LEAK_MARKERS: &[&str] = &[
+    "工具执行失败",
+    "工具调用失败",
+    "工具已执行，但",
+    "未知工具：",
+    "[Qwen Image]",
+    "参数解析失败",
+    "参数不是合法 JSON",
+    "InvalidParameter",
+    "tool_call_id",
+    "\"role\": \"tool\"",
+    "\"role\":\"tool\"",
+    "图片生成失败：",
+    "图片已生成但发送失败：",
+    "参考图全部读取失败",
+    "没说画什么：",
+    "模型接口还没配",
+    "图像请求任务异常",
+    "图片没有发出",
+    "Qwen 参数错误",
+    "Qwen 接口",
+    "Qwen 密钥",
+    "Qwen 服务暂时不可用",
+    "参考图（按实际传入顺序）",
+    "请用一两句自然的话简短回复用户",
+    "已生成并发送",
+];
+
+pub fn looks_like_tool_leak(text: &str) -> bool {
+    let trimmed = text.trim();
+    !trimmed.is_empty() && TOOL_LEAK_MARKERS.iter().any(|marker| trimmed.contains(marker))
+}
+
+fn extract_failure_reason(text: &str) -> String {
+    let mut best = text.trim().to_string();
+    for marker in [
+        "工具执行失败：",
+        "图片生成失败：",
+        "工具调用失败：",
+        "工具已执行，但模型总结失败：",
+        "参数解析失败：",
+        "参考图全部读取失败",
+        "没说画什么：",
+        "图片已生成但发送失败：",
+    ] {
+        if let Some(pos) = best.find(marker) {
+            best = best[pos + marker.len()..].trim().to_string();
+        }
+    }
+    crate::media::sanitize_note(&best)
+}
+
+fn classify_failure_reason(raw: &str) -> String {
+    let r = raw.trim();
+    if r.is_empty() {
+        return "请稍后再试一次".into();
+    }
+    if r.contains("限流") || r.contains("429") || r.contains("RateQuota") {
+        return "绘图服务正忙（限流），稍后再试一次".into();
+    }
+    if r.contains("审核") || r.contains("Inspection") {
+        return "内容没有通过安全审核，换个描述或参考图再试试".into();
+    }
+    if r.contains("密钥")
+        || r.contains("欠费")
+        || r.contains("权限")
+        || r.contains("模型接口还没配")
+        || r.contains("认证")
+    {
+        return "绘图服务配置需要检查，请号主在控制台确认 Qwen 配置".into();
+    }
+    if r.contains("参考图")
+        || r.contains("图片文件不存在")
+        || r.contains("图片解码")
+        || r.contains("图片格式")
+        || r.contains("图片超过")
+        || r.contains("图片为空")
+        || r.contains("下载失败")
+        || r.contains("拉取媒体")
+    {
+        return "参考图没有读取成功，请重新发送或引用图片后再试".into();
+    }
+    if r.contains("发送失败") {
+        return "图片生成好了但没发出去，稍后再试一次".into();
+    }
+    if r.contains("提示词") || r.contains("没说画什么") || r.contains("参数") || r.contains("尺寸") {
+        return "提示词或参数需要调整，补充清楚想画的内容再试一次".into();
+    }
+    if r.contains("超时")
+        || r.contains("暂时不可用")
+        || r.contains("请求 Qwen 接口失败")
+        || r.contains("网络")
+        || r.contains("HTTP 5")
+    {
+        return "绘图服务暂时不可用，稍后再试一次".into();
+    }
+    "请稍后再试一次".into()
+}
+
+/// 最终回复护栏：模型把工具过程/原始报错原样吐给群聊时，替换为干净自然的说明；
+/// 图片已经发出但模型却说“工具失败”时，改为确认图片已发出的兜底文案。
+pub fn sanitize_final_reply(
+    text: &str,
+    image_delivered: bool,
+    image_failure: Option<&str>,
+    delivered_fallback: Option<&str>,
+) -> String {
+    let trimmed = text.trim();
+    if !looks_like_tool_leak(trimmed) {
+        return trimmed.to_string();
+    }
+    if image_delivered {
+        return delivered_fallback
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("图片已经发出来啦。")
+            .to_string();
+    }
+    let raw = image_failure
+        .map(str::to_string)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| extract_failure_reason(trimmed));
+    let reason = classify_failure_reason(&raw);
+    let image_context = image_failure.is_some()
+        || ((trimmed.contains("图") || trimmed.contains("Qwen") || trimmed.contains("image"))
+            && (trimmed.contains("Qwen") || trimmed.contains("image_generate") || trimmed.contains("画")));
+    if image_context {
+        format!("画图没成功：{reason}。")
+    } else {
+        format!("刚才的操作没成功：{reason}。")
+    }
+}
+
+fn clean_image_tool_error(error: &str) -> String {
+    let clean = crate::media::sanitize_note(error);
+    if clean.starts_with("图片生成失败")
+        || clean.starts_with("图片已生成但发送失败")
+        || clean.starts_with("参考图全部读取失败")
+        || clean.starts_with("没说画什么")
+        || clean.starts_with("提示词")
+        || clean.starts_with("第 ")
+        || clean.starts_with("图片发送已取消")
+        || clean.starts_with("Harness 绘图")
+        || clean.starts_with("当前 Ambient")
+    {
+        clean
+    } else {
+        format!("图片生成失败：{clean}")
+    }
+}
 fn group_of(job: &JobEnvelope) -> String {
     job.group_id
         .clone()
@@ -782,8 +1270,23 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "image_generate",
-            "使用唯一的 Qwen Image 3.5 生成或编辑图片并直接发送到当前会话。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 只能写 qwen/qwen-image-3.5。images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图；省略 images 时默认使用当前消息附图、引用图片与被 @ 用户头像，被 @ 头像在任何情况下都会自动并入参考图。多张参考图合成时不要设置 consistent_edit（它只适用于恰好一张参考图的连续编辑）。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba。",
-            json!({"type":"object","properties":{"prompt":{"type":"string"},"model":{"type":"string"},"images":{"type":"array","items":{"type":"string"}},"size":{"type":"string"},"n":{"type":"integer","minimum":1,"maximum":6},"seed":{"type":"integer","minimum":0,"maximum":2147483647},"prompt_extend":{"type":"boolean"},"force_rgba":{"type":"boolean"},"consistent_edit":{"type":"boolean"}},"required":["prompt"]}),
+            "使用 Qwen Image 3.5 生成或编辑图片，并把结果直接发送到当前会话（工具名就是 image_generate）。仅在用户明确要求画图/改图/合成，或确实需要视觉素材时调用。\n参数：\n- prompt：完整画面描述（主体、构图、风格、光线、要写在图上的文字用引号标出）；编辑时说明保留什么、改动什么，并按参考图顺序用「图1/图2」指代（如“把图1的猫放到图2头像里的人身上”）。\n- prompts：一次画多张不同画面时传字符串数组（最多 4 条，并行生成），与 prompt 二选一；同一画面多个变体用 n（1-6）。\n- images：可选参考图数组（收件箱文件名、绝对/工作区路径、http(s) URL）。通常省略——省略时会自动按「当前消息附图 → 引用图片 → 被 @ 用户头像」的顺序附带参考图；显式传入时仍会自动并入被 @ 用户头像；显式项无法读取会自动回退到自动参考图。\n- size：省略或 auto 由模型自动推荐；也支持 1024x1024、16:9、9:16、4:3、square/landscape/portrait。\n- seed：0..2147483647；prompt_extend：默认 true；force_rgba：输出透明 PNG；consistent_edit：仅单张参考图连续编辑时使用。\n模型固定为 qwen/qwen-image-3.5（写 qwen-image-3.5 也可以）。调用成功后图片已直接发出，不要再说“我来调用工具”或复述工具结果。",
+            json!({
+                "type":"object",
+                "properties":{
+                    "prompt":{"type":"string","description":"完整画面描述或编辑指令"},
+                    "prompts":{"type":"array","items":{"type":"string"},"description":"多张不同画面的提示词列表（最多4条），与 prompt 二选一"},
+                    "model":{"type":"string","description":"固定 qwen/qwen-image-3.5，可省略"},
+                    "images":{"type":"array","items":{"type":"string"},"description":"显式参考图；通常省略以自动附带当前/引用图片与 @ 头像"},
+                    "size":{"type":"string","description":"分辨率或比例：1024x1024、16:9、9:16、square、landscape、portrait 或 auto"},
+                    "n":{"type":"integer","minimum":1,"maximum":6},
+                    "seed":{"type":"integer","minimum":0,"maximum":2147483647},
+                    "prompt_extend":{"type":"boolean"},
+                    "force_rgba":{"type":"boolean"},
+                    "consistent_edit":{"type":"boolean"},
+                    "watermark":{"type":"boolean"}
+                }
+            }),
         ),
         fn_tool(
             "acumen_command",
@@ -2354,6 +2857,7 @@ async fn image_generate(
     cfg: &OaiCfg,
     job: &JobEnvelope,
     args: &Value,
+    state: &mut ToolState,
 ) -> Result<String, String> {
     if job
         .payload
@@ -2368,14 +2872,10 @@ async fn image_generate(
     {
         return Err("当前 Ambient 配置未启用图像生成".into());
     }
-    let prompt = arg_str(args, "prompt");
-    if prompt.is_empty() {
-        return Err("prompt 不能为空".into());
-    }
-    if prompt.chars().count() > 12_000 {
-        return Err("prompt 太长（最多 12000 字）".into());
-    }
-    let model = args
+    let mut extra_notes: Vec<String> = Vec::new();
+    // 模型参数可能是 qwen/qwen-image-3.5、qwen-image-3.5、Qwen-Image-3.5 等写法：
+    // 统一规范到唯一受支持的模型，其它模型名回退默认并说明，而不是让整次画图失败。
+    let requested_model = args
         .get("model")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -2386,111 +2886,146 @@ async fn image_generate(
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-        })
-        .unwrap_or(cfg.image_default_model.trim());
-    if model.is_empty() {
-        return Err("没有配置默认图像模型，请设置 image_default_model".into());
+        });
+    let (model_spec, model_note) = crate::media::canonical_image_model_spec(requested_model);
+    if let Some(note) = model_note {
+        extra_notes.push(note);
     }
-    if !crate::media::is_qwen_image_35_model(model) {
-        return Err(format!(
-            "Harness 绘图仅支持 {}，请移除其它图像模型配置",
-            crate::state::QWEN_IMAGE_35_MODEL
-        ));
-    }
-    let mut request_prompt = prompt.to_string();
-    if let Some(size) = args
+    let mut base = crate::media::ImageOptions::default();
+    base.size = args
         .get("size")
+        .or_else(|| args.get("aspect_ratio"))
+        .or_else(|| args.get("ratio"))
+        .or_else(|| args.get("resolution"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(n) = args
+        .get("n")
+        .or_else(|| args.get("count"))
+        .or_else(|| args.get("num_images"))
+        .and_then(value_as_u64)
     {
-        request_prompt.push_str(&format!(" --size {size}"));
+        base.n = (n as u32).clamp(1, 6);
     }
-    if let Some(n) = args.get("n").and_then(Value::as_u64) {
-        request_prompt.push_str(&format!(" --n {}", n.clamp(1, 6)));
+    if let Some(seed) = args.get("seed").and_then(value_as_u64) {
+        base.seed = Some(seed.min(2_147_483_647) as u32);
     }
-    if let Some(seed) = args.get("seed").and_then(Value::as_u64) {
-        request_prompt.push_str(&format!(" --seed {}", seed.min(2_147_483_647)));
+    if let Some(v) = args.get("prompt_extend").and_then(value_as_bool) {
+        base.prompt_extend = v;
     }
-    if args
-        .get("prompt_extend")
-        .and_then(Value::as_bool)
-        .is_some_and(|v| !v)
-    {
-        request_prompt.push_str(" --no-extend");
-    }
-    if args
+    if let Some(v) = args
         .get("force_rgba")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+        .or_else(|| args.get("transparent"))
+        .and_then(value_as_bool)
     {
-        request_prompt.push_str(" --rgba");
+        base.force_rgba = v;
     }
-    if args
-        .get("consistent_edit")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        request_prompt.push_str(" --consistent-edit");
+    if let Some(v) = args.get("consistent_edit").and_then(value_as_bool) {
+        base.consistent_edit = v;
     }
-    let explicit_images: Vec<String> = args
-        .get("images")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut images: Vec<String> = Vec::new();
-    if !explicit_images.is_empty() {
-        images.extend(explicit_images.into_iter().take(10));
-    } else if let Some(items) = job.payload.get("images").and_then(Value::as_array) {
-        for item in items {
-            if let Some(source) = item.as_str().map(str::trim).filter(|s| !s.is_empty())
-                && !images.iter().any(|existing| existing == source)
-            {
-                images.push(source.to_string());
-            }
-        }
+    if let Some(v) = args.get("watermark").and_then(value_as_bool) {
+        base.watermark = v;
     }
-    // @ 用户头像由宿主侧自动识别，模型看不到这些 URL；无论模型是否显式传了
-    // images，都把它们并入参考图，避免引用图片 + @头像的合成丢掉头像。
-    if let Some(items) = job.payload.get("image_refs").and_then(Value::as_array) {
-        for item in items {
-            if let Some(source) = item.as_str().map(str::trim).filter(|s| !s.is_empty())
-                && !images.iter().any(|existing| existing == source)
-            {
-                images.push(source.to_string());
-            }
-        }
+    let prompts = image_tool_prompts(args);
+    if prompts.is_empty() {
+        return Err(
+            "没说画什么：请提供 image_generate 的 prompt（完整画面描述，例如画什么、风格、画面文字、主体关系）后再调用"
+                .into(),
+        );
     }
-    images.truncate(10);
+    // 参考图：显式传入时以显式列表 + 被 @ 用户头像为准；显式不可读时回退到自动参考图。
+    let auto_refs = crate::image_refs::payload_refs(&job.payload);
+    let explicit_sources = image_tool_sources(
+        args,
+        &["images", "image", "references", "refs", "reference_images"],
+    );
+    let (planned, fallback_refs): (
+        Vec<crate::image_refs::RefInput>,
+        Vec<crate::image_refs::RefInput>,
+    ) = if explicit_sources.is_empty() {
+        (auto_refs, Vec::new())
+    } else {
+        let avatar_refs: Vec<crate::image_refs::RefInput> = auto_refs
+            .iter()
+            .filter(|r| r.origin == crate::image_refs::RefOrigin::PayloadAvatar)
+            .cloned()
+            .collect();
+        let mut planned: Vec<crate::image_refs::RefInput> = explicit_sources
+            .into_iter()
+            .enumerate()
+            .map(|(i, source)| crate::image_refs::RefInput {
+                source,
+                label: format!("指定参考图{}", i + 1),
+                origin: crate::image_refs::RefOrigin::Explicit,
+            })
+            .collect();
+        planned.extend(avatar_refs);
+        (planned, auto_refs)
+    };
+    let payload_agent = job
+        .payload
+        .get("agent")
+        .and_then(Value::as_str)
+        .unwrap_or("image");
+    let agent_name = if payload_agent.eq_ignore_ascii_case("ambient") {
+        job.payload
+            .get("room")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ambient")
+            .to_string()
+    } else {
+        payload_agent.to_string()
+    };
+    let request = crate::media::ImageRequest {
+        model_spec,
+        prompts,
+        base_options: base,
+        refs: planned,
+        fallback_refs,
+        reply_to: if job.trigger_message_id.trim().is_empty() {
+            None
+        } else {
+            Some(job.trigger_message_id.clone())
+        },
+        job_id: {
+            state.image_seq = state.image_seq.saturating_add(1);
+            format!("{}:{}i{}", job.id, state.scope_tag, state.image_seq)
+        },
+        agent_name,
+        allow_size_fallback: true,
+        attachment_issues: crate::image_refs::payload_attachment_issues(&job.payload),
+        extra_notes,
+    };
     let stored = {
         let _guard = crate::state::store_lock()
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         crate::state::load(ctx)
     };
-    crate::media::generate_image(
-        ctx,
-        cfg,
-        &stored,
-        model,
-        &request_prompt,
-        &images,
-        if job.trigger_message_id.trim().is_empty() {
-            None
-        } else {
-            Some(job.trigger_message_id.as_str())
-        },
-        &job.id,
-    )
-    .await
+    match crate::media::generate_images(ctx, cfg, &stored, request).await {
+        Ok(outcome) => {
+            state.image_delivery = Some(ImageDeliveryInfo {
+                delivered: true,
+                sent: outcome.sent,
+                user_fallback: outcome.user_fallback.clone(),
+                error: None,
+            });
+            Ok(outcome.tool_text)
+        }
+        Err(error) => {
+            let clean = clean_image_tool_error(&error);
+            state.image_delivery = Some(ImageDeliveryInfo {
+                delivered: false,
+                sent: 0,
+                user_fallback: String::new(),
+                error: Some(clean.clone()),
+            });
+            Err(clean)
+        }
+    }
 }
 
 async fn notes_kv(ctx: &PluginContext) -> Value {
@@ -2615,6 +3150,7 @@ async fn run_subagent(
     model: &str,
     task: &str,
     state_depth: u32,
+    scope_tag: String,
 ) -> Result<String, String> {
     let system = "你是子助手（OAI Agent 子智能体，pi 风格）：独立完成交给你的任务，看不到主对话，但拥有与主房间相同的完整工具与自由——真实宿主 shell（bash/run_terminal，可执行任意命令与代码、无默认超时）、任意路径文件工具、只读数据库、联网搜索、群聊/平台工具、CLI 扩展工具与技能；也可以继续委派子助手。完成后直接输出结论，写清依据与结果。";
     let mut conversation = vec![
@@ -2625,9 +3161,12 @@ async fn run_subagent(
     let mut search_session = crate::search::Session::new(&sub_search_cfg);
     let mut sub_state = ToolState {
         depth: state_depth.saturating_add(1),
+        scope_tag,
         ..Default::default()
     };
     let mut final_text = String::new();
+    let mut image_delivery_summary: Option<String> = None;
+    let mut image_failure: Option<String> = None;
     let mut recovery = crate::context::EmptyReplyRecovery::new(None, None);
     loop {
         if ctx.is_cancelled() {
@@ -2694,16 +3233,22 @@ async fn run_subagent(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            let name = call
-                .pointer("/function/name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let args: Value = match call.pointer("/function/arguments") {
-                Some(Value::String(raw)) => serde_json::from_str(raw).unwrap_or_else(|_| json!({})),
-                Some(other) => other.clone(),
-                None => json!({}),
+            let name = canonical_tool_name(
+                call.pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(""),
+            );
+            let args: Value = match parse_tool_arguments(call) {
+                Ok(args) => args,
+                Err(error) => {
+                    let content = format!(
+                        "参数解析失败：{error}。请重新调用 {name} 并提供合法 JSON 参数。"
+                    );
+                    conversation.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
+                    continue;
+                }
             };
-            let result = match name {
+            let result = match name.as_str() {
                 "web_search" => {
                     let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                     let site = args.get("site").and_then(Value::as_str);
@@ -2759,7 +3304,23 @@ async fn run_subagent(
                 }
                 other => execute(ctx, cfg, job, other, &args, &mut sub_state).await,
             };
-            let content = result.unwrap_or_else(|e| format!("工具执行失败：{e}"));
+            if name == "image_generate" {
+                if let Some(info) = sub_state.image_delivery.clone() {
+                    if info.delivered {
+                        image_delivery_summary = Some(info.user_fallback.clone());
+                        image_failure = None;
+                    } else {
+                        image_failure = info.error.clone();
+                    }
+                }
+            }
+            let content = match result {
+                Ok(text) => text,
+                Err(error) if name == "image_generate" => format!(
+                    "{error}。图片没有发出；回复时用简短自然的话说明原因，不要原样复述本消息。"
+                ),
+                Err(error) => format!("工具执行失败：{error}"),
+            };
             crate::transcript::append(
                 ctx,
                 &format!("sub-{}-{}", job.id, state_depth),
@@ -2778,7 +3339,19 @@ async fn run_subagent(
         }
         recovery.reset();
     }
-    if final_text.is_empty() {
+    if final_text.trim().is_empty() {
+        if let Some(summary) = image_delivery_summary {
+            return Ok(summary);
+        }
+        return Err("子助手没有给出结论".into());
+    }
+    let final_text = sanitize_final_reply(
+        &final_text,
+        image_delivery_summary.is_some(),
+        image_failure.as_deref(),
+        image_delivery_summary.as_deref(),
+    );
+    if final_text.trim().is_empty() {
         return Err("子助手没有给出结论".into());
     }
     Ok(final_text)
@@ -2797,7 +3370,15 @@ pub async fn delegate_tool(
         return Err("task 不能为空".into());
     }
     // 子助手拥有完整工具集，并且可以继续委派（不再限制层数），只受取消与任务截止时间约束。
-    Box::pin(run_subagent(ctx, cfg, job, model, task, state.depth)).await
+    state.subagent_seq = state.subagent_seq.saturating_add(1);
+    let parent_tag = if state.scope_tag.is_empty() {
+        "m".to_string()
+    } else {
+        state.scope_tag.clone()
+    };
+    let scope_tag = format!("{}s{}", parent_tag, state.subagent_seq);
+    let depth = state.depth;
+    Box::pin(run_subagent(ctx, cfg, job, model, task, depth, scope_tag)).await
 }
 
 async fn plugin_admin_tool(
@@ -2854,7 +3435,7 @@ pub async fn execute(
         "satori_action" => satori_action(ctx, cfg, job, args, state).await,
         "satori_memo" => satori_memo(ctx, job, args).await,
         "view_image" => view_image(ctx, args, state).await,
-        "image_generate" => image_generate(ctx, cfg, job, args).await,
+        "image_generate" => image_generate(ctx, cfg, job, args, state).await,
         "acumen_command" => {
             state.satori_actions += 1;
             let command = arg_str(args, "command");

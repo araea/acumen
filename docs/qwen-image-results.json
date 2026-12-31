@@ -1,0 +1,83 @@
+{
+  "ok": true,
+  "date": "2026-12-31",
+  "unit_tests": {
+    "acumen-oai": "79 passed; 0 failed; 3 ignored (bench)",
+    "acumen-ambient": "7 passed; 0 failed"
+  },
+  "e2e_verify_qwen_image": {
+    "ok": true,
+    "dashscope_calls": 24,
+    "text_calls": 33,
+    "invalid_requests": 0,
+    "tool_process_leaks": 0,
+    "parallel": {
+      "requests": 2,
+      "max_inflight": 2,
+      "elapsed_s": 1.06
+    },
+    "avatar_asset_hits": [
+      "/avatar-114514.png",
+      "/avatar-114516.png",
+      "/avatar-114517.png",
+      "/avatar-114518.png"
+    ],
+    "attachment_storage": {
+      "small": {
+        "source_bytes": 1080993,
+        "stored_new": [1080993],
+        "limit": 10485760
+      },
+      "near_limit": {
+        "source_bytes": 9950038,
+        "stored_new": [9950038],
+        "limit": 10485760
+      },
+      "over_limit": {
+        "source_bytes": 10805348,
+        "stored_new": [],
+        "limit": 10485760
+      }
+    },
+    "scenarios": [
+      "bare model qwen-image-3.5 regression",
+      "quoted image + @ avatar local download & base64 normalization",
+      "explicit refs fallback + partial merge",
+      "message.get failure -> host history fallback",
+      "prompts parallel + n variants + uppercase model name",
+      "503 retry once; 400 no retry + clean error",
+      "leak guard on echoed failure / post-tool summary failure",
+      "JSON repair / truncated args retry / tool alias / invalid size fallback",
+      "ambient consecutive image generations (unique op ids)",
+      "10 MiB attachment storage boundary"
+    ]
+  },
+  "bench_release_fast": {
+    "command": "cargo test --profile release-fast --locked --offline -p acumen-oai bench_image_ref -- --ignored --nocapture",
+    "cases": {
+      "jpeg_950x1920_ref": {
+        "src_bytes": 1699958,
+        "scheme_a_png": {"bytes": 4326971, "ms": 32.55},
+        "scheme_b_jpeg": {"bytes": 1625361, "ms": 55.64},
+        "scheme_c_adaptive": {"bytes": 1699958, "data_url_bytes": 2266635, "ms": 2.22},
+        "cache_hit_ms": 0.3156
+      },
+      "png_1024x2048_output": {
+        "src_bytes": 6294052,
+        "scheme_a_png": {"bytes": 6294052, "ms": 17.92},
+        "scheme_b_jpeg": {"bytes": 3023407, "ms": 62.92},
+        "scheme_c_adaptive": {"bytes": 3594366, "data_url_bytes": 4792511, "ms": 74.13},
+        "cache_hit_ms": 0.784,
+        "cache_speedup": "95x"
+      },
+      "png_2048x2048_photo": {
+        "src_bytes": 12585988,
+        "scheme_a_png": {"bytes": 12585988, "ms": 42.59, "valid_for_qwen": false},
+        "scheme_b_jpeg": {"bytes": 5993428, "ms": 140.03},
+        "scheme_c_adaptive": {"bytes": 5833762, "data_url_bytes": 7778375, "ms": 337.08},
+        "cache_hit_ms": 1.9049,
+        "cache_speedup": "177x"
+      }
+    }
+  }
+}
