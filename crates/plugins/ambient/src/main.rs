@@ -632,23 +632,59 @@ fn plain_text(event: &EventEnvelope) -> String {
     }
 }
 
-fn extract_image_url(segments: &Value) -> Option<String> {
-    for seg in segments.as_array()? {
+fn extract_image_urls(segments: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for seg in segments.as_array().into_iter().flatten() {
         let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
         if kind != "image" && kind != "mface" {
             continue;
         }
-        let data = seg.get("data")?;
+        let Some(data) = seg.get("data") else {
+            continue;
+        };
         for key in ["url", "src", "file"] {
             if let Some(url) = data.get(key).and_then(Value::as_str) {
                 let url = url.trim();
-                if url.starts_with("http://") || url.starts_with("https://") {
-                    return Some(url.to_string());
+                if (url.starts_with("http://") || url.starts_with("https://"))
+                    && !out.iter().any(|seen| seen == url)
+                {
+                    out.push(url.to_string());
+                    break;
                 }
             }
         }
     }
-    None
+    out
+}
+
+fn extract_image_url(segments: &Value) -> Option<String> {
+    extract_image_urls(segments).into_iter().next()
+}
+
+fn extract_mention_ids(segments: &Value, self_id: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for seg in segments.as_array().into_iter().flatten() {
+        if seg.get("type").and_then(Value::as_str) != Some("at") {
+            continue;
+        }
+        let Some(data) = seg.get("data") else {
+            continue;
+        };
+        let id = match data.get("id").or_else(|| data.get("qq")) {
+            Some(Value::String(s)) => s.trim().to_string(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        if id.is_empty()
+            || id.eq_ignore_ascii_case("all")
+            || id == self_id
+            || out.iter().any(|seen| seen == &id)
+        {
+            continue;
+        }
+        out.push(id);
+    }
+    out
 }
 
 fn is_question(text: &str) -> bool {
@@ -1673,7 +1709,7 @@ async fn speak(
     }
     if cfg.image_generation_enabled {
         system.push_str(
-            "\n\n## 图像生成\n当前已启用 Qwen Image 图像工具。只有群友明确要求画图、改图或确实需要一张视觉素材时才调用 `image_generate`，不要因为普通闲聊主动出图。调用后图片会直接发到当前会话，正文只需简短说明结果。参考图可用当前消息附件或工具参数 `images`。",
+            "\n\n## 图像生成\n当前已启用 Qwen Image 图像工具。只有群友明确要求画图、改图或确实需要一张视觉素材时才调用 `image_generate`，不要因为普通闲聊主动出图。调用后图片会直接发到当前会话，正文只需简短说明结果。参考图可用当前消息附件、引用图片、被 @ 用户头像或工具参数 `images`。",
         );
     }
     let instruction = if explicit || trigger_text.is_empty() {
@@ -1708,14 +1744,37 @@ async fn speak(
         json!({"role": "system", "content": system}),
         json!({"role": "user", "content": user_content}),
     ];
-    let image_sources: Vec<String> = chat
-        .recent
-        .iter()
-        .rev()
-        .filter(|entry| !entry.image.trim().is_empty() && now - entry.ts <= IMAGE_MAX_AGE_SECONDS)
-        .take(cfg.image_limit.min(10))
-        .map(|entry| entry.image.clone())
-        .collect();
+    let mut image_sources: Vec<String> = Vec::new();
+    if cfg.image_generation_enabled
+        && let Some(ev) = event
+    {
+        for id in extract_mention_ids(&ev.segments, &ev.self_id)
+            .into_iter()
+            .take(4)
+        {
+            if let Ok(Some(url)) = ctx.avatar_url(&ev.platform, &id, None).await {
+                let url = url.trim().to_string();
+                if (url.starts_with("http://") || url.starts_with("https://"))
+                    && !image_sources.contains(&url)
+                {
+                    image_sources.push(url);
+                }
+            }
+        }
+    }
+    let mut recent_added = 0usize;
+    for entry in chat.recent.iter().rev() {
+        if recent_added >= cfg.image_limit.min(10) || image_sources.len() >= 10 {
+            break;
+        }
+        if entry.image.trim().is_empty() || now - entry.ts > IMAGE_MAX_AGE_SECONDS {
+            continue;
+        }
+        recent_added += 1;
+        if !image_sources.contains(&entry.image) {
+            image_sources.push(entry.image.clone());
+        }
+    }
     let mut raw = String::new();
     let mut model_error: Option<String> = None;
     let today = today_bj();
@@ -3198,6 +3257,23 @@ impl Plugin for Ambient {
                 }
             }
         }
+        let mut quoted_images: Vec<String> = Vec::new();
+        if !text.trim().is_empty()
+            && let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty())
+            && let Ok(quoted) = ctx.message_get(reply_id, Some(&event.channel_id)).await
+        {
+            if let Some(quote) = quoted
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                text = format!("[引用：{quote}] {text}");
+            }
+            if let Some(segments) = quoted.get("segments") {
+                quoted_images = extract_image_urls(segments);
+            }
+        }
         let text = text.trim().to_string();
         if text.is_empty() && event.command.is_none() {
             return EventResult::default();
@@ -3249,7 +3325,9 @@ impl Plugin for Ambient {
                 }
             }
             if !text.is_empty() {
-                let image = extract_image_url(&event.segments).unwrap_or_default();
+                let image = extract_image_url(&event.segments)
+                    .or_else(|| quoted_images.first().cloned())
+                    .unwrap_or_default();
                 chat.recent.push(Entry {
                     role: "user".into(),
                     user: user_name.clone(),

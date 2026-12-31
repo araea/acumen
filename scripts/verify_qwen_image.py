@@ -23,11 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PNG = base64.b64encode(
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc`\x00"
-    b"\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
-).decode()
+# 合法的 1x1 RGBA PNG（image crate 需要真实可解码的图片做缩略图归一化）。
+PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='
 
 
 def free_port() -> int:
@@ -140,16 +137,26 @@ class FakeTextHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode())
         server = self.server
+        blob = json.dumps(body, ensure_ascii=False)
         with server.lock:
             server.requests.append(body)
             has_image_tool = any(
                 tool.get("function", {}).get("name") == "image_generate"
                 for tool in body.get("tools", [])
             )
-            key = "ambient" if has_image_tool else "other"
-            idx = server.calls.get(key, 0)
-            server.calls[key] = idx + 1
-        if has_image_tool and idx == 0:
+            key = "with_image_tool" if has_image_tool else "other"
+            server.calls[key] = server.calls.get(key, 0) + 1
+        tool_done = any(
+            isinstance(message, dict) and message.get("role") == "tool"
+            for message in body.get("messages", [])
+        )
+        if has_image_tool and not tool_done:
+            if "头像" in blob:
+                prompt = "把头像改成水彩"
+            elif "这张图" in blob or "这张图片" in blob:
+                prompt = "把这张图改成水彩"
+            else:
+                prompt = "一只橘猫坐在窗边，暖色插画"
             response = completion(
                 {
                     "role": "assistant",
@@ -162,7 +169,7 @@ class FakeTextHandler(BaseHTTPRequestHandler):
                                 "name": "image_generate",
                                 "arguments": json.dumps(
                                     {
-                                        "prompt": "一只橘猫坐在窗边，暖色插画",
+                                        "prompt": prompt,
                                         "model": "qwen/qwen-image-3.5",
                                         "size": "1024x1024",
                                         "n": 1,
@@ -175,10 +182,10 @@ class FakeTextHandler(BaseHTTPRequestHandler):
                 },
                 "tool_calls",
             )
-        elif "请给一个 0-100" in json.dumps(body, ensure_ascii=False):
+        elif "请给一个 0-100" in blob:
             response = completion({"role": "assistant", "content": "100"})
         else:
-            response = completion({"role": "assistant", "content": "Ambient 已完成图片生成。"})
+            response = completion({"role": "assistant", "content": "已完成。"})
         data = json.dumps(response, ensure_ascii=False).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -195,6 +202,23 @@ class FakeText(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.requests = []
         self.calls = {}
+
+
+class StaticImageHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        return
+
+    def do_GET(self):
+        data = base64.b64decode(PNG)
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class StaticImage(ThreadingHTTPServer):
+    daemon_threads = True
 
 
 def binaries():
@@ -215,8 +239,11 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="acumen-qwen-image-e2e-"))
     dash = FakeDashScope()
     text = FakeText()
+    assets = StaticImage(("127.0.0.1", 0), StaticImageHandler)
     threading.Thread(target=dash.serve_forever, daemon=True).start()
     threading.Thread(target=text.serve_forever, daemon=True).start()
+    threading.Thread(target=assets.serve_forever, daemon=True).start()
+    ref_url = f"http://127.0.0.1:{assets.server_address[1]}/ref.png"
     procs = []
     logs = []
     try:
@@ -278,7 +305,7 @@ models = ["qwen-image-3.5"]
 [plugins.oai.providers.fake]
 api_base = "http://127.0.0.1:{text.server_address[1]}/v1"
 api_key = "test-key"
-models = ["fake-model"]
+models = ["fake-model", "harness-model"]
 
 [plugins.oai.search]
 enabled = false
@@ -317,12 +344,25 @@ max_per_hour = 0
                     "defaults_version": 7,
                     "seeded_presets": ["管家大人"],
                     "agents": [
-                        {
+    {
                             "name": "paint",
                             "description": "Qwen 图像验收房间",
                             "section": "",
                             "tools": "off",
                             "model": "qwen/qwen-image-3.5",
+                            "thinking": "off",
+                            "system_prompt": "",
+                            "public_history": [],
+                            "private_histories": {},
+                            "generation_id": 0,
+                            "created_at": 0,
+                        },
+                        {
+                            "name": "harness",
+                            "description": "Qwen Harness 验收房间",
+                            "section": "",
+                            "tools": "full",
+                            "model": "fake/harness-model",
                             "thinking": "off",
                             "system_prompt": "",
                             "public_history": [],
@@ -369,10 +409,25 @@ max_per_hour = 0
         procs.append(host)
         wait_until(lambda: get_json(f"http://127.0.0.1:{mock_port}/mock/state").get("identified") == 1)
 
-        def emit(group, user, content):
-            return post_json(
-                f"http://127.0.0.1:{mock_port}/mock/event",
-                {"group_id": group, "channel_id": group, "user_id": user, "text": "", "content": content},
+        def emit(group, user, content, message_id=None):
+            payload = {"group_id": group, "channel_id": group, "user_id": user, "text": "", "content": content}
+            if message_id:
+                payload["message_id"] = message_id
+            return post_json(f"http://127.0.0.1:{mock_port}/mock/event", payload)
+
+        def content_images(body):
+            content = body["input"]["messages"][0]["content"]
+            return [item.get("image") for item in content if isinstance(item, dict) and item.get("image")]
+
+        def dash_requests_since(before):
+            wait_until(lambda: len(dash.requests) > before, timeout=30)
+            with dash.lock:
+                return [body for _, body in dash.requests[before:]]
+
+        def next_outbox(group, before):
+            return wait_until(
+                lambda: (lambda items: items if len(items) > before else None)(outbox(group)),
+                timeout=30,
             )
 
         def outbox(group):
@@ -402,6 +457,51 @@ max_per_hour = 0
                 for r in text.requests
             ), "Ambient did not receive image_generate in its harness catalog"
 
+        # OAI 图像房间：触发词后 @群友，其头像作为参考图进入 DashScope 请求。
+        before_dash, before_out = len(dash.requests), len(outbox("90001"))
+        emit("90001", "20003", 'paint <at id="114514" name="@群友"/> 把头像改成水彩')
+        next_outbox("90001", before_out)
+        body = dash_requests_since(before_dash)[0]
+        assert any("dst_uin=114514" in str(url) for url in content_images(body)), body
+
+        # OAI 图像房间：引用一条图片消息，图片作为参考图进入 DashScope 请求。
+        emit("90001", "20004", f'<img src="{ref_url}"/>', message_id="quoted-oai-1")
+        before_dash, before_out = len(dash.requests), len(outbox("90001"))
+        emit("90001", "20005", 'paint <quote id="quoted-oai-1"/> 把这张图改成水彩')
+        next_outbox("90001", before_out)
+        body = dash_requests_since(before_dash)[0]
+        assert any(str(url).startswith("data:image/png;base64,") for url in content_images(body)), body
+
+        # OAI full Harness 房间：省略 images 参数时自动使用被 @ 用户头像。
+        before_dash, before_out = len(dash.requests), len(outbox("90001"))
+        emit("90001", "20006", 'harness <at id="114516" name="@群友三"/> 把头像改成水彩')
+        next_outbox("90001", before_out)
+        bodies = dash_requests_since(before_dash)
+        assert any(
+            any("dst_uin=114516" in str(url) for url in content_images(body))
+            for body in bodies
+        ), bodies
+
+        # Ambient：当前消息 @群友，其头像自动进入 image_generate 参考图。
+        before_dash, before_out = len(dash.requests), len(outbox("90002"))
+        emit("90002", "20007", '!搭话 <at id="114515" name="@群友二"/> 把头像改成水彩')
+        next_outbox("90002", before_out)
+        bodies = dash_requests_since(before_dash)
+        assert any(
+            any("dst_uin=114515" in str(url) for url in content_images(body))
+            for body in bodies
+        ), bodies
+
+        # Ambient：引用一条图片消息，图片自动进入 image_generate 参考图。
+        emit("90002", "20008", f'<img src="{ref_url}"/>', message_id="quoted-amb-1")
+        before_dash, before_out = len(dash.requests), len(outbox("90002"))
+        emit("90002", "20009", '!搭话 <quote id="quoted-amb-1"/> 把这张图改成水彩')
+        next_outbox("90002", before_out)
+        bodies = dash_requests_since(before_dash)
+        assert any(
+            any(str(url) == ref_url for url in content_images(body)) for body in bodies
+        ), bodies
+
         print(
             json.dumps(
                 {
@@ -427,8 +527,10 @@ max_per_hour = 0
                 proc.kill()
         dash.shutdown()
         text.shutdown()
+        assets.shutdown()
         dash.server_close()
         text.server_close()
+        assets.server_close()
         for handle in logs:
             handle.close()
         shutil.rmtree(work, ignore_errors=True)

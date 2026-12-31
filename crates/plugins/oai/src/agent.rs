@@ -743,7 +743,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         fn_tool(
             "image_generate",
-            "生成或编辑图片并直接发送到当前会话。默认使用配置的 Qwen Image 3.5。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 可写 qwen/qwen-image-3.5 或其它已配置图像模型；images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba、--consistent-edit。",
+            "生成或编辑图片并直接发送到当前会话。默认使用配置的 Qwen Image 3.5。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 可写 qwen/qwen-image-3.5 或其它已配置图像模型；images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图；省略 images 时默认使用当前消息附图、引用图片与被 @ 用户头像。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba、--consistent-edit。",
             json!({"type":"object","properties":{"prompt":{"type":"string"},"model":{"type":"string"},"images":{"type":"array","items":{"type":"string"}},"size":{"type":"string"},"n":{"type":"integer","minimum":1,"maximum":6},"seed":{"type":"integer","minimum":0,"maximum":2147483647},"prompt_extend":{"type":"boolean"},"force_rgba":{"type":"boolean"},"consistent_edit":{"type":"boolean"}},"required":["prompt"]}),
         ),
         fn_tool(
@@ -2388,9 +2388,8 @@ async fn image_generate(
     {
         request_prompt.push_str(" --consistent-edit");
     }
-    let images: Vec<String> = args
+    let explicit_images: Vec<String> = args
         .get("images")
-        .or_else(|| job.payload.get("images"))
         .and_then(Value::as_array)
         .map(|items| {
             items
@@ -2398,11 +2397,27 @@ async fn image_generate(
                 .filter_map(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .take(10)
                 .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default();
+    let images: Vec<String> = if !explicit_images.is_empty() {
+        explicit_images.into_iter().take(10).collect()
+    } else {
+        let mut fallback = Vec::new();
+        for key in ["images", "image_refs"] {
+            if let Some(items) = job.payload.get(key).and_then(Value::as_array) {
+                for item in items {
+                    if let Some(source) = item.as_str().map(str::trim).filter(|s| !s.is_empty())
+                        && !fallback.iter().any(|existing| existing == source)
+                    {
+                        fallback.push(source.to_string());
+                    }
+                }
+            }
+        }
+        fallback.into_iter().take(10).collect()
+    };
     let stored = {
         let _guard = crate::state::store_lock()
             .lock()

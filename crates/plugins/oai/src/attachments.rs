@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 const MAX_IMAGES: usize = 4;
+const MAX_MENTION_AVATARS: usize = 4;
 const MAX_RECORDS: usize = 2;
 const MAX_FILES: usize = 4;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -19,13 +20,18 @@ const INBOX_TTL_SECS: i64 = 7 * 86_400;
 #[serde(default)]
 pub struct Captured {
     pub images: Vec<String>,
+    /// 被 @ 用户头像 URL：不落收件箱，直接作为图像生成的参考图。
+    pub avatars: Vec<String>,
     pub records: Vec<String>,
     pub files: Vec<String>,
 }
 
 impl Captured {
     pub fn is_empty(&self) -> bool {
-        self.images.is_empty() && self.records.is_empty() && self.files.is_empty()
+        self.images.is_empty()
+            && self.avatars.is_empty()
+            && self.records.is_empty()
+            && self.files.is_empty()
     }
     pub fn describe(&self) -> String {
         let mut out = String::new();
@@ -167,13 +173,47 @@ async fn segment_list_with_get(ctx: &PluginContext, event: &EventEnvelope) -> Ve
         .message_get(&event.message_id, Some(&event.channel_id))
         .await
     {
-        for pointer in ["/segments", "/message/segments"] {
-            if let Some(arr) = value.pointer(pointer).and_then(Value::as_array) {
-                return arr.clone();
-            }
+        return segments_from_get(&value);
+    }
+    Vec::new()
+}
+
+fn segments_from_get(value: &Value) -> Vec<Value> {
+    for pointer in ["/segments", "/message/segments"] {
+        if let Some(arr) = value.pointer(pointer).and_then(Value::as_array) {
+            return arr.clone();
         }
     }
     Vec::new()
+}
+
+/// 引用消息里的图片、语音、文件同样收进收件箱，后续视觉与图像编辑共用。
+async fn quoted_segments(ctx: &PluginContext, event: &EventEnvelope) -> Vec<Value> {
+    let Some(reply_id) = event.reply_to.as_deref().filter(|s| !s.is_empty()) else {
+        return Vec::new();
+    };
+    match ctx.message_get(reply_id, Some(&event.channel_id)).await {
+        Ok(value) => segments_from_get(&value),
+        Err(error) => {
+            ctx.log(
+                "debug",
+                &format!("oai quoted message not readable: {}", error.message),
+            );
+            Vec::new()
+        }
+    }
+}
+
+fn mention_id(seg: &Value) -> String {
+    let Some(data) = seg.get("data") else {
+        return String::new();
+    };
+    let raw = data.get("id").or_else(|| data.get("qq"));
+    match raw {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    }
 }
 
 fn seg_url(seg: &Value) -> Option<String> {
@@ -280,47 +320,93 @@ async fn fetch(
     }
 }
 
-/// 把当前消息里的图片/语音/文件取回 data/oai/inbox/；失败只记日志，不拦消息提交。
-pub async fn capture(ctx: &PluginContext, event: &EventEnvelope, enabled: bool) -> Captured {
-    if !enabled {
-        return Captured::default();
-    }
-    let segments = segment_list_with_get(ctx, event).await;
-    if segments.is_empty() {
-        return Captured::default();
-    }
-    prune(ctx);
-    let mut out = Captured::default();
-    let mut image_i = 0usize;
-    let mut record_i = 0usize;
-    let mut file_i = 0usize;
-    for seg in &segments {
+struct Cursor {
+    image_i: usize,
+    record_i: usize,
+    file_i: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn collect_segments(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    segments: &[Value],
+    out: &mut Captured,
+    cursor: &mut Cursor,
+    trigger: Option<&str>,
+    found_trigger: &mut bool,
+    mentions: bool,
+) {
+    for seg in segments {
         let kind = seg.get("type").and_then(Value::as_str).unwrap_or("");
+        if kind == "text" {
+            if mentions
+                && !*found_trigger
+                && let Some(name) = trigger
+                && let Some(text) = seg.pointer("/data/text").and_then(Value::as_str)
+            {
+                let norm = crate::parser::normalize(text).to_lowercase();
+                let want = crate::parser::normalize(name).to_lowercase();
+                if !want.is_empty() && norm.contains(&want) {
+                    *found_trigger = true;
+                }
+            }
+            continue;
+        }
+        if kind == "at" {
+            if mentions && *found_trigger && out.avatars.len() < MAX_MENTION_AVATARS {
+                let id = mention_id(seg);
+                if !id.is_empty()
+                    && !id.eq_ignore_ascii_case("all")
+                    && id != event.self_id
+                    && let Ok(Some(url)) = ctx.avatar_url(&event.platform, &id, None).await
+                    && (url.starts_with("http://") || url.starts_with("https://"))
+                    && !out.avatars.contains(&url)
+                {
+                    out.avatars.push(url);
+                }
+            }
+            continue;
+        }
         let Some(url) = seg_url(seg) else {
             continue;
         };
         let suggested = seg_name(seg);
         match kind {
-            "image" | "mface" if out.images.len() < MAX_IMAGES && image_i < 12 => {
-                image_i += 1;
-                if let Some(name) =
-                    fetch(ctx, "image", &url, &suggested, image_i, MAX_IMAGE_BYTES).await
+            "image" | "mface" if out.images.len() < MAX_IMAGES && cursor.image_i < 12 => {
+                cursor.image_i += 1;
+                if let Some(name) = fetch(
+                    ctx,
+                    "image",
+                    &url,
+                    &suggested,
+                    cursor.image_i,
+                    MAX_IMAGE_BYTES,
+                )
+                .await
                 {
                     out.images.push(name);
                 }
             }
-            "record" | "audio" if out.records.len() < MAX_RECORDS && record_i < 6 => {
-                record_i += 1;
-                if let Some(name) =
-                    fetch(ctx, "record", &url, &suggested, record_i, MAX_AUDIO_BYTES).await
+            "record" | "audio" if out.records.len() < MAX_RECORDS && cursor.record_i < 6 => {
+                cursor.record_i += 1;
+                if let Some(name) = fetch(
+                    ctx,
+                    "record",
+                    &url,
+                    &suggested,
+                    cursor.record_i,
+                    MAX_AUDIO_BYTES,
+                )
+                .await
                 {
                     out.records.push(name);
                 }
             }
-            "file" | "video" if out.files.len() < MAX_FILES && file_i < 12 => {
-                file_i += 1;
+            "file" | "video" if out.files.len() < MAX_FILES && cursor.file_i < 12 => {
+                cursor.file_i += 1;
                 if let Some(name) =
-                    fetch(ctx, "file", &url, &suggested, file_i, MAX_FILE_BYTES).await
+                    fetch(ctx, "file", &url, &suggested, cursor.file_i, MAX_FILE_BYTES).await
                 {
                     out.files.push(name);
                 }
@@ -328,6 +414,57 @@ pub async fn capture(ctx: &PluginContext, event: &EventEnvelope, enabled: bool) 
             _ => {}
         }
     }
+}
+
+/// 把当前消息、引用消息里的图片/语音/文件取回 data/oai/inbox/，并把触发词之后的
+/// @ 用户头像收集为参考图 URL；失败只记日志，不拦消息提交。
+pub async fn capture(
+    ctx: &PluginContext,
+    event: &EventEnvelope,
+    enabled: bool,
+    trigger: Option<&str>,
+) -> Captured {
+    if !enabled {
+        return Captured::default();
+    }
+    let quoted = quoted_segments(ctx, event).await;
+    let current = segment_list_with_get(ctx, event).await;
+    if quoted.is_empty() && current.is_empty() {
+        return Captured::default();
+    }
+    prune(ctx);
+    let mut out = Captured::default();
+    let mut cursor = Cursor {
+        image_i: 0,
+        record_i: 0,
+        file_i: 0,
+    };
+    if !quoted.is_empty() {
+        let mut quoted_trigger = true;
+        collect_segments(
+            ctx,
+            event,
+            &quoted,
+            &mut out,
+            &mut cursor,
+            None,
+            &mut quoted_trigger,
+            false,
+        )
+        .await;
+    }
+    let mut found_trigger = false;
+    collect_segments(
+        ctx,
+        event,
+        &current,
+        &mut out,
+        &mut cursor,
+        trigger,
+        &mut found_trigger,
+        true,
+    )
+    .await;
     out
 }
 

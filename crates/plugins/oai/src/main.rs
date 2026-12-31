@@ -1526,7 +1526,7 @@ async fn submit_chat(
     let captured = if regenerate {
         attachments::Captured::default()
     } else {
-        attachments::capture(ctx, event, cfg.attachment_inbox).await
+        attachments::capture(ctx, event, cfg.attachment_inbox, Some(&agent_snapshot.name)).await
     };
     let _guard = chat_submit_lock().lock().await;
     let owner = cfg.is_admin_identity(user_id, &event.self_id, event.manual_self);
@@ -1740,6 +1740,7 @@ async fn submit_chat(
         "thinking": thinking,
         "current_user": current_user,
         "images": captured.images.clone(),
+        "image_refs": captured.avatars.clone(),
         "attachment_files": captured.files.clone(),
         "attachment_records": captured.records.clone(),
         "regenerate": regenerate,
@@ -2158,6 +2159,16 @@ pub(crate) async fn run_chat_job(
                 .collect()
         })
         .unwrap_or_default();
+    let image_refs: Vec<String> = payload
+        .get("image_refs")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     let is_mj = media::is_mj_model(&model);
     let is_image = !is_mj && media::is_image_model(&model, &cfg);
     let is_music = !is_mj && !is_image && media::is_music_model(&model, &cfg);
@@ -2191,13 +2202,15 @@ pub(crate) async fn run_chat_job(
             )
             .await
         } else if is_image {
+            let mut source_images = image_names.clone();
+            source_images.extend(image_refs.iter().cloned());
             media::generate_image(
                 ctx,
                 &cfg,
                 &stored,
                 &model,
                 &full_prompt,
-                &image_names,
+                &source_images,
                 reply_to.as_deref(),
                 &job.id,
             )
