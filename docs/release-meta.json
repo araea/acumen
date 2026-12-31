@@ -1,5 +1,5 @@
 {
-  "version": "12.20.0",
+  "version": "12.20.1",
   "channel": "v3",
   "protocol": {
     "min": 2,
@@ -50,6 +50,6 @@
     "stats": "2.5.2"
   },
   "plugins_unchanged_other": 24,
-  "console": "12.20.0",
-  "host": "12.20.0"
+  "console": "12.20.1",
+  "host": "12.20.1"
 }
