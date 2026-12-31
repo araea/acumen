@@ -149,9 +149,14 @@ OAI 卡片与 AI 资讯共用同一修复，已通过 `acumen-cards` / `acumen-o
 
 ```sh
 python3 scripts/verify_ai_news.py                 # 单测 + 夹具 PNG/HTML 审计 + release 基准（约 70 秒）
+python3 scripts/verify_ai_news_e2e.py             # mock AIHOT + acumen dev 端到端 28 项（约 1 分钟）
 cargo test -p acumen-ai-news                      # 33 项逻辑与卡片测试
 AI_NEWS_CARD_BENCH=1 cargo test --release -p acumen-ai-news card::tests::bench_render_speed_when_requested -- --exact --nocapture
 ```
+
+端到端脚本实测 28/28：单次抓取 2 目标扇出（仅 1 次 `/items`）、ETag 304 不重推、新条目只推新、
+跨轮相似标题换信源不重推、重置首次 5 status+5 recent / 无变化仅 5 status / 完成后 1 次 recent +
+2 目标各 1 次提醒 / 重复检查 0 正文 0 发送、429 Retry-After 冷却期 0 请求并在到期后恢复。
 
 ## 8. 文件结构
 
