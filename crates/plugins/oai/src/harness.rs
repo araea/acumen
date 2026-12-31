@@ -719,6 +719,7 @@ pub fn full_prompt_block(
          - 文件：read/read_file、write/write_file、edit、list_dir、glob、grep 可读写本机任意路径（绝对路径、~ 或工作区相对路径），大文件流式分段读；edit 支持 old/new 与 oldText/newText。\n\
          - 数据库：db_query 只读 SQL（data/acumen.db、search.db）；写入或复杂脚本用 bash + sqlite3/python3。\n\
          - 聊天与平台：satori_context/read/history/history_search/group/api/action/memo、acumen_command、schedule、note、sticker、delegate（子助手拥有同样完整工具且可继续委派）、acumen_plugins、view_image、image_generate、web_search/web_fetch/image_search。\n\
+         - 画图/改图/合成：直接调用 image_generate（省略 images 即自动使用当前消息附图、引用图片与被 @ 用户头像），不要先下载、缩放、裁剪、拼接参考图或为了传图调用 view_image，除非用户明确要求或工具报错。\n\
          - 任务会持续执行到模型给出最终答复、被用户取消（! / 新消息）或 24 小时任务截止；工具失败就换方法重试。",
         data.display()
     );

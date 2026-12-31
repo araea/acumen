@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "display_name": "搭话 Agent · 世界人格",
   "summary": "像普通群友一样偶尔接话的世界人格 Agent：判定打分后才开口，被 @、叫名字或指令点名立即回应。复用 OAI Agent 房间的统一工具运行时，再叠加角色档案、情绪、高峰省电、复盘学习、扫群、长期回忆、共享表情与受控群管等搭话特化能力。",
   "tagline": "群里那个偶尔接话的人格",
@@ -859,6 +859,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "引用消息的文本与图片、被 @ 群友头像自动进入上下文与 image_generate 参考图；支持 QQ/微信 internal: 媒体拉取；复用 OAI Agent Harness 的 Qwen Image 3.5 图像工具。",
+  "release_notes": "引用消息文本/图片与被 @ 群友头像自动进入上下文和 image_generate 参考图；提示模型直接调用图像工具避免自行下载拼接参考图；支持 internal: 媒体拉取。",
   "version_epoch": 1
 }

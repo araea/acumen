@@ -5,7 +5,7 @@ use crate::state::{self, OaiCfg, StoredConfig};
 use acumen_sdk::PluginContext;
 use base64::Engine as _;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn slug(raw: &str, fallback: &str) -> String {
     let mut out: String = raw
@@ -841,7 +841,10 @@ async fn generate_qwen_image(
         "{}/api/v1/services/aigc/multimodal-generation/generation",
         dashscope_root(&endpoint.base)
     );
-    let timeout_ms = cfg.request_timeout_ms().clamp(60_000, 600_000);
+    // Qwen Image 3.5 同步接口在高峰期单次生成可达 2-3 分钟；至少给 300 秒，
+    // 避免按聊天请求的 180 秒上限被提前掐断。
+    let timeout_ms = cfg.request_timeout_ms().max(300_000).clamp(60_000, 600_000);
+    let started = Instant::now();
     let (status, value, raw) = http_json(
         ctx,
         "POST",
@@ -852,6 +855,16 @@ async fn generate_qwen_image(
         4 * 1024 * 1024,
     )
     .await?;
+    ctx.log(
+        "info",
+        &format!(
+            "Qwen Image request model={} refs={} elapsed_ms={} status={}",
+            endpoint.model,
+            source_images.len(),
+            started.elapsed().as_millis(),
+            status
+        ),
+    );
     if !(200..300).contains(&status) || value.get("code").is_some_and(|v| !v.is_null()) {
         return Err(format!(
             "Qwen Image 接口 HTTP {status}：{}",
