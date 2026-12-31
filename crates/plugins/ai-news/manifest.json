@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "id": "ai_news",
-  "version": "1.3.1",
+  "version": "2.0.0",
   "display_name": "AI 资讯",
-  "summary": "AIHOT 与 RSS 智能资讯推送：全场景 M3E 卡片图、实时精选速报、日报周报月报、热点榜、模型/价格榜、额度重置提醒与引用提取链接",
+  "summary": "AIHOT 与 RSS 智能资讯推送：Lumen Folio 2030 原生直绘卡片、实时精选速报、日报周报月报、热点榜、模型/价格/性价比/开源/国产/厂商/型号榜、Token 羊毛、行业数据月报、额度重置监控与引用提取链接",
   "tagline": "卡片化 AI 资讯与定时推送",
   "section": "feed",
   "rank": 20,
@@ -13,7 +13,9 @@
     "RSS",
     "Atom",
     "AIHOT",
-    "定时推送"
+    "定时推送",
+    "羊毛",
+    "模型榜"
   ],
   "commands": [
     {
@@ -28,21 +30,21 @@
         "!ai资讯 模型",
         "!ai资讯 论文 7d"
       ],
-      "detail": "分类可选模型、产品、行业、论文、教程、观点；时间窗 24h（默认）或 7d。优先出卡片图，多页连续编号；引用图片回复序号取该条链接、回复 0 取全部链接。",
+      "detail": "分类可选模型、产品、行业、论文、教程、观点；时间窗 24h（默认）或 7d。Lumen Folio 2030 原生直绘卡片，多页连续编号；引用图片回复序号取该条链接、回复 0 取全部链接。",
       "scope": "any",
       "prefix": true
     },
     {
       "name": "ai搜索",
       "aliases": [],
-      "args": "<关键词>",
+      "args": "<关键词> [24h|7d]",
       "note": "按关键词检索 AIHOT 资讯",
       "examples": [
         "!ai搜索 推理模型",
         "!ai搜索 GLM",
         "!ai搜索 Sora 视频"
       ],
-      "detail": "按关键词检索 AIHOT 公开动态，时间窗取配置「默认时间窗」。结果出卡片图（关闭卡片或出图失败时自动分段/合并转发）。",
+      "detail": "按关键词检索 AIHOT 公开动态（精选优先），可附 24h|7d 指定时间窗；结果出卡片图（关闭卡片或出图失败时自动分段/合并转发）。",
       "scope": "any",
       "prefix": true
     },
@@ -56,7 +58,7 @@
         "!ai热点 1",
         "!ai热点 3"
       ],
-      "detail": "不带参数出当前热点榜卡片（名次徽章与信源/讨论热度）；带名次（1-10）出该热点事件的 AI 综述与最新进展详情卡。",
+      "detail": "不带参数出当前热点榜卡片（名次、信源/讨论热度与最新时间）；带名次（1-10）出该事件的 AI 综述、最新进展与报道时间线详情卡。",
       "scope": "any",
       "prefix": true
     },
@@ -103,14 +105,16 @@
     {
       "name": "ai模型榜",
       "aliases": [],
-      "args": "[编程|科研|专业办公|知识问答]",
-      "note": "AIHOT 模型排行表格卡",
+      "args": "[编程|科研|专业办公|知识问答] [开源|国产|性价比]",
+      "note": "AIHOT 模型榜 / 开源榜 / 国产榜 / 性价比榜表格卡",
       "examples": [
         "!ai模型榜",
         "!ai模型榜 编程",
-        "!ai模型榜 科研"
+        "!ai模型榜 开源",
+        "!ai模型榜 编程 性价比",
+        "!ai模型榜 国产"
       ],
-      "detail": "出 M3E 表格卡片（前三名高亮胶囊、评分与价格/上线列）；领域可选编程、科研、专业办公、知识问答，留空为综合榜。条数受「榜单展示条数」控制。",
+      "detail": "默认出综合模型榜（评分 + 输入/输出价格）；分类可选编程、科研、专业办公、知识问答；变体可选开源、国产、性价比（斩杀线标记）。引用回复序号取模型链接、0 取全部。",
       "scope": "any",
       "prefix": true
     },
@@ -123,7 +127,7 @@
         "!ai价格榜",
         "!ai价格榜 编程"
       ],
-      "detail": "出 API 输入/输出/折算人民币价格对比表格卡；领域可选编程、科研、专业办公、知识问答，留空为综合价格榜。",
+      "detail": "按分类出 API 价格对比表格卡（输入、输出、一般/分类用量折算），分类可选编程、科研、专业办公、知识问答；引用回复序号取模型链接。",
       "scope": "any",
       "prefix": true
     },
@@ -137,7 +141,71 @@
         "!ai重置 Codex",
         "!ai重置 Claude"
       ],
-      "detail": "查询最近 7 天额度重置事件卡片（状态胶囊、时间窗口与信源摘要）；留空查看全部五家，手动查询不受自动提醒开关影响。",
+      "detail": "读取 AIHOT 额度重置监控最近 7 天动态与在途预告：阶段状态（已预告/进行中/大部分已到账/已有回执/已完成）、窗口、适用人群与兑换截止；厂商可选 Codex、Claude、Antigravity、Grok Bot、MiniMax，留空查看全部。",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai模型",
+      "aliases": [
+        "ai型号"
+      ],
+      "args": "<模型名>",
+      "note": "AIHOT 单个模型的排名、价格与评测详情卡",
+      "examples": [
+        "!ai模型 Claude Opus 5.6",
+        "!ai模型 DeepSeek V4.1 Flash 1214"
+      ],
+      "detail": "按模型名查询 AIHOT 型号详情：综合与各分榜名次、官方 API 价格、代表评测成绩；引用回复 1 取模型链接。",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai厂商",
+      "aliases": [
+        "ai厂商榜"
+      ],
+      "args": "[厂商名]",
+      "note": "AIHOT 厂商榜与厂商详情卡",
+      "examples": [
+        "!ai厂商",
+        "!ai厂商 Anthropic",
+        "!ai厂商 DeepSeek"
+      ],
+      "detail": "不带参数展示厂商榜（厂商、代表模型、最佳名次、评分、输入价区间）；带厂商名查看该厂商全部型号与价格。",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai羊毛",
+      "aliases": [
+        "ai免费额度",
+        "ai免费"
+      ],
+      "args": "[每天|每周|每月|其他|关键词]",
+      "note": "Token 羊毛：当前可领的免费大模型额度卡片",
+      "examples": [
+        "!ai羊毛",
+        "!ai羊毛 每月",
+        "!ai羊毛 实名",
+        "!ai羊毛 其他"
+      ],
+      "detail": "展示 AIHOT Token 羊毛页当前可领的免费大模型额度：额度/积分、是否支持 API、门槛、截止时间与领取链接；默认展示每天/每周/每月可领，可附分类或关键词筛选，其他 查看新人福利。引用回复序号取领取链接。",
+      "scope": "any",
+      "prefix": true
+    },
+    {
+      "name": "ai研究",
+      "aliases": [
+        "ai数据月报"
+      ],
+      "args": "[YYYY-MM]",
+      "note": "AIHOT AI 行业数据月报卡片",
+      "examples": [
+        "!ai研究",
+        "!ai研究 2026-11"
+      ],
+      "detail": "解析 AIHOT 行业数据月报（行业动态、模型发布、国产模型、API 报价、免费额度数据），留空取最新一期。引用回复 1 取报告链接。",
       "scope": "any",
       "prefix": true
     },
@@ -200,7 +268,7 @@
       "prefix": true
     }
   ],
-  "help_text": "发送 !ai资讯 看精选卡片，!ai日报/!ai周报/!ai月报 看报告，!ai热点/!ai模型榜/!ai价格榜/!ai重置 看榜单与额度动态；在面板或配置里设置推送目标后自动定时推送，引用资讯卡片回复序号提取链接。",
+  "help_text": "发送 !ai资讯 看精选卡片，!ai日报/!ai周报/!ai月报 看报告，!ai热点/!ai模型榜/!ai价格榜/!ai厂商/!ai模型/!ai羊毛/!ai研究/!ai重置 看榜单、免费额度、行业月报与额度动态；在面板或配置里设置推送目标后自动定时推送（单次抓取多目标扇出），引用资讯卡片回复序号提取链接。",
   "protocol": {
     "min": 2,
     "max": 2
@@ -228,7 +296,6 @@
     "broadcast",
     "log",
     "service",
-    "screenshot",
     "send_file"
   ],
   "features": [
@@ -310,8 +377,8 @@
       "label": "实时轮询间隔",
       "kind": "int",
       "default": 60,
-      "description": "AIHOT 实时检查间隔（秒），最小 30 秒；建议 60 秒或以上（与站点缓存周期一致）。",
-      "min": 30,
+      "description": "AIHOT 实时检查间隔（秒），最小 60 秒（与站点 60 秒共享缓存周期一致）；轮询带 ETag 条件请求，内容未变返回 304 不解析正文。",
+      "min": 60,
       "max": 3600,
       "section": "实时精选速报",
       "unit": "秒"
@@ -624,7 +691,7 @@
       "label": "卡片图推送",
       "kind": "bool",
       "default": true,
-      "description": "开启时资讯、日报周报月报、热点榜、模型榜、价格榜与额度重置优先发 M3E 卡片图，出图成功不再补发长文；关闭或出图失败时退回要点分段或合并转发。",
+      "description": "开启时资讯、日报周报月报、热点榜、榜单、厂商与型号、额度重置、Token 羊毛、行业月报优先发 Lumen Folio 2030 原生直绘卡片图（插件内直绘，不启动浏览器、不依赖宿主截图服务），出图成功不再补发长文；关闭或出图失败时退回要点分段或合并转发。",
       "section": "卡片与版式"
     },
     {
@@ -632,7 +699,7 @@
       "label": "卡片每页条数",
       "kind": "int",
       "default": 6,
-      "description": "每张资讯/速递卡片及报告分页卡最多展示的条目数（1-20）。更多条目自动分成多页连续编号展示，不丢弃。",
+      "description": "每张资讯/速递/报告/热点/重置卡片最多展示的条目数（1-20）；更多条目自动分成多页连续编号展示，不丢弃。",
       "min": 1,
       "max": 20,
       "section": "卡片与版式",
@@ -643,7 +710,7 @@
       "label": "卡片配色主题",
       "kind": "enum",
       "default": "auto",
-      "description": "auto 按北京时间自动切换（07:00-18:59 浅色，其余深色）；也可固定浅色或深色。",
+      "description": "auto 按北京时间自动切换（07:00-18:59 晨纸浅色，其余夜墨深色）；也可固定浅色或深色。",
       "choices": [
         "auto",
         "light",
@@ -664,10 +731,10 @@
       "key": "card_scale",
       "label": "卡片清晰度倍率",
       "kind": "float",
-      "default": 3.0,
-      "description": "卡片截图渲染倍率（1.0-3.0），倍率越高越清晰、图片文件也越大。",
+      "default": 2.0,
+      "description": "Lumen Folio 卡片 PNG 渲染倍率（1-4 倍），版心 480 逻辑像素；默认 2 倍（960px 宽 PNG）兼顾清晰度与体积，超大内容按像素预算自动下调倍率保证完整出图。",
       "min": 1.0,
-      "max": 3.0,
+      "max": 4.0,
       "section": "卡片与版式",
       "depends": {
         "key": "card_enabled",
@@ -715,7 +782,7 @@
       "label": "榜单展示条数",
       "kind": "int",
       "default": 12,
-      "description": "!ai模型榜 与 !ai价格榜 单次表格卡片展示的模型条数（1-30）。",
+      "description": "!ai模型榜、!ai价格榜、!ai厂商、!ai模型 表格卡单次展示的条数（1-30）。",
       "min": 1,
       "max": 30,
       "section": "榜单设置",
@@ -726,18 +793,29 @@
       "label": "榜单缓存时长",
       "kind": "int",
       "default": 30,
-      "description": "模型榜与价格榜数据的本地缓存分钟数，未过期不重复抓取（榜单每天只更新几次）；填 0 表示每次重新抓取。",
+      "description": "榜单 / 厂商 / 型号 / Token 羊毛 / 行业月报 Markdown 的本地缓存分钟数，未过期直接复用且带 ETag 校验（这些页面每天只更新几次）；填 0 表示每次重新抓取。",
       "min": 0,
       "max": 1440,
       "section": "榜单设置",
       "unit": "分钟"
     },
     {
+      "key": "free_tokens_max_items",
+      "label": "Token 羊毛展示条数",
+      "kind": "int",
+      "default": 18,
+      "description": "!ai羊毛 单次卡片最多展示的活动条数（1-50）；默认 18 覆盖每天/每周/每月全部可领活动。",
+      "min": 1,
+      "max": 50,
+      "section": "榜单设置",
+      "unit": "条"
+    },
+    {
       "key": "resets_enabled",
       "label": "额度重置自动提醒",
       "kind": "bool",
       "default": true,
-      "description": "开启且 AIHOT 已启用时，按设定间隔带 ETag 跟踪 Codex、Claude、Antigravity、Grok Bot、MiniMax 的额度重置事件，有新预告或确认落地时给启用的推送目标发提醒卡片（首次运行只建立基线，不补发历史事件）。",
+      "description": "开启且 AIHOT 已启用时，按设定间隔用 /status revision 增量跟踪 Codex、Claude、Antigravity、Grok Bot、MiniMax 的额度重置事件，仅在 revision 变化时拉取 /recent；新预告与完成各提醒一次（phase: announced/in_progress/mostly/received/completed）。",
       "section": "额度重置提醒"
     },
     {
@@ -745,8 +823,8 @@
       "label": "重置检查间隔",
       "kind": "int",
       "default": 10,
-      "description": "每多少分钟检查一次额度重置事件（下限 5 分钟；官方建议 10 分钟，接口带 10 分钟 ETag 缓存）。",
-      "min": 5,
+      "description": "每多少分钟检查一次额度重置事件（10-360 分钟；官方建议 10 分钟，接口约 10 分钟采集一次）。",
+      "min": 10,
       "max": 360,
       "section": "额度重置提醒",
       "depends": {
@@ -767,6 +845,17 @@
       "unit": "秒"
     },
     {
+      "key": "hourly_request_budget",
+      "label": "AIHOT 每小时请求预算",
+      "kind": "int",
+      "default": 120,
+      "description": "自动任务每 60 分钟最多消耗的 AIHOT 请求数（同一 IP 与 RSS/榜单共用站点 150 次/小时上限）。默认 120，为手动指令预留余量；304 条件请求同样计入。",
+      "min": 30,
+      "max": 150,
+      "section": "高级设置",
+      "unit": "次"
+    },
+    {
       "key": "aihot_base",
       "label": "AIHOT 接口地址",
       "kind": "string",
@@ -780,7 +869,7 @@
       "label": "已推去重天数",
       "kind": "int",
       "default": 14,
-      "description": "已推送过的资讯条目记忆天数，防止同一新闻重复推送（1-90 天）。",
+      "description": "已推送过的资讯条目与事件标题记忆天数，防止同一新闻重复推送（1-90 天）。",
       "min": 1,
       "max": 90,
       "section": "高级设置",
@@ -791,7 +880,7 @@
       "label": "同事件合并展示",
       "kind": "bool",
       "default": true,
-      "description": "把标题高度相似的多篇报道折成一条展示，并标注「另有 N 家信源报道」。",
+      "description": "把标题高度相似的报道折成一条展示并标注「另有 N 家信源报道」；并跨轮记住已推事件标题，同一事件换信源再次出现时不会再重复推送。",
       "section": "高级设置"
     },
     {
@@ -799,9 +888,9 @@
       "label": "接口单次拉取条数",
       "kind": "int",
       "default": 10,
-      "description": "调用 AIHOT /items 接口时单次拉取的候选条数（1-50），供实时筛选与手动查询使用。",
+      "description": "调用 AIHOT /items 接口时单次拉取的候选条数（1-100），实时轮询实际取 max(本项, 实时单次上限)，供实时筛选与手动查询使用。",
       "min": 1,
-      "max": 50,
+      "max": 100,
       "section": "高级设置",
       "unit": "条"
     },
@@ -946,6 +1035,13 @@
           "dangerous": false
         },
         {
+          "id": "resets_now",
+          "label": "立即检查额度重置",
+          "method": "resets",
+          "confirm": "确认立即检查并推送额度重置提醒到已启用的推送目标？",
+          "dangerous": false
+        },
+        {
           "id": "reset_seen",
           "label": "清空去重记忆",
           "method": "reset_seen",
@@ -959,7 +1055,7 @@
   "entry": "bin/acumen-ai-news",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "全场景 M3E 结构化卡片与连续分页（日报/周报/月报栏目卡、热点榜、模型与价格表格卡、重置状态卡）；定时排期、实时过滤与版式配置全部接通；微信目标智能识别与推送目标配置单源管理。",
+  "release_notes": "AIHOT API v2.0.0 适配：全局单次抓取多目标扇出、ETag 条件请求与小时请求预算（120/150 次）、429/503/566/567 退避；Lumen Folio 2030「资讯刊本」原生直绘全场景卡片（脱离浏览器截图，性能百倍级）；额度重置 status+revision 增量监控与 phase 状态；新增 ai羊毛/ai模型/ai厂商/ai研究 与榜单扩展；跨轮同事件去重与日报导语去冗余。",
   "provides": [
     "news.items"
   ],

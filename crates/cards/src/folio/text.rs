@@ -991,7 +991,14 @@ pub fn layout_rich_opt(
             }
             continue;
         }
+        // 可见宽度（去掉段尾空格，用于断行判断）与总宽度（含段尾空格，用于行宽累计）。
+        // 段尾空格在下一段并入同一行后会变成行内空格，必须计入行宽，否则行会悄悄超栏。
         let w = seg_width(&seg.atoms);
+        let w_total: f32 = seg
+            .atoms
+            .iter()
+            .map(|c| c.adv + c.pad_before + c.pad_after)
+            .sum();
         if !line.is_empty() && line_w + w > max_width + 0.01 {
             lines.push(RawLine {
                 atoms: std::mem::take(&mut line),
@@ -999,13 +1006,14 @@ pub fn layout_rich_opt(
             line_w = 0.0;
         }
         if w <= max_width + 0.01 {
-            line_w += w;
+            line_w += w_total;
             line.extend(seg.atoms);
         } else {
             // 超长不可断片段：逐字强制断行
             for c in seg.atoms {
                 let cw = c.adv + c.pad_before + c.pad_after;
-                if !line.is_empty() && line_w + cw > max_width + 0.01 {
+                let visual = if c.is_space { 0.0 } else { cw };
+                if !line.is_empty() && line_w + visual > max_width + 0.01 {
                     lines.push(RawLine {
                         atoms: std::mem::take(&mut line),
                     });

@@ -44,6 +44,10 @@ platform = "red"
 # 显式目标：平台:类型:ID；可在末尾加 |登录ID 绑定账号。
 targets = ["red:group:175131947"]
 aihot_enabled = true
+realtime_enabled = true
+poll_seconds = 60
+# 自动任务每小时 AIHOT 请求预算（站点同一 IP 150 次/小时，手动指令硬上限 145）
+hourly_request_budget = 120
 card_enabled = true
 card_max_items = 6
 card_scale = 2.0

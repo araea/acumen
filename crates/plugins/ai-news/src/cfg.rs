@@ -65,14 +65,25 @@ pub fn card_enabled(cfg: &Value) -> bool {
 pub fn card_max_items(cfg: &Value) -> usize {
     cfg_u64(cfg, "card_max_items", 6).clamp(1, 20) as usize
 }
+/// 卡片清晰度倍率：Lumen Folio 版心 480 逻辑像素，默认 2 倍 → 960px 宽 PNG。
 pub fn card_scale(cfg: &Value) -> f64 {
     cfg.get("card_scale")
         .and_then(Value::as_f64)
-        .unwrap_or(3.0)
-        .clamp(1.0, 3.0)
+        .or_else(|| {
+            cfg.get("card_scale")
+                .and_then(Value::as_u64)
+                .map(|v| v as f64)
+        })
+        .unwrap_or(2.0)
+        .clamp(1.0, 4.0)
 }
+/// AIHOT 共享缓存周期为 60 秒，轮询不得快于 60 秒。
 pub fn poll_seconds(cfg: &Value) -> u64 {
-    cfg_u64(cfg, "poll_seconds", 60).max(30)
+    cfg_u64(cfg, "poll_seconds", 60).max(60)
+}
+pub fn effective_poll_seconds(cfg: &Value, slow: bool) -> u64 {
+    let base = poll_seconds(cfg);
+    if slow { (base * 2).min(3600) } else { base }
 }
 pub fn mode_str(cfg: &Value) -> String {
     match cfg_str(cfg, "mode", "selected")
@@ -94,6 +105,30 @@ pub fn summary_max_chars(cfg: &Value) -> usize {
 }
 pub fn request_timeout_ms(cfg: &Value) -> u64 {
     cfg_u64(cfg, "request_timeout_seconds", 15).clamp(1, 180) * 1000
+}
+pub fn limit(cfg: &Value) -> u64 {
+    cfg_u64(cfg, "limit", 10).clamp(1, 100)
+}
+pub fn hourly_request_budget(cfg: &Value) -> u64 {
+    cfg_u64(cfg, "hourly_request_budget", 120).clamp(30, 150)
+}
+pub fn leaderboard_max_items(cfg: &Value) -> usize {
+    cfg_u64(cfg, "leaderboard_max_items", 12).clamp(1, 30) as usize
+}
+pub fn leaderboard_cache_minutes(cfg: &Value) -> u64 {
+    cfg_u64(cfg, "leaderboard_cache_minutes", 30).clamp(0, 1440)
+}
+pub fn free_tokens_max_items(cfg: &Value) -> usize {
+    cfg_u64(cfg, "free_tokens_max_items", 18).clamp(1, 50) as usize
+}
+pub fn reset_check_minutes(cfg: &Value) -> u64 {
+    cfg_u64(cfg, "reset_check_minutes", 10).clamp(10, 360)
+}
+pub fn dedupe_days_val(cfg: &Value) -> i64 {
+    cfg.get("dedupe_days")
+        .and_then(Value::as_i64)
+        .unwrap_or(14)
+        .clamp(1, 90)
 }
 
 pub fn default_platform(cfg: &Value) -> String {
@@ -183,7 +218,8 @@ pub fn in_quiet_range(start: &str, end: &str) -> bool {
     if s == e {
         return false;
     }
-    let now = beijing_now().hour() * 60 + beijing_now().minute();
+    let now = beijing_now();
+    let now = now.hour() * 60 + now.minute();
     if s < e {
         now >= s && now < e
     } else {
@@ -194,19 +230,6 @@ pub fn in_quiet_range(start: &str, end: &str) -> bool {
 pub fn iso_week_key(dt: &chrono::DateTime<chrono::FixedOffset>) -> String {
     let iso = dt.iso_week();
     format!("{:04}-W{:02}", iso.year(), iso.week())
-}
-
-pub fn period_covers_date(value: &Value, date: &str) -> bool {
-    let report = value.get("report").unwrap_or(value);
-    let ps = report
-        .get("periodStart")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let pe = report
-        .get("periodEnd")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    !ps.is_empty() && !pe.is_empty() && ps <= date && date <= pe
 }
 
 pub fn normalize_category(raw: &str) -> String {
