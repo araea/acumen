@@ -715,17 +715,22 @@ enabled = false
             return data.get("outbox", [])
 
         def wait_outbox(group, needle, timeout=20):
-            return wait_until(
-                lambda: next(
-                    (
-                        item
-                        for item in outbox(group)
-                        if needle in str(item.get("content", ""))
+            try:
+                return wait_until(
+                    lambda: next(
+                        (
+                            item
+                            for item in outbox(group)
+                            if needle in str(item.get("content", ""))
+                        ),
+                        None,
                     ),
-                    None,
-                ),
-                timeout,
-            )
+                    timeout,
+                )
+            except AssertionError as error:
+                raise AssertionError(
+                    f"{error}; group={group}; outbox={outbox(group)}; llm_calls={llm.calls}"
+                ) from error
 
         # 场景 A：思考+工具 -> 只有 reasoning 的截断回复 -> 恢复后最终答复
         emit("90001", "20001", "nnn 场景A 3248148084临走前说了些什么")

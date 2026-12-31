@@ -58,3 +58,18 @@ site_url = "https://your-site.example/"
 poll_seconds = 10
 print_pack = true
 print_single_page_two = true
+
+# 图像生成可直接复用百炼 DashScope。密钥建议放在控制台或 DASHSCOPE_API_KEY 环境变量，
+# 不要提交到仓库。qwen-image-3.5 会自动走 DashScope 原生同步接口，支持参考图编辑。
+[plugins.oai]
+image_default_model = "qwen/qwen-image-3.5"
+image_models = ["qwen-image-3.5", "qwen-image-3.0", "gpt-image-2"]
+
+[plugins.oai.providers.qwen]
+api_base = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key = ""
+models = ["qwen-image-3.5"]
+
+[plugins.ambient]
+image_generation_enabled = false
+image_model = "qwen/qwen-image-3.5"

@@ -175,6 +175,8 @@ struct Cfg {
     scan_interval_seconds: u64,
     images_enabled: bool,
     image_limit: usize,
+    image_generation_enabled: bool,
+    image_model: String,
     tools_enabled: bool,
     quote_probability: f64,
     assist_questions: bool,
@@ -243,6 +245,8 @@ impl Default for Cfg {
             scan_interval_seconds: 300,
             images_enabled: true,
             image_limit: 3,
+            image_generation_enabled: false,
+            image_model: "qwen/qwen-image-3.5".into(),
             tools_enabled: true,
             quote_probability: 0.15,
             assist_questions: true,
@@ -405,6 +409,16 @@ impl Cfg {
         }
         if let Some(n) = v.get("image_limit").and_then(Value::as_u64) {
             cfg.image_limit = n.clamp(0, 6) as usize;
+        }
+        if let Some(b) = v.get("image_generation_enabled").and_then(Value::as_bool) {
+            cfg.image_generation_enabled = b;
+        }
+        if let Some(s) = v
+            .get("image_model")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            cfg.image_model = s.trim().to_string();
         }
         if let Some(b) = v.get("tools_enabled").and_then(Value::as_bool) {
             cfg.tools_enabled = b;
@@ -1657,6 +1671,11 @@ async fn speak(
         system.push_str("\n\n");
         system.push_str(extra_note.trim());
     }
+    if cfg.image_generation_enabled {
+        system.push_str(
+            "\n\n## 图像生成\n当前已启用 Qwen Image 图像工具。只有群友明确要求画图、改图或确实需要一张视觉素材时才调用 `image_generate`，不要因为普通闲聊主动出图。调用后图片会直接发到当前会话，正文只需简短说明结果。参考图可用当前消息附件或工具参数 `images`。",
+        );
+    }
     let instruction = if explicit || trigger_text.is_empty() {
         if !trigger_text.is_empty() {
             format!(
@@ -1689,6 +1708,14 @@ async fn speak(
         json!({"role": "system", "content": system}),
         json!({"role": "user", "content": user_content}),
     ];
+    let image_sources: Vec<String> = chat
+        .recent
+        .iter()
+        .rev()
+        .filter(|entry| !entry.image.trim().is_empty() && now - entry.ts <= IMAGE_MAX_AGE_SECONDS)
+        .take(cfg.image_limit.min(10))
+        .map(|entry| entry.image.clone())
+        .collect();
     let mut raw = String::new();
     let mut model_error: Option<String> = None;
     let today = today_bj();
@@ -1726,8 +1753,11 @@ async fn speak(
                 "profile": "ambient",
                 "room": "管家大人",
                 "model": reply_model,
+                "image_generation_enabled": cfg.image_generation_enabled,
+                "image_model": cfg.image_model,
                 "thinking": cfg.thinking,
                 "messages": conversation,
+                "images": image_sources,
                 "max_tokens": 600,
                 "max_tool_calls": if cfg.tools_enabled { Value::Null } else { json!(0) },
                 "temperature": cfg.temperature,

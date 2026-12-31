@@ -2148,6 +2148,16 @@ pub(crate) async fn run_chat_job(
         .and_then(Value::as_str)
         .unwrap_or(&current_user)
         .to_string();
+    let image_names: Vec<String> = payload
+        .get("images")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     let is_mj = media::is_mj_model(&model);
     let is_image = !is_mj && media::is_image_model(&model, &cfg);
     let is_music = !is_mj && !is_image && media::is_music_model(&model, &cfg);
@@ -2187,6 +2197,7 @@ pub(crate) async fn run_chat_job(
                 &stored,
                 &model,
                 &full_prompt,
+                &image_names,
                 reply_to.as_deref(),
                 &job.id,
             )
@@ -2257,16 +2268,6 @@ pub(crate) async fn run_chat_job(
         && tools_level == "full";
     let use_tools = use_web || local_tools;
     let mut conversation = messages.as_array().cloned().unwrap_or_default();
-    let image_names: Vec<String> = payload
-        .get("images")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
     if !image_names.is_empty() {
         let mut parts: Vec<Value> = vec![json!({"type": "text", "text": current_user.clone()})];
         for name in image_names.iter().take(cfg.chat_max_images as usize) {
@@ -4216,7 +4217,19 @@ impl Plugin for Oai {
                     .and_then(Value::as_str)
                     .unwrap_or("full");
                 let tools = if profile == "ambient" || profile == "safe" {
-                    agent::definitions_for_profile(profile)
+                    let mut defs = agent::definitions_for_profile(profile);
+                    if profile.eq_ignore_ascii_case("ambient")
+                        && params
+                            .get("image_generation_enabled")
+                            .and_then(Value::as_bool)
+                            != Some(true)
+                    {
+                        defs.retain(|tool| {
+                            tool.pointer("/function/name").and_then(Value::as_str)
+                                != Some("image_generate")
+                        });
+                    }
+                    defs
                 } else {
                     let cfg = OaiCfg::from_value(&ctx.config());
                     let mut defs = agent::definitions();

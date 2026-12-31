@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "id": "ambient",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "display_name": "搭话 Agent · 世界人格",
   "summary": "像普通群友一样偶尔接话的世界人格 Agent：判定打分后才开口，被 @、叫名字或指令点名立即回应。复用 OAI Agent 房间的统一工具运行时，再叠加角色档案、情绪、高峰省电、复盘学习、扫群、长期回忆、共享表情与受控群管等搭话特化能力。",
   "tagline": "群里那个偶尔接话的人格",
@@ -512,6 +512,28 @@
       "unit": "张"
     },
     {
+      "key": "image_generation_enabled",
+      "label": "Ambient 图像生成",
+      "kind": "bool",
+      "default": false,
+      "description": "允许 Ambient 在群友明确要求画图、改图或确实需要视觉素材时调用 OAI Harness 的 image_generate 工具。图片会直接发送到当前会话，普通闲聊不会主动出图。",
+      "section": "多模态与工具"
+    },
+    {
+      "key": "image_model",
+      "label": "Ambient 图像模型",
+      "kind": "string",
+      "default": "qwen/qwen-image-3.5",
+      "description": "Ambient image_generate 未显式指定模型时使用的图像模型。推荐 qwen/qwen-image-3.5。",
+      "section": "多模态与工具",
+      "advanced": true,
+      "placeholder": "qwen/qwen-image-3.5",
+      "depends": {
+        "key": "image_generation_enabled",
+        "equals": true
+      }
+    },
+    {
       "key": "tools_enabled",
       "label": "启用群聊工具",
       "kind": "bool",
@@ -837,6 +859,6 @@
   "entry": "bin/acumen-ambient",
   "config_version": 1,
   "state_schema": 1,
-  "release_notes": "复用 OAI Agent 房间运行时：搭话仍由 ambient 管理人格、世界状态、门控、每日预算与发送策略，模型请求、房间基座、工具目录和工具循环统一交给 oai.agent_run；默认继承「管家大人」房间的可靠性与分寸原则，并保持本会话作用域隔离。",
+  "release_notes": "复用 OAI Agent Harness 的 image_generate 图像工具，支持 Qwen Image 3.5 文生图、参考图编辑、连续编辑、透明 RGBA与尺寸/种子选项；默认关闭 Ambient 自动出图，可按群聊场景启用。",
   "version_epoch": 1
 }

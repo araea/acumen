@@ -329,6 +329,7 @@ pub struct OaiCfg {
     pub chat_max_messages: u32,
     pub chat_max_images: u32,
     pub image_models: Vec<String>,
+    pub image_default_model: String,
     pub mj_mode: String,
     pub mj_version: String,
     pub music_models: Vec<String>,
@@ -376,10 +377,12 @@ impl Default for OaiCfg {
                 "seedream-v5",
                 "gemini-3.1-flash-image",
                 "qwen-image-3.0",
+                "qwen-image-3.5",
             ]
             .into_iter()
             .map(str::to_string)
             .collect(),
+            image_default_model: "qwen/qwen-image-3.5".into(),
             mj_mode: "relax".into(),
             mj_version: "8.2".into(),
             music_models: vec!["suno", "chirp", "musicgen"]
@@ -511,6 +514,13 @@ impl OaiCfg {
             && !items.is_empty()
         {
             cfg.image_models = items;
+        }
+        if let Some(s) = v
+            .get("image_default_model")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
+            cfg.image_default_model = s.trim().to_string();
         }
         if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
             let m = s.trim().to_ascii_lowercase();

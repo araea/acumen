@@ -40,6 +40,7 @@ const BUILTIN_TOOL_NAMES: &[&str] = &[
     "web_search",
     "web_fetch",
     "image_search",
+    "image_generate",
     "view_image",
     "satori_context",
     "satori_read",
@@ -95,7 +96,10 @@ fn parse_frontmatter(text: &str) -> (HashMap<String, String>, &str) {
     let Some(after) = trimmed.strip_prefix("---") else {
         return (map, trimmed);
     };
-    let Some(after) = after.strip_prefix("\r\n").or_else(|| after.strip_prefix('\n')) else {
+    let Some(after) = after
+        .strip_prefix("\r\n")
+        .or_else(|| after.strip_prefix('\n'))
+    else {
         return (map, trimmed);
     };
     let Some(end_rel) = after.find("\n---") else {
@@ -201,7 +205,11 @@ pub fn discover_skills(ctx: &PluginContext) -> Vec<Skill> {
             if !seen.insert(name.to_ascii_lowercase()) {
                 continue;
             }
-            let description: String = description.replace(['\r', '\n'], " ").chars().take(SKILL_DESC_MAX).collect();
+            let description: String = description
+                .replace(['\r', '\n'], " ")
+                .chars()
+                .take(SKILL_DESC_MAX)
+                .collect();
             skills.push(Skill {
                 name,
                 description,
@@ -647,7 +655,10 @@ pub async fn execute_cli_tool(
     if cancelled {
         out.push_str("CLI 工具已取消（收到中断信号或任务截止），已终止\n");
     } else if timed_out {
-        out.push_str(&format!("CLI 工具超过 {} 秒，已终止\n", tool.timeout_seconds));
+        out.push_str(&format!(
+            "CLI 工具超过 {} 秒，已终止\n",
+            tool.timeout_seconds
+        ));
     }
     out.push_str(&format!("退出码 {exit_code}\n"));
     if !stdout.trim().is_empty() {
@@ -707,7 +718,7 @@ pub fn full_prompt_block(
          - 命令与代码：bash（真实宿主 shell，不是沙箱；无默认超时、无步数/次数上限；command 无长度上限，超长脚本自动落盘执行；可传任意 cwd/env/stdin/shell；输出不截断，单流 >16 MiB 完整落盘给路径）。run_terminal 是 bash 的兼容别名。可以用 bash 运行 bash/python3/node/sqlite3/curl/git/ssh 等任意命令与脚本、读写本机任意可达文件、安装任意 CLI/软件包。\n\
          - 文件：read/read_file、write/write_file、edit、list_dir、glob、grep 可读写本机任意路径（绝对路径、~ 或工作区相对路径），大文件流式分段读；edit 支持 old/new 与 oldText/newText。\n\
          - 数据库：db_query 只读 SQL（data/acumen.db、search.db）；写入或复杂脚本用 bash + sqlite3/python3。\n\
-         - 聊天与平台：satori_context/read/history/history_search/group/api/action/memo、acumen_command、schedule、note、sticker、delegate（子助手拥有同样完整工具且可继续委派）、acumen_plugins、view_image、web_search/web_fetch/image_search。\n\
+         - 聊天与平台：satori_context/read/history/history_search/group/api/action/memo、acumen_command、schedule、note、sticker、delegate（子助手拥有同样完整工具且可继续委派）、acumen_plugins、view_image、image_generate、web_search/web_fetch/image_search。\n\
          - 任务会持续执行到模型给出最终答复、被用户取消（! / 新消息）或 24 小时任务截止；工具失败就换方法重试。",
         data.display()
     );

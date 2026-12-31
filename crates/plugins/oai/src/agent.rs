@@ -129,7 +129,10 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             params.get("platform").and_then(Value::as_str).unwrap_or(""),
             params.get("login_id").and_then(Value::as_str).unwrap_or(""),
             params.get("group_id").and_then(Value::as_str),
-            params.get("channel_id").and_then(Value::as_str).unwrap_or(""),
+            params
+                .get("channel_id")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
         );
         if let Some(system) = conversation
             .iter_mut()
@@ -193,7 +196,17 @@ pub async fn run_service(ctx: &PluginContext, params: &Value) -> Result<Value, S
             crate::transcript::append(ctx, &session, "steering", json!({"message": message}));
         }
         // 每轮刷新工具目录：模型在任务中途用 bash 新建的 CLI 扩展工具下一轮即可直接调用。
-        let tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
+        let mut tool_defs = service_tool_definitions(ctx, &cfg, &profile, use_web);
+        if profile.eq_ignore_ascii_case("ambient")
+            && params
+                .get("image_generation_enabled")
+                .and_then(Value::as_bool)
+                != Some(true)
+        {
+            tool_defs.retain(|tool| {
+                tool.pointer("/function/name").and_then(Value::as_str) != Some("image_generate")
+            });
+        }
         let allow_tools = !tools_disabled && !tool_defs.is_empty();
         let opts = crate::state::CompleteOptions {
             model: &model,
@@ -509,7 +522,16 @@ fn service_job(params: &Value, model: &str, profile: &str) -> JobEnvelope {
             "model": model,
             "name": params.get("user_name").and_then(Value::as_str).unwrap_or(""),
             "agent": profile,
-            "owner": params.get("owner").and_then(Value::as_bool).unwrap_or(false)
+            "owner": params.get("owner").and_then(Value::as_bool).unwrap_or(false),
+            "image_generation_enabled": params
+                .get("image_generation_enabled")
+                .cloned()
+                .unwrap_or(Value::Null),
+            "image_model": params
+                .get("image_model")
+                .cloned()
+                .unwrap_or(Value::Null),
+            "images": params.get("images").cloned().unwrap_or(Value::Null)
         }),
         ..Default::default()
     }
@@ -718,6 +740,11 @@ pub fn definitions() -> Vec<Value> {
             "view_image",
             "看一张图：任意路径的图片文件（绝对路径、~ 或工作区相对路径）、收件箱附件名或公网 http(s) 图片链接（最长边会缩放），图会附在下一条模型消息里供直接查看。",
             json!({"type":"object","properties":{"source":{"type":"string"}},"required":["source"]}),
+        ),
+        fn_tool(
+            "image_generate",
+            "生成或编辑图片并直接发送到当前会话。默认使用配置的 Qwen Image 3.5。仅在用户明确要求画图/改图或确实需要视觉素材时调用。prompt 写完整画面描述；model 可写 qwen/qwen-image-3.5 或其它已配置图像模型；images 可传收件箱文件名、工作区/绝对路径或公网图片 URL 作为参考图。prompt 可附 --size 1024x1024、--n 1-6、--seed、--no-extend、--rgba、--consistent-edit。",
+            json!({"type":"object","properties":{"prompt":{"type":"string"},"model":{"type":"string"},"images":{"type":"array","items":{"type":"string"}},"size":{"type":"string"},"n":{"type":"integer","minimum":1,"maximum":6},"seed":{"type":"integer","minimum":0,"maximum":2147483647},"prompt_extend":{"type":"boolean"},"force_rgba":{"type":"boolean"},"consistent_edit":{"type":"boolean"}},"required":["prompt"]}),
         ),
         fn_tool(
             "acumen_command",
@@ -2283,6 +2310,122 @@ async fn view_image(
     ))
 }
 
+async fn image_generate(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    job: &JobEnvelope,
+    args: &Value,
+) -> Result<String, String> {
+    if job
+        .payload
+        .get("agent")
+        .and_then(Value::as_str)
+        .is_some_and(|profile| profile.eq_ignore_ascii_case("ambient"))
+        && job
+            .payload
+            .get("image_generation_enabled")
+            .and_then(Value::as_bool)
+            != Some(true)
+    {
+        return Err("当前 Ambient 配置未启用图像生成".into());
+    }
+    let prompt = arg_str(args, "prompt");
+    if prompt.is_empty() {
+        return Err("prompt 不能为空".into());
+    }
+    if prompt.chars().count() > 12_000 {
+        return Err("prompt 太长（最多 12000 字）".into());
+    }
+    let model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            job.payload
+                .get("image_model")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or(cfg.image_default_model.trim());
+    if model.is_empty() {
+        return Err("没有配置默认图像模型，请设置 image_default_model".into());
+    }
+    let mut request_prompt = prompt.to_string();
+    if let Some(size) = args
+        .get("size")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        request_prompt.push_str(&format!(" --size {size}"));
+    }
+    if let Some(n) = args.get("n").and_then(Value::as_u64) {
+        request_prompt.push_str(&format!(" --n {}", n.clamp(1, 6)));
+    }
+    if let Some(seed) = args.get("seed").and_then(Value::as_u64) {
+        request_prompt.push_str(&format!(" --seed {}", seed.min(2_147_483_647)));
+    }
+    if args
+        .get("prompt_extend")
+        .and_then(Value::as_bool)
+        .is_some_and(|v| !v)
+    {
+        request_prompt.push_str(" --no-extend");
+    }
+    if args
+        .get("force_rgba")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        request_prompt.push_str(" --rgba");
+    }
+    if args
+        .get("consistent_edit")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        request_prompt.push_str(" --consistent-edit");
+    }
+    let images: Vec<String> = args
+        .get("images")
+        .or_else(|| job.payload.get("images"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .take(10)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let stored = {
+        let _guard = crate::state::store_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::state::load(ctx)
+    };
+    crate::media::generate_image(
+        ctx,
+        cfg,
+        &stored,
+        model,
+        &request_prompt,
+        &images,
+        if job.trigger_message_id.trim().is_empty() {
+            None
+        } else {
+            Some(job.trigger_message_id.as_str())
+        },
+        &job.id,
+    )
+    .await
+}
+
 async fn notes_kv(ctx: &PluginContext) -> Value {
     ctx.kv_get("owner_notes")
         .await
@@ -2556,8 +2699,7 @@ async fn run_subagent(
                 "tool",
                 json!({"name": name, "arguments": args, "result": clip(&content, 8_000)}),
             );
-            conversation
-                .push(json!({"role": "tool", "tool_call_id": id, "content": content}));
+            conversation.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
             if !sub_state.pending_images.is_empty() {
                 let mut parts =
                     vec![json!({"type": "text", "text": "（下面是工具附上的图片，直接查看即可）"})];
@@ -2645,6 +2787,7 @@ pub async fn execute(
         "satori_action" => satori_action(ctx, cfg, job, args, state).await,
         "satori_memo" => satori_memo(ctx, job, args).await,
         "view_image" => view_image(ctx, args, state).await,
+        "image_generate" => image_generate(ctx, cfg, job, args).await,
         "acumen_command" => {
             state.satori_actions += 1;
             let command = arg_str(args, "command");
@@ -2721,7 +2864,7 @@ pub async fn execute(
 
 #[cfg(test)]
 mod tests {
-    use super::{compact_service_context, definitions_for_profile};
+    use super::{compact_service_context, definitions_for_profile, service_job};
     use serde_json::{Value, json};
 
     fn names(profile: &str) -> Vec<String> {
@@ -2740,6 +2883,7 @@ mod tests {
         let ambient = names("ambient");
         assert!(ambient.contains(&"satori_context".to_string()));
         assert!(ambient.contains(&"sticker".to_string()));
+        assert!(ambient.contains(&"image_generate".to_string()));
         for blocked in ["schedule", "note", "delegate", "acumen_plugins"] {
             assert!(!ambient.iter().any(|name| name == blocked), "{blocked}");
         }
@@ -2811,5 +2955,20 @@ mod tests {
             .unwrap();
         assert!(desc.contains("不限时长"), "{desc}");
         assert!(!desc.contains("180 秒"));
+    }
+
+    #[test]
+    fn service_job_carries_ambient_image_configuration() {
+        let job = service_job(
+            &json!({
+                "profile": "ambient",
+                "image_generation_enabled": true,
+                "image_model": "qwen/qwen-image-3.5"
+            }),
+            "fake-model",
+            "ambient",
+        );
+        assert_eq!(job.payload["image_generation_enabled"], true);
+        assert_eq!(job.payload["image_model"], "qwen/qwen-image-3.5");
     }
 }

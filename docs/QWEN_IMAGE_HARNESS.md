@@ -1,0 +1,85 @@
+# Qwen Image 3.5 与 OAI/Ambient Harness
+
+这份说明记录 Qwen Image 3.5 在 OAI 房间、OAI Agent Harness 与 Ambient 中的统一接入方式。
+默认模型是 `qwen/qwen-image-3.5`，默认关闭 Ambient 自动出图。
+
+## 能力面
+
+| 入口 | 使用方式 | 结果 |
+| --- | --- | --- |
+| OAI 图像房间 | 房间模型设为 `qwen/qwen-image-3.5`，发送画图请求 | 图片直接发到当前会话 |
+| OAI Harness | 调用 `image_generate` | 图片发送到当前会话，工具结果保留简短摘要 |
+| Ambient Harness | 打开 `image_generation_enabled` 后由模型调用 `image_generate` | 只在模型判断确有画图或改图需求时出图 |
+| 参考图编辑 | `images` 传收件箱文件名、工作区路径、绝对路径或图片 URL | 最多 10 张参考图 |
+| 连续编辑 | 单张参考图并设置 `consistent_edit=true` | 保持主体一致后继续编辑 |
+
+Qwen Image 原生通道支持透明 RGBA、尺寸、种子、提示词扩展和 1 到 6 张输出。发送层最多发出 6 张图片，并使用稳定的任务幂等键避免重试重复发送。
+
+## 配置
+
+将密钥放在控制台的供应商配置、插件数据目录的本地配置，或 `DASHSCOPE_API_KEY` 环境变量。仓库中的示例保持空密钥。
+
+```toml
+[plugins.oai]
+image_default_model = "qwen/qwen-image-3.5"
+image_models = ["qwen-image-3.5", "qwen-image-3.0", "gpt-image-2"]
+
+[plugins.oai.providers.qwen]
+api_base = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+api_key = ""
+models = ["qwen-image-3.5"]
+
+[plugins.ambient]
+image_generation_enabled = true
+image_model = "qwen/qwen-image-3.5"
+```
+
+OAI 房间可以使用 `qwen/qwen-image-3.5` 作为房间模型。Harness 工具也支持在单次调用中覆盖 `model`。
+Ambient 的 `image_model` 会随 `oai.agent_run` 请求传入，并在工具执行时优先于 OAI 全局默认图像模型。
+
+## 工具参数
+
+`image_generate` 必须提供 `prompt`。可选参数如下。
+
+| 参数 | 取值 | 说明 |
+| --- | --- | --- |
+| `model` | 已配置的图像模型 | 默认使用 `image_model` 或 `image_default_model` |
+| `images` | 字符串数组 | 参考图来源，最多 10 张 |
+| `size` | `1024x1024` 等 | Qwen 请求会转换成 `1024*1024` |
+| `n` | 1 到 6 | 输出张数 |
+| `seed` | 0 到 2147483647 | 可复现随机种子 |
+| `prompt_extend` | 布尔值 | 默认开启，关闭时使用 `--no-extend` |
+| `force_rgba` | 布尔值 | 生成 RGBA 图片 |
+| `consistent_edit` | 布尔值 | 需要且只能提供一张参考图 |
+
+自然语言房间请求也可附加这些控制项。示例是 `画一张橘猫海报 --size 1536x1024 --n 2 --seed 7`。
+
+## 通道选择
+
+实现保留了普通 OpenAI Images 供应商的兼容路径，同时为 Qwen 选择原生 DashScope 同步路径。
+
+| 方案 | 实测 | 结论 |
+| --- | --- | --- |
+| DashScope OpenAI 兼容 `images/generations` | 使用当前凭据返回 HTTP 404 | 不作为 Qwen 默认路径 |
+| DashScope 原生同步多模态接口 | 返回图片地址并可直接下载发送 | 作为 Qwen 默认路径 |
+| DashScope 异步任务接口 | 能创建任务，需要额外轮询和超时管理 | 保留为后续长任务扩展 |
+
+Qwen 原生请求使用 `/api/v1/services/aigc/multimodal-generation/generation`，响应中的签名图片地址会下载到插件临时目录，发送成功后立即清理。其它图像模型继续使用 `/images/generations`。
+
+## 验证
+
+离屏验收脚本只启动临时实例、mock-satori、假 DashScope 和假文本模型，不访问外网，也不消耗真实额度。
+
+```sh
+cargo test --locked --offline -p acumen-oai -p acumen-ambient
+cargo build --offline -p acumen-host -p acumen-mock-satori -p acumen-oai -p acumen-ambient
+python3 scripts/verify_qwen_image.py
+python3 scripts/verify_oai_agent.py
+```
+
+验收覆盖 OAI 房间直出、原生请求体、尺寸与种子、图片发送清理、Ambient 的工具目录、Ambient 配置传递和统一 Harness 工具循环。
+
+## 官方参考
+
+- [Qwen Image 3.5 模型页](https://www.qianwenai.com/models/qwen-image-3.5?region=cn-beijing&service-site=asia-pacific-china)
+- [阿里云百炼 Qwen Image 文生图文档](https://help.aliyun.com/zh/model-studio/qwen-image-api)

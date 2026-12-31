@@ -471,13 +471,39 @@ fn api_error(value: &Value, raw: &str) -> String {
     }
 }
 
-fn parse_image_options(input: &str) -> (String, Option<String>, Option<String>) {
+#[derive(Debug, Clone, PartialEq)]
+struct ImageOptions {
+    prompt: String,
+    size: Option<String>,
+    quality: Option<String>,
+    n: u32,
+    prompt_extend: bool,
+    force_rgba: bool,
+    consistent_edit: bool,
+    seed: Option<u32>,
+}
+
+impl Default for ImageOptions {
+    fn default() -> Self {
+        Self {
+            prompt: String::new(),
+            size: None,
+            quality: None,
+            n: 1,
+            prompt_extend: true,
+            force_rgba: false,
+            consistent_edit: false,
+            seed: None,
+        }
+    }
+}
+
+fn parse_image_options(input: &str) -> ImageOptions {
+    let mut opts = ImageOptions::default();
     let mut words = Vec::new();
-    let mut size = None;
-    let mut quality = None;
     let mut it = input.split_whitespace().peekable();
     while let Some(tok) = it.next() {
-        match tok {
+        match tok.to_ascii_lowercase().as_str() {
             "--size" | "-s" | "尺寸" => {
                 if let Some(v) = it.peek().copied().filter(|v| {
                     let v = v.to_ascii_lowercase();
@@ -489,7 +515,7 @@ fn parse_image_options(input: &str) -> (String, Option<String>, Option<String>) 
                                 && !b.is_empty()
                         })
                 }) {
-                    size = Some(v.to_ascii_lowercase());
+                    opts.size = Some(v.to_ascii_lowercase());
                     it.next();
                 } else {
                     words.push(tok);
@@ -502,16 +528,81 @@ fn parse_image_options(input: &str) -> (String, Option<String>, Option<String>) 
                         "auto" | "low" | "medium" | "high"
                     )
                 }) {
-                    quality = Some(v.to_ascii_lowercase());
+                    opts.quality = Some(v.to_ascii_lowercase());
                     it.next();
                 } else {
                     words.push(tok);
                 }
             }
+            "--n" | "--count" | "--数量" | "数量" => {
+                if let Some(v) = it.peek().copied().and_then(|v| v.parse::<u32>().ok()) {
+                    opts.n = v.clamp(1, 6);
+                    it.next();
+                } else {
+                    words.push(tok);
+                }
+            }
+            "--seed" | "种子" => {
+                if let Some(v) = it.peek().copied().and_then(|v| v.parse::<u32>().ok()) {
+                    opts.seed = Some(v.min(2_147_483_647));
+                    it.next();
+                } else {
+                    words.push(tok);
+                }
+            }
+            "--no-extend" | "--prompt-extend=false" | "--直出" => opts.prompt_extend = false,
+            "--extend" | "--prompt-extend" | "--prompt-extend=true" => opts.prompt_extend = true,
+            "--rgba" | "--force-rgba" | "--transparent" | "--透明" => opts.force_rgba = true,
+            "--consistent-edit" | "--consistent" | "--连续编辑" => opts.consistent_edit = true,
             _ => words.push(tok),
         }
     }
-    (words.join(" "), size, quality)
+    opts.prompt = words.join(" ");
+    opts
+}
+
+fn is_qwen_image_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    bare == "qwen-image" || bare.starts_with("qwen-image-") || bare.starts_with("qwen_image_")
+}
+
+fn is_qwen_dashscope_endpoint(endpoint: &state::Endpoint) -> bool {
+    if !is_qwen_image_model(&endpoint.model) {
+        return false;
+    }
+    let provider = endpoint
+        .provider
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let base = endpoint.base.to_ascii_lowercase();
+    provider == "qwen"
+        || provider == "dashscope"
+        || base.contains("dashscope")
+        || base.contains("maas.")
+        || base.contains("qwencloud")
+}
+
+fn dashscope_root(base: &str) -> String {
+    let mut root = base.trim().trim_end_matches('/').to_string();
+    for suffix in ["/compatible-mode/v1", "/api/v1", "/v1"] {
+        if let Some(stripped) = root.strip_suffix(suffix) {
+            root = stripped.trim_end_matches('/').to_string();
+            break;
+        }
+    }
+    root
+}
+
+fn qwen_size(size: Option<&str>) -> Option<String> {
+    size.map(|s| {
+        if s.eq_ignore_ascii_case("auto") {
+            "auto".to_string()
+        } else {
+            s.replace('x', "*").replace('X', "*")
+        }
+    })
 }
 
 fn detect_mime(bytes: &[u8]) -> (&'static str, &'static str) {
@@ -530,32 +621,307 @@ fn detect_mime(bytes: &[u8]) -> (&'static str, &'static str) {
     ("jpg", "image/jpeg")
 }
 
+fn safe_job_id(job_id: &str) -> String {
+    let value: String = job_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .take(48)
+        .collect();
+    if value.is_empty() {
+        "image".into()
+    } else {
+        value
+    }
+}
+
+fn image_file_to_data_url(path: &std::path::Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("读图片元数据失败：{e}"))?;
+    if meta.len() == 0 || meta.len() > 10 * 1024 * 1024 {
+        return Err(format!("图片大小不合适（{} 字节）", meta.len()));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("读图片失败：{e}"))?;
+    let mut image = image::load_from_memory(&bytes).map_err(|e| format!("图片解码失败：{e}"))?;
+    if image.width() > 2048 || image.height() > 2048 {
+        image = image.thumbnail(2048, 2048);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    use image::ImageEncoder as _;
+    let rgb = image.to_rgb8();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| format!("图片转 PNG 失败：{e}"))?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png.into_inner())
+    ))
+}
+
+fn image_input_data_url(ctx: &PluginContext, source: &str) -> Result<String, String> {
+    let source = source.trim();
+    if source.is_empty() {
+        return Err("参考图路径不能为空".into());
+    }
+    if source.starts_with("https://") || source.starts_with("http://") {
+        return Ok(source.to_string());
+    }
+    if source.starts_with("data:image/") {
+        return Ok(source.to_string());
+    }
+    let inbox_name = source.strip_prefix("inbox/").unwrap_or(source);
+    if let Ok(data_url) = crate::speech::normalize_image_to_data_url(ctx, inbox_name) {
+        return Ok(data_url);
+    }
+    let path = if std::path::Path::new(source).is_absolute() {
+        std::path::PathBuf::from(source)
+    } else {
+        crate::local::workspace_path(ctx, source)?
+    };
+    image_file_to_data_url(&path)
+}
+
+async fn send_image_payloads(
+    ctx: &PluginContext,
+    payloads: &[(Option<String>, Option<String>)],
+    reply_to: Option<&str>,
+    job_id: &str,
+    label: &str,
+) -> Result<(usize, bool), String> {
+    let out_dir = ctx.data_dir().join("out/media");
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
+    let stamp = chrono::Utc::now().timestamp_millis();
+    let safe_id = safe_job_id(job_id);
+    let mut sent = 0usize;
+    for (i, (img_url, b64)) in payloads.iter().take(6).enumerate() {
+        let bytes = if let Some(raw) = b64.as_deref() {
+            let encoded = raw.split_once(',').map(|(_, data)| data).unwrap_or(raw);
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded.trim())
+                .ok()
+        } else if let Some(img_url) = img_url.as_deref() {
+            if let Some(rest) = img_url.strip_prefix("data:image/") {
+                rest.split_once(',').and_then(|(_, data)| {
+                    base64::engine::general_purpose::STANDARD
+                        .decode(data.trim())
+                        .ok()
+                })
+            } else {
+                let rel = format!("out/media/download-{safe_id}-{i}.bin");
+                let headers = json!({ "User-Agent": "Acumen-OAI/1" });
+                match ctx
+                    .http_download(img_url, &rel, headers, 32 * 1024 * 1024)
+                    .await
+                {
+                    Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
+                        let data = std::fs::read(ctx.data_dir().join(&rel)).ok();
+                        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                        data
+                    }
+                    Ok(v) => {
+                        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                        ctx.log(
+                            "warn",
+                            &format!(
+                                "image download failed status={}",
+                                v.get("status").and_then(Value::as_u64).unwrap_or(0)
+                            ),
+                        );
+                        None
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                        ctx.log("warn", &format!("image download error: {}", e.message));
+                        None
+                    }
+                }
+            }
+        } else {
+            None
+        };
+        let Some(bytes) = bytes.filter(|b| b.len() >= 32 && b.len() <= 32 * 1024 * 1024) else {
+            continue;
+        };
+        let (ext, mime) = detect_mime(&bytes);
+        let filename = format!("img-{safe_id}-{stamp}-{i}.{ext}");
+        let rel = format!("out/media/{filename}");
+        std::fs::write(ctx.data_dir().join(&rel), &bytes)
+            .map_err(|e| format!("写图片失败：{e}"))?;
+        let params = json!({
+            "path": rel,
+            "name": format!("{label}-{stamp}-{i}.{ext}"),
+            "mime": mime,
+            "image": true,
+            "reply_to": if i == 0 { reply_to } else { None },
+            "op_id": format!("job:{safe_id}:img:{i}"),
+        });
+        match ctx.call_timeout("send_file", params, 30_000).await {
+            Ok(_) => {
+                sent += 1;
+                let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+            }
+            Err(error) if error.code == "send_unknown" => {
+                let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                return Ok((sent, true));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
+                ctx.log("warn", &format!("send image failed: {}", error.message));
+            }
+        }
+    }
+    if sent == 0 {
+        return Err(format!("{label}接口没有返回可用图片"));
+    }
+    Ok((sent, false))
+}
+
+async fn generate_qwen_image(
+    ctx: &PluginContext,
+    cfg: &OaiCfg,
+    endpoint: &state::Endpoint,
+    opts: &ImageOptions,
+    source_images: &[String],
+    reply_to: Option<&str>,
+    job_id: &str,
+) -> Result<String, String> {
+    if opts.consistent_edit && opts.force_rgba {
+        return Err("Qwen Image 的 consistent_edit 与 force_rgba 不能同时开启".into());
+    }
+    if opts.consistent_edit && source_images.len() != 1 {
+        return Err("连续编辑需要且只能提供一张参考图".into());
+    }
+    let mut content = Vec::new();
+    for source in source_images.iter().take(10) {
+        content.push(json!({"image": image_input_data_url(ctx, source)?}));
+    }
+    content.push(json!({"text": opts.prompt.trim()}));
+    let mut parameters = json!({
+        "n": opts.n,
+        "prompt_extend": opts.prompt_extend,
+    });
+    if let Some(size) = qwen_size(opts.size.as_deref()) {
+        parameters["size"] = json!(size);
+    }
+    if let Some(seed) = opts.seed {
+        parameters["seed"] = json!(seed);
+    }
+    if opts.force_rgba {
+        parameters["force_rgba"] = json!(true);
+    }
+    if opts.consistent_edit {
+        parameters["consistent_edit"] = json!(true);
+    }
+    let body = json!({
+        "model": endpoint.model,
+        "input": {"messages": [{"role": "user", "content": content}]},
+        "parameters": parameters,
+    });
+    let url = format!(
+        "{}/api/v1/services/aigc/multimodal-generation/generation",
+        dashscope_root(&endpoint.base)
+    );
+    let timeout_ms = cfg.request_timeout_ms().clamp(60_000, 600_000);
+    let (status, value, raw) = http_json(
+        ctx,
+        "POST",
+        &url,
+        &endpoint.key,
+        Some(&body),
+        timeout_ms,
+        4 * 1024 * 1024,
+    )
+    .await?;
+    if !(200..300).contains(&status) || value.get("code").is_some_and(|v| !v.is_null()) {
+        return Err(format!(
+            "Qwen Image 接口 HTTP {status}：{}",
+            api_error(&value, &raw)
+        ));
+    }
+    let mut payloads = Vec::new();
+    if let Some(choices) = value.pointer("/output/choices").and_then(Value::as_array) {
+        for choice in choices {
+            if let Some(items) = choice.pointer("/message/content").and_then(Value::as_array) {
+                for item in items {
+                    let url = item
+                        .get("image")
+                        .or_else(|| item.get("url"))
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string);
+                    let b64 = item
+                        .get("b64_json")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_string);
+                    if url.is_some() || b64.is_some() {
+                        payloads.push((url, b64));
+                    }
+                }
+            }
+        }
+    }
+    if payloads.is_empty() {
+        return Err(format!(
+            "Qwen Image 已返回但没有图片地址：{}",
+            api_error(&value, &raw)
+        ));
+    }
+    let (sent, unknown) =
+        send_image_payloads(ctx, &payloads, reply_to, job_id, "Qwen-Image").await?;
+    if unknown {
+        return Ok(format!("[Qwen Image] {}", opts.prompt.trim()));
+    }
+    Ok(format!(
+        "[Qwen Image] {}（{} 张，{}）",
+        opts.prompt.trim(),
+        sent,
+        endpoint.model
+    ))
+}
+
 pub async fn generate_image(
     ctx: &PluginContext,
     cfg: &OaiCfg,
     stored: &StoredConfig,
     model_spec: &str,
     full_prompt: &str,
+    source_images: &[String],
     reply_to: Option<&str>,
     job_id: &str,
 ) -> Result<String, String> {
     let endpoint = state::resolve_endpoint(ctx, cfg, stored, model_spec)?;
-    let (prompt, size, quality) = parse_image_options(full_prompt);
-    if prompt.trim().is_empty() {
+    let opts = parse_image_options(full_prompt);
+    if opts.prompt.trim().is_empty() {
         return Err("没说画什么，例如：画图 窗台晒太阳的橘猫".into());
+    }
+    if is_qwen_dashscope_endpoint(&endpoint) {
+        return generate_qwen_image(ctx, cfg, &endpoint, &opts, source_images, reply_to, job_id)
+            .await;
     }
     let url = format!("{}/images/generations", endpoint.base.trim_end_matches('/'));
     let mut body = json!({
         "model": endpoint.model,
-        "prompt": prompt.trim(),
-        "n": 1,
+        "prompt": opts.prompt.trim(),
+        "n": opts.n.min(4),
         "response_format": "url",
     });
-    if let Some(size) = size {
+    if let Some(size) = opts.size {
         body["size"] = json!(size);
     }
-    if let Some(quality) = quality {
+    if let Some(quality) = opts.quality {
         body["quality"] = json!(quality);
+    }
+    if !source_images.is_empty() && is_qwen_image_model(&endpoint.model) {
+        let images: Result<Vec<String>, String> = source_images
+            .iter()
+            .take(10)
+            .map(|source| image_input_data_url(ctx, source))
+            .collect();
+        body["image"] = json!(images?);
     }
     let timeout_ms = cfg.request_timeout_ms().clamp(30_000, 240_000);
     let (status, value, raw) = http_json(
@@ -579,86 +945,22 @@ pub async fn generate_image(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let out_dir = ctx.data_dir().join("out/media");
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("建输出目录失败：{e}"))?;
-    let stamp = chrono::Utc::now().timestamp_millis();
-    let mut sent = 0usize;
-    for (i, item) in items.iter().take(4).enumerate() {
+    let mut payloads = Vec::new();
+    for item in items.iter().take(4) {
         let img_url = item.get("url").and_then(Value::as_str).map(str::to_string);
         let b64 = item
             .get("b64_json")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let bytes = if let Some(b64) = b64 {
-            base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .ok()
-        } else if let Some(img_url) = img_url {
-            if let Some(rest) = img_url.strip_prefix("data:image/") {
-                rest.split_once(',').and_then(|(_, data)| {
-                    base64::engine::general_purpose::STANDARD
-                        .decode(data.trim())
-                        .ok()
-                })
-            } else {
-                let rel = format!("out/media/download-{job_id}-{i}.bin");
-                let headers = json!({ "User-Agent": "Mozilla/5.0" });
-                match ctx
-                    .http_download(&img_url, &rel, headers, 32 * 1024 * 1024)
-                    .await
-                {
-                    Ok(v) if v.get("saved").and_then(Value::as_bool) == Some(true) => {
-                        let data = std::fs::read(ctx.data_dir().join(&rel)).ok();
-                        let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
-                        data
-                    }
-                    Ok(v) => {
-                        ctx.log(
-                            "warn",
-                            &format!(
-                                "image download failed status={}",
-                                v.get("status").and_then(Value::as_u64).unwrap_or(0)
-                            ),
-                        );
-                        None
-                    }
-                    Err(e) => {
-                        ctx.log("warn", &format!("image download error: {}", e.message));
-                        None
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        let Some(bytes) = bytes.filter(|b| b.len() >= 32 && b.len() <= 32 * 1024 * 1024) else {
-            continue;
-        };
-        let (ext, mime) = detect_mime(&bytes);
-        let filename = format!("img-{job_id}-{stamp}-{i}.{ext}");
-        let rel = format!("out/media/{filename}");
-        std::fs::write(ctx.data_dir().join(&rel), &bytes)
-            .map_err(|e| format!("写图片失败：{e}"))?;
-        let op_id = format!("job:{job_id}:img:{i}");
-        let params = json!({
-            "path": rel, "name": format!("画图-{stamp}-{i}.{ext}"), "mime": mime, "image": true,
-            "reply_to": if i == 0 { reply_to } else { None }, "op_id": op_id,
-        });
-        match ctx.call_timeout("send_file", params, 30_000).await {
-            Ok(_) => {
-                sent += 1;
-                let _ = std::fs::remove_file(ctx.data_dir().join(&rel));
-            }
-            Err(error) if error.code == "send_unknown" => {
-                return Ok(format!("[画图] {}", prompt.trim()));
-            }
-            Err(error) => ctx.log("warn", &format!("send image failed: {}", error.message)),
+        if img_url.is_some() || b64.is_some() {
+            payloads.push((img_url, b64));
         }
     }
-    if sent == 0 {
-        return Err("图像接口没有返回可用图片".into());
+    let (sent, unknown) = send_image_payloads(ctx, &payloads, reply_to, job_id, "画图").await?;
+    if unknown {
+        return Ok(format!("[画图] {}", opts.prompt.trim()));
     }
-    Ok(format!("[画图] {}", prompt.trim()))
+    Ok(format!("[画图] {}（{} 张）", opts.prompt.trim(), sent))
 }
 
 #[derive(Debug, Default, Clone)]
@@ -1275,4 +1577,53 @@ pub async fn generate_video(
         )
         .await;
     Ok(format!("[视频] {text}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qwen_image_options_keep_prompt_and_parse_controls() {
+        let opts = parse_image_options(
+            "一只猫 --size 1536x1024 --n 3 --seed 42 --no-extend --rgba --consistent-edit",
+        );
+        assert_eq!(opts.prompt, "一只猫");
+        assert_eq!(opts.size.as_deref(), Some("1536x1024"));
+        assert_eq!(opts.n, 3);
+        assert_eq!(opts.seed, Some(42));
+        assert!(!opts.prompt_extend);
+        assert!(opts.force_rgba);
+        assert!(opts.consistent_edit);
+    }
+
+    #[test]
+    fn qwen_image_size_and_endpoint_detection_are_region_agnostic() {
+        assert_eq!(qwen_size(Some("1536x1024")), Some("1536*1024".into()));
+        assert_eq!(qwen_size(Some("auto")), Some("auto".into()));
+        assert!(is_qwen_image_model("qwen/qwen-image-3.5"));
+        assert!(is_qwen_image_model("qwen-image-3.0-pro"));
+        assert!(!is_qwen_image_model("qwen-plus"));
+        assert_eq!(
+            dashscope_root("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            "https://dashscope.aliyuncs.com"
+        );
+        assert_eq!(
+            dashscope_root("https://ws.cn-beijing.maas.aliyuncs.com/api/v1"),
+            "https://ws.cn-beijing.maas.aliyuncs.com"
+        );
+        assert!(is_qwen_dashscope_endpoint(&state::Endpoint {
+            base: "http://127.0.0.1:9000/v1".into(),
+            key: "test".into(),
+            model: "qwen-image-3.5".into(),
+            provider: Some("qwen".into()),
+        }));
+    }
+
+    #[test]
+    fn qwen_image_options_clamp_untrusted_counts() {
+        let opts = parse_image_options("poster --n 99 --seed 999999999999999999999");
+        assert_eq!(opts.n, 6);
+        assert_eq!(opts.seed, None);
+    }
 }
