@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 const MAX_IMAGES: usize = 4;
-const MAX_MENTION_AVATARS: usize = 4;
+const MAX_MENTION_AVATARS: usize = 10;
 const MAX_RECORDS: usize = 2;
 const MAX_FILES: usize = 4;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;

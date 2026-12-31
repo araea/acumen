@@ -1745,23 +1745,6 @@ async fn speak(
         json!({"role": "user", "content": user_content}),
     ];
     let mut image_sources: Vec<String> = Vec::new();
-    if cfg.image_generation_enabled
-        && let Some(ev) = event
-    {
-        for id in extract_mention_ids(&ev.segments, &ev.self_id)
-            .into_iter()
-            .take(4)
-        {
-            if let Ok(Some(url)) = ctx.avatar_url(&ev.platform, &id, None).await {
-                let url = url.trim().to_string();
-                if (url.starts_with("http://") || url.starts_with("https://"))
-                    && !image_sources.contains(&url)
-                {
-                    image_sources.push(url);
-                }
-            }
-        }
-    }
     let mut recent_added = 0usize;
     for entry in chat.recent.iter().rev() {
         if recent_added >= cfg.image_limit.min(10) || image_sources.len() >= 10 {
@@ -1773,6 +1756,26 @@ async fn speak(
         recent_added += 1;
         if !image_sources.contains(&entry.image) {
             image_sources.push(entry.image.clone());
+        }
+    }
+    if cfg.image_generation_enabled
+        && let Some(ev) = event
+    {
+        for id in extract_mention_ids(&ev.segments, &ev.self_id)
+            .into_iter()
+            .take(10)
+        {
+            if image_sources.len() >= 10 {
+                break;
+            }
+            if let Ok(Some(url)) = ctx.avatar_url(&ev.platform, &id, None).await {
+                let url = url.trim().to_string();
+                if (url.starts_with("http://") || url.starts_with("https://"))
+                    && !image_sources.contains(&url)
+                {
+                    image_sources.push(url);
+                }
+            }
         }
     }
     let mut raw = String::new();

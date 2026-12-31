@@ -464,6 +464,17 @@ max_per_hour = 0
         body = dash_requests_since(before_dash)[0]
         assert any("dst_uin=114514" in str(url) for url in content_images(body)), body
 
+        # OAI 图像房间：@ 头像最多取 10 位，与参考图上限一致。
+        mention_ids = [str(114600 + i) for i in range(11)]
+        ats = "".join(f'<at id="{uid}" name="@群友{i}"/>' for i, uid in enumerate(mention_ids))
+        before_dash, before_out = len(dash.requests), len(outbox("90001"))
+        emit("90001", "20013", f'paint {ats} 把头像改成水彩')
+        next_outbox("90001", before_out)
+        body = dash_requests_since(before_dash)[0]
+        assert content_images(body) == [
+            f"https://q.qlogo.cn/headimg_dl?dst_uin={uid}&spec=640" for uid in mention_ids[:10]
+        ], body
+
         # OAI 图像房间：引用一条图片消息，图片作为参考图进入 DashScope 请求。
         emit("90001", "20004", f'<img src="{ref_url}"/>', message_id="quoted-oai-1")
         before_dash, before_out = len(dash.requests), len(outbox("90001"))
