@@ -1,0 +1,29 @@
+{
+  "version": "12.20.1",
+  "prev": "12.19.1",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 6,
+      "cached": 5,
+      "built": 1,
+      "build_secs": 73.673,
+      "elapsed_secs": 73.887
+    },
+    "matrix": 1.981,
+    "tuf": 2.659,
+    "pack": 6.488,
+    "cloud": 94.03,
+    "deploy": 2.272
+  },
+  "total_secs": 181.328,
+  "changed_packages": [
+    "ai_news.apkg",
+    "ambient.apkg",
+    "help.apkg",
+    "oai.apkg",
+    "stats.apkg"
+  ]
+}
