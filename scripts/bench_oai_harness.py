@@ -219,12 +219,12 @@ auto = false
 
 [plugins.oai]
 enabled = true
-agent_default_model = "fake/fake-model"
+agent_default_model = "deepseek/fake-model"
 agent_default_thinking = "max"
 image_enabled = false
 vision_enabled = false
 
-[plugins.oai.providers.fake]
+[plugins.oai.providers.deepseek]
 api_base = "http://127.0.0.1:{llm_port}/v1"
 api_key = "test-key"
 models = ["fake-model"]
@@ -238,13 +238,13 @@ enabled = false
         (oai_dir / "config.json").write_text(
             json.dumps(
                 {
-                    "default_model": "fake/fake-model",
+                    "default_model": "deepseek/fake-model",
                     "defaults_version": 7,
                     "seeded_presets": ["管家大人"],
                     "agents": [
                         {
                             "name": "nnn", "description": "基准房间", "section": "", "tools": "full",
-                            "model": "fake/fake-model", "thinking": "max", "system_prompt": "你是基准助手。",
+                            "model": "deepseek/fake-model", "thinking": "max", "system_prompt": "你是基准助手。",
                             "public_history": [], "private_histories": {}, "generation_id": 0, "created_at": 0,
                         }
                     ],

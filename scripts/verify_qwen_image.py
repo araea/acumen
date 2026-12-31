@@ -313,14 +313,14 @@ enabled = true
 image_enabled = true
 image_default_model = "qwen/qwen-image-3.5"
 image_models = ["qwen-image-3.5"]
-agent_default_model = "fake/fake-model"
+agent_default_model = "deepseek/fake-model"
 
 [plugins.oai.providers.qwen]
 api_base = "http://127.0.0.1:{dash.server_address[1]}/v1"
 api_key = "test-key"
 models = ["qwen-image-3.5"]
 
-[plugins.oai.providers.fake]
+[plugins.oai.providers.deepseek]
 api_base = "http://127.0.0.1:{text.server_address[1]}/v1"
 api_key = "test-key"
 models = ["fake-model", "harness-model"]
@@ -331,8 +331,8 @@ enabled = false
 [plugins.ambient]
 enabled = true
 groups = ["90002"]
-reply_model = "fake/fake-model"
-gate_model = "fake/fake-model"
+reply_model = "deepseek/fake-model"
+gate_model = "deepseek/fake-model"
 image_generation_enabled = true
 image_model = "qwen/qwen-image-3.5"
 thinking = "off"
@@ -358,7 +358,7 @@ max_per_hour = 0
         (oai_dir / "config.json").write_text(
             json.dumps(
                 {
-                    "default_model": "fake/fake-model",
+                    "default_model": "deepseek/fake-model",
                     "defaults_version": 7,
                     "seeded_presets": ["管家大人"],
                     "agents": [
@@ -380,7 +380,7 @@ max_per_hour = 0
                             "description": "Qwen Harness 验收房间",
                             "section": "",
                             "tools": "full",
-                            "model": "fake/harness-model",
+                            "model": "deepseek/harness-model",
                             "thinking": "off",
                             "system_prompt": "",
                             "public_history": [],

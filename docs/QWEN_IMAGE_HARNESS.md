@@ -77,7 +77,7 @@ Ambient 的 `image_model` 会随 `oai.agent_run` 请求传入，并在工具执�
 
 ## 通道选择
 
-实现保留了普通 OpenAI Images 供应商的兼容路径，同时为 Qwen 选择原生 DashScope 同步路径。
+实现只保留 Qwen Image 3.5 的 DashScope 原生同步路径；普通 OpenAI Images 兼容路径与其它媒体生成（Midjourney、音乐、视频）通道均已移除，模型供应商也收敛为 DeepSeek 与 Qwen 两个。
 
 | 方案 | 实测 | 结论 |
 | --- | --- | --- |

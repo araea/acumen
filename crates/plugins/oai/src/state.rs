@@ -8,6 +8,8 @@ use std::sync::{Mutex, OnceLock};
 pub const DEFAULT_MODEL: &str = "deepseek/deepseek-flash";
 /// Harness 图像能力的唯一模型契约。其它图像供应商与模型不再进入运行时。
 pub const QWEN_IMAGE_35_MODEL: &str = "qwen/qwen-image-3.5";
+/// 当前产品只适配这两个模型供应商。通用 OpenAI 兼容请求仍由同一核心承载。
+pub const SUPPORTED_PROVIDERS: [&str; 2] = ["deepseek", "qwen"];
 pub const BUILTIN_ROOM: &str = "管家大人";
 pub const BUILTIN_PERSONA: &str = "你是管家大人：一位干练的老管家，务实、可靠、有分寸，不卖萌也不谄媚。\
 办正事时先给结论再给依据，条理清楚、不说废话；该提醒的风险直说，不绕弯。\
@@ -18,6 +20,11 @@ static STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 pub fn store_lock() -> &'static Mutex<()> {
     STORE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+pub fn is_supported_provider(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    SUPPORTED_PROVIDERS.contains(&lower.as_str())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -332,15 +339,6 @@ pub struct OaiCfg {
     pub chat_max_images: u32,
     pub image_models: Vec<String>,
     pub image_default_model: String,
-    pub mj_mode: String,
-    pub mj_version: String,
-    pub music_models: Vec<String>,
-    pub music_version: String,
-    pub music_send: String,
-    pub video_models: Vec<String>,
-    pub video_seconds: u32,
-    pub video_send: String,
-    pub media_timeout_seconds: u64,
     pub deepseek: DeepSeekCfg,
     pub terminal_enabled: bool,
     pub terminal_timeout_seconds: u64,
@@ -374,21 +372,6 @@ impl Default for OaiCfg {
             chat_max_images: 4,
             image_models: vec!["qwen-image-3.5".into()],
             image_default_model: QWEN_IMAGE_35_MODEL.into(),
-            mj_mode: "relax".into(),
-            mj_version: "8.2".into(),
-            music_models: vec!["suno", "chirp", "musicgen"]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-            music_version: "chirp-v5".into(),
-            music_send: "both".into(),
-            video_models: vec!["sora", "veo", "kling", "hailuo", "seedance"]
-                .into_iter()
-                .map(str::to_string)
-                .collect(),
-            video_seconds: 5,
-            video_send: "both".into(),
-            media_timeout_seconds: 900,
             deepseek: DeepSeekCfg::default(),
             terminal_enabled: true,
             terminal_timeout_seconds: 10,
@@ -451,6 +434,9 @@ impl OaiCfg {
         }
         if let Some(table) = v.get("providers").and_then(Value::as_object) {
             for (name, entry) in table {
+                if !is_supported_provider(name) {
+                    continue;
+                }
                 cfg.providers.insert(
                     name.to_ascii_lowercase(),
                     Provider {
@@ -478,6 +464,11 @@ impl OaiCfg {
                 );
             }
         }
+        if let (Some(provider), _) = super::parser::split_provider(&cfg.agent_default_model)
+            && !is_supported_provider(&provider)
+        {
+            cfg.agent_default_model = DEFAULT_MODEL.into();
+        }
         if let Some(search) = v.get("search").and_then(Value::as_object)
             && let Some(b) = search.get("enabled").and_then(Value::as_bool)
         {
@@ -492,68 +483,11 @@ impl OaiCfg {
                 cfg.chat_max_images = n.min(4) as u32;
             }
         }
-        let list = |key: &str| -> Option<Vec<String>> {
-            v.get(key).and_then(Value::as_array).map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| !s.trim().is_empty())
-                    .map(str::to_string)
-                    .collect()
-            })
-        };
         // 图像能力固定收敛到 Qwen Image 3.5。保留旧字段读取兼容性，但不再让
-        // 线上遗留的 gpt-image / flux / 其它图像模型重新进入 Harness。
+        // 线上遗留的其它图像模型重新进入 Harness；其它媒体生成（Midjourney、
+        // 音乐、视频）通道及其配置键已全部移除。
         cfg.image_models = vec!["qwen-image-3.5".into()];
         cfg.image_default_model = QWEN_IMAGE_35_MODEL.into();
-        if let Some(s) = v.get("mj_mode").and_then(Value::as_str) {
-            let m = s.trim().to_ascii_lowercase();
-            if matches!(m.as_str(), "relax" | "fast" | "turbo") {
-                cfg.mj_mode = m;
-            }
-        }
-        if let Some(s) = v.get("mj_version").and_then(Value::as_str) {
-            let ver = s.trim();
-            if ver.chars().all(|c| c.is_ascii_digit() || c == '.') && ver.len() <= 8 {
-                cfg.mj_version = ver.to_string();
-            }
-        }
-        if let Some(items) = list("music_models")
-            && !items.is_empty()
-        {
-            cfg.music_models = items;
-        }
-        if let Some(items) = list("video_models")
-            && !items.is_empty()
-        {
-            cfg.video_models = items;
-        }
-        if let Some(s) = v
-            .get("music_version")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.music_version = s.trim().to_string();
-        }
-        if let Some(s) = v
-            .get("music_send")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.music_send = s.trim().to_string();
-        }
-        if let Some(s) = v
-            .get("video_send")
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-        {
-            cfg.video_send = s.trim().to_string();
-        }
-        if let Some(n) = v.get("video_seconds").and_then(Value::as_u64) {
-            cfg.video_seconds = n.clamp(1, 30) as u32;
-        }
-        if let Some(n) = v.get("media_timeout_seconds").and_then(Value::as_u64) {
-            cfg.media_timeout_seconds = n.clamp(60, 3600);
-        }
         if let Some(b) = v.get("terminal_enabled").and_then(Value::as_bool) {
             cfg.terminal_enabled = b;
         }
@@ -580,6 +514,11 @@ impl OaiCfg {
         }
         if let Some(s) = v.get("vision_model").and_then(Value::as_str) {
             cfg.vision_model = s.trim().to_string();
+        }
+        if let (Some(provider), _) = super::parser::split_provider(&cfg.vision_model)
+            && !is_supported_provider(&provider)
+        {
+            cfg.vision_model.clear();
         }
         if let Some(deep) = v.get("deepseek").and_then(Value::as_object) {
             if let Some(b) = deep.get("enabled").and_then(Value::as_bool) {
@@ -681,13 +620,50 @@ pub fn config_path(ctx: &PluginContext) -> PathBuf {
     ctx.data_dir().join("config.json")
 }
 
+/// 清理持久化状态里非 DeepSeek/Qwen 的供应商残留：旧版本写入的本地供应商、
+/// 模型缓存、隐藏名单，以及指向其它供应商的默认模型/房间模型。返回是否有改动。
+pub fn sanitize_stored(cfg: &mut StoredConfig) -> bool {
+    let mut dirty = false;
+    let local_before = cfg.local_providers.len();
+    cfg.local_providers.retain(|name, _| is_supported_provider(name));
+    dirty |= cfg.local_providers.len() != local_before;
+    let models_before = cfg.provider_models.len();
+    cfg.provider_models
+        .retain(|name, _| is_supported_provider(name));
+    dirty |= cfg.provider_models.len() != models_before;
+    let hidden_before = cfg.hidden_providers.len();
+    cfg.hidden_providers.retain(|name| is_supported_provider(name));
+    dirty |= cfg.hidden_providers.len() != hidden_before;
+    if let (Some(provider), _) = super::parser::split_provider(&cfg.default_model)
+        && !is_supported_provider(&provider)
+    {
+        cfg.default_model = DEFAULT_MODEL.into();
+        dirty = true;
+    }
+    if let (Some(provider), _) = super::parser::split_provider(&cfg.use_model)
+        && !is_supported_provider(&provider)
+    {
+        cfg.use_model.clear();
+        dirty = true;
+    }
+    for agent in &mut cfg.agents {
+        if let (Some(provider), _) = super::parser::split_provider(&agent.model)
+            && !is_supported_provider(&provider)
+        {
+            agent.model.clear();
+            dirty = true;
+        }
+    }
+    dirty
+}
+
 pub fn load(ctx: &PluginContext) -> StoredConfig {
     let path = config_path(ctx);
     let mut cfg: StoredConfig = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let mut dirty = false;
+    let mut dirty = sanitize_stored(&mut cfg);
     if cfg.default_model.trim().is_empty() || cfg.default_model.eq_ignore_ascii_case("gpt-4o") {
         cfg.default_model = DEFAULT_MODEL.to_string();
         dirty = true;
@@ -792,17 +768,10 @@ pub fn openai_api_base(configured: &str) -> String {
 pub fn known_official(name: &str) -> Option<(&'static str, &'static str)> {
     match name.to_ascii_lowercase().as_str() {
         "deepseek" => Some(("https://api.deepseek.com", "DEEPSEEK_API_KEY")),
-        "moonshot" | "kimi" => Some(("https://api.moonshot.cn", "MOONSHOT_API_KEY")),
-        "openai" => Some(("https://api.openai.com", "OPENAI_API_KEY")),
-        "zhipu" | "glm" => Some(("https://open.bigmodel.cn/api/paas/v4", "ZHIPU_API_KEY")),
-        "qwen" | "dashscope" => Some((
+        "qwen" => Some((
             "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
             "DASHSCOPE_API_KEY",
         )),
-        "siliconflow" => Some(("https://api.siliconflow.cn/v1", "SILICONFLOW_API_KEY")),
-        "stepfun" => Some(("https://api.stepfun.com/v1", "STEPFUN_API_KEY")),
-        "xai" => Some(("https://api.x.ai/v1", "XAI_API_KEY")),
-        "openrouter" => Some(("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY")),
         _ => None,
     }
 }
@@ -815,7 +784,7 @@ impl StoredConfig {
     }
     /// 读取供应商当前生效的地址与密钥（面板覆盖优先于 config.toml，已移除的返回 None）。
     pub fn provider_credentials(&self, cfg: &OaiCfg, name: &str) -> Option<(String, String)> {
-        if self.provider_hidden(name) {
+        if self.provider_hidden(name) || !is_supported_provider(name) {
             return None;
         }
         let lower = name.to_ascii_lowercase();
@@ -845,12 +814,6 @@ impl StoredConfig {
         if key.is_empty()
             && let Some((_, env_name)) = known_official(&lower)
             && let Ok(value) = std::env::var(env_name)
-        {
-            key = value;
-        }
-        if key.trim().is_empty()
-            && lower == "deepseek"
-            && let Ok(value) = std::env::var("DEEPSEEK_API_KEY")
         {
             key = value;
         }
@@ -898,15 +861,12 @@ pub fn resolve_endpoint(
                     "供应商 {lower} 已在控制台移除：请到「AI 供应商」重新添加或恢复配置"
                 ));
             }
-            if lower == "apilio"
-                && !cfg.providers.contains_key(&lower)
-                && !stored.local_providers.contains_key(&lower)
-            {
-                base = stored.api_base.clone();
-                key = stored.api_key.clone();
-            } else if let Some((effective_base, effective_key)) =
-                stored.provider_credentials(cfg, &lower)
-            {
+            if !is_supported_provider(&lower) {
+                return Err(format!(
+                    "当前仅支持 DeepSeek 与 Qwen 供应商，已忽略 {lower}"
+                ));
+            }
+            if let Some((effective_base, effective_key)) = stored.provider_credentials(cfg, &lower) {
                 base = effective_base;
                 key = effective_key;
             }
@@ -1497,5 +1457,94 @@ mod config_truth_unit_tests {
         );
         assert_eq!(req600.chat_request_timeout_ms(None), 600_000);
         assert_eq!(req600.chat_request_timeout_ms(Some(400)), 500);
+    }
+
+    #[test]
+    fn only_deepseek_and_qwen_providers_survive_config_parsing() {
+        assert!(is_supported_provider("DeepSeek"));
+        assert!(is_supported_provider(" qwen "));
+        assert!(!is_supported_provider("apilio"));
+        assert!(!is_supported_provider("moonshot"));
+        assert_eq!(known_official("deepseek").unwrap().0, "https://api.deepseek.com");
+        assert!(known_official("qwen").is_some());
+        assert!(known_official("moonshot").is_none());
+        assert!(known_official("openai").is_none());
+        assert!(known_official("zhipu").is_none());
+        assert!(known_official("stepfun").is_none());
+        assert!(known_official("xai").is_none());
+        assert!(known_official("openrouter").is_none());
+        assert!(known_official("siliconflow").is_none());
+
+        let cfg = OaiCfg::from_value(&json!({
+            "agent_default_model": "apilio/gemini-3.8-flash",
+            "vision_model": "openai/gpt-4o",
+            "providers": {
+                "deepseek": {"api_base": "https://api.deepseek.com", "api_key": "sk-d", "models": ["deepseek-flash"]},
+                "qwen": {"api_base": "https://dashscope.aliyuncs.com/compatible-mode/v1", "api_key": "sk-q"},
+                "apilio": {"api_base": "https://api.apilio.example", "api_key": "sk-a", "models": ["gemini-3.8-flash"]},
+                "openai": {"api_base": "https://api.openai.com", "api_key": "sk-o"},
+                "moonshot": {"api_base": "https://api.moonshot.cn", "api_key": "sk-m"}
+            }
+        }));
+        let mut names: Vec<&str> = cfg.providers.keys().map(String::as_str).collect();
+        names.sort();
+        assert_eq!(names, vec!["deepseek", "qwen"]);
+        assert_eq!(cfg.agent_default_model, DEFAULT_MODEL);
+        assert!(cfg.vision_model.is_empty());
+
+        let qwen_default = OaiCfg::from_value(&json!({"agent_default_model": "qwen/qwen-plus"}));
+        assert_eq!(qwen_default.agent_default_model, "qwen/qwen-plus");
+    }
+
+    #[test]
+    fn sanitize_stored_drops_other_provider_residue() {
+        let mut stored = StoredConfig::default();
+        stored.local_providers.insert(
+            "apilio".into(),
+            LocalProvider {
+                api_base: "https://api.apilio.example/v1".into(),
+                api_key: "sk-a".into(),
+                models: vec!["gemini-3.8-flash".into()],
+            },
+        );
+        stored.local_providers.insert(
+            "deepseek".into(),
+            LocalProvider {
+                api_base: "https://api.deepseek.com/v1".into(),
+                api_key: "sk-d".into(),
+                models: vec!["deepseek-flash".into()],
+            },
+        );
+        stored
+            .provider_models
+            .insert("moonshot".into(), vec!["kimi-k2".into()]);
+        stored
+            .provider_models
+            .insert("qwen".into(), vec!["qwen-image-3.5".into()]);
+        stored.hidden_providers = vec!["apilio".into(), "qwen".into()];
+        stored.default_model = "openai/gpt-4o".into();
+        stored.use_model = "apilio/gemini-3.8-flash".into();
+        let mut mine = Agent::new("管家", "apilio/gemini-3.8-flash", "", "");
+        mine.model = "apilio/gemini-3.8-flash".into();
+        let mut kept = Agent::new("画师", "qwen/qwen-image-3.5", "", "");
+        kept.model = "qwen/qwen-image-3.5".into();
+        stored.agents = vec![mine, kept];
+
+        assert!(sanitize_stored(&mut stored));
+        assert_eq!(
+            stored.local_providers.keys().cloned().collect::<Vec<_>>(),
+            vec!["deepseek".to_string()]
+        );
+        assert_eq!(
+            stored.provider_models.keys().cloned().collect::<Vec<_>>(),
+            vec!["qwen".to_string()]
+        );
+        assert_eq!(stored.hidden_providers, vec!["qwen".to_string()]);
+        assert_eq!(stored.default_model, DEFAULT_MODEL);
+        assert!(stored.use_model.is_empty());
+        assert!(stored.agents[0].model.is_empty());
+        assert_eq!(stored.agents[1].model, "qwen/qwen-image-3.5");
+        // 已清理过的状态再次运行不再报告改动。
+        assert!(!sanitize_stored(&mut stored));
     }
 }

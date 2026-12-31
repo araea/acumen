@@ -567,12 +567,12 @@ auto = false
 
 [plugins.oai]
 enabled = true
-agent_default_model = "fake/fake-model"
+agent_default_model = "deepseek/fake-model"
 agent_default_thinking = "max"
 image_enabled = false
 vision_enabled = false
 
-[plugins.oai.providers.fake]
+[plugins.oai.providers.deepseek]
 api_base = "http://127.0.0.1:{llm_port}/v1"
 api_key = "test-key"
 models = ["fake-model"]
@@ -587,8 +587,8 @@ max_messages = 40
 [plugins.ambient]
 enabled = true
 groups = ["90002"]
-reply_model = "fake/fake-model"
-gate_model = "fake/fake-model"
+reply_model = "deepseek/fake-model"
+gate_model = "deepseek/fake-model"
 thinking = "low"
 tools_enabled = true
 tool_steps = 1
@@ -618,7 +618,7 @@ enabled = false
         (oai_dir / "config.json").write_text(
             json.dumps(
                 {
-                    "default_model": "fake/fake-model",
+                    "default_model": "deepseek/fake-model",
                     "defaults_version": 7,
                     "seeded_presets": ["管家大人"],
                     "agents": [
@@ -627,7 +627,7 @@ enabled = false
                             "description": "测试房间",
                             "section": "",
                             "tools": "full",
-                            "model": "fake/fake-model",
+                            "model": "deepseek/fake-model",
                             "thinking": "max",
                             "system_prompt": "你是测试管家。",
                             "public_history": [],

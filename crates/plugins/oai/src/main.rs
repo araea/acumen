@@ -291,12 +291,15 @@ fn command_prefix(ctx: &PluginContext) -> String {
 fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
     let mut out = stored.models.clone();
     for (name, models) in &stored.provider_models {
+        if !state::is_supported_provider(name) {
+            continue;
+        }
         for m in models {
             out.push(format!("{name}/{m}"));
         }
     }
     for name in cfg.providers.keys() {
-        if stored.provider_hidden(name) {
+        if !state::is_supported_provider(name) || stored.provider_hidden(name) {
             continue;
         }
         if !stored.provider_models.contains_key(name)
@@ -308,7 +311,7 @@ fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
         }
     }
     for (name, local) in &stored.local_providers {
-        if stored.provider_hidden(name) {
+        if !state::is_supported_provider(name) || stored.provider_hidden(name) {
             continue;
         }
         for m in &local.models {
@@ -339,7 +342,7 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         format!("接入：{p}oai <地址> <密钥>（默认接口）；{p}oai <供应商> <密钥>；{p}oai <供应商> <地址> <密钥>；{p}oai <供应商> 清除；{p}oai 用 <模型>"),
         format!("清空：{p}-* 清空公共历史；{p}-*! 清空全部历史"),
-        "说明：off 无工具；web 联网搜索与网页读取；full 全量智能体（pi 风格 Agent Harness v2）：联网 + 完整 Satori/QQ 平台能力 + 聊天历史检索 + 只读数据库 db_query + 真实宿主 shell（bash/run_terminal，无默认超时、无命令长度上限、输出不截断）+ 任意路径文件工具 read/write/edit/list_dir/glob/grep（流式读取、并行搜索）+ 技能 Skills、AGENTS.md 项目上下文与 CLI 扩展工具（bin/tools 入 PATH，放置 <name>.tool.json 即注册为模型工具）+ 群聊动作/提醒/手记/表情/子助手（完整工具、可继续委派）/插件管理；admins 留空表示不限制，填写后仅名单账号可用全量工具。图片视觉、语音转写、长回复卡片图与图像/音乐/视频生成按配置生效。".into(),
+        "说明：off 无工具；web 联网搜索与网页读取；full 全量智能体（pi 风格 Agent Harness v2）：联网 + 完整 Satori/QQ 平台能力 + 聊天历史检索 + 只读数据库 db_query + 真实宿主 shell（bash/run_terminal，无默认超时、无命令长度上限、输出不截断）+ 任意路径文件工具 read/write/edit/list_dir/glob/grep（流式读取、并行搜索）+ 技能 Skills、AGENTS.md 项目上下文与 CLI 扩展工具（bin/tools 入 PATH，放置 <name>.tool.json 即注册为模型工具）+ 群聊动作/提醒/手记/表情/子助手（完整工具、可继续委派）/插件管理；admins 留空表示不限制，填写后仅名单账号可用全量工具。图片视觉、语音转写、长回复卡片图与 Qwen Image 3.5 图像生成按配置生效；模型供应商仅支持 DeepSeek 与 Qwen。".into(),
     ];
     if !cfg.providers.is_empty() {
         let names: Vec<String> = cfg.providers.keys().cloned().collect();
@@ -556,6 +559,17 @@ async fn handle_connect(
     }
     if let Some(spec) = use_spec {
         let spec = spec.trim().to_string();
+        if let (Some(provider), _) = crate::parser::split_provider(&spec)
+            && !state::is_supported_provider(&provider)
+        {
+            reply_text(
+                ctx,
+                event,
+                &format!("当前仅支持 DeepSeek 与 Qwen 供应商，不能切换到 {provider}/ 模型。"),
+            )
+            .await;
+            return;
+        }
         if spec.is_empty() {
             let (stored, default) = {
                 let _g = state::store_lock()
@@ -633,6 +647,15 @@ async fn handle_connect(
         let Some(name) = name else {
             return;
         };
+        if !state::is_supported_provider(&name) {
+            reply_text(
+                ctx,
+                event,
+                &format!("当前仅支持 DeepSeek（deepseek）与 Qwen（qwen）供应商，已忽略 {name}。"),
+            )
+            .await;
+            return;
+        }
         {
             let _g = state::store_lock()
                 .lock()
@@ -661,6 +684,17 @@ async fn handle_connect(
             (String::new(), state::openai_api_base(&base), true)
         }
         Some(name) => {
+            if !state::is_supported_provider(&name) {
+                reply_text(
+                    ctx,
+                    event,
+                    &format!(
+                        "当前仅支持 DeepSeek（deepseek）与 Qwen（qwen）供应商：请写成 oai {name} <地址> <密钥>，或改用 deepseek / qwen。"
+                    ),
+                )
+                .await;
+                return;
+            }
             let existing_base = {
                 let _g = state::store_lock()
                     .lock()
@@ -677,21 +711,19 @@ async fn handle_connect(
             if chosen.trim().is_empty() {
                 chosen = existing_base;
             }
+            if chosen.trim().is_empty()
+                && let Some((official, _)) = state::known_official(&name)
+            {
+                chosen = official.to_string();
+            }
             if chosen.trim().is_empty() {
-                chosen = match name.as_str() {
-                    "deepseek" => "https://api.deepseek.com".to_string(),
-                    "moonshot" | "kimi" => "https://api.moonshot.cn".to_string(),
-                    "openai" => "https://api.openai.com".to_string(),
-                    _ => {
-                        reply_text(
-                            ctx,
-                            event,
-                            &format!("未知供应商 {name}：请写成 oai {name} <地址> <密钥>。"),
-                        )
-                        .await;
-                        return;
-                    }
-                };
+                reply_text(
+                    ctx,
+                    event,
+                    &format!("缺少供应商 {name} 的接口地址：请写成 oai {name} <地址> <密钥>。"),
+                )
+                .await;
+                return;
             }
             (name, state::openai_api_base(&chosen), false)
         }
@@ -2169,11 +2201,8 @@ pub(crate) async fn run_chat_job(
                 .collect()
         })
         .unwrap_or_default();
-    let is_mj = media::is_mj_model(&model);
-    let is_image = !is_mj && media::is_image_model(&model, &cfg);
-    let is_music = !is_mj && !is_image && media::is_music_model(&model, &cfg);
-    let is_video = !is_mj && !is_image && !is_music && media::is_video_model(&model, &cfg);
-    if is_mj || is_image || is_music || is_video {
+    let is_image = media::is_image_model(&model);
+    if is_image {
         let system_prompt = messages
             .as_array()
             .and_then(|arr| {
@@ -2190,54 +2219,19 @@ pub(crate) async fn run_chat_job(
             full_prompt.push('\n');
         }
         full_prompt.push_str(&current_user);
-        let result = if is_mj {
-            media::generate_mj(
-                ctx,
-                &cfg,
-                &stored,
-                &model,
-                &full_prompt,
-                reply_to.as_deref(),
-                &job.id,
-            )
-            .await
-        } else if is_image {
-            let mut source_images = image_names.clone();
-            source_images.extend(image_refs.iter().cloned());
-            media::generate_image(
-                ctx,
-                &cfg,
-                &stored,
-                &model,
-                &full_prompt,
-                &source_images,
-                reply_to.as_deref(),
-                &job.id,
-            )
-            .await
-        } else if is_music {
-            media::generate_music(
-                ctx,
-                &cfg,
-                &stored,
-                &model,
-                &full_prompt,
-                reply_to.as_deref(),
-                &job.id,
-            )
-            .await
-        } else {
-            media::generate_video(
-                ctx,
-                &cfg,
-                &stored,
-                &model,
-                &full_prompt,
-                reply_to.as_deref(),
-                &job.id,
-            )
-            .await
-        };
+        let mut source_images = image_names.clone();
+        source_images.extend(image_refs.iter().cloned());
+        let result = media::generate_image(
+            ctx,
+            &cfg,
+            &stored,
+            &model,
+            &full_prompt,
+            &source_images,
+            reply_to.as_deref(),
+            &job.id,
+        )
+        .await;
         return match result {
             Ok(history_text) => {
                 if !temp_mode {
@@ -2251,9 +2245,7 @@ pub(crate) async fn run_chat_job(
                         &history_text,
                     );
                 }
-                Ok(
-                    json!({"media": if is_mj { "midjourney" } else if is_image { "image" } else if is_music { "music" } else { "video" }, "text_chars": history_text.chars().count()}),
-                )
+                Ok(json!({"media": "image", "text_chars": history_text.chars().count()}))
             }
             Err(error) => {
                 if ctx.is_cancelled() {
@@ -3793,6 +3785,14 @@ impl Plugin for Oai {
                 normalize_provider_name(&original_raw)
                     .map_err(|e| ProtoError::new("bad_request", e))?
             };
+            if !state::is_supported_provider(&name) {
+                return Err(ProtoError::new(
+                    "bad_request",
+                    format!(
+                        "当前仅支持 DeepSeek（deepseek）与 Qwen（qwen）供应商，不能保存 {name}；其它供应商适配已移除"
+                    ),
+                ));
+            }
             let cfg = OaiCfg::from_value(&ctx.config());
             let stored = {
                 let _g = state::store_lock()

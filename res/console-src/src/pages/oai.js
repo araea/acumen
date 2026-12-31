@@ -37,12 +37,9 @@ async function editRoom(name) {
 
 const PROVIDER_PRESETS = [
   { id: 'deepseek', label: 'DeepSeek', base: 'https://api.deepseek.com' },
-  { id: 'openai', label: 'OpenAI', base: 'https://api.openai.com' },
-  { id: 'kimi', label: 'Kimi', base: 'https://api.moonshot.cn' },
-  { id: 'zhipu', label: '智谱 GLM', base: 'https://open.bigmodel.cn/api/paas/v4' },
-  { id: 'qwen', label: '通义千问', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1' },
-  { id: 'siliconflow', label: '硅基流动', base: 'https://api.siliconflow.cn/v1' },
+  { id: 'qwen', label: '通义千问', base: 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1' },
 ];
+const SUPPORTED_PROVIDERS = ['deepseek', 'qwen'];
 
 function ProvidersTab({ d }) {
   const oai = useStore((s) => s.oai);
@@ -100,6 +97,7 @@ function ProvidersTab({ d }) {
     const name = String(editor.name || '').trim().toLowerCase();
     const base = String(editor.api_base || '').trim();
     if (!name) { toast('请填写供应商标识', 'err'); return; }
+    if (!SUPPORTED_PROVIDERS.includes(name)) { toast('当前仅支持 DeepSeek（deepseek）与 Qwen（qwen）供应商', 'err'); return; }
     if (!base) { toast('请填写接口地址', 'err'); return; }
     if (!editor.original_name && !String(editor.api_key || '').trim()) { toast('请填写 API 密钥', 'err'); return; }
     setBusy('save');
@@ -177,7 +175,7 @@ function ProvidersTab({ d }) {
         PROVIDER_PRESETS.map((pr) => h('button', { key: pr.id, type: 'button', class: 'chip-btn chip-btn-sm' + (editor.preset === pr.id ? ' on' : ''), onClick: () => applyPreset(pr) }, pr.label))
       ) : null,
       h('div', { class: 'form-grid' },
-        h(Field, { label: '供应商标识', desc: '小写字母、数字、-、_ 或 .，用于「供应商/模型」调用' },
+        h(Field, { label: '供应商标识', desc: '仅支持 deepseek 与 qwen，用于「供应商/模型」调用' },
           h('input', { class: 'input mono', type: 'text', maxlength: 32, value: editor.name || '', placeholder: '例如 deepseek', autocomplete: 'off', onInput: (e) => updateEditor({ name: e.target.value }) })
         ),
         h(Field, { label: '接口地址', desc: 'OpenAI 兼容接口根地址；裸域名会自动补 /v1' },
@@ -192,7 +190,7 @@ function ProvidersTab({ d }) {
         h(Btn, { variant: 'outline', size: 'sm', icon: 'check', disabled: !!busy, onClick: () => saveEditor(false) }, '仅保存')
       )
     ) : null,
-    !providers.length && !editor ? h('div', { class: 'card' }, h(Empty, { icon: 'sparkle', title: '还没有配置模型供应商', desc: '点「添加供应商」选择预设或填写 OpenAI 兼容地址与密钥，保存时会自动拉取模型列表；也可以直接在群里用 oai 指令接入。', children: h(Btn, { variant: 'primary', size: 'sm', icon: 'plus', onClick: startNew }, '添加第一个供应商') })) : null,
+    !providers.length && !editor ? h('div', { class: 'card' }, h(Empty, { icon: 'sparkle', title: '还没有配置模型供应商', desc: '当前仅支持 DeepSeek 与 Qwen：点「添加供应商」选择预设并填写密钥，保存时会自动拉取模型列表；也可以直接在群里用 oai 指令接入。', children: h(Btn, { variant: 'primary', size: 'sm', icon: 'plus', onClick: startNew }, '添加第一个供应商') })) : null,
     r ? h('div', { class: 'card card-pad stack-sm' },
       h('div', { class: 'card-title' }, '最近检测结果', h('span', { class: 'sec-count' }, ' ' + (r.ok ? '全部通过' : '有失败') + (r.checked_at ? ' · ' + cnDateTime((r.checked_at || 0) * 1000) : ''))),
       r.action === 'ping' ? h('span', { class: 'cf-hint' }, '连通性测试只询问模型列表，不会消耗对话额度') : null,
