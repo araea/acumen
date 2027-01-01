@@ -1,14 +1,14 @@
 {
-  "version": "12.24.3",
-  "prev": "12.24.2",
+  "version": "12.24.4",
+  "prev": "12.24.3",
   "pass_mode": "offscreen-background",
   "passed": 42,
   "total": 42,
-  "secs": 19.18,
+  "secs": 16.27,
   "metrics": {
     "archive": {
-      "cold_secs": 0.058,
-      "warm_secs": 0.012,
+      "cold_secs": 0.036,
+      "warm_secs": 0.013,
       "cold_cache_hits": 0,
       "cold_cache_misses": 12,
       "warm_cache_hits": 12,
@@ -16,67 +16,67 @@
       "size": 91064,
       "gzip_members": 12
     },
-    "cache_hit_build_secs": 0.359,
-    "version_only_build_secs": 0.357,
-    "version_only_restore_secs": 0.357,
-    "host_single_file_rebuild_secs": 3.386,
-    "host_single_file_restore_secs": 0.427,
-    "oai_single_file_rebuild_secs": 1.926,
-    "oai_single_file_restore_secs": 0.363,
-    "pack_warm_secs": 1.575,
+    "cache_hit_build_secs": 0.266,
+    "version_only_build_secs": 0.272,
+    "version_only_restore_secs": 0.293,
+    "host_single_file_rebuild_secs": 3.277,
+    "host_single_file_restore_secs": 0.304,
+    "oai_single_file_rebuild_secs": 1.71,
+    "oai_single_file_restore_secs": 0.346,
+    "pack_warm_secs": 1.386,
     "pack_components_secs": {
-      "host_gz": 0.156,
-      "core": 0.052,
-      "offline": 0.346,
-      "repo": 0.3,
+      "host_gz": 0.13,
+      "core": 0.059,
+      "offline": 0.276,
+      "repo": 0.241,
       "sdk": 0.01,
-      "total": 1.456
+      "total": 1.303
     },
     "forge_shadow": {
-      "remote_secs": 2.339,
+      "remote_secs": 1.421,
       "phases": {
-        "verify_uploads": 0.012,
-        "host": 0.228,
-        "targets": 0.223,
-        "console": 0.015,
-        "core_gz": 0.707,
+        "verify_uploads": 0.002,
+        "host": 0.18,
+        "targets": 0.0,
+        "console": 0.005,
+        "core_gz": 0.623,
         "static_verify": 0.0,
         "metadata_verify": 0.001,
-        "archives": 1.037,
-        "publish": 0.088
+        "archives": 0.549,
+        "publish": 0.045
       },
       "archives": [
         {
-          "rel": "acumen-v3-12.24.3-core.tar.gz",
-          "size": 12239337,
-          "sha256": "c2afb5466e8aca54633b1c92c4c647b4e23fc0133411e09e8178aee7fa10a157",
+          "rel": "acumen-v3-12.24.4-core.tar.gz",
+          "size": 12239211,
+          "sha256": "9e5aaddb1ef81af18f1b2eafb275cbf16924c430442671b648151283408de093",
           "members": 34,
           "segments": 73,
           "cache_hits": 30,
           "cache_misses": 43,
-          "secs": 0.186
+          "secs": 0.195
         },
         {
-          "rel": "acumen-v3-12.24.3-offline.tar.gz",
-          "size": 62946516,
-          "sha256": "87a8ffbf861292b5a07cd6b17e4c286f269110c9670522a98afe39a7320c9032",
+          "rel": "acumen-v3-12.24.4-offline.tar.gz",
+          "size": 62946408,
+          "sha256": "e6af1fec8c6340b2d4f2df345b3e496f34e92cbf275a78eb0b0c1d8019254440",
           "members": 64,
           "segments": 148,
-          "cache_hits": 74,
-          "cache_misses": 74,
-          "secs": 0.85
+          "cache_hits": 84,
+          "cache_misses": 64,
+          "secs": 0.354
         }
       ]
     },
     "sandbox": {
-      "install_secs": 5.32,
-      "api": "host=12.24.3 console=12.24.3"
+      "install_secs": 4.56,
+      "api": "host=12.24.4 console=12.24.4"
     },
-    "version_only_speedup": 189.9,
-    "host_single_file_speedup": 20.0,
-    "oai_single_file_speedup": 18.1,
-    "pack_speedup": 5.7,
-    "cache_hit_speedup_vs_full_build_stage": 366.7,
+    "version_only_speedup": 249.2,
+    "host_single_file_speedup": 20.7,
+    "oai_single_file_speedup": 20.4,
+    "pack_speedup": 6.5,
+    "cache_hit_speedup_vs_full_build_stage": 494.9,
     "releases": {
       "12.24.0": {
         "total_secs": 17.191,
@@ -181,30 +181,56 @@
         "local_pipeline_serial_speedup": 2.0,
         "cloud_speedup": 7.4,
         "pack_speedup": 3.5
+      },
+      "12.24.4": {
+        "total_secs": 8.599,
+        "stages": {
+          "build": {
+            "profile": "release",
+            "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+            "total": 1,
+            "cached": 1,
+            "built": 0,
+            "build_secs": 0.0,
+            "elapsed_secs": 0.252,
+            "host_version": "12.24.4"
+          },
+          "matrix": 0.601,
+          "tuf": 0.842,
+          "pack": 1.398,
+          "deploy": 1.816,
+          "cloud": 5.291
+        },
+        "cloud_mode": "auto",
+        "release_total_speedup": 27.4,
+        "local_pipeline_serial_sum_secs": 3.09,
+        "local_pipeline_serial_speedup": 47.3,
+        "cloud_speedup": 16.4,
+        "pack_speedup": 6.9
       }
     },
     "release": {
-      "total_secs": 84.879,
+      "total_secs": 8.599,
       "stages": {
         "build": {
           "profile": "release",
           "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
-          "total": 6,
+          "total": 1,
           "cached": 1,
-          "built": 5,
-          "build_secs": 67.685,
-          "elapsed_secs": 68.078,
-          "host_version": "12.24.3"
+          "built": 0,
+          "build_secs": 0.0,
+          "elapsed_secs": 0.252,
+          "host_version": "12.24.4"
         },
-        "matrix": 1.125,
-        "tuf": 1.479,
-        "pack": 2.729,
-        "deploy": 2.739,
-        "cloud": 11.696
+        "matrix": 0.601,
+        "tuf": 0.842,
+        "pack": 1.398,
+        "deploy": 1.816,
+        "cloud": 5.291
       },
       "cloud_mode": "auto"
     },
-    "release_total_speedup": 2.8,
+    "release_total_speedup": 27.4,
     "release_total_speedup_by_version": {
       "12.24.0": {
         "total_secs": 17.191,
@@ -221,12 +247,16 @@
       "12.24.3": {
         "total_secs": 84.879,
         "speedup": 2.8
+      },
+      "12.24.4": {
+        "total_secs": 8.599,
+        "speedup": 27.4
       }
     },
-    "cloud_speedup": 7.4,
-    "local_pipeline_serial_sum_secs": 73.41,
+    "cloud_speedup": 16.4,
+    "local_pipeline_serial_sum_secs": 3.09,
     "local_pipeline_baseline_sum_secs": 146.22,
-    "local_pipeline_serial_speedup": 2.0
+    "local_pipeline_serial_speedup": 47.3
   },
   "baseline_file": "docs/build-release-baseline-12.23.0.json",
   "checks": [
@@ -333,7 +363,7 @@
     {
       "name": "host_binary_version_matches",
       "ok": true,
-      "detail": "acumen 12.24.3"
+      "detail": "acumen 12.24.4"
     },
     {
       "name": "version_slot_inplace_patch",
@@ -353,37 +383,37 @@
     {
       "name": "bench_cache_hit_build_fast",
       "ok": true,
-      "detail": "0.36s built=0"
+      "detail": "0.27s built=0"
     },
     {
       "name": "bench_version_only_build_correct",
       "ok": true,
-      "detail": "acumen 12.24.99 in 0.36s"
+      "detail": "acumen 12.24.99 in 0.27s"
     },
     {
       "name": "bench_restore_host_version",
       "ok": true,
-      "detail": "acumen 12.24.3"
+      "detail": "acumen 12.24.4"
     },
     {
       "name": "bench_host_single_file_rebuild_ok",
       "ok": true,
-      "detail": "3.39s built=1"
+      "detail": "3.28s built=1"
     },
     {
       "name": "bench_oai_single_file_rebuild_ok",
       "ok": true,
-      "detail": "1.93s built=1"
+      "detail": "1.71s built=1"
     },
     {
       "name": "bench_pack_release_ok",
       "ok": true,
-      "detail": "1.58s {'host_gz': 0.156, 'core': 0.052, 'offline': 0.346, 'repo': 0.3, 'sdk': 0.01, 'total': 1.456}"
+      "detail": "1.39s {'host_gz': 0.13, 'core': 0.059, 'offline': 0.276, 'repo': 0.241, 'sdk': 0.01, 'total': 1.303}"
     },
     {
       "name": "forge_shadow_publish",
       "ok": true,
-      "detail": "remote=2.339s phases={'verify_uploads': 0.012, 'host': 0.228, 'targets': 0.223, 'console': 0.015, 'core_gz': 0.707, 'static_verify': 0.0, 'metadata_verify': 0.001, 'archives': 1.037, 'publish': 0.088}"
+      "detail": "remote=1.421s phases={'verify_uploads': 0.002, 'host': 0.18, 'targets': 0.0, 'console': 0.005, 'core_gz': 0.623, 'static_verify': 0.0, 'metadata_verify': 0.001, 'archives': 0.549, 'publish': 0.045}"
     },
     {
       "name": "forge_shadow_byte_identical",
@@ -393,52 +423,52 @@
     {
       "name": "offscreen_sandbox_offline_install",
       "ok": true,
-      "detail": "5.32s rc=0 "
+      "detail": "4.56s rc=0 "
     },
     {
       "name": "sandbox_installed_version",
       "ok": true,
-      "detail": "acumen 12.24.3"
+      "detail": "acumen 12.24.4"
     },
     {
       "name": "offscreen_background_host_api_ready",
       "ok": true,
-      "detail": "host=12.24.3 console=12.24.3"
+      "detail": "host=12.24.4 console=12.24.4"
     },
     {
       "name": "target_version_release_build_ge_100x",
       "ok": true,
-      "detail": "67.781s -> 0.357s = 189.9x"
+      "detail": "67.781s -> 0.272s = 249.2x"
     },
     {
       "name": "host_incremental_ge_10x",
       "ok": true,
-      "detail": "67.781s -> 3.386s = 20.0x"
+      "detail": "67.781s -> 3.277s = 20.7x"
     },
     {
       "name": "oai_incremental_ge_10x",
       "ok": true,
-      "detail": "34.814s -> 1.926s = 18.1x"
+      "detail": "34.814s -> 1.71s = 20.4x"
     },
     {
       "name": "pack_release_ge_3x",
       "ok": true,
-      "detail": "9.008s -> 1.575s = 5.7x"
+      "detail": "9.008s -> 1.386s = 6.5x"
     },
     {
       "name": "release_total_ge_5x",
       "ok": true,
-      "detail": "latest 12.24.3=2.8x (84.879s, 含源码重编)，best=13.7x (17.191s)"
+      "detail": "latest 12.24.4=27.4x (8.599s, 含源码重编)，best=27.4x (8.599s)"
     },
     {
       "name": "cloud_stage_ge_3x",
       "ok": true,
-      "detail": "86.605s -> 11.696s = 7.4x"
+      "detail": "86.605s -> 5.291s = 16.4x"
     },
     {
       "name": "local_pipeline_ge_10x",
       "ok": true,
-      "detail": "latest=2.0x, best=25.6x (latest 含源码重编，缓存构建发布见 releases)"
+      "detail": "latest=47.3x, best=47.3x (latest 含源码重编，缓存构建发布见 releases)"
     }
   ]
 }

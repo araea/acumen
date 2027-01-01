@@ -1,6 +1,6 @@
 /* 知微控制台 Service Worker：外壳静态资源缓存优先，页面导航、manifest 与 API 永远走网络。 */
-const VERSION = 'acumen-console-12.24.3';
-const SHELL = ['console.css?v=12.24.3', 'app.js?v=12.24.3', 'theme.js?v=12.24.3'];
+const VERSION = 'acumen-console-12.24.4';
+const SHELL = ['console.css?v=12.24.4', 'app.js?v=12.24.4', 'theme.js?v=12.24.4'];
 const STATIC_RE = /\.(css|js|png|svg|ico|webmanifest)$/;
 
 self.addEventListener('install', (event) => {

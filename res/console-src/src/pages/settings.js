@@ -561,7 +561,7 @@ export function SettingsPage() {
     await loadSettings(false); toast('已重新读取设置', 'ok');
   };
   return h('div', { class: 'settings stack' },
-    h(PageHead, { title: '系统设置', sub: '统一编辑 config.toml；校验通过才落盘，每次保存自动生成备份', actions: h(Fragment, null,
+    h(PageHead, { title: '系统设置', actions: h(Fragment, null,
       h(IconBtn, { icon: 'refresh', label: '重新读取设置', onClick: refreshSettings }),
       h(Btn, { variant: dirty ? 'primary' : 'tonal', size: 'sm', icon: 'save', disabled: !dirty || st.saving, busy: st.saving, onClick: saveSettingsNow }, '保存设置')
     ) }),

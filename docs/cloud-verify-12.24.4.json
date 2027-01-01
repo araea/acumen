@@ -1,0 +1,218 @@
+{
+  "version": "12.24.4",
+  "recorded_at": 1798811315,
+  "passed": 42,
+  "total": 42,
+  "checks": [
+    {
+      "name": "console_latest_version",
+      "ok": true,
+      "detail": "{'path': 'console/12.24.4', 'version': '12.24.4'}"
+    },
+    {
+      "name": "console_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "core_latest_version",
+      "ok": true,
+      "detail": "{'path': 'core/12.24.4', 'version': '12.24.4'}"
+    },
+    {
+      "name": "core_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "timestamp_hash_matches_local",
+      "ok": true,
+      "detail": "5b7008f9365d1ff40c2c6b69775998d9aee9cf6fb5426133b0a892b9abd59c0a"
+    },
+    {
+      "name": "timestamp_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "snapshot_26_hash",
+      "ok": true,
+      "detail": "26"
+    },
+    {
+      "name": "targets_26_hash",
+      "ok": true,
+      "detail": "74"
+    },
+    {
+      "name": "tuf_version_matches_local",
+      "ok": true,
+      "detail": "26"
+    },
+    {
+      "name": "baseline_targets_preserved",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "console_bundle_hash",
+      "ok": true,
+      "detail": "8dfae8976ecf93e5557da932fc2507283e50239441371f462f3df43ab9c79bf8"
+    },
+    {
+      "name": "console_bundle_files",
+      "ok": true,
+      "detail": "29"
+    },
+    {
+      "name": "console_all_files_hash",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "console_console.css_gzip",
+      "ok": true,
+      "detail": "('gzip', '22281', 22281)"
+    },
+    {
+      "name": "console_app.js_gzip",
+      "ok": true,
+      "detail": "('gzip', '127392', 127392)"
+    },
+    {
+      "name": "console_theme.js_gzip",
+      "ok": true,
+      "detail": "('gzip', '4373', 4373)"
+    },
+    {
+      "name": "console_index.html_gzip",
+      "ok": true,
+      "detail": "('gzip', '5369', 5369)"
+    },
+    {
+      "name": "console_console.css_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '20179', 20179)"
+    },
+    {
+      "name": "console_app.js_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '106023', 106023)"
+    },
+    {
+      "name": "console_theme.js_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '4237', 4237)"
+    },
+    {
+      "name": "console_index.html_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '5213', 5213)"
+    },
+    {
+      "name": "core_json_hash",
+      "ok": true,
+      "detail": "12.24.4"
+    },
+    {
+      "name": "core_gz_hash",
+      "ok": true,
+      "detail": "(11862447, '742cd3f24b375bba400b2b5cb1aa37a0911989e9f21b52cb29db3ae8b4ee2b51')"
+    },
+    {
+      "name": "core_gz_immutable",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_install.sh",
+      "ok": true,
+      "detail": "(132726, 'c36bc755e20179b731b26ddc030ac54486751622ec245e2a8b8a90fa9e02b139')"
+    },
+    {
+      "name": "extra_header_install.sh",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_notes.md",
+      "ok": true,
+      "detail": "(357, '0089585883374791c676439ab09929458bcff8928b53309e816df1df05db2499')"
+    },
+    {
+      "name": "extra_header_notes.md",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS",
+      "ok": true,
+      "detail": "(481, '1ac9d768369a0932412571e68c4c05e9dae0c6d7701dda9fde99a150ce70e8f7')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS-12.24.4.txt",
+      "ok": true,
+      "detail": "(481, '1ac9d768369a0932412571e68c4c05e9dae0c6d7701dda9fde99a150ce70e8f7')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS-12.24.4.txt",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_acumen-v3-12.24.4-core.tar.gz",
+      "ok": true,
+      "detail": "(12239211, '9e5aaddb1ef81af18f1b2eafb275cbf16924c430442671b648151283408de093')"
+    },
+    {
+      "name": "extra_header_acumen-v3-12.24.4-core.tar.gz",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_acumen-v3-12.24.4-offline.tar.gz",
+      "ok": true,
+      "detail": "(62946408, 'e6af1fec8c6340b2d4f2df345b3e496f34e92cbf275a78eb0b0c1d8019254440')"
+    },
+    {
+      "name": "extra_header_acumen-v3-12.24.4-offline.tar.gz",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "install_sh_default_ver",
+      "ok": true,
+      "detail": "12.24.4"
+    },
+    {
+      "name": "history_metadata_25.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_console_12.4.0_bundle.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.4.0_core.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_console_12.5.0_bundle.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.5.0_core.json",
+      "ok": true,
+      "detail": "200"
+    }
+  ]
+}
