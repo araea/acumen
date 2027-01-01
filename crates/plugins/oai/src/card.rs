@@ -1270,7 +1270,7 @@ pub fn layout_notice_with_display(
                 sh.y += section_head(&mut sh.doc, cx, sh.y, cw, Some(sh.sec), title, Some(&format!("{} 间", items.len())), Some(icon_name(icon)), rv);
                 sh.y += 9.0;
                 if items.is_empty() {
-                    let detail = inline_text_spans(&pal, "发 ##名称 (描述) 建一间，或发 oai 看速查", fs::NOTE, 400, pal.ink_muted, pal.accent_strong, pal.well_strong);
+                    let detail = inline_text_spans(&pal, "发 ##名称 (描述) 建一间，或发 全局前缀+oai 看速查", fs::NOTE, 400, pal.ink_muted, pal.accent_strong, pal.well_strong);
                     sh.y += empty_state(&mut sh.doc, cx, sh.y, cw, "rooms", "还没有房间", &detail, rv);
                 } else {
                     let y0 = sh.y;
@@ -1286,7 +1286,7 @@ pub fn layout_notice_with_display(
                 sh.y += section_head(&mut sh.doc, cx, sh.y, cw, Some(sh.sec), title, None, Some(icon_name(icon)), rv);
                 sh.y += 9.0;
                 if groups.is_empty() {
-                    let detail = inline_text_spans(&pal, "发 oai <供应商> <密钥> 接入后再拉取", fs::NOTE, 400, pal.ink_muted, pal.accent_strong, pal.well_strong);
+                    let detail = inline_text_spans(&pal, "发 全局前缀+oai <供应商> <密钥> 接入后再拉取", fs::NOTE, 400, pal.ink_muted, pal.accent_strong, pal.well_strong);
                     sh.y += empty_state(&mut sh.doc, cx, sh.y, cw, "models", "还没有配模型接口", &detail, rv);
                 } else {
                     let y0 = sh.y;
@@ -1797,7 +1797,9 @@ pub fn help_notice(
         "AI ROOMS",
     )
     .with_command(&format!("{p}oai"))
-    .with_hint("符号指令须带 / 或 ! 前缀（/#、/%）；单个 # 或 % 不触发");
+    .with_hint(&format!(
+        "符号指令须带 {p} 前缀（{p}#、{p}%）；单个 # 或 % 不触发"
+    ));
     n.file_label = "AI房间速查".into();
     n.stats = vec![
         Stat::new("房间", format!("{} 间", stored.agents.len()), false),
@@ -1820,7 +1822,7 @@ pub fn help_notice(
         items: vec![
             CommandItem::new("<房间> <内容>", "进房对话；`&` 私聊 `~` 临时"),
             CommandItem::new("<房间>~", "重生；`<房间>!` 停止"),
-            CommandItem::new("/#", "房间列表与状态一览（!# 同效）"),
+            CommandItem::new(format!("{p}#"), "房间列表与状态一览"),
             CommandItem::new("##名称 (描述)", "建房 · `-#名称` 删房"),
             CommandItem::new("<房间>~#新名", "复制 · `~=` 改名 · `:` 描述"),
             CommandItem::new(format!("{p}oai 用 <模型>"), "查看或切换全局默认模型"),
@@ -1835,7 +1837,7 @@ pub fn help_notice(
             CommandItem::new("<房间>%模型 [名称]", "换房间模型 · `默认` 跟随全局"),
             CommandItem::new("<房间>%思考 [档位]", "7 档：off 到 max（含 minimal/xhigh）"),
             CommandItem::new("<房间>? [off|web|full]", "无工具 / 联网 / 全量三档"),
-            CommandItem::new("/%", "拉取可用模型列表（!% 同效）"),
+            CommandItem::new(format!("{p}%"), "拉取可用模型列表"),
         ],
     });
     n.blocks.push(Block::Commands {
@@ -1898,7 +1900,7 @@ pub fn rooms_notice(agents: &[crate::state::Agent], default_model: &str, prefix:
     let tools_on = items.iter().filter(|r| r.tools != "off").count();
     let (_, default_short) = model_short_parts(default_model);
     let mut n = Notice::base("AI 房间", "发对应房间名即可对话 · 名前加 & 私聊", "ROOMS")
-        .with_command("/#")
+        .with_command(&format!("{prefix}#"))
         .with_hint(&format!("##名称 建房 · {prefix}oai 速查"));
     n.file_label = "房间列表".into();
     n.stats = vec![
@@ -1927,7 +1929,8 @@ pub fn models_notice(
     } else {
         format!("{ok_count} 个接口可用 · {failed} 个拉取失败（可重发重试）")
     };
-    let mut n = Notice::base("可用模型", &subtitle, "MODELS").with_command("/%");
+    let mut n = Notice::base("可用模型", &subtitle, "MODELS")
+        .with_command(&format!("{prefix}%"));
     n.file_label = "可用模型".into();
     n.hint = format!("{prefix}oai 用 <模型> 换全局默认");
     n.blocks.push(Block::Models {
@@ -2135,7 +2138,7 @@ mod tests {
 
     fn sample_error() -> Notice {
         let mut err = Notice::from_plain(
-            "❌ 模型请求失败：上游接口返回 429 Too Many Requests（当前供应商额度已耗尽或触发每分钟限流）。你可以发 !房间%模型 换其它模型，或发 oai 检查当前接入状态。",
+            "❌ 模型请求失败：上游接口返回 429 Too Many Requests（当前供应商额度已耗尽或触发每分钟限流）。你可以发 全局前缀+房间%模型 换其它模型，或发 全局前缀+oai 检查当前接入状态。",
         );
         err.command = "!oai".into();
         err
@@ -2247,8 +2250,8 @@ mod tests {
     fn builders_produce_expected_prefixes_and_help_copy_matches_parser() {
         let h = sample_help();
         let html = notice_html(&h, false, false);
-        assert!(html.contains("/#"));
-        assert!(html.contains("/%"));
+        assert!(html.contains("!#"));
+        assert!(html.contains("!%"));
         assert!(html.contains("!oai &lt;供应商&gt; 清除"));
         assert!(!html.contains("清除密钥"));
         assert!(html.contains("oai 用"));

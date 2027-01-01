@@ -1,0 +1,293 @@
+{
+  "version": "12.24.3",
+  "recorded_at": 1798810205,
+  "passed": 57,
+  "total": 57,
+  "checks": [
+    {
+      "name": "console_latest_version",
+      "ok": true,
+      "detail": "{'path': 'console/12.24.3', 'version': '12.24.3'}"
+    },
+    {
+      "name": "console_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "core_latest_version",
+      "ok": true,
+      "detail": "{'path': 'core/12.24.3', 'version': '12.24.3'}"
+    },
+    {
+      "name": "core_latest_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "timestamp_hash_matches_local",
+      "ok": true,
+      "detail": "5b7008f9365d1ff40c2c6b69775998d9aee9cf6fb5426133b0a892b9abd59c0a"
+    },
+    {
+      "name": "timestamp_no_cache",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "snapshot_26_hash",
+      "ok": true,
+      "detail": "26"
+    },
+    {
+      "name": "targets_26_hash",
+      "ok": true,
+      "detail": "74"
+    },
+    {
+      "name": "tuf_version_matches_local",
+      "ok": true,
+      "detail": "26"
+    },
+    {
+      "name": "target_present_ai_news-2.0.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "target_hash_ai_news-2.0.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "(6961853, '6e31e803341bff9bd1023434fb0e6eb97e0129ff62e376d9613ae88fccbf0dc1')"
+    },
+    {
+      "name": "target_immutable_ai_news-2.0.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "target_present_ambient-1.9.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "target_hash_ambient-1.9.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "(3847488, '7f355f5e0fe7eb83e5bf0d88f493e92d0cb18f2c5807fab875ea2d350f26c760')"
+    },
+    {
+      "name": "target_immutable_ambient-1.9.7-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "target_present_anti_recall-1.3.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "target_hash_anti_recall-1.3.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "(2365356, 'b476d2d6207915ef30538b37bb6390da148de2f38edbb7da2f97a77838884b59')"
+    },
+    {
+      "name": "target_immutable_anti_recall-1.3.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "target_present_oai-2.12.0-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "target_hash_oai-2.12.0-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "(12929601, 'b156cba28f54a53607ef69876595e37f5da6cfa11ba7bf11343b5fde46b19fd8')"
+    },
+    {
+      "name": "target_immutable_oai-2.12.0-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "target_present_webshot-1.4.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "target_hash_webshot-1.4.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "(6370449, '4ffd329a469ffe89d93ed2133ceed0125bf67d35cd18f43d47aaba9e3a9eab33')"
+    },
+    {
+      "name": "target_immutable_webshot-1.4.1-e1-android-aarch64-termux.apkg",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "baseline_targets_preserved",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "console_bundle_hash",
+      "ok": true,
+      "detail": "714d0181c2f95fee1e61050ed29750ed03eb81d3985165413b0beb197657284d"
+    },
+    {
+      "name": "console_bundle_files",
+      "ok": true,
+      "detail": "29"
+    },
+    {
+      "name": "console_all_files_hash",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "console_console.css_gzip",
+      "ok": true,
+      "detail": "('gzip', '22281', 22281)"
+    },
+    {
+      "name": "console_app.js_gzip",
+      "ok": true,
+      "detail": "('gzip', '127449', 127449)"
+    },
+    {
+      "name": "console_theme.js_gzip",
+      "ok": true,
+      "detail": "('gzip', '4373', 4373)"
+    },
+    {
+      "name": "console_index.html_gzip",
+      "ok": true,
+      "detail": "('gzip', '5369', 5369)"
+    },
+    {
+      "name": "console_console.css_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '20179', 20179)"
+    },
+    {
+      "name": "console_app.js_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '106061', 106061)"
+    },
+    {
+      "name": "console_theme.js_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '4237', 4237)"
+    },
+    {
+      "name": "console_index.html_zstd_sidecar",
+      "ok": true,
+      "detail": "('zstd', '5212', 5212)"
+    },
+    {
+      "name": "core_json_hash",
+      "ok": true,
+      "detail": "12.24.3"
+    },
+    {
+      "name": "core_gz_hash",
+      "ok": true,
+      "detail": "(11862447, 'af9702a748a31a93b1861a5dac8d2b6f20846246802a54aa976aac54f65b69ff')"
+    },
+    {
+      "name": "core_gz_immutable",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_install.sh",
+      "ok": true,
+      "detail": "(132726, '2a93b2c71b74fd65420fcc76b9a7bf652c32921284331ee4f9d15db8df70285e')"
+    },
+    {
+      "name": "extra_header_install.sh",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_notes.md",
+      "ok": true,
+      "detail": "(2207, '3d0b37632d55f585a2a3cda7873e8486f36b066c2b7d18748748087bf7a85b0c')"
+    },
+    {
+      "name": "extra_header_notes.md",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS",
+      "ok": true,
+      "detail": "(481, 'fc2a9b592696d07074be873348f1697cc907d9455b6b0fcb47fe31f29b181e67')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS",
+      "ok": true,
+      "detail": "no-cache"
+    },
+    {
+      "name": "extra_SHA256SUMS-12.24.3.txt",
+      "ok": true,
+      "detail": "(481, 'fc2a9b592696d07074be873348f1697cc907d9455b6b0fcb47fe31f29b181e67')"
+    },
+    {
+      "name": "extra_header_SHA256SUMS-12.24.3.txt",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_acumen-v3-12.24.3-core.tar.gz",
+      "ok": true,
+      "detail": "(12239337, 'c2afb5466e8aca54633b1c92c4c647b4e23fc0133411e09e8178aee7fa10a157')"
+    },
+    {
+      "name": "extra_header_acumen-v3-12.24.3-core.tar.gz",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "extra_acumen-v3-12.24.3-offline.tar.gz",
+      "ok": true,
+      "detail": "(62946516, '87a8ffbf861292b5a07cd6b17e4c286f269110c9670522a98afe39a7320c9032')"
+    },
+    {
+      "name": "extra_header_acumen-v3-12.24.3-offline.tar.gz",
+      "ok": true,
+      "detail": "public, max-age=31536000, immutable"
+    },
+    {
+      "name": "install_sh_default_ver",
+      "ok": true,
+      "detail": "12.24.3"
+    },
+    {
+      "name": "history_metadata_25.targets.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_console_12.4.0_bundle.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.4.0_core.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_console_12.5.0_bundle.json",
+      "ok": true,
+      "detail": "200"
+    },
+    {
+      "name": "history_core_12.5.0_core.json",
+      "ok": true,
+      "detail": "200"
+    }
+  ]
+}

@@ -969,7 +969,7 @@ pub fn resolve_endpoint_spec(
         }
     }
     if base.trim().is_empty() || key.trim().is_empty() {
-        return Err("模型接口还没配：发 oai deepseek <密钥>、oai <地址> <密钥>，或在控制台配置 [oai.providers]".into());
+        return Err("模型接口还没配：请使用控制台全局前缀加 oai 接入，或在控制台配置 [oai.providers]".into());
     }
     let model = model.trim();
     // 官方模型名大小写敏感（qwen-image-3.5），统一规范化，避免模型工具参数写成 Qwen-Image-3.5 被上游 400。

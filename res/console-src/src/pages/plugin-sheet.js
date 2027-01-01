@@ -511,7 +511,7 @@ function CommandsTab({ pkg }) {
   const data = useStore((s) => s.data);
   const [q, setQ] = useState('');
   const commands = pkg.commands || [];
-  const prefixes = (data && data.host && data.host.prefixes) || ['!'];
+  const prefixes = (data && data.host && data.host.prefixes) || ['/'];
   const terms = queryTerms(q);
   const filterFn = terms.length ? (c) => { const hay = norm([c.name, ...(c.aliases || []), c.note, c.detail, c.args, ...(c.examples || [])].join(' ')); return terms.every((t) => hay.indexOf(t) >= 0); } : null;
   const shown = filterFn ? commands.filter(filterFn).length : commands.length;

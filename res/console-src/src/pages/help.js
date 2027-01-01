@@ -104,14 +104,14 @@ export function HelpSheet() {
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); return; }
     if (e.key === 'Enter' && active >= 0 && flat[active]) {
       e.preventDefault();
-      const prefixes = (data && data.prefixes) || ['!'];
+      const prefixes = (data && data.prefixes) || ['/'];
       const text = cmdFull(flat[active].c, prefixes);
       copyText(text).then((ok) => toast(ok ? '已复制 ' + text : '复制失败', ok ? 'ok' : 'err'));
       return;
     }
   };
 
-  const prefixes = (data && data.prefixes) || ['!'];
+  const prefixes = (data && data.prefixes) || ['/'];
   const terms = (shown && shown.terms) || [];
   const qActive = !!(q && q.trim());
   let gi = 0;

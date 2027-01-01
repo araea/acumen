@@ -42,8 +42,8 @@ function buildItems(data, help) {
     const sec = sectionOf(p);
     add({ key: 'plugins:' + p.id, kind: 'plugin', title: p.display_name || p.id, sub: (p.tagline || p.summary || '') + ' · ' + p.id, icon: sectionIcon(sec), kw: p.id + ' ' + (p.keywords || []).join(' '), run: () => openPlugin(p.id) });
   }
-  const prefixes = (help && help.prefixes) || (data && data.host && data.host.prefixes) || ['!'];
-  const primary = prefixes[0] || '!';
+  const prefixes = (help && help.prefixes) || (data && data.host && data.host.prefixes) || ['/'];
+  const primary = prefixes[0] || '/';
   for (const f of (help && help.features) || []) {
     for (const c of f.commands || []) {
       const name = c.name || c.command || '';

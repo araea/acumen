@@ -2,7 +2,10 @@
 use crate::parser::{Action, Global, RoomCmd};
 use crate::state::{Agent, ChatMessage, OaiCfg, StoredConfig};
 use acumen_proto::{Manifest, ProtoError};
-use acumen_sdk::{EventAction, EventEnvelope, EventResult, Plugin, PluginContext};
+use acumen_sdk::{
+    EventAction, EventEnvelope, EventResult, Plugin, PluginContext, configured_prefixes,
+    strip_command_prefix,
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -276,17 +279,31 @@ fn is_manual_self(event: &EventEnvelope) -> bool {
 }
 
 fn command_prefix(ctx: &PluginContext) -> String {
-    ctx.instance_info()
-        .get("prefixes")
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .find(|s| !s.is_empty())
-        })
-        .unwrap_or("/")
-        .to_string()
+    configured_prefixes(ctx)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "/".to_string())
+}
+
+/// 给需要兼容房间语法的解析器准备候选正文。
+///
+/// 全局指令使用 `parse_global_with_prefixes` 严格按配置解析。房间创建、删除与
+/// 房间名前缀是历史上的扩展语法，先尝试原文再尝试剥掉配置前缀，既保留 `##房间`
+/// 这类无前缀写法，也让自定义前缀（例如 `#房间`）与宿主设置一致。
+fn parser_candidates(ctx: &PluginContext, raw: &str) -> Vec<String> {
+    let mut out = vec![raw.to_string()];
+    let mut prefixes = configured_prefixes(ctx);
+    prefixes.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    for prefix in prefixes {
+        let one = [prefix];
+        if let Some(rest) = strip_command_prefix(raw, &one)
+            && !rest.eq_ignore_ascii_case(raw.trim())
+            && !out.iter().any(|candidate| candidate == rest)
+        {
+            out.push(rest.to_string());
+        }
+    }
+    out
 }
 
 fn all_models(cfg: &OaiCfg, stored: &StoredConfig) -> Vec<String> {
@@ -335,10 +352,19 @@ async fn handle_help(ctx: &PluginContext, event: &EventEnvelope) {
         (stored, default)
     };
     let p = command_prefix(ctx);
+    let prefixes = configured_prefixes(ctx);
+    let prefix_list = if prefixes.is_empty() {
+        "未设置（可不带前缀）".to_string()
+    } else {
+        prefixes.join("、")
+    };
     let mut lines = vec![
         "知微 AI 房间".to_string(),
         format!("默认模型：{default_model}"),
-        format!("房间 {} 间；房间列表 {p}#（/# 或 !#）；模型列表 {p}%（/% 或 !%）", stored.agents.len()),
+        format!(
+            "房间 {} 间；全局前缀：{prefix_list}；房间列表 前缀+#（示例 {p}#）；模型列表 前缀+%（示例 {p}%）",
+            stored.agents.len()
+        ),
         format!("房间对话：<房间名> <内容>（也可 {p}房间名 <内容>）；<房间名>~ 重生；<房间名>%模型 换模型；<房间名>%思考 <off|low|medium|high|max>；<房间名>? [off|web|full]；<房间名>$ [提示词]；<房间名>/* 看历史；<房间名>_* 导出历史；<房间名>-* 清空历史"),
         "建房：##名称 (描述) [模型] [提示词]；删房：-#名称".into(),
         format!("接入：{p}oai <地址> <密钥>（默认接口）；{p}oai <供应商> <密钥>；{p}oai <供应商> <地址> <密钥>；{p}oai <供应商> 清除；{p}oai 用 <模型>"),
@@ -3445,7 +3471,8 @@ impl Plugin for Oai {
         if raw.is_empty() {
             return EventResult::default();
         }
-        if let Some(global) = parser::parse_global(&raw) {
+        let prefixes = configured_prefixes(ctx);
+        if let Some(global) = parser::parse_global_with_prefixes(&raw, &prefixes) {
             match global {
                 Global::Help => handle_help(ctx, &event).await,
                 Global::List => handle_list(ctx, &event).await,
@@ -3535,7 +3562,11 @@ impl Plugin for Oai {
                 .unwrap_or_else(|e| e.into_inner());
             sorted_agent_names(&state::load(ctx))
         };
-        if let Some((name, desc, model, prompt)) = parser::parse_create(&raw) {
+        let parser_inputs = parser_candidates(ctx, &raw);
+        if let Some((name, desc, model, prompt)) = parser_inputs
+            .iter()
+            .find_map(|candidate| parser::parse_create(candidate))
+        {
             let model = if model.trim().is_empty() || model.trim() == "默认" || model.trim() == "-"
             {
                 String::new()
@@ -3564,7 +3595,10 @@ impl Plugin for Oai {
                 rewrite_text: None,
             };
         }
-        if let Some(name) = parser::parse_delete(&raw, &agents) {
+        if let Some(name) = parser_inputs
+            .iter()
+            .find_map(|candidate| parser::parse_delete(candidate, &agents))
+        {
             let result = state::with_store(ctx, |s| {
                 s.agents.retain(|a| !a.name.eq_ignore_ascii_case(&name));
                 format!("已删除房间 {name}。")
@@ -3575,15 +3609,29 @@ impl Plugin for Oai {
                 rewrite_text: None,
             };
         }
-        if let Some(cmd) = parser::parse_agent_cmd(&raw, &agents) {
+        if let Some(cmd) = parser_inputs
+            .iter()
+            .find_map(|candidate| parser::parse_agent_cmd(candidate, &agents))
+        {
             handle_room(ctx, &event, cmd).await;
             return EventResult {
                 action: EventAction::Consume,
                 rewrite_text: None,
             };
         }
-        let norm_raw = parser::normalize(&raw);
-        let head = norm_raw.trim_start_matches(['!', '/']).trim_start();
+        let head = parser_inputs
+            .iter()
+            .filter_map(|candidate| {
+                let norm = parser::normalize(candidate.trim());
+                let head = norm.trim_start_matches(['!', '/']).trim_start();
+                (head.starts_with("##") || head.starts_with("-#"))
+                    .then(|| head.to_string())
+            })
+            .next()
+            .unwrap_or_else(|| {
+                let norm = parser::normalize(&raw);
+                norm.trim_start_matches(['!', '/']).trim_start().to_string()
+            });
         let p = command_prefix(ctx);
         if let Some(after) = head.strip_prefix("##") {
             let markdown_heading = after.starts_with(char::is_whitespace);

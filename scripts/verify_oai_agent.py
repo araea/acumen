@@ -34,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NUDGE_MARK = "刚才只输出了内部思考"
+E2E_PREFIX = os.environ.get("ACUMEN_E2E_PREFIX", "/")
 
 
 def free_port():
@@ -550,7 +551,8 @@ def run():
                 text=True,
             )
         mock_port = free_port()
-        config = f'''command_prefix = ["/"]
+        prefix_literal = json.dumps(E2E_PREFIX, ensure_ascii=False)
+        config = f'''command_prefix = [{prefix_literal}]
 
 [[bots]]
 id = "mock"
@@ -732,6 +734,10 @@ enabled = false
                     f"{error}; group={group}; outbox={outbox(group)}; llm_calls={llm.calls}"
                 ) from error
 
+        # 全局前缀回归：OAI 主指令必须跟随设置页配置的前缀。
+        emit("90001", "20001", f"{E2E_PREFIX}oai")
+        wait_outbox("90001", "知微 AI 房间")
+
         # 场景 A：思考+工具 -> 只有 reasoning 的截断回复 -> 恢复后最终答复
         emit("90001", "20001", "nnn 场景A 3248148084临走前说了些什么")
         msg_a = wait_outbox("90001", "场景A最终答案")
@@ -754,7 +760,7 @@ enabled = false
 
         # 场景 D：ambient 复用 oai.agent_run，同样不泄露思考并回复最终结果；
         # 配置 tool_steps=1 / tool_action_budget=1 也必须被忽略，可连续执行多轮工具。
-        emit("90002", "20002", "/搭话 场景D 在吗")
+        emit("90002", "20002", f"{E2E_PREFIX}搭话 场景D 在吗")
         wait_outbox("90002", "场景D最终答案")
         out_d = " ".join(str(item.get("content", "")) for item in outbox("90002"))
         assert "ambient 内部思考" not in out_d, out_d
@@ -900,6 +906,7 @@ enabled = false
 
         summary = {
             "cancel_elapsed_secs": round(cancel_elapsed, 3),
+            "command_prefix": E2E_PREFIX,
             "ok": True,
             "work": str(work),
             "llm_calls": {k: len(v) for k, v in sorted(by_marker.items())},

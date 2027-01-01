@@ -145,16 +145,19 @@ level 9 6.58MB/1.00s、**level 10 6.41MB/1.24s（最优）**、level 12 5.77MB/2
 
 - 本地关键路径（build+matrix+tuf+pack 串行和）：146.22s → 5.71s（25.6×），且实际通过并行重叠
   进一步收敛墙钟。
-- 连续版本实测（同一 Forge 流水线，12.24.0 → 12.24.2）：
+- 连续版本实测（同一 Forge 流水线，12.24.0 → 12.24.3）：
 
 | 版本 | 变更 | build | tuf | pack / deploy | cloud（上传/云端） | total | vs 基线 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 12.24.0 | 切换 Forge 发布档 + ai_news | 0.408s（缓存命中 2 包） | 1.760s | 2.386s / 2.891s | 11.261s（上传 8.29MB / 4.26s） | **17.191s** | **13.7×** |
 | 12.24.1 | cards 渲染优化（ai_news 2.0.6） | 22.985s（cards+ai_news 重编） | 1.767s | 2.563s / 2.764s | 6.039s（上传 0.69MB / 4.28s） | **34.411s** | **6.9×** |
 | 12.24.2 | 修复版本槽位遗漏（3 个宿主子模块） | 42.628s（host 重编） | 1.743s | 2.483s / 2.379s | 7.336s（上传 2.75MB / 4.86s） | **54.961s** | **4.3×** |
+| 12.24.3 | 全局指令前缀统一（oai/ai_news/ambient/anti_recall/webshot 5 插件重编） | 68.078s（5 插件重编，host 缓存命中） | 1.479s | 2.729s / 2.739s | 11.696s（上传 7.51MB / 5.55s） | **84.879s** | **2.8×** |
 
   12.24.1 的宿主仅改版本槽位：host patch 仅 0.01MB，整次云端上传 0.69MB（旧全量约 95MB，
-  ≈137× 缩减）；12.24.2 修改了宿主源码需重编 42.6s，仍是首次 Forge 发布 235.8s 的 4.3×。
+  ≈137× 缩减）；12.24.2 修改了宿主源码需重编 42.6s，仍是首次 Forge 发布 235.8s 的 4.3×；
+  12.24.3 host 缓存命中零重编，5 个插件源码/清单变更共重编 68.1s，云端补丁 7.51MB（其中 oai
+  3.21MB），远程重建 5.55s。
   源码改动越少，Forge 流水线收益越大；纯版本/文档发布 build 稳定在 ~0.45s。
 - 编译关键路径：仅改版本号发布构建 67.78s 基线 → 0.439s（**154.4×**，达到 100× 目标）；
   宿主单文件重编 15.0×、oai 单文件重编 12.5×。
@@ -169,17 +172,22 @@ level 9 6.58MB/1.00s、**level 10 6.41MB/1.24s（最优）**、level 12 5.77MB/2
 - `python3 scripts/verify_build_release.py`：42/42 通过（`docs/build-release-results.json`），含
   工具链/链接器、宿主版本单一事实来源静态检查、哈希契约（含 cards 资源、version.txt 与运行时
   清单豁免）、forge-gzip-v1 跨平台固定夹具、确定性/多成员/PAX、版本槽位、基准加速比阈值
-  （版本发布构建 ≥100× 等；多版本发布对比 12.24.0–12.24.2）、Forge 影子发布逐字节一致、
-  沙箱离线安装（6.9s）与后台宿主 `/api/state` 就绪（host/console 版本均为 12.24.2）。
+  （版本发布构建 ≥100× 等；多版本发布对比 12.24.0–12.24.3）、Forge 影子发布逐字节一致、
+  沙箱离线安装（5.32s）与后台宿主 `/api/state` 就绪（host/console 版本均为 12.24.3）。
 - AI 资讯渲染回归：`python3 scripts/verify_ai_news.py` 2071/2071 通过（速报卡 32.1ms、
   全家桶均值 19.5ms、并行 99.1 张/秒；PNG Paeth 过滤 + 投影带状/列预计算混合像素级无损）。
 - 单测：`cargo test --locked --offline -p acumen-host -p acumen-proto -p acumen-sdk -p acumen-package
   -p acumen-cards -p acumen-ai-news -p acumen-oai -p acumen-ambient` 全绿；
-  `cargo check --locked --offline --workspace` 43 成员通过。
-- 线上：`python3 scripts/verify_cloud_release.py --version 12.24.2 ...` 云端 TUF 链/目标/控制台/
-  核心/extras 全量校验（12.24.0 为 45/45；12.24.2 为 42/42，见 `docs/cloud-verify-12.24.2.json`）；
-  本机 `acumen` 12.24.2 READY，ai_news 2.0.6，`worker_errors=[]`（12.24.1 曾遗漏 3 个宿主
-  子模块的 `CARGO_PKG_VERSION`，由 12.24.2 修复并加入静态检查 + 沙箱 API 版本断言）。
+  `cargo check --locked --offline --workspace` 43 成员通过。12.24.3 复跑
+  `cargo test --locked --offline -p acumen-oai -p acumen-ai-news -p acumen-help -p acumen-host`
+  全绿（oai 80 passed、ai-news 37 passed）；离屏端到端 `scripts/verify_oai_agent.py` 在默认 `/`
+  与自定义 `ACUMEN_E2E_PREFIX=.` 两套配置下完整 A–K 场景全部通过。
+- 线上：`python3 scripts/verify_cloud_release.py --version 12.24.3 ...` 云端 TUF 链/目标/控制台/
+  核心/extras 全量校验（12.24.0 为 45/45；12.24.2 为 42/42；12.24.3 为 57/57，见
+  `docs/cloud-verify-12.24.{2,3}.json`）；本机 `acumen` 12.24.3 READY（host/console 12.24.3，
+  oai 2.12.0、ai_news 2.0.7、ambient 1.9.7、anti_recall 1.3.1、webshot 1.4.1，`worker_errors=[]`）。
+  12.24.1 曾遗漏 3 个宿主子模块的 `CARGO_PKG_VERSION`，由 12.24.2 修复并加入静态检查 + 沙箱
+  API 版本断言。
 
 ## 8. 演进路线
 

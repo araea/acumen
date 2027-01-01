@@ -144,15 +144,10 @@ fn is_name(t: &str) -> bool {
         && !is_url(t)
 }
 
-pub fn parse_global(raw: &str) -> Option<Global> {
-    let norm = normalize(raw.trim());
-    let trimmed = norm.trim();
-    // 显式前缀兼容 ! 与 /，但只剥一层且必须真实写出：
-    // 单个 #、% 或 -* 在聊天里很容易误触，不再作为全局指令；房间列表是 /#（或 !#），模型列表是 /%（或 !%）。
-    let (prefixed, head) = match trimmed.strip_prefix(['!', '/']) {
-        Some(rest) => (true, rest.trim()),
-        None => (false, trimmed),
-    };
+fn parse_global_head(head: &str, prefixed: bool) -> Option<Global> {
+    let head = head.trim();
+    // 单个 #、% 或 -* 在聊天里很容易误触，不再作为全局指令；房间列表是
+    // “全局前缀+#”，模型列表是“全局前缀+%”。
     if prefixed {
         match head {
             "#" => return Some(Global::List),
@@ -290,6 +285,52 @@ pub fn parse_global(raw: &str) -> Option<Global> {
             _ => {}
         }
         return Some(Global::Unknown(tokens.join(" ")));
+    }
+    None
+}
+
+/// 解析仍保留 `!` / `/` 作为显式前缀的纯函数入口，供解析器单测与历史调用使用。
+/// 生产消息入口应使用 [`parse_global_with_prefixes`]，让全局设置成为唯一前缀来源。
+pub fn parse_global(raw: &str) -> Option<Global> {
+    let norm = normalize(raw.trim());
+    let trimmed = norm.trim();
+    let (prefixed, head) = match trimmed.strip_prefix(['!', '/']) {
+        Some(rest) => (true, rest.trim()),
+        None => (false, trimmed),
+    };
+    parse_global_head(head, prefixed)
+}
+
+/// 按宿主全局设置解析 OAI 的全局指令。
+///
+/// 不能把 `!`、`/` 写死在插件里。宿主允许配置任意一个或多个前缀，也会接受
+/// ASCII 前缀对应的全角写法。这里按最长前缀优先尝试，避免配置了 `!` 与 `!!`
+/// 时短前缀抢先剥离导致长前缀失效。
+pub fn parse_global_with_prefixes(raw: &str, prefixes: &[String]) -> Option<Global> {
+    let norm = normalize(raw.trim());
+    let trimmed = norm.trim();
+    // ##: 是房间描述补全的独立语法，历史上允许不带前缀，继续保持兼容。
+    if trimmed.starts_with("##:") {
+        return Some(Global::AutoFill);
+    }
+    if prefixes.is_empty() {
+        // 空前缀表示宿主关闭前缀门控，按无前缀全局指令处理。
+        return parse_global_head(trimmed, true);
+    }
+    let mut ordered = prefixes
+        .iter()
+        .filter(|prefix| !prefix.trim().is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    ordered.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    for prefix in ordered {
+        let Some(rest) = acumen_sdk::strip_command_prefix(trimmed, &[prefix]) else {
+            continue;
+        };
+        let rest = normalize(rest.trim());
+        if let Some(parsed) = parse_global_head(rest.trim(), true) {
+            return Some(parsed);
+        }
     }
     None
 }
@@ -663,6 +704,34 @@ mod tests {
             Some(Global::Unknown(_))
         ));
         assert_eq!(parse_global("oai是什么"), None);
+    }
+
+    #[test]
+    fn global_commands_follow_configured_prefixes() {
+        let prefixes = vec![".".to_string(), "#".to_string()];
+        assert_eq!(
+            parse_global_with_prefixes(".oai 用 deepseek/deepseek-flash", &prefixes),
+            Some(Global::Connect {
+                name: None,
+                base: None,
+                key: None,
+                clear: false,
+                use_spec: Some("deepseek/deepseek-flash".into())
+            })
+        );
+        assert_eq!(parse_global_with_prefixes("．oai", &prefixes), Some(Global::Help));
+        assert_eq!(parse_global_with_prefixes(".#", &prefixes), Some(Global::List));
+        // 仅把 manifest 的 prefix 改成 true 仍无法让旧解析器识别自定义前缀。
+        assert_eq!(parse_global(".oai"), None);
+        assert_eq!(parse_global_with_prefixes("!oai", &prefixes), None);
+
+        // 重叠前缀按最长优先，且长前缀解析失败时仍会尝试短前缀。
+        let overlapping = vec!["!".to_string(), "!!".to_string()];
+        assert_eq!(parse_global_with_prefixes("!!oai", &overlapping), Some(Global::Help));
+        assert_eq!(parse_global_with_prefixes("!oai", &overlapping), Some(Global::Help));
+
+        // 空列表沿用宿主“关闭前缀门控”的语义。
+        assert_eq!(parse_global_with_prefixes("oai", &[]), Some(Global::Help));
     }
 
     #[test]

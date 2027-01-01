@@ -20,7 +20,7 @@ export function buildSettingsForm(s) {
   const chans = {};
   for (const [k, v] of Object.entries(s.channels || {})) chans[k] = { white: (v && v.white || []).slice(), black: (v && v.black || []).slice() };
   return {
-    command_prefix: (s.command_prefix || ['!']).slice(),
+    command_prefix: (s.command_prefix || ['/']).slice(),
     global_filter: { enable_blacklist: !!gf.enable_blacklist, blacklist: (gf.blacklist || []).slice(), enable_whitelist: !!gf.enable_whitelist, whitelist: (gf.whitelist || []).slice() },
     channels: chans,
     update: { auto: !!u.auto, repositories: (u.repositories || []).slice(), channel: u.channel || 'stable', window_start: u.window_start || '03:00', window_end: u.window_end || '05:00', jitter_seconds: Number(u.jitter_seconds || 0), check_interval_minutes: Number(u.check_interval_minutes || 360) },

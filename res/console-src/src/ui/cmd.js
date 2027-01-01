@@ -18,10 +18,44 @@ export function cmdFull(c, prefixes, overridePrefix) {
   const args = String(c.args || '').trim();
   let head = c.name || '';
   if (c.prefix !== false) {
-    const p = overridePrefix !== undefined ? overridePrefix : ((prefixes && prefixes[0]) || '!');
+    const p = overridePrefix !== undefined ? overridePrefix : ((prefixes && prefixes[0]) || '/');
     head = p + head;
   }
   return head + (args ? ' ' + args : '');
+}
+
+/*
+ * 清单里的历史示例可能以旧前缀或 `前缀+命令` 写入。示例是可点击复制的运行入口，
+ * 因此展示时必须跟随当前宿主前缀，不能把旧前缀带到用户剪贴板。
+ * 只改写示例开头的命令标记，不碰参数里的感叹号或斜杠。
+ */
+export function cmdExample(example, c, prefixes) {
+  const text = String(example == null ? '' : example);
+  if (c && c.prefix === false) return text;
+  const firstPrefix = (prefixes && prefixes[0]) || '/';
+  const names = [c && c.name, ...((c && c.aliases) || [])]
+    .filter(Boolean)
+    .sort((a, b) => String(b).length - String(a).length)
+    .map(String);
+  if (!names.length) return text;
+  const leading = (text.match(/^\s*/) || [''])[0];
+  const body = text.slice(leading.length);
+  const isCommand = (candidate) => names.some((name) => {
+    if (!candidate.startsWith(name)) return false;
+    const next = candidate.slice(name.length);
+    return !next || /^\s/.test(next);
+  });
+  if (isCommand(body)) return leading + firstPrefix + body;
+  if (body.startsWith('前缀+')) {
+    const candidate = body.slice('前缀+'.length);
+    if (isCommand(candidate)) return leading + firstPrefix + candidate;
+  }
+  for (const marker of ['!', '/']) {
+    if (body.startsWith(marker) && isCommand(body.slice(marker.length))) {
+      return leading + firstPrefix + body.slice(marker.length);
+    }
+  }
+  return text;
 }
 
 function Hi({ text, terms }) {
@@ -44,13 +78,13 @@ function CopyHit({ text, class: cls = 'cmd-line', children, title, label = '', t
 }
 
 export function CmdItem({ c, prefixes, terms }) {
-  const firstPrefix = (prefixes && prefixes[0]) || '!';
+  const firstPrefix = (prefixes && prefixes[0]) || '/';
   const full = cmdFull(c, prefixes);
   const allPrefixes = (prefixes || [firstPrefix]).filter((p) => p && p !== firstPrefix);
   const args = String(c.args || '').trim();
   const note = c.note || '暂无说明';
   const aliases = (c.aliases || []).filter(Boolean);
-  const examples = (c.examples || []).filter(Boolean).slice(0, 3);
+  const examples = (c.examples || []).filter(Boolean).slice(0, 3).map((ex) => cmdExample(ex, c, prefixes));
   const scope = scopeLabel(c.scope);
   const noPrefix = c.prefix === false;
   const detail = c.detail && c.detail !== note ? String(c.detail) : '';

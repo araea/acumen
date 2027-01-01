@@ -884,7 +884,7 @@ mod tests {
 
     fn catalog() -> Vec<Value> {
         vec![
-            json!({"id":"echo","display_name":"回声","section":"system","tagline":"复读群友的话","summary":"原样复读","help_text":"发 !echo 内容",
+            json!({"id":"echo","display_name":"回声","section":"system","tagline":"复读群友的话","summary":"原样复读","help_text":"发 前缀+echo 内容",
                 "commands":[{"name":"echo","aliases":["复读"],"args":"<文本>","note":"原样复读","prefix":true}]}),
             json!({"id":"webshot","display_name":"网页截图","section":"media","tagline":"链接自动截图","summary":"网页长截图",
                 "commands":[{"name":"截图","aliases":[],"args":"[链接]","note":"手动截图网页","prefix":true}]}),

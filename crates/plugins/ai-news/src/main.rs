@@ -9,6 +9,7 @@ mod research;
 use acumen_proto::{Manifest, ProtoError};
 use acumen_sdk::{
     EventAction, EventEnvelope, EventResult, JobEnvelope, Plugin, PluginContext, Target,
+    configured_prefixes,
 };
 use aihot::*;
 use chrono::{Datelike, Timelike};
@@ -29,6 +30,21 @@ const PROVIDERS: [(&str, &str); 5] = [
     ("grok-bot", "Grok Bot"),
     ("minimax", "MiniMax"),
 ];
+
+/// 返回当前宿主的主指令前缀，所有运行时用法提示都从这里取值。
+///
+/// 插件事件已经由宿主解析成不带前缀的命令名，但错误提示和空参数提示
+/// 仍然会回到用户界面。把前缀集中在这里，避免设置页改完后提示还留着旧的 `!`。
+fn command_prefix(ctx: &PluginContext) -> String {
+    configured_prefixes(ctx)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "/".to_string())
+}
+
+fn command_ref(ctx: &PluginContext, name: &str) -> String {
+    format!("{}{name}", command_prefix(ctx))
+}
 
 fn unique_op_id(prefix: &str) -> String {
     let ns = std::time::SystemTime::now()
@@ -2156,7 +2172,7 @@ fn board_slug(word: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// 常见中文/别名 → AIHOT 厂商 slug（用于 `!ai厂商 阿里` 这类直觉查询）。
+/// 常见中文/别名 → AIHOT 厂商 slug（用于 `前缀+ai厂商 阿里` 这类直觉查询）。
 fn provider_alias(word: &str) -> Option<&'static str> {
     let w = word.trim().to_lowercase();
     let table: &[(&[&str], &str)] = &[
@@ -2303,10 +2319,11 @@ async fn handle_manual_command(
             let q = q_parts.join(" ");
             let q = q.trim();
             if q.is_empty() {
+                let command = command_ref(ctx, "ai搜索");
                 send_plain(
                     ctx,
                     target,
-                    "用法：ai搜索 <关键词> [24h|7d]，例如：!ai搜索 推理模型",
+                    &format!("用法：{command} <关键词> [24h|7d]，例如：{command} 推理模型"),
                     reply_to,
                     "usage_search",
                 )
@@ -2914,11 +2931,12 @@ async fn handle_manual_command(
                         }
                     },
                     Err(e) if e.contains("HTTP 404") => {
+                        let command = command_ref(ctx, "ai厂商");
                         send_plain(
                             ctx,
                             target,
                             &format!(
-                                "未找到厂商「{query}」，可发送 !ai厂商 查看全部厂商（如 Anthropic、OpenAI、Google、DeepSeek、Alibaba、Moonshot AI）。"
+                                "未找到厂商「{query}」，可发送 {command} 查看全部厂商（如 Anthropic、OpenAI、Google、DeepSeek、Alibaba、Moonshot AI）。"
                             ),
                             reply_to,
                             "provider_404",
@@ -2932,10 +2950,11 @@ async fn handle_manual_command(
         "ai模型" => {
             let query = args.trim().trim_matches(['@', ' ']).to_string();
             if query.is_empty() {
+                let command = command_ref(ctx, "ai模型");
                 send_plain(
                     ctx,
                     target,
-                    "用法：ai模型 <模型名>，例如：!ai模型 Claude Opus 5.6",
+                    &format!("用法：{command} <模型名>，例如：{command} Claude Opus 5.6"),
                     reply_to,
                     "usage_model",
                 )
@@ -3044,10 +3063,11 @@ async fn handle_manual_command(
                     }
                 },
                 Err(e) if e.contains("HTTP 404") => {
+                    let command = command_ref(ctx, "ai模型榜");
                     send_plain(
                         ctx,
                         target,
-                        &format!("未找到模型「{query}」，可发送 !ai模型榜 查看榜单中的模型名称。"),
+                        &format!("未找到模型「{query}」，可发送 {command} 查看榜单中的模型名称。"),
                         reply_to,
                         "model_404",
                     )
@@ -3118,10 +3138,11 @@ async fn handle_manual_command(
                         }
                     }
                     if selected.is_empty() {
+                        let command = command_ref(ctx, "ai羊毛");
                         send_plain(
                             ctx,
                             target,
-                            "没有找到匹配的免费额度活动，可发 !ai羊毛 查看今日可领，或 !ai羊毛 其他 查看新人福利。",
+                            &format!("没有找到匹配的免费额度活动，可发 {command} 查看今日可领，或 {command} 其他 查看新人福利。"),
                             reply_to,
                             "empty_ft_filter",
                         )
@@ -3304,10 +3325,11 @@ async fn handle_manual_command(
         "ai重置" => {
             let providers = reset_providers(args);
             if providers.is_empty() {
+                let command = command_ref(ctx, "ai重置");
                 send_plain(
                     ctx,
                     target,
-                    "用法：ai重置 [Codex|Claude|Antigravity|Grok Bot|MiniMax]，留空查看全部。",
+                    &format!("用法：{command} [Codex|Claude|Antigravity|Grok Bot|MiniMax]，留空查看全部。"),
                     reply_to,
                     "usage_reset",
                 )
@@ -3541,7 +3563,12 @@ async fn cmd_push(ctx: &PluginContext, cfg: &Value, args: &str, current: &Target
             };
             let target = match parse_push_target_with_kind(cfg, kind, value) {
                 Ok(t) => t,
-                Err(_) => return "用法：ai推送 添加 [群|私聊] <ID>，或直接写 red:group:群号 / wechat:private:ID".into(),
+                Err(_) => {
+                    let command = command_ref(ctx, "ai推送");
+                    return format!(
+                        "用法：{command} 添加 [群|私聊] <ID>，或直接写 red:group:群号 / wechat:private:ID"
+                    );
+                }
             };
             let plat = default_platform(cfg);
             let mut list: Vec<Value> = cfg
@@ -3577,7 +3604,7 @@ async fn cmd_push(ctx: &PluginContext, cfg: &Value, args: &str, current: &Target
             };
             let target = match parse_push_target_with_kind(cfg, kind, value) {
                 Ok(t) => t,
-                Err(_) => return "用法：ai推送 删除 <目标>".into(),
+                Err(_) => return format!("用法：{} 删除 <目标>", command_ref(ctx, "ai推送")),
             };
             let plat = default_platform(cfg);
             let orig_t = cfg
@@ -3736,7 +3763,12 @@ async fn cmd_realtime(ctx: &PluginContext, cfg: &Value, args: &str, current: &Ta
         let mode = match mw {
             "全部" | "all" => "all",
             "精选" | "selected" => "selected",
-            _ => return "用法：ai实时 模式 精选|全部 [目标]".into(),
+            _ => {
+                return format!(
+                    "用法：{} 模式 精选|全部 [目标]",
+                    command_ref(ctx, "ai实时")
+                );
+            }
         };
         let target = resolve_push_target(cfg, &mut parts, current);
         set_pref(ctx, &target, "mode", Some(json!(mode))).await;
@@ -3783,7 +3815,12 @@ async fn cmd_realtime(ctx: &PluginContext, cfg: &Value, args: &str, current: &Ta
                 }
             )
         }
-        _ => "用法：ai实时 开启|关闭 [目标] · ai实时 模式 精选|全部 · ai实时 状态 [目标]".into(),
+        _ => format!(
+            "用法：{} 开启|关闭 [目标] · {} 模式 精选|全部 · {} 状态 [目标]",
+            command_ref(ctx, "ai实时"),
+            command_ref(ctx, "ai实时"),
+            command_ref(ctx, "ai实时")
+        ),
     }
 }
 
@@ -3839,7 +3876,10 @@ async fn cmd_quiet(ctx: &PluginContext, cfg: &Value, args: &str, current: &Targe
         set_pref(ctx, &target, "quiet_end", Some(json!(sb))).await;
         return format!("{} 静默时段 {sa}-{sb}。", target.key());
     }
-    "用法：ai静默 HH:MM-HH:MM | 关闭 | 默认".into()
+    format!(
+        "用法：{} HH:MM-HH:MM | 关闭 | 默认",
+        command_ref(ctx, "ai静默")
+    )
 }
 
 // ===================== 插件入口 =====================
@@ -4081,8 +4121,11 @@ impl Plugin for AiNews {
             };
         }
         if name == "ai搜索" && args.is_empty() {
+            let command = command_ref(ctx, "ai搜索");
             let _ = ctx
-                .send_text("用法：ai搜索 <关键词> [24h|7d]，例如：!ai搜索 推理模型")
+                .send_text(&format!(
+                    "用法：{command} <关键词> [24h|7d]，例如：{command} 推理模型"
+                ))
                 .await;
             return EventResult {
                 action: EventAction::Consume,
@@ -4090,9 +4133,12 @@ impl Plugin for AiNews {
             };
         }
         if name == "ai重置" && reset_providers(args).is_empty() {
+            let command = command_ref(ctx, "ai重置");
             let _ = ctx
                 .send_text(
-                    "用法：ai重置 [Codex|Claude|Antigravity|Grok Bot|MiniMax]，留空查看全部。",
+                    &format!(
+                        "用法：{command} [Codex|Claude|Antigravity|Grok Bot|MiniMax]，留空查看全部。"
+                    ),
                 )
                 .await;
             return EventResult {
