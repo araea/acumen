@@ -1,0 +1,81 @@
+{
+  "version": "12.24.0",
+  "prev": "12.23.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 2,
+      "built": 0,
+      "build_secs": 0.0,
+      "elapsed_secs": 0.408,
+      "host_version": "12.24.0"
+    },
+    "matrix": 1.158,
+    "tuf": 1.76,
+    "pack": 2.386,
+    "deploy": 2.891,
+    "cloud": 11.261
+  },
+  "total_secs": 17.191,
+  "changed_packages": [
+    "ai_news.apkg"
+  ],
+  "cloud_mode": "auto",
+  "forge": {
+    "total_secs": 4.261,
+    "phases": {
+      "verify_uploads": 0.033,
+      "host": 0.586,
+      "targets": 0.095,
+      "console": 0.057,
+      "core_gz": 1.027,
+      "static_verify": 0.001,
+      "metadata_verify": 0.002,
+      "archives": 1.994,
+      "publish": 0.397
+    },
+    "uploaded_bytes": 8293270,
+    "uploaded_files": 14,
+    "targets": [
+      "ai_news-2.0.5-e1-android-aarch64-termux.apkg"
+    ],
+    "console_files": 39,
+    "archives": [
+      {
+        "rel": "acumen-v3-12.24.0-core.tar.gz",
+        "size": 12240588,
+        "sha256": "67f2b7b35907932f4f14a91ff3bcef5f222b0f3526d25616fcdc0d53c30ccdef",
+        "members": 34,
+        "segments": 73,
+        "cache_hits": 72,
+        "cache_misses": 1,
+        "secs": 0.276
+      },
+      {
+        "rel": "acumen-v3-12.24.0-offline.tar.gz",
+        "size": 62593038,
+        "sha256": "561d506a39b240910d0bdb82ed55b97746282cf56977a7b372a9a0daa9e93860",
+        "members": 64,
+        "segments": 147,
+        "cache_hits": 144,
+        "cache_misses": 3,
+        "secs": 1.716
+      }
+    ],
+    "core_gz": {
+      "sha256": "a11ae03b24864971ac1b603b8a26f18e6774498809900828249527ec4e6645b3",
+      "size": 11865183
+    },
+    "client": {
+      "payload_bytes": 8396800,
+      "payload_secs": 0.0,
+      "ssh_secs": 10.747,
+      "total_secs": 10.744,
+      "prepare_tail_secs": 0.176
+    },
+    "caddy": "unchanged"
+  }
+}

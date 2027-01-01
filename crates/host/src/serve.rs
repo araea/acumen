@@ -64,7 +64,7 @@ pub async fn run(instance: Instance) -> Result<(), String> {
     let console = crate::console::start(app.clone()).await?;
     app.log_line(&format!(
         "acumen {} started (pid {})",
-        env!("CARGO_PKG_VERSION"),
+        crate::host_version(),
         std::process::id()
     ));
 

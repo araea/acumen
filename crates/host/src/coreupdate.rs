@@ -524,7 +524,7 @@ pub async fn apply_core_with_delay(app: &Arc<App>, restart_delay_ms: u64) -> Res
     {
         return Err(format!("核心更新 v{} 已就绪，等待重启生效", p.to_version));
     }
-    let current = env!("CARGO_PKG_VERSION").to_string();
+    let current = crate::host_version().to_string();
     let meta = remote_core(app).await?;
     let new_v = Semver::parse(&meta.version).ok_or("核心更新版本号无效")?;
     if let Some(cur) = Semver::parse(&current)
@@ -636,7 +636,7 @@ pub fn on_start(app: &Arc<App>) -> Result<(), String> {
     if p.status != "pending" {
         return Ok(());
     }
-    let running = env!("CARGO_PKG_VERSION");
+    let running = crate::host_version();
     if running != p.to_version {
         p.status = "rolled_back".into();
         p.error = format!(
@@ -734,7 +734,7 @@ pub fn rollback_core(app: &Arc<App>) -> Result<Value, String> {
     let tmp = exe.with_file_name(format!(".acumen.rollback-{}", random_hex(4)));
     write_executable(&tmp, &bytes)?;
     std::fs::rename(&tmp, &exe).map_err(|e| format!("回退替换失败：{e}"))?;
-    let from = env!("CARGO_PKG_VERSION");
+    let from = crate::host_version();
     let to = pending
         .as_ref()
         .map(|p| p.from_version.clone())
@@ -899,19 +899,42 @@ pub fn publish_console(repo: &Path, assets: &Path, version: &str) -> Result<Valu
     )
 }
 
-pub fn publish_core(
+/// 发布宿主核心。`binary_gz` 非空时复用调用方预压缩的单成员 gzip 流（Forge 2030：
+/// 归档引擎与云端在相同 zlib 参数下可逐字节复现同一 gz，从而云端无需上传 12MB 核心包），
+/// 但仍会解压校验它与 `binary` 的字节一致，绝不接受不匹配的预压缩输入。
+pub fn publish_core_with_gz(
     repo: &Path,
     binary: &Path,
+    binary_gz: Option<&Path>,
     version: &str,
     notes: &str,
 ) -> Result<Value, String> {
     let bin = std::fs::read(binary).map_err(|e| format!("读取宿主程序失败：{e}"))?;
     verify_elf(&bin)?;
     let platform = current_platform_value();
-    let mut enc = GzEncoder::new(Vec::new(), Compression::default());
-    enc.write_all(&bin)
-        .map_err(|e| format!("压缩宿主程序失败：{e}"))?;
-    let gz = enc.finish().map_err(|e| format!("压缩宿主程序失败：{e}"))?;
+    let gz = match binary_gz {
+        Some(path) => {
+            let bytes = std::fs::read(path)
+                .map_err(|e| format!("读取预压缩宿主程序失败（{}）：{e}", path.display()))?;
+            if bytes.len() < 18 || bytes[0] != 0x1f || bytes[1] != 0x8b {
+                return Err("预压缩宿主程序不是有效的 gzip 流".into());
+            }
+            let mut dec = GzDecoder::new(bytes.as_slice());
+            let mut out = Vec::with_capacity(bin.len());
+            dec.read_to_end(&mut out)
+                .map_err(|e| format!("预压缩宿主程序解压失败：{e}"))?;
+            if out.len() != bin.len() || sha256_hex(&out) != sha256_hex(&bin) {
+                return Err("预压缩宿主程序与宿主二进制内容不一致".into());
+            }
+            bytes
+        }
+        None => {
+            let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(&bin)
+                .map_err(|e| format!("压缩宿主程序失败：{e}"))?;
+            enc.finish().map_err(|e| format!("压缩宿主程序失败：{e}"))?
+        }
+    };
     let os = platform
         .get("os")
         .and_then(Value::as_str)

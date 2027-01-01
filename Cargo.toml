@@ -115,13 +115,58 @@ lopdf = { version = "0.36", default-features = false }
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
+# Forge 2030 默认发布档：增量状态 + 无跨 crate LTO + 高并行 CGU + opt-level 2。
+# 旧发布档（thin LTO + opt3 + 非增量 + cgu 8/16/32）单 crate 重编需 35–68s、整包 131s；
+# 本档在 12.24.0 实测把单 crate 增量重编压到秒级（对比数据见 docs/BUILD_RELEASE_2030.md）。
+# 体积优先场景仍可用 `--profile release-lto`（见下方定义）。
 [profile.release]
 strip = "debuginfo"
-lto = "thin"
-# Built on an 8-core phone: measured cgu=1 shrank the binary to 22.0 MB but took 269 s,
-# while cgu=8 builds in 128 s at 27.0 MB with thin LTO. 8 is the balance we ship.
-codegen-units = 8
+lto = false
+opt-level = 2
+incremental = true
+codegen-units = 16
 panic = "abort"
+
+# 体积优先档：保留 thin LTO / opt3 / 非增量，用于对照实验或体积敏感构建。
+[profile.release-lto]
+inherits = "release"
+lto = "thin"
+opt-level = 3
+incremental = false
+codegen-units = 8
+
+[profile.release-lto.package.acumen-host]
+codegen-units = 32
+
+[profile.release-lto.package.acumen-oai]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-stats]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-help]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-ambient]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-welcome]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-gles]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-ai-news]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-webshot]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-video-parse]
+codegen-units = 16
+
+[profile.release-lto.package.acumen-wordcloud]
+codegen-units = 16
 
 [profile.dev]
 debug = 1
@@ -170,11 +215,8 @@ codegen-units = 16
 [profile.release.package.acumen-wordcloud]
 codegen-units = 16
 
-# 快速迭代发布档：关闭跨 crate LTO、提高代码生成并行并开启增量，仅用于开发/快速发布。
-# 依赖只编译一次，之后改动宿主或插件只重编变更 crate（秒级）。
+# 极速迭代档：继承 Forge 发布档并进一步提高代码生成并行（64 CGU），
+# 适合高频改动的开发/快速验证；产物略大于 release，正式发布默认用 release。
 [profile.release-fast]
 inherits = "release"
-lto = false
-incremental = true
 codegen-units = 64
-opt-level = 2

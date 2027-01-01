@@ -1,0 +1,414 @@
+{
+  "version": "12.24.2",
+  "prev": "12.24.1",
+  "pass_mode": "offscreen-background",
+  "passed": 42,
+  "total": 42,
+  "secs": 24.96,
+  "metrics": {
+    "archive": {
+      "cold_secs": 0.06,
+      "warm_secs": 0.016,
+      "cold_cache_hits": 0,
+      "cold_cache_misses": 12,
+      "warm_cache_hits": 12,
+      "warm_cache_misses": 0,
+      "size": 91064,
+      "gzip_members": 12
+    },
+    "cache_hit_build_secs": 0.506,
+    "version_only_build_secs": 0.458,
+    "version_only_restore_secs": 0.499,
+    "host_single_file_rebuild_secs": 4.335,
+    "host_single_file_restore_secs": 0.462,
+    "oai_single_file_rebuild_secs": 2.736,
+    "oai_single_file_restore_secs": 0.534,
+    "pack_warm_secs": 2.281,
+    "pack_components_secs": {
+      "host_gz": 0.25,
+      "core": 0.084,
+      "offline": 0.441,
+      "repo": 0.391,
+      "sdk": 0.008,
+      "total": 2.088
+    },
+    "forge_shadow": {
+      "remote_secs": 2.421,
+      "phases": {
+        "verify_uploads": 0.006,
+        "host": 0.348,
+        "targets": 0.0,
+        "console": 0.013,
+        "core_gz": 1.385,
+        "static_verify": 0.001,
+        "metadata_verify": 0.002,
+        "archives": 0.574,
+        "publish": 0.077
+      },
+      "archives": [
+        {
+          "rel": "acumen-v3-12.24.2-core.tar.gz",
+          "size": 12238901,
+          "sha256": "6193a8cdd45ca5a07443dc78db3252cb635f5721b96e551a97300bbe139f2c1c",
+          "members": 34,
+          "segments": 73,
+          "cache_hits": 73,
+          "cache_misses": 0,
+          "secs": 0.079
+        },
+        {
+          "rel": "acumen-v3-12.24.2-offline.tar.gz",
+          "size": 62592208,
+          "sha256": "4e373b3598cf4cf629f420fd948b1c07fb6b03008f1fa67d660e2bdb494ef23e",
+          "members": 64,
+          "segments": 147,
+          "cache_hits": 147,
+          "cache_misses": 0,
+          "secs": 0.493
+        }
+      ]
+    },
+    "sandbox": {
+      "install_secs": 6.67,
+      "api": "host=12.24.2 console=12.24.2"
+    },
+    "version_only_speedup": 148.0,
+    "host_single_file_speedup": 15.6,
+    "oai_single_file_speedup": 12.7,
+    "pack_speedup": 3.9,
+    "cache_hit_speedup_vs_full_build_stage": 260.2,
+    "releases": {
+      "12.24.0": {
+        "total_secs": 17.191,
+        "stages": {
+          "build": {
+            "profile": "release",
+            "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+            "total": 2,
+            "cached": 2,
+            "built": 0,
+            "build_secs": 0.0,
+            "elapsed_secs": 0.408,
+            "host_version": "12.24.0"
+          },
+          "matrix": 1.158,
+          "tuf": 1.76,
+          "pack": 2.386,
+          "deploy": 2.891,
+          "cloud": 11.261
+        },
+        "cloud_mode": "auto",
+        "release_total_speedup": 13.7,
+        "local_pipeline_serial_sum_secs": 5.71,
+        "local_pipeline_serial_speedup": 25.6,
+        "cloud_speedup": 7.7,
+        "pack_speedup": 4.0
+      },
+      "12.24.1": {
+        "total_secs": 34.411,
+        "stages": {
+          "build": {
+            "profile": "release",
+            "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+            "total": 2,
+            "cached": 0,
+            "built": 2,
+            "build_secs": 22.618,
+            "elapsed_secs": 22.985,
+            "host_version": "12.24.1"
+          },
+          "matrix": 1.171,
+          "tuf": 1.767,
+          "pack": 2.563,
+          "deploy": 2.764,
+          "cloud": 6.039
+        },
+        "cloud_mode": "auto",
+        "release_total_speedup": 6.9,
+        "local_pipeline_serial_sum_secs": 28.49,
+        "local_pipeline_serial_speedup": 5.1,
+        "cloud_speedup": 14.3,
+        "pack_speedup": 3.8
+      },
+      "12.24.2": {
+        "total_secs": 54.961,
+        "stages": {
+          "build": {
+            "profile": "release",
+            "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+            "total": 1,
+            "cached": 0,
+            "built": 1,
+            "build_secs": 42.39,
+            "elapsed_secs": 42.628,
+            "host_version": "12.24.2"
+          },
+          "matrix": 1.068,
+          "tuf": 1.743,
+          "pack": 2.483,
+          "deploy": 2.379,
+          "cloud": 7.336
+        },
+        "cloud_mode": "auto",
+        "release_total_speedup": 4.3,
+        "local_pipeline_serial_sum_secs": 47.92,
+        "local_pipeline_serial_speedup": 3.1,
+        "cloud_speedup": 11.8,
+        "pack_speedup": 3.9
+      }
+    },
+    "release": {
+      "total_secs": 54.961,
+      "stages": {
+        "build": {
+          "profile": "release",
+          "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+          "total": 1,
+          "cached": 0,
+          "built": 1,
+          "build_secs": 42.39,
+          "elapsed_secs": 42.628,
+          "host_version": "12.24.2"
+        },
+        "matrix": 1.068,
+        "tuf": 1.743,
+        "pack": 2.483,
+        "deploy": 2.379,
+        "cloud": 7.336
+      },
+      "cloud_mode": "auto"
+    },
+    "release_total_speedup": 4.3,
+    "release_total_speedup_by_version": {
+      "12.24.0": {
+        "total_secs": 17.191,
+        "speedup": 13.7
+      },
+      "12.24.1": {
+        "total_secs": 34.411,
+        "speedup": 6.9
+      },
+      "12.24.2": {
+        "total_secs": 54.961,
+        "speedup": 4.3
+      }
+    },
+    "cloud_speedup": 11.8,
+    "local_pipeline_serial_sum_secs": 47.92,
+    "local_pipeline_baseline_sum_secs": 146.22,
+    "local_pipeline_serial_speedup": 3.1
+  },
+  "baseline_file": "docs/build-release-baseline-12.23.0.json",
+  "checks": [
+    {
+      "name": "rustc_available",
+      "ok": true,
+      "detail": "rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)"
+    },
+    {
+      "name": "mold_installed",
+      "ok": true,
+      "detail": "mold 3.1.0 (compatible with GNU ld)"
+    },
+    {
+      "name": "cargo_config_mold_linker",
+      "ok": true,
+      "detail": "/data/data/com.termux/files/home/dev/araea/acumen/.cargo/config.toml"
+    },
+    {
+      "name": "fast_linker_wrapper_exec",
+      "ok": true,
+      "detail": "/data/data/com.termux/files/home/dev/araea/acumen/scripts/fast-linker.sh"
+    },
+    {
+      "name": "sccache_available_optional",
+      "ok": true,
+      "detail": "sccache 0.23.0"
+    },
+    {
+      "name": "zstd_available",
+      "ok": true,
+      "detail": "*** Zstandard CLI (64-bit) v1.6.0, by Yann Collet ***"
+    },
+    {
+      "name": "default_incremental_enabled",
+      "ok": true,
+      "detail": "1|"
+    },
+    {
+      "name": "host_version_single_source",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "host_hash_tracks_non_src_assets",
+      "ok": true,
+      "detail": "a70217653dee -> 6917e29c2d8d"
+    },
+    {
+      "name": "host_hash_excludes_version_file",
+      "ok": true,
+      "detail": "version slot decouples build cache (a70217653dee)"
+    },
+    {
+      "name": "runtime_manifest_plugin_key_ignores_manifest",
+      "ok": true,
+      "detail": "9d2167ed45b2"
+    },
+    {
+      "name": "regular_plugin_key_tracks_manifest",
+      "ok": true,
+      "detail": "e0a3682405cf -> 266eab5e6dcd"
+    },
+    {
+      "name": "gzip_member_cross_platform_fixture",
+      "ok": true,
+      "detail": "len=355 sha=f33477f058d9530c"
+    },
+    {
+      "name": "gzip_single_roundtrip",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gzip_single_is_single_member",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "archive_deterministic_across_jobs_and_cache",
+      "ok": true,
+      "detail": "sha=1846fc6a3e347058 size=91064"
+    },
+    {
+      "name": "archive_warm_cache_all_hits",
+      "ok": true,
+      "detail": "12/12"
+    },
+    {
+      "name": "archive_gzip_multi_member",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "name": "archive_tarfile_extract_matches",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "archive_pax_long_path_tar_cli",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "host_binary_version_matches",
+      "ok": true,
+      "detail": "acumen 12.24.2"
+    },
+    {
+      "name": "version_slot_inplace_patch",
+      "ok": true,
+      "detail": "acumen 99.99.99"
+    },
+    {
+      "name": "version_slot_idempotent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "version_slot_original_untouched",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "bench_cache_hit_build_fast",
+      "ok": true,
+      "detail": "0.51s built=0"
+    },
+    {
+      "name": "bench_version_only_build_correct",
+      "ok": true,
+      "detail": "acumen 12.24.99 in 0.46s"
+    },
+    {
+      "name": "bench_restore_host_version",
+      "ok": true,
+      "detail": "acumen 12.24.2"
+    },
+    {
+      "name": "bench_host_single_file_rebuild_ok",
+      "ok": true,
+      "detail": "4.33s built=1"
+    },
+    {
+      "name": "bench_oai_single_file_rebuild_ok",
+      "ok": true,
+      "detail": "2.74s built=1"
+    },
+    {
+      "name": "bench_pack_release_ok",
+      "ok": true,
+      "detail": "2.28s {'host_gz': 0.25, 'core': 0.084, 'offline': 0.441, 'repo': 0.391, 'sdk': 0.008, 'total': 2.088}"
+    },
+    {
+      "name": "forge_shadow_publish",
+      "ok": true,
+      "detail": "remote=2.421s phases={'verify_uploads': 0.006, 'host': 0.348, 'targets': 0.0, 'console': 0.013, 'core_gz': 1.385, 'static_verify': 0.001, 'metadata_verify': 0.002, 'archives': 0.574, 'publish': 0.077}"
+    },
+    {
+      "name": "forge_shadow_byte_identical",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "offscreen_sandbox_offline_install",
+      "ok": true,
+      "detail": "6.67s rc=0 "
+    },
+    {
+      "name": "sandbox_installed_version",
+      "ok": true,
+      "detail": "acumen 12.24.2"
+    },
+    {
+      "name": "offscreen_background_host_api_ready",
+      "ok": true,
+      "detail": "host=12.24.2 console=12.24.2"
+    },
+    {
+      "name": "target_version_release_build_ge_100x",
+      "ok": true,
+      "detail": "67.781s -> 0.458s = 148.0x"
+    },
+    {
+      "name": "host_incremental_ge_10x",
+      "ok": true,
+      "detail": "67.781s -> 4.335s = 15.6x"
+    },
+    {
+      "name": "oai_incremental_ge_10x",
+      "ok": true,
+      "detail": "34.814s -> 2.736s = 12.7x"
+    },
+    {
+      "name": "pack_release_ge_3x",
+      "ok": true,
+      "detail": "9.008s -> 2.281s = 3.9x"
+    },
+    {
+      "name": "release_total_ge_5x",
+      "ok": true,
+      "detail": "latest 12.24.2=4.3x (54.961s, 含源码重编)，best=13.7x (17.191s)"
+    },
+    {
+      "name": "cloud_stage_ge_3x",
+      "ok": true,
+      "detail": "86.605s -> 7.336s = 11.8x"
+    },
+    {
+      "name": "local_pipeline_ge_10x",
+      "ok": true,
+      "detail": "latest=3.1x, best=25.6x (latest 含源码重编，缓存构建发布见 releases)"
+    }
+  ]
+}

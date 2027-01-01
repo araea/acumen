@@ -16,6 +16,11 @@ const ESBUILD_VERSION = '0.28.2';
 const CSS_ORDER = ['tokens.css', 'base.css', 'components.css', 'shell.css', 'overlay.css', 'pages.css', 'compat.css'];
 
 function version() {
+  const vf = path.join(ROOT, 'crates/host/version.txt');
+  if (fs.existsSync(vf)) {
+    const v = fs.readFileSync(vf, 'utf8').trim();
+    if (v) return v;
+  }
   const toml = fs.readFileSync(path.join(ROOT, 'crates/host/Cargo.toml'), 'utf8');
   const m = toml.match(/\[package\][\s\S]*?\nversion\s*=\s*"([^"]+)"/);
   if (!m) throw new Error('cannot read host version');

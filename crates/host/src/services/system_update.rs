@@ -106,7 +106,7 @@ fn build_status(app: &Arc<App>, refreshed: bool, check_error: Option<String>) ->
     let remote = crate::coreupdate::read_remote(&app.instance);
     let update_state = crate::coreupdate::read_status(&app.instance);
     let pending = crate::coreupdate::read_pending(&app.instance);
-    let host_version = env!("CARGO_PKG_VERSION").to_string();
+    let host_version = crate::host_version().to_string();
     let console_version = crate::coreupdate::console_version(&app.instance);
 
     let mut updates = Vec::new();

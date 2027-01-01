@@ -369,7 +369,7 @@ pub(crate) async fn plugin_admin(
                 })
                 .count();
             Ok(
-                json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "packages": state.packages.len(), "enabled": enabled,
+                json!({"ok": true, "version": crate::host_version(), "packages": state.packages.len(), "enabled": enabled,
                 "uptime_seconds": crate::util::now_secs() - app.started_at as i64, "host_sha256": app.host_sha256}),
             )
         }

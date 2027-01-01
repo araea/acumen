@@ -150,7 +150,7 @@ pub(crate) async fn api_state(
         "matcher_waiting": app.matcher.waiting_count(),
         "ok": true,
         "host": {
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": crate::host_version(),
             "pid": std::process::id(),
             "started_at": app.started_at,
             "uptime_seconds": (now_secs() as u64).saturating_sub(app.started_at),

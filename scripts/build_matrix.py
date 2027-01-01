@@ -78,6 +78,7 @@ def main():
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--bindir", default="", help="使用已有二进制目录（如 CI 下载的 ci-binaries）")
     ap.add_argument("--only", default="", help="只打包指定功能，逗号分隔，如 oai,ambient,video_parse")
+    ap.add_argument("--reuse-from", default="", help="上一版矩阵目录：清单与包一致时直接复用，跳过重新签名打包")
     args = ap.parse_args()
     # Keep all build state in the shared cache.  Release builds are commonly
     # repeated for a single plugin while iterating on a fix, so prefer
@@ -85,12 +86,11 @@ def main():
     # Cargo's incremental release compilation otherwise.
     os.environ.setdefault("CARGO_TARGET_DIR", str(CACHE_ROOT / "acumen-target"))
     os.environ.setdefault("SOURCE_DATE_EPOCH", os.environ.get("ACUMEN_SOURCE_DATE_EPOCH", "1767225600"))
-    if "RUSTC_WRAPPER" not in os.environ and shutil.which("sccache"):
-        os.environ["RUSTC_WRAPPER"] = "sccache"
+    # Forge 2030：默认增量构建；sccache 仅在显式 ACUMEN_SCCACHE=1 时启用。
+    os.environ.setdefault("CARGO_INCREMENTAL", "1")
+    if os.environ.get("ACUMEN_SCCACHE") == "1" and shutil.which("sccache"):
+        os.environ.setdefault("RUSTC_WRAPPER", "sccache")
         os.environ.setdefault("SCCACHE_DIR", str(CACHE_ROOT / "sccache"))
-        os.environ.setdefault("CARGO_INCREMENTAL", "0")
-    else:
-        os.environ.setdefault("CARGO_INCREMENTAL", "1")
     host_os, host_arch, host_abi = detect_target(args)
     platform_label = f"{host_os}-{host_arch}"
     out = Path(args.out) if args.out else ROOT / "dist" / f"acumen-v3-{platform_label}"
@@ -115,7 +115,8 @@ def main():
             cargo_cmd.extend(["-p", package])
         run(cargo_cmd)
     bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
-    version = args.version or json.loads((ROOT / "docs/release-meta.json").read_text(encoding="utf-8"))["version"] if (ROOT / "docs/release-meta.json").exists() else "3.0.0"
+    meta_file = ROOT / "docs/release-meta.json"
+    version = args.version or (json.loads(meta_file.read_text(encoding="utf-8"))["version"] if meta_file.exists() else "3.0.0")
     host_bin = bindir / ("acumen.exe" if host_os == "windows" else "acumen")
     if not host_bin.exists():
         raise SystemExit(f"missing host binary {host_bin}")
@@ -130,6 +131,8 @@ def main():
     min_api = 24 if host_os == "android" else 0
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []
+    reuse_from = Path(args.reuse_from) if args.reuse_from else None
+    reused_count = 0
     for feature, manifest_rel, binary_name in selected:
         if only and feature not in only:
             continue
@@ -138,17 +141,34 @@ def main():
         if host_os == "windows":
             manifest["entry"] = manifest["entry"] + ".exe"
         manifest_path = out / "manifests" / f"{feature}.json"
+        pkg_path = out / "packages" / f"{feature}.apkg"
+        if reuse_from is not None:
+            prev_mf = reuse_from / "manifests" / f"{feature}.json"
+            prev_pkg = reuse_from / "packages" / f"{feature}.apkg"
+            if prev_mf.is_file() and prev_pkg.is_file():
+                try:
+                    prev_manifest = json.loads(prev_mf.read_text(encoding="utf-8"))
+                except Exception:
+                    prev_manifest = None
+                if prev_manifest == manifest:
+                    shutil.copy2(prev_mf, manifest_path)
+                    shutil.copy2(prev_pkg, pkg_path)
+                    packages.append(str(pkg_path))
+                    reused_count += 1
+                    print("reused", feature, manifest["version"])
+                    continue
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         binary_path = bindir / (binary_name + (".exe" if host_os == "windows" else ""))
         if not binary_path.exists():
             raise SystemExit(f"missing plugin binary {binary_path}")
-        pkg_path = out / "packages" / f"{feature}.apkg"
         cmd = [ac2, "pack", "--manifest", str(manifest_path), "--binary", str(binary_path), "--entry", manifest["entry"], "--out", str(pkg_path)]
         for src, dest in EXTRA_FILES.get(feature, []):
-            cmd += ["--file", f"{ROOT / src}:{dest}", "--exec-file"] if False else ["--file", f"{ROOT / src}:{dest}"]
+            cmd += ["--file", f"{ROOT / src}:{dest}"]
         run(cmd)
         packages.append(str(pkg_path))
         print("packed", feature, manifest["version"])
+    if reuse_from is not None:
+        print(f"reused {reused_count} unchanged packages from {reuse_from.name}")
     repo = out / "repo"
     run([ac2, "repo", "init", "--dir", str(repo)])
     report = json.loads(run([ac2, "repo", "publish", "--dir", str(repo), *packages]).stdout)

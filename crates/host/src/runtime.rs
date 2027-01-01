@@ -694,7 +694,7 @@ impl Supervisor {
         });
         let hello = Frame::Hello {
             protocol: PROTOCOL_MIN,
-            host_version: env!("CARGO_PKG_VERSION").to_string(),
+            host_version: crate::host_version().to_string(),
             plugin_id: manifest.id.clone(),
             plugin_version: manifest.version.clone(),
             generation,

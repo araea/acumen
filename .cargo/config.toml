@@ -1,0 +1,7 @@
+# Acumen 构建配置（Forge 2030）
+# Android/Termux 目标使用 scripts/fast-linker.sh：优先 mold（缺失时自动回退 lld）。
+# 仅作用于 aarch64-linux-android；其它平台保持各自默认链接器。
+# 注意：该文件与 scripts/fast-linker.sh 的内容参与 release_fast.py 的构建缓存指纹，
+# 修改后内容寻址缓存自动失效，绝不误用旧二进制。
+[target.aarch64-linux-android]
+linker = "scripts/fast-linker.sh"

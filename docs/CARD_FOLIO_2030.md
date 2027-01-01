@@ -4,7 +4,7 @@
 > `crates/plugins/oai/src/card.rs`（OAI 回复卡片版式与发送链路）。
 > 旧版 Lumen Ink 2027 的 CSS 层（`crates/cards/assets/lumen-card.css`）保留给
 > 仍走 HTML 截图的插件（help / gles / stats 走势图），语义令牌与本契约同源。
-> AI 资讯（ai-news 2.0.4）已迁移到 Folio，并把设计语言扩展为「资讯即报刊」，
+> AI 资讯（ai-news 2.0.6）已迁移到 Folio，并把设计语言扩展为「资讯即报刊」，
 > 见 [NEWS_FOLIO_2030.md](NEWS_FOLIO_2030.md)。
 
 ## 1. 设计纲领：对话即刊本（2030–2040 设计语言）

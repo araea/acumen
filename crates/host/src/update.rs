@@ -556,7 +556,7 @@ fn catalog_all(app: &App) -> Result<Vec<Value>, String> {
 }
 
 fn host_version() -> Semver {
-    Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Semver {
+    Semver::parse(crate::host_version()).unwrap_or(Semver {
         major: 3,
         minor: 0,
         patch: 0,
@@ -890,7 +890,7 @@ pub async fn apply_many(
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
         {
-            let host = Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Semver {
+            let host = Semver::parse(crate::host_version()).unwrap_or(Semver {
                 major: 3,
                 minor: 0,
                 patch: 0,

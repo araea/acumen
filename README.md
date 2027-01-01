@@ -28,5 +28,6 @@ acumen console
 - AI 资讯「资讯刊本」与 AIHOT API v2.0.0 适配：[docs/NEWS_FOLIO_2030.md](docs/NEWS_FOLIO_2030.md)
 - 抖音原生解析契约（移动分享页 SSR + 无水印直链）：[docs/VIDEO_PARSE_DOUYIN.md](docs/VIDEO_PARSE_DOUYIN.md)
 - 构建与发布脚本：[scripts](scripts/)
+- 构建与发布体系（Forge 2030 契约与实测）：[docs/BUILD_RELEASE_2030.md](docs/BUILD_RELEASE_2030.md)
 
 实现以源码、manifest 与配置定义为准；配置示例见 [config.example.toml](config.example.toml)。

@@ -1,0 +1,70 @@
+{
+  "matrix_secs": 1.671,
+  "pack_secs": 9.008,
+  "tuf_cp_base_secs": 0.794,
+  "tuf_publish_pkgs_secs": 0.09,
+  "tuf_publish_console_secs": 0.034,
+  "tuf_publish_core_secs": 1.625,
+  "tuf_zstd19_secs": 0.321,
+  "archive_sizes": {
+    "acumen-v3-12.23.0-core.tar.gz": 12566638,
+    "acumen-v3-12.23.0-offline.tar.gz": 62993202,
+    "acumen-12.23.0-android-aarch64.gz": 12118153,
+    "acumen-v3-12.23.0-repo.tar.gz": 50435210
+  },
+  "baseline_12_23_0_release": {
+    "version": "12.23.0",
+    "prev": "12.22.0",
+    "profile": "release",
+    "stages": {
+      "build": {
+        "profile": "release",
+        "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+        "total": 3,
+        "cached": 0,
+        "built": 3,
+        "build_secs": 131.48,
+        "elapsed_secs": 131.649
+      },
+      "matrix": 2.337,
+      "tuf": 2.569,
+      "pack": 9.663,
+      "cloud": 86.605,
+      "deploy": 3.005
+    },
+    "total_secs": 235.844,
+    "changed_packages": [
+      "ambient.apkg",
+      "oai.apkg"
+    ]
+  },
+  "measured_pre_change": {
+    "date": "2027-01-01",
+    "machine": "Termux aarch64 8-core phone, rustc 1.100.1, lld 21.1.8 (before sccache/mold install & dependency update)",
+    "host_single_file_release_rebuild_secs": 67.781,
+    "host_single_file_release_rebuild_note": "append 1 comment line to crates/host/src/util.rs; cargo build --locked --offline --profile release -p acumen-host (old thin-LTO opt3 cgu32 non-incremental profile)",
+    "oai_single_file_release_rebuild_secs": 34.814,
+    "oai_single_file_release_rebuild_note": "append 1 comment line to crates/plugins/oai/src/main.rs; same old release profile",
+    "oai_single_file_release_fast_secs": 1.623,
+    "oai_single_file_release_fast_note": "warm incremental release-fast profile after full recompile",
+    "upload_throughput_mb_s": 1.2,
+    "upload_measurements": {
+      "offline_63MB_secs": 50.489,
+      "core_12.5MB_secs": 10.607
+    },
+    "stage_micro": {
+      "matrix_secs": 1.671,
+      "pack_secs": 9.008,
+      "tuf_cp_base_secs": 0.794,
+      "tuf_publish_pkgs_secs": 0.09,
+      "tuf_publish_console_secs": 0.034,
+      "tuf_publish_core_secs": 1.625,
+      "tuf_zstd19_secs": 0.321
+    },
+    "version_bump_experiments_secs": {
+      "cargo_package_version_bump_rebuild": 53.444,
+      "include_str_version_file_rebuild": 37.0,
+      "version_slot_inplace_patch_build": 0.54
+    }
+  }
+}

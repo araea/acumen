@@ -1,3 +1,17 @@
+/// 二进制内嵌版本标记（16 字节固定槽位）：发布编排器在不重新编译/链接的情况下原位改写版本号，
+/// 使「只发版本号/文档」的发布跳过整 crate 编译。`host_version` 中的 black_box 阻止编译器把
+/// 标记常量折叠进指令，确保运行期始终从 .rodata 中可被替换的字节读取。
+pub const HOST_VERSION_MARKER: &str = "ACUMENVER[12.24.0         ]";
+
+pub fn host_version() -> &'static str {
+    let raw = std::hint::black_box(HOST_VERSION_MARKER);
+    let inner = raw
+        .strip_prefix("ACUMENVER[")
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(raw);
+    inner.trim()
+}
+
 mod app;
 mod cdp_shot;
 mod config;
@@ -100,7 +114,7 @@ async fn run(args: &[String]) -> Result<u32, String> {
     let rest = &args[1..];
     match cmd {
         "version" | "--version" => {
-            println!("acumen {}", env!("CARGO_PKG_VERSION"));
+            println!("acumen {}", host_version());
             Ok(0)
         }
         "keygen" => {
@@ -595,9 +609,11 @@ fn cmd_repo(rest: &[String]) -> Result<u32, String> {
             let version =
                 flag_value(rest, "--version").ok_or("repo publish-core 需要 --version <版本>")?;
             let notes = flag_value(rest, "--notes").unwrap_or_default();
-            let report = coreupdate::publish_core(
+            let binary_gz = flag_value(rest, "--binary-gz");
+            let report = coreupdate::publish_core_with_gz(
                 std::path::Path::new(&dir),
                 std::path::Path::new(&binary),
+                binary_gz.as_deref().map(std::path::Path::new),
                 &version,
                 &notes,
             )?;
@@ -781,7 +797,7 @@ fn cmd_search(rest: &[String]) -> Result<u32, String> {
         .map(|c| c.update.channel)
         .unwrap_or_else(|_| "stable".to_string());
     let host =
-        acumen_proto::Semver::parse(env!("CARGO_PKG_VERSION")).unwrap_or(acumen_proto::Semver {
+        acumen_proto::Semver::parse(host_version()).unwrap_or(acumen_proto::Semver {
             major: 3,
             minor: 0,
             patch: 0,
@@ -864,7 +880,7 @@ fn cmd_status(rest: &[String]) -> Result<u32, String> {
     let report = doctor::report(&inst);
     if flag(rest, "--json") {
         println!("{}", serde_json::to_string_pretty(&serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": host_version(),
             "root": inst.root,
             "host_pid": pid,
             "host_running": alive,
@@ -877,7 +893,7 @@ fn cmd_status(rest: &[String]) -> Result<u32, String> {
         })).unwrap_or_default());
         return Ok(0);
     }
-    println!("知微 Acumen {}", env!("CARGO_PKG_VERSION"));
+    println!("知微 Acumen {}", host_version());
     println!("  实例根：{}", inst.root.display());
     if alive {
         println!("  ✓ 宿主运行中（PID {}）", pid.unwrap_or(0));

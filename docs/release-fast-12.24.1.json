@@ -1,0 +1,81 @@
+{
+  "version": "12.24.1",
+  "prev": "12.24.0",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 2,
+      "cached": 0,
+      "built": 2,
+      "build_secs": 22.618,
+      "elapsed_secs": 22.985,
+      "host_version": "12.24.1"
+    },
+    "matrix": 1.171,
+    "tuf": 1.767,
+    "pack": 2.563,
+    "deploy": 2.764,
+    "cloud": 6.039
+  },
+  "total_secs": 34.411,
+  "changed_packages": [
+    "ai_news.apkg"
+  ],
+  "cloud_mode": "auto",
+  "forge": {
+    "total_secs": 4.28,
+    "phases": {
+      "verify_uploads": 0.005,
+      "host": 0.49,
+      "targets": 0.09,
+      "console": 0.02,
+      "core_gz": 1.09,
+      "static_verify": 0.001,
+      "metadata_verify": 0.002,
+      "archives": 2.119,
+      "publish": 0.179
+    },
+    "uploaded_bytes": 693529,
+    "uploaded_files": 14,
+    "targets": [
+      "ai_news-2.0.6-e1-android-aarch64-termux.apkg"
+    ],
+    "console_files": 39,
+    "archives": [
+      {
+        "rel": "acumen-v3-12.24.1-core.tar.gz",
+        "size": 12240572,
+        "sha256": "2b6768d02bdea51cc2fddcd961202b54d743b66b047a5cd874a4356181c1effd",
+        "members": 34,
+        "segments": 73,
+        "cache_hits": 36,
+        "cache_misses": 37,
+        "secs": 0.397
+      },
+      {
+        "rel": "acumen-v3-12.24.1-offline.tar.gz",
+        "size": 62593882,
+        "sha256": "b47df83784a650c9515e4aeaa0971a3dc39188ffcae3f102c02903372c061bd9",
+        "members": 64,
+        "segments": 147,
+        "cache_hits": 81,
+        "cache_misses": 66,
+        "secs": 1.72
+      }
+    ],
+    "core_gz": {
+      "sha256": "df1323e99d125e8be0e036031e1a4e7ac5d0a48d43a5a4882410f92b6138a72e",
+      "size": 11865190
+    },
+    "client": {
+      "payload_bytes": 798720,
+      "payload_secs": 0.0,
+      "ssh_secs": 5.409,
+      "total_secs": 5.408,
+      "prepare_tail_secs": 0.152
+    },
+    "caddy": "unchanged"
+  }
+}

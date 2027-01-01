@@ -1,0 +1,77 @@
+{
+  "version": "12.24.2",
+  "prev": "12.24.1",
+  "profile": "release",
+  "stages": {
+    "build": {
+      "profile": "release",
+      "bindir": "/data/data/com.termux/files/home/.cache/araea/release-bin/release",
+      "total": 1,
+      "cached": 0,
+      "built": 1,
+      "build_secs": 42.39,
+      "elapsed_secs": 42.628,
+      "host_version": "12.24.2"
+    },
+    "matrix": 1.068,
+    "tuf": 1.743,
+    "pack": 2.483,
+    "deploy": 2.379,
+    "cloud": 7.336
+  },
+  "total_secs": 54.961,
+  "changed_packages": [],
+  "cloud_mode": "auto",
+  "forge": {
+    "total_secs": 4.855,
+    "phases": {
+      "verify_uploads": 0.013,
+      "host": 0.536,
+      "targets": 0.0,
+      "console": 0.021,
+      "core_gz": 1.084,
+      "static_verify": 0.003,
+      "metadata_verify": 0.004,
+      "archives": 2.897,
+      "publish": 0.284
+    },
+    "uploaded_bytes": 2753707,
+    "uploaded_files": 10,
+    "targets": [],
+    "console_files": 39,
+    "archives": [
+      {
+        "rel": "acumen-v3-12.24.2-core.tar.gz",
+        "size": 12238901,
+        "sha256": "6193a8cdd45ca5a07443dc78db3252cb635f5721b96e551a97300bbe139f2c1c",
+        "members": 34,
+        "segments": 73,
+        "cache_hits": 30,
+        "cache_misses": 43,
+        "secs": 1.355
+      },
+      {
+        "rel": "acumen-v3-12.24.2-offline.tar.gz",
+        "size": 62592208,
+        "sha256": "4e373b3598cf4cf629f420fd948b1c07fb6b03008f1fa67d660e2bdb494ef23e",
+        "members": 64,
+        "segments": 147,
+        "cache_hits": 83,
+        "cache_misses": 64,
+        "secs": 1.54
+      }
+    ],
+    "core_gz": {
+      "sha256": "2c98344176dea5ea1b0fda8eadfa9f9c443699f24f6a5dc1b7b11a027d08e870",
+      "size": 11862447
+    },
+    "client": {
+      "payload_bytes": 2856960,
+      "payload_secs": 0.0,
+      "ssh_secs": 6.834,
+      "total_secs": 6.833,
+      "prepare_tail_secs": 0.162
+    },
+    "caddy": "unchanged"
+  }
+}
