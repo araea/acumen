@@ -770,7 +770,9 @@ def cmd_release(args):
                             "console_files", "archives", "core_gz", "client", "caddy") if k in forge_report}
     print(f"[release] total {total}s")
     if not args.dry_run:
-        out = ROOT / "docs" / f"release-fast-{ver}.json"
+        report_dir = Path(os.environ.get("ACUMEN_REPORT_DIR", ROOT / ".work" / "reports"))
+        report_dir.mkdir(parents=True, exist_ok=True)
+        out = report_dir / f"release-fast-{ver}.json"
         out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 

@@ -1,33 +1,42 @@
 # 知微 Acumen
 
-Android Termux 上运行的群聊机器人宿主。默认只安装核心与 Web 控制台，插件按需安装。
+运行在 Android Termux 的群聊机器人宿主。核心、Web 控制台和插件均可独立更新。
 
-## 安装与使用
+## 安装
 
 ```sh
 curl -fsSL https://120.26.241.127/bot-updates/acumen-v3/install.sh | bash
 acumen console
 ```
 
-- 需要随包插件时加 `--with-plugins`。
-- 网页控制台「发现新功能」支持按需安装与批量管理。
-- 本地批量安装：`acumen install --batch <目录|清单>`
-- 批量卸载：`acumen remove --batch <目录|清单>` 或 `acumen remove <id>...`
-- 在线批量更新：`acumen update check && acumen update apply`
+安装器默认安装核心和控制台。需要随包安装插件时添加 `--with-plugins`。
 
-## 代码结构
+## 功能
 
-- 宿主、权限、调度、存储、协议编排与控制台：[crates/host](crates/host/)
-- 协议与 SDK：[crates/proto](crates/proto/)、[crates/sdk](crates/sdk/)
-- QQ / Satori 适配：[crates/adapter](crates/adapter/)
-- 插件示例：[crates/plugins/echo](crates/plugins/echo/)
-- 控制台源码与设计系统：[res/console-src](res/console-src/)
-- 卡片设计系统（Lumen Folio 2030 契约）：[docs/CARD_FOLIO_2030.md](docs/CARD_FOLIO_2030.md)
-- 群务回复卡片（Lumen Folio 2030「治理簿册」）：[docs/GROUP_FOLIO_2030.md](docs/GROUP_FOLIO_2030.md)
-- Qwen Image 3.5 与 OAI/Ambient Harness（参考图管线、多图并行与回复护栏）：[docs/QWEN_IMAGE_HARNESS.md](docs/QWEN_IMAGE_HARNESS.md)
-- AI 资讯「资讯刊本」与 AIHOT API v2.0.0 适配：[docs/NEWS_FOLIO_2030.md](docs/NEWS_FOLIO_2030.md)
-- 抖音原生解析契约（移动分享页 SSR + 无水印直链）：[docs/VIDEO_PARSE_DOUYIN.md](docs/VIDEO_PARSE_DOUYIN.md)
-- 构建与发布脚本：[scripts](scripts/)
-- 构建与发布体系（Forge 2030 契约与实测）：[docs/BUILD_RELEASE_2030.md](docs/BUILD_RELEASE_2030.md)
+- **AI 对话与工具**：多房间对话、联网搜索、网页读取、图像生成和提醒。详见 [`oai`](crates/plugins/oai/) 与 [`ambient`](crates/plugins/ambient/)。
+- **AI 资讯**：资讯检索、热点榜、日报/周报/月报和定时推送。详见 [`ai-news`](crates/plugins/ai-news/)。
+- **群务**：入群欢迎、验证留档、潜水清理和常用群管工具。详见 [`welcome`](crates/plugins/welcome/)、[`lurker`](crates/plugins/lurker/) 与 [`全部插件`](crates/plugins/)。
+- **Web 控制台**：插件发现、批量安装、配置和更新。源码见 [`res/console-src`](res/console-src/)。
 
-实现以源码、manifest 与配置定义为准；配置示例见 [config.example.toml](config.example.toml)。
+## 常用操作
+
+```sh
+acumen console                 # 打开控制台
+acumen install --batch <目录|清单>
+acumen remove --batch <目录|清单>
+acumen update check && acumen update apply
+```
+
+聊天指令使用控制台设置的全局前缀，默认是 `/`。插件清单中的 `help_text` 和 `detail` 是运行时帮助的唯一来源。
+
+## 配置与开发
+
+- 配置模板：[config.example.toml](config.example.toml)
+- 宿主、协议与 SDK：[crates/host](crates/host/)、[crates/proto](crates/proto/)、[crates/sdk](crates/sdk/)
+- 卡片渲染：[crates/cards/src/folio](crates/cards/src/folio/)
+- 构建、打包与部署：[scripts](scripts/)
+
+```sh
+cargo check --workspace --locked
+cargo test --workspace --locked --offline
+```

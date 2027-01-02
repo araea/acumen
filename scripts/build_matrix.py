@@ -115,8 +115,18 @@ def main():
             cargo_cmd.extend(["-p", package])
         run(cargo_cmd)
     bindir = Path(args.bindir).resolve() if args.bindir else CACHE_ROOT / "acumen-target" / profile_dir
-    meta_file = ROOT / "docs/release-meta.json"
-    version = args.version or (json.loads(meta_file.read_text(encoding="utf-8"))["version"] if meta_file.exists() else "3.0.0")
+    # Release metadata is a code-adjacent fixture. Generated reports belong in
+    # the ignored work tree, so a build never mutates the repository's docs.
+    meta_file = ROOT / "scripts" / "fixtures" / "release-meta.json"
+    version_file = ROOT / "crates" / "host" / "version.txt"
+    if args.version:
+        version = args.version
+    elif meta_file.exists():
+        version = json.loads(meta_file.read_text(encoding="utf-8"))["version"]
+    elif version_file.exists():
+        version = version_file.read_text(encoding="utf-8").strip()
+    else:
+        version = "3.0.0"
     host_bin = bindir / ("acumen.exe" if host_os == "windows" else "acumen")
     if not host_bin.exists():
         raise SystemExit(f"missing host binary {host_bin}")

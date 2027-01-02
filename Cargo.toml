@@ -117,7 +117,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 # Forge 2030 默认发布档：增量状态 + 无跨 crate LTO + 高并行 CGU + opt-level 2。
 # 旧发布档（thin LTO + opt3 + 非增量 + cgu 8/16/32）单 crate 重编需 35–68s、整包 131s；
-# 本档在 12.24.0 实测把单 crate 增量重编压到秒级（对比数据见 docs/BUILD_RELEASE_2030.md）。
+# 本档保持单 crate 增量编译，发布脚本会把临时报告写入 .work/reports/。
 # 体积优先场景仍可用 `--profile release-lto`（见下方定义）。
 [profile.release]
 strip = "debuginfo"

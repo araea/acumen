@@ -709,9 +709,19 @@ fn time_short(ts: i64) -> Option<String> {
 
 fn with_divider(sh: &mut Shell, y: f32, x: f32, w: f32) -> f32 {
     let pal = sh.pal();
-    sh.doc
-        .hline(Tag::Section, x, x + w, y + 11.0, pal.hairline_soft);
-    y + 12.0
+    // Keep the rule optically separated from both neighboring rows.  The old
+    // cursor advanced to the rule's bottom edge, leaving the next number chip
+    // one pixel away from it and making dense daily reports look fused.
+    const DIVIDER_BEFORE: f32 = 11.0;
+    const DIVIDER_AFTER: f32 = 8.0;
+    sh.doc.hline(
+        Tag::Section,
+        x,
+        x + w,
+        y + DIVIDER_BEFORE,
+        pal.hairline_soft,
+    );
+    y + DIVIDER_BEFORE + 1.0 + DIVIDER_AFTER
 }
 
 // ===================== 速报 / 搜索 / 资讯 条目卡片 =====================
@@ -4477,6 +4487,37 @@ mod tests {
         for needle in ["AI 导读", "1.8 万亿", "220,000", "NVIDIA GPU", "11 天"] {
             assert!(html.contains(needle), "mirror lost {needle}: {html}");
         }
+    }
+
+    #[test]
+    fn daily_report_dividers_keep_clearance_from_following_content() {
+        let cfg = test_cfg();
+        let report = aihot::parse_report(&serde_json::from_str(DAILY).unwrap(), "daily");
+        let pages = layout_report_pages(&report, &cfg, false).unwrap();
+        let mut full_width_rules = 0usize;
+        for page in &pages {
+            for pair in page.ops.windows(2) {
+                let OpKind::Shape(rule) = &pair[0].kind else {
+                    continue;
+                };
+                if (rule.x - tok::CONTENT_X).abs() > 0.01
+                    || (rule.w - tok::CONTENT_W).abs() > 0.01
+                    || (rule.h - 1.0).abs() > 0.01
+                {
+                    continue;
+                }
+                full_width_rules += 1;
+                let gap = pair[1].bbox().y0 - (rule.y + rule.h);
+                assert!(
+                    gap >= 8.0,
+                    "full-width divider is too close to the following operation: gap={gap:.2}"
+                );
+            }
+        }
+        assert!(
+            full_width_rules >= 5,
+            "daily report should contain the header, row, and footer rules"
+        );
     }
 
     #[test]

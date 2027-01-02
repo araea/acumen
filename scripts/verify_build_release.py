@@ -9,9 +9,9 @@
   5. 基准实测：热缓存、仅改版本号发布构建、宿主/oai 单文件增量重编、归档打包；
   6. Forge 云端发布本地影子重放：发布产物与 release/repo 逐字节一致；
   7. 离屏沙箱：用重建后的 offline 包安装、后台启动宿主并校验 /api/state；
-  8. 若 docs/release-fast-<version>.json 存在，汇总端到端发布加速比。
+  8. 若工作目录报告中有 release-fast-<version>.json，汇总端到端发布加速比。
 
-产出：docs/build-release-results.json；任何失败返回非零。
+产出：.work/reports/build-release-results.json；任何失败返回非零。
 """
 from __future__ import annotations
 
@@ -34,8 +34,9 @@ import forge_archive as fa  # noqa: E402
 import forge_cloud  # noqa: E402
 import release_fast as rf  # noqa: E402
 
-BASELINE_PATH = ROOT / "docs" / "build-release-baseline-12.23.0.json"
-RESULTS_PATH = ROOT / "docs" / "build-release-results.json"
+REPORT_DIR = Path(os.environ.get("ACUMEN_REPORT_DIR", ROOT / ".work" / "reports"))
+BASELINE_PATH = ROOT / "scripts" / "fixtures" / "build-release-baseline-12.23.0.json"
+RESULTS_PATH = REPORT_DIR / "build-release-results.json"
 FIXTURE_SHA256 = "f33477f058d9530cce4501cda9a66ead03b6bcd8fe880c17d896a811babae37e"
 FIXTURE_BYTES = 118784
 FIXTURE_MEMBER_SIZE = 355
@@ -514,7 +515,7 @@ def summarize_speedups(v: Verifier, ver: str):
     base_rel = base.get("baseline_12_23_0_release", {})
     bst = base_rel.get("stages", {})
     releases = {}
-    for rp in sorted((ROOT / "docs").glob("release-fast-*.json")):
+    for rp in sorted(REPORT_DIR.glob("release-fast-*.json")):
         try:
             rv = rp.stem.replace("release-fast-", "")
             rr = json.loads(rp.read_text(encoding="utf-8"))
@@ -538,7 +539,7 @@ def summarize_speedups(v: Verifier, ver: str):
         if isinstance(bst.get("pack"), (int, float)) and isinstance(nst.get("pack"), (int, float)):
             item["pack_speedup"] = round(bst["pack"] / max(nst["pack"], 0.001), 1)
         releases[rv] = item
-    rel_path = ROOT / "docs" / f"release-fast-{ver}.json"
+    rel_path = REPORT_DIR / f"release-fast-{ver}.json"
     if rel_path.is_file() and ver in releases:
         rel = releases[ver]
         m["releases"] = releases
@@ -575,7 +576,7 @@ def main():
     ver = args.version or rf.host_version_file() or "12.24.0"
     prev = args.prev
     if not prev:
-        rj = ROOT / "docs" / f"release-fast-{ver}.json"
+        rj = REPORT_DIR / f"release-fast-{ver}.json"
         prev = json.loads(rj.read_text(encoding="utf-8")).get("prev") if rj.is_file() else "12.23.0"
     v = Verifier()
     tmp = Path(tempfile.mkdtemp(prefix="acumen-verify-build-release-", dir=str(Path.home() / "tmp")))
@@ -600,9 +601,10 @@ def main():
         "total": len(v.checks),
         "secs": round(time.perf_counter() - v.t0, 2),
         "metrics": v.metrics,
-        "baseline_file": "docs/build-release-baseline-12.23.0.json",
+        "baseline_file": str(BASELINE_PATH.relative_to(ROOT)) if BASELINE_PATH.is_file() else None,
         "checks": v.checks,
     }
+    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"\n[verify] {passed}/{len(v.checks)} passed, {doc['secs']}s -> {RESULTS_PATH}")
     return 0 if passed == len(v.checks) else 1
