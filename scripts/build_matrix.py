@@ -9,6 +9,8 @@
 import argparse, json, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+from version_slot import patch_host_version
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE_ROOT = Path(os.environ.get("ACUMEN_CACHE_ROOT", Path.home() / ".cache/araea"))
 PLUGINS = [
@@ -137,7 +139,11 @@ def main():
     local_host = bindir / host_bin.name
     if not local_host.exists():
         raise SystemExit(f"missing local host binary {local_host} for packing")
-    ac2 = str(local_host)
+    host_copy = out / host_bin.name
+    shutil.copy2(host_bin, host_copy)
+    os.chmod(host_copy, 0o755)
+    patch_host_version(host_copy, version)
+    ac2 = str(host_copy)
     min_api = 24 if host_os == "android" else 0
     dyn_libs = ["libc.so", "libm.so", "libdl.so"] if host_os == "android" else []
     packages = []
@@ -184,9 +190,6 @@ def main():
     report = json.loads(run([ac2, "repo", "publish", "--dir", str(repo), *packages]).stdout)
     assets = out / "console-assets"
     assets_report = json.loads(run([ac2, "assets", "pack", "--dir", str(ROOT / "res/console"), "--out", str(assets), "--version", version]).stdout)
-    host_copy = out / host_bin.name
-    shutil.copy2(host_bin, host_copy)
-    os.chmod(host_copy, 0o755)
     import hashlib
     host_sha = hashlib.sha256(host_copy.read_bytes()).hexdigest()
     meta = {

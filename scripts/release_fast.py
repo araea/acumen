@@ -29,6 +29,7 @@ os.environ.setdefault("ACUMEN_CACHE_ROOT", str(Path(os.environ.get("ACUMEN_CACHE
 import build_matrix  # noqa: E402
 import forge_archive  # noqa: E402
 import forge_cloud  # noqa: E402
+from version_slot import patch_host_version  # noqa: E402
 
 PLUGINS = build_matrix.PLUGINS
 CACHE_ROOT = Path(os.environ.get("ACUMEN_CACHE_ROOT", Path.home() / ".cache/araea"))
@@ -211,55 +212,11 @@ class Hasher:
 
 RUNTIME_MANIFEST_PLUGINS = {"oai", "stats", "help"}
 HOST_VERSION_FILE = ROOT / "crates/host/version.txt"
-HOST_VERSION_SLOT = 16
-HOST_VERSION_PREFIX = b"ACUMENVER["
-
-
 def host_version_file() -> str:
     try:
         return HOST_VERSION_FILE.read_text(encoding="utf-8").strip()
     except Exception:
         return ""
-
-
-def patch_host_version(binary: Path, version: str) -> bool:
-    """原位改写 ELF 中的 16 字节版本槽位（同长度替换，不改变二进制布局）。返回是否发生改写。"""
-    raw = version.encode("ascii")
-    if not raw or len(raw) > HOST_VERSION_SLOT:
-        raise SystemExit(f"host version too long for 16-byte slot: {version!r}")
-    data = bytearray(Path(binary).read_bytes())
-    patched = 0
-    found = 0
-    pos = 0
-    needle = HOST_VERSION_PREFIX
-    while True:
-        i = data.find(needle, pos)
-        if i < 0:
-            break
-        start = i + len(needle)
-        end = start + HOST_VERSION_SLOT
-        if end >= len(data) or data[end:end + 1] != b"]":
-            # 跳过 strip_prefix("ACUMENVER[") 等相邻字符串字面量，不是版本槽位
-            pos = i + 1
-            continue
-        slot = bytes(data[start:end])
-        if any((c < 0x20 or c > 0x7e) for c in slot):
-            pos = i + 1
-            continue
-        found += 1
-        replacement = raw.ljust(HOST_VERSION_SLOT, b" ")
-        if bytes(data[start:end]) != replacement:
-            data[start:end] = replacement
-            patched += 1
-        pos = end + 1
-    if found == 0:
-        raise SystemExit(f"host version marker not found in {binary}")
-    if patched:
-        tmp = Path(str(binary) + ".vpatch")
-        tmp.write_bytes(data)
-        os.chmod(tmp, 0o755)
-        os.replace(tmp, binary)
-    return patched > 0
 
 
 def plugin_hashes(profile: str, crate_rel: str) -> str:
